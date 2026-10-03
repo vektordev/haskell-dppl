@@ -1,0 +1,9 @@
+p(Left True) = (0.5, 0.0)
+p(Right False) = (0.5, 0.0)
+writeLogits_len[f](True)=5
+writeLogits_at[f](True, indexOf(Left True))~=1.0
+writeLogits_at[f](True, indexOf(Left False))~=0.0
+writeLogits_at[f](False, indexOf(Right True))~=0.0
+writeLogits_at[f](False, indexOf(Right False))~=1.0
+writeLogits_at(indexOf(Left True))~=1.0
+writeLogits_at(indexOf(Right False))~=1.0

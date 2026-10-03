@@ -1,0 +1,2 @@
+f b = if b then left True else right False
+main = f (Uniform < 0.5)

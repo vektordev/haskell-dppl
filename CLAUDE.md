@@ -1673,6 +1673,16 @@ the data flow rather than for "encode"/"decode" — those words used to collide
   include nullary normal functions), and a tuple component's normal function was
   defined under its group's name rather than the one the IR calls it by
   (`ReservedNames.componentNormalName` is the one spelling of that rule).
+- A **dead arm** -- an Either/ADT constructor the distribution never produces for the
+  given arguments -- would make every slot in its block `0/0`. `makeWriteLogitsPlan` guards
+  each arm block once on `P(arm) == 0` and fills it with `deadArmFill`: a random *valid*
+  point (a uniform simplex draw per softmax block, `U(0,1)` per Either flag), so the
+  design's noise fill never goes off-manifold (task `writelogits-dead-arm-nan`). This is
+  writeLogits' one intended draw: the central generate-backed guard cuts the fills out via
+  their `l_wl_dead_arm_fill` marker let (`withoutDeadArmFills`) and still refuses any other
+  draw. The interpreter runs writeLogits under a fixed seed (`runWriteLogitsC` is
+  `runWriteLogitsSeededC 0`), so live slots stay bit-identical and tests compare dead slots
+  for validity only (`TestWriteLogitsProperties`' `deadArm` group).
 - A third, historical direction (`source -> Symbol`, once called "Encoder")
   named an external network with no SPLL call site; it has been removed and
   is rejected at validation (`SPLL.Validator.validateNeuralShape`).

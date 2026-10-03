@@ -12,6 +12,8 @@ module SPLL.AutoNeural(
 , validateWriteLogitsGaussian
 , makeTopLevelWriteLogitsFun
 , neuralReadLogitsSuffix
+, deadArmFill
+, withoutDeadArmFills
 ) where
 
 import SPLL.Lang.Types
@@ -512,8 +514,8 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm plan outerArgs = case plan
         pRightAny = marginal (wrap (VEither (Right VAny)))
     in concatLists
          [ irList [slot pLeftAny]
-         , rec (wrap . VEither . Left)  (normalFnName ++ "_left")  (Just pLeftAny)  a
-         , rec (wrap . VEither . Right) (normalFnName ++ "_right") (Just pRightAny) b
+         , arm pLeftAny  a (rec (wrap . VEither . Left)  (normalFnName ++ "_left")  (Just pLeftAny)  a)
+         , arm pRightAny b (rec (wrap . VEither . Right) (normalFnName ++ "_right") (Just pRightAny) b)
          ]
 
   -- One flag slot per constructor ('adtFlagSlots': none for a lone constructor), then each
@@ -525,7 +527,7 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm plan outerArgs = case plan
         pCtorAny = marginal . ctorAnyVal
         replaceAtLocal j v args = take j args ++ [v] ++ drop (j + 1) args
         fieldWrap cName n j v = wrap (VADT cName (replaceAtLocal j v (replicate n VAny)))
-        ctorFields cp@(cName, fps) = concatLists
+        ctorFields cp@(cName, fps) = arm (pCtorAny cp) (ADTPlan cName [(cName, fps)]) $ concatLists
           [ rec (fieldWrap cName (length fps) j)
                 (normalFnName ++ "_" ++ cName ++ "_" ++ show j)
                 (Just (pCtorAny cp)) fp
@@ -542,6 +544,15 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm plan outerArgs = case plan
     marginal s   = IRDestruct AcFst (foldl IRApply (IRApply (IRVar probFnName) (IRConst s)) outerArgs)
     slot p       = maybe p (IROp OpDiv p) norm
 
+    -- A dead arm: every slot below is @P(.. in arm) / P(arm)@, which is 0/0 when the
+    -- distribution never produces the arm. Its block is then filled with a random valid
+    -- point ('deadArmFill') instead of being divided out. Guarding the whole block once,
+    -- rather than each slot, leaves the live branch's expression -- and so its value --
+    -- exactly what it was. A fieldless constructor has no block, so no guard either.
+    arm pArm armPlan live
+      | getSize armPlan == 0 || isEmptyList live = live
+      | otherwise = IRIf (IROp OpEq pArm (IRConst (VFloat 0))) (deadArmFill armPlan) live
+
     -- Statically-empty segments are dropped before folding rather than concatenated
     -- with: a fieldless constructor contributes one, and every nesting level would
     -- otherwise add an identity `listConcat(x, [])` to the emitted vector expression.
@@ -550,6 +561,70 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm plan outerArgs = case plan
       ys  -> foldr1 (\x acc -> invokeStandardFunction stdListConcat [x, acc]) ys
     isEmptyList (IRConst (VList EmptyList)) = True
     isEmptyList _                           = False
+
+-- | The contents of a dead arm's block (task writelogits-dead-arm-nan): a random point
+-- that satisfies every slot's validity constraint, so the vector stays on the manifold the
+-- decoder is trained on while the noise keeps it from learning anything from slots its
+-- flag says are void (design 00_bidirectional-autoNeural, "Constructor changes and voided
+-- slots"; the shape-aware variant (a) of the task).
+--
+-- * a softmax block (a Discretes leaf, an ADT's constructor flags) is a uniform draw from
+--   the probability simplex, i.e. Dirichlet(1, ..., 1): normalised standard exponentials
+--   @-log (1 - u)@. A width-1 softmax is the constant 1.
+-- * an Either flag (P(Left), its complement implicit) is U(0, 1), the same Dirichlet in
+--   two dimensions;
+-- * a Continuous @(mu, sigma)@ pair is @(N(0,1), |N(0,1)| + 1e-6)@. Unreachable today -- a
+--   continuous leaf inside an arm is refused before writeLogits is built -- but it keeps
+--   this function total over plans.
+--
+-- Nested arms inside a dead block are dead too, so the fill recurses without guards. Each
+-- softmax's let-bindings scope over that softmax alone, so the fixed @l_wl_e<i>@ names
+-- never meet another block's.
+deadArmFill :: PartitionPlan -> IRExpr
+deadArmFill = IRLetIn deadArmFillMarker (IRConst (VBool True)) . deadArmFillRaw
+
+-- | The binder 'deadArmFill' wraps its draws in. It binds nothing anyone reads (the
+-- optimizer drops it); it is there so that 'withoutDeadArmFills' can tell the one place a
+-- writeLogits body is *meant* to draw from every other draw in it.
+deadArmFillMarker :: String
+deadArmFillMarker = "l_wl_dead_arm_fill"
+
+-- | A writeLogits body with its dead-arm fills cut out, for the central
+-- generate-backed-inference guard ('SPLL.IRCompiler.generateBackedSites'): the noise in
+-- a dead arm is the design's intent, any other draw in a writeLogits body is still the
+-- bug that guard exists to refuse. Must see the IR before optimization, which removes the
+-- marker.
+withoutDeadArmFills :: IRExpr -> IRExpr
+withoutDeadArmFills = irMap cut
+  where
+    cut (IRLetIn n _ _) | n == deadArmFillMarker = IRConst (VList EmptyList)
+    cut e = e
+
+deadArmFillRaw :: PartitionPlan -> IRExpr
+deadArmFillRaw plan = case plan of
+  Discretes _ (MultiDiscretes vals) -> randomSimplex (length vals)
+  Discretes ty tag -> discretesTagError "deadArmFill" ty tag
+  Continuous -> list
+    [ IRSample IRNormal
+    , IROp OpPlus (IRUnaryOp OpAbs (IRSample IRNormal)) (IRConst (VFloat 1e-6)) ]
+  TuplePlan a b -> cat [deadArmFillRaw a, deadArmFillRaw b]
+  EitherPlan a b -> cat [list [IRSample IRUniform], deadArmFillRaw a, deadArmFillRaw b]
+  ADTPlan _ ctors ->
+    cat ((if adtFlagSlots ctors == 0 then list [] else randomSimplex (length ctors))
+         : [ deadArmFillRaw fp | (_, fps) <- ctors, fp <- fps ])
+  where
+    list = foldr (\x acc -> IRConstruct TgCons [x, acc]) (IRConst (VList EmptyList))
+    cat xs = case filter (/= IRConst (VList EmptyList)) xs of
+      [] -> list []
+      ys -> foldr1 (\x acc -> invokeStandardFunction stdListConcat [x, acc]) ys
+    randomSimplex k
+      | k <= 1 = list (replicate k (IRConst (VFloat 1)))
+      | otherwise =
+          let names = [ "l_wl_e" ++ show i | i <- [0 .. k - 1] ]
+              expo = IRUnaryOp OpNeg (IRUnaryOp OpLog (IROp OpSub (IRConst (VFloat 1)) (IRSample IRUniform)))
+              total = foldr1 (IROp OpPlus) (map IRVar names)
+              body = list [ IROp OpDiv (IRVar n) total | n <- names ]
+          in foldr (\n e -> IRLetIn n expo e) body names
 
 -- Build the writeLogits function body, wrapped in one lambda per outer parameter of main.
 -- writeLogits(p1)(p2)... derives the logit vector from compiled SPLL inference functions

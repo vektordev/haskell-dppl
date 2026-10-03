@@ -2,6 +2,7 @@
 
 module IRInterpreter (
 generateDet,
+generateSeeded,
 generateRand
 ) where
 
@@ -138,6 +139,24 @@ generateDet neurals' registry env = generate f neurals' registry adts' (globalEn
       normalGen = Left "Normal Gen is not det",
       failWith = Left,
       raise = Left}
+    startingEnv = reduceIREnv env ++ standardEnv ++ map neuralRTypeToEnv neurals' ++ concatMap implicitFunctionsToEnv adts'
+    (IREnv _ adts' _) = env
+
+-- | 'generateDet' for an expression that may draw: the draws come from a generator seeded
+-- with the given 'Int', and every failure is a 'Left' as in 'generateDet'. Used by
+-- writeLogits, which is deterministic except where it fills a dead arm with noise
+-- (task writelogits-dead-arm-nan) -- so a run that never reaches a draw answers exactly
+-- what 'generateDet' does, whatever the seed.
+generateSeeded :: (HasCallStack) => Int -> [NeuralDecl] -> [(RType, MultiValue)] -> IREnv -> [IRExpr]-> IRExpr -> Either String IRValue
+generateSeeded seed neurals' registry env params e =
+  evalRand (runExceptT (generate f neurals' registry adts' (globalEnvFrom startingEnv) [] params e)) (mkStdGen seed)
+  where
+    f :: RandomFunctions (ExceptT String (Rand StdGen)) a
+    f = RandomFunctions {
+      uniformGen = lift (irSample IRUniform),
+      normalGen = lift (irSample IRNormal),
+      failWith = throwError,
+      raise = throwError}
     startingEnv = reduceIREnv env ++ standardEnv ++ map neuralRTypeToEnv neurals' ++ concatMap implicitFunctionsToEnv adts'
     (IREnv _ adts' _) = env
 

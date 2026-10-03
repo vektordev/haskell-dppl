@@ -72,6 +72,7 @@ module SPLL.Prelude
   , runProbNamedC
   , runIntegNamedC
   , runWriteLogitsC
+  , runWriteLogitsSeededC
   , printIfVerbose
   , printIfMoreVerbose
   , pPrintIfVerbose
@@ -98,7 +99,7 @@ import SPLL.Typing.RInfer (addRTypeInfoAt, addRTypeInfo)
 import SPLL.Validator (validateProgram)
 import SPLL.CalleeNormalize (normalizeCallees)
 import SPLL.DrawSinking (sinkEnumerableDraws)
-import IRInterpreter (generateRand, generateDet)
+import IRInterpreter (generateRand, generateDet, generateSeeded)
 import Control.Monad.Random (Rand, RandomGen)
 import SPLL.IRCompiler
 import SPLL.IROptimizer (optimizeEnv)
@@ -613,14 +614,21 @@ missingVariant variant name =
 -- selects which read-logits network's writeLogits to run (rather than relying on
 -- declaration order).
 runWriteLogitsC :: Program -> IREnv -> String -> [IRValue] -> Either CompilerError IRValue
-runWriteLogitsC p compiled target outerArgs = do
+runWriteLogitsC = runWriteLogitsSeededC 0
+
+-- | 'runWriteLogitsC' with the seed of the noise a dead arm's slots are filled with
+-- (task writelogits-dead-arm-nan; 'SPLL.AutoNeural.deadArmFill'). Every other slot is a
+-- pure function of the arguments, so the seed only ever changes dead slots.
+-- 'runWriteLogitsC' fixes it at 0, keeping the interpreter's writeLogits reproducible.
+runWriteLogitsSeededC :: Int -> Program -> IREnv -> String -> [IRValue] -> Either CompilerError IRValue
+runWriteLogitsSeededC seed p compiled target outerArgs = do
   validateWriteLogitsGaussian (adts p) (writeLogitsDecls p) (neurals p) compiled
   let IREnv groups _ _ = compiled
   case find ((== target) . groupName) groups of
     Nothing  -> Left ("No function group named " ++ show target ++ " in compiled program")
     Just grp -> case writeLogitsFun grp of
       Nothing       -> Left ("Function group " ++ show target ++ " has no writeLogits function")
-      Just (enc, _) -> generateDet (neurals p) (writeLogitsDecls p) compiled (map IRConst outerArgs) enc
+      Just (enc, _) -> generateSeeded seed (neurals p) (writeLogitsDecls p) compiled (map IRConst outerArgs) enc
 
 printIfVerbose :: (Monad m) => CompilerConfig -> String -> m ()
 printIfVerbose CompilerConfig {verbose=v} s | v >= 1 = trace s (return ())

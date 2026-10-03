@@ -4,7 +4,6 @@
 --   § 3.1  collapse operator itself (moment-matching) for non-Gaussian closures (task 07).
 --          The *error path* — rejecting a non-Gaussian continuous slot that lacks a
 --          collapse — IS covered (writeLogitsError_continuousMixtureRequiresCollapse).
---   § 3.4  noised void fill on constructor change
 --   § 3.5  sigma=0 / sigma=epsilon floor for hardened / observed values
 --
 -- Everything else in the design is covered:
@@ -16,6 +15,8 @@
 --   § 2.4  Discrete if-mixture (flag tracks P(Left))    (writeLogitsProps_eitherFlag*)
 --   § 2.5  Either/ADT non-identity: exact flag + conditional field slots, incl. composite
 --          (nested enum ADT) arms                      (sumTypeNonIdentity group)
+--   § 3.4  noised void fill on a dead arm: valid noise, live slots exact
+--                                                       (deadArm group)
 --   § 2.6  Tuple = concatenation                        (writeLogitsInvariant_outputDimMatchesPlan)
 --   § 3.3  Sample freely allowed                        (implicit in Gaussian programs)
 --   § 3.7  Cross-slot correlations silently marginalised (no test — not observable)
@@ -35,7 +36,7 @@ import Data.Foldable (toList)
 import Data.List (find, isInfixOf, nub, sort)
 import Data.Maybe (isJust)
 
-import SPLL.Prelude (runWriteLogits, compile, runWriteLogitsC, runProbNamedC, runGenNamedC)
+import SPLL.Prelude (runWriteLogits, compile, runWriteLogitsC, runWriteLogitsSeededC, runProbNamedC, runGenNamedC)
 import SPLL.Parser (tryParseProgram)
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (constructVList)
@@ -631,6 +632,128 @@ writeLogitsInvariant_probIndicesInBounds = testGroup "probIndicesInBounds"
 
 ------------------------------------------------------------------------
 
+------------------------------------------------------------------------
+-- Dead arms (task writelogits-dead-arm-nan)
+--
+-- An Either/ADT arm the distribution never produces has P(arm) = 0, and every slot in its
+-- block is P(.. in arm) / P(arm) = 0/0. Those slots are filled with a random *valid* point
+-- instead (AutoNeural.deadArmFill): a uniform draw from the simplex for a softmax block, U(0,1)
+-- for an Either flag. So a dead slot is checked for validity, never for a value, and the live
+-- slots are compared exactly -- the "equality modulo slots under a zero-weight arm" that is
+-- also what inference reads back (a flag of 0 multiplies the whole block away).
+
+-- A slot's expectation: 'Just' a value for a live slot, 'Nothing' for a dead one.
+checkLiveVector :: String -> [Maybe Double] -> [Double] -> IO ()
+checkLiveVector label expected slots = do
+  assertEqual (label ++ ": vector length") (length expected) (length slots)
+  forM_ (zip [0 ..] slots) $ \(i, x) ->
+    assertBool (label ++ ": slot " ++ show (i :: Int) ++ " is not finite: " ++ show x)
+               (not (isNaN x || isInfinite x))
+  forM_ (zip [0 ..] expected) $ \(i, e) -> forM_ e $ \v -> checkSlot label slots i v 1e-9
+
+-- A dead softmax block: nonnegative and summing to 1.
+checkSimplex :: String -> [Double] -> Int -> Int -> IO ()
+checkSimplex label slots from to = do
+  let xs = take (to - from + 1) (drop from slots)
+  assertBool (label ++ ": dead block " ++ show (from, to) ++ " has a negative entry: " ++ show xs)
+             (all (>= 0) xs)
+  assertBool (label ++ ": dead block " ++ show (from, to) ++ " does not sum to 1: " ++ show xs)
+             (abs (sum xs - 1) < 1e-9)
+
+-- A dead Either flag: a probability.
+checkUnit :: String -> [Double] -> Int -> IO ()
+checkUnit label slots i =
+  assertBool (label ++ ": dead flag " ++ show i ++ " outside [0,1]: " ++ show (slots !! i))
+             (slots !! i >= 0 && slots !! i <= 1)
+
+deadArmColorSrc :: [String] -> String
+deadArmColorSrc body = unlines (["data Color = Red | Green | Blue", "data Object = Nil | Obj color::Color"] ++ body)
+
+-- The ticket's repro. Layout [P(Nil), P(Obj), P(Red|Obj), P(Green|Obj), P(Blue|Obj)].
+writeLogitsDeadArm_adtField :: TestTree
+writeLogitsDeadArm_adtField = testCase "adtField" $ do
+  slots <- closedWriteLogits (deadArmColorSrc ["main = Nil"])
+  checkLiveVector "adtField" [Just 1, Just 0, Nothing, Nothing, Nothing] slots
+  checkSimplex "adtField" slots 2 4
+
+-- An Either arm. Layout [P(Left), P(True|Left), P(False|Left), P(True|Right), P(False|Right)].
+writeLogitsDeadArm_eitherArm :: TestTree
+writeLogitsDeadArm_eitherArm = testCase "eitherArm" $ do
+  slots <- closedWriteLogits "main = if True then left True else right False"
+  checkLiveVector "eitherArm" [Just 1, Just 1, Just 0, Nothing, Nothing] slots
+  checkSimplex "eitherArm" slots 3 4
+
+-- A dead inner constructor inside a live outer one.
+-- Layout [P(Empty), P(Full), P(A|Full), P(B|Full), Color|B (3)].
+nestedDeadSrc :: String -> String
+nestedDeadSrc mainBody = unlines
+  [ "data Color = Red | Green | Blue"
+  , "data Inner = A | B c::Color"
+  , "data Outer = Empty | Full i::Inner"
+  , "main = " ++ mainBody
+  ]
+
+writeLogitsDeadArm_nestedInnerDead :: TestTree
+writeLogitsDeadArm_nestedInnerDead = testCase "nestedInnerDead" $ do
+  slots <- closedWriteLogits (nestedDeadSrc "Full A")
+  checkLiveVector "nestedInnerDead" [Just 0, Just 1, Just 1, Just 0, Nothing, Nothing, Nothing] slots
+  checkSimplex "nestedInnerDead" slots 4 6
+
+-- A dead outer arm holding a nested constructor region: its flags and its field block are
+-- each their own valid softmax.
+writeLogitsDeadArm_nestedOuterDead :: TestTree
+writeLogitsDeadArm_nestedOuterDead = testCase "nestedOuterDead" $ do
+  slots <- closedWriteLogits (nestedDeadSrc "Empty")
+  checkLiveVector "nestedOuterDead" (map Just [1, 0] ++ replicate 5 Nothing) slots
+  checkSimplex "nestedOuterDead" slots 2 3
+  checkSimplex "nestedOuterDead" slots 4 6
+
+-- A dead arm holding a nested Either: its flag is a probability, its arms softmaxes.
+-- Layout [P(None), P(Some), P(Left|Some), Bool|Left (2), Bool|Right (2)].
+writeLogitsDeadArm_nestedEitherFlag :: TestTree
+writeLogitsDeadArm_nestedEitherFlag = testCase "nestedEitherFlag" $ do
+  slots <- closedWriteLogits $ unlines
+    [ "data W = None | Some e::Either Bool Bool"
+    , "main = None" ]
+  checkLiveVector "nestedEitherFlag" (map Just [1, 0] ++ replicate 5 Nothing) slots
+  checkUnit "nestedEitherFlag" slots 2
+  checkSimplex "nestedEitherFlag" slots 3 4
+  checkSimplex "nestedEitherFlag" slots 5 6
+
+-- The fill is noise, not a constant: different seeds give different dead slots and the same
+-- live ones.
+writeLogitsDeadArm_noiseVariesLiveFixed :: TestTree
+writeLogitsDeadArm_noiseVariesLiveFixed = testCase "noiseVariesLiveFixed" $ do
+  prog <- parseOrFail (deadArmColorSrc ["main = Nil"])
+  compiled <- compileOrFail prog
+  vecs <- mapM (\seed -> case runWriteLogitsSeededC seed prog compiled "main" [] of
+                   Right (VList l) -> return [x | VFloat x <- toList l]
+                   other -> assertFailure ("writeLogits failed: " ++ show other) >> return [])
+               [0 .. 4]
+  assertEqual "live slots are the same under every seed" 1 (length (nub (map (take 2) vecs)))
+  assertEqual "dead slots differ between seeds" 5 (length (nub (map (drop 2) vecs)))
+
+-- logits -> distribution -> logits through a passthrough read-logits network fed a vector
+-- with a zero constructor flag: the identity holds on every live slot, and the dead block
+-- comes back as valid noise rather than as the vector fed in.
+writeLogitsDeadArm_identityModuloDeadSlots :: TestTree
+writeLogitsDeadArm_identityModuloDeadSlots = testCase "identityModuloDeadSlots" $ do
+  prog  <- parseOrFail (deadArmColorSrc ["neural readObj :: (Symbol -> Object) of _", "main sym = readObj sym"])
+  slots <- writeLogitsSlots prog [mockLiteral [1.0, 0.0, 0.2, 0.3, 0.5]]
+  checkLiveVector "identityModuloDeadSlots" [Just 1, Just 0, Nothing, Nothing, Nothing] slots
+  checkSimplex "identityModuloDeadSlots" slots 2 4
+
+writeLogitsDeadArmTests :: TestTree
+writeLogitsDeadArmTests = testGroup "deadArm"
+  [ writeLogitsDeadArm_adtField
+  , writeLogitsDeadArm_eitherArm
+  , writeLogitsDeadArm_nestedInnerDead
+  , writeLogitsDeadArm_nestedOuterDead
+  , writeLogitsDeadArm_nestedEitherFlag
+  , writeLogitsDeadArm_noiseVariesLiveFixed
+  , writeLogitsDeadArm_identityModuloDeadSlots
+  ]
+
 writeLogitsTests :: TestTree
 writeLogitsTests = testGroup "WriteLogits"
   [ testGroup "gaussianParams"
@@ -650,6 +773,7 @@ writeLogitsTests = testGroup "WriteLogits"
       , writeLogitsProps_adtTwoFieldConditionalMarginals
       , writeLogitsProps_eitherCompositeArmRemap
       ]
+  , writeLogitsDeadArmTests
   , writeLogitsProps_adtSingleConstrHasNoFlagSlot
   , readLogitsProps_singleCtorNestedPlan
   , readLogitsProps_singleCtorNestedNoFlagFactor

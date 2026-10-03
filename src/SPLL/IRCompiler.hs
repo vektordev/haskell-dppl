@@ -353,7 +353,10 @@ generateBackedSites (IREnv groups _ _) =
     chk g =
       [ (groupName g ++ "." ++ lbl, nub (randomDrawSites det b))
       | (lbl, Just (b, _)) <- [ ("prob", probFun g), ("integ", integFun g)
-                              , ("normal", normalFun g), ("writeLogits", writeLogitsFun g) ]
+                              , ("normal", normalFun g)
+                                -- A dead arm's noise fill is writeLogits' one intended
+                                -- draw (task writelogits-dead-arm-nan).
+                              , ("writeLogits", fmap (\(b, d) -> (withoutDeadArmFills b, d)) (writeLogitsFun g)) ]
       ]
 
 envToIRUnoptimized' :: CompilerConfig -> FCData -> Program -> IREnv
