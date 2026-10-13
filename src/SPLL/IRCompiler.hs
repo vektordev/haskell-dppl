@@ -5776,6 +5776,9 @@ invertToWorlds meta occs exprBody target = do
             -- is involved).
             let occsY = fromMaybe [] (lookup (chainName lamTI) (lambdaVarOccurrences (fcData meta)))
             invertThroughBinding meta occs occsY b e target
+      -- PROTOTYPE: an inner binding read once, inverted in place.
+      Expr _ (Apply (Expr _ (Lambda y b)) e)
+        | inPlaceReadFC y e b -> invertToWorlds meta occs (substituteVar y e b) target
       -- A call -- of a named function, a function parameter, a let-bound
       -- lambda -- is the same binding as a @let@ (task
       -- binding-resolver-one-application-rule): the observation is inverted
@@ -8391,6 +8394,14 @@ dispatchEngines onAnswer engines none = go Nothing engines
     go diag ((name, Just run) : rest) =
       run diag >>= either (\d -> go (d <|> diag) rest) (\r -> onAnswer name >> return r)
 
+-- | PROTOTYPE: a construction's refusal as a decline, its diagnostic handed on.
+declineOnRefusal :: CompilerMonad PResult -> CompilerMonad (Either (Maybe String) PResult)
+declineOnRefusal act = do
+  r <- lift ((Right <$> runWriterT act) `catchError` (return . Left))
+  case r of
+    Right (res, binds) -> setVariables binds >> return (Right res)
+    Left _ -> return (Left Nothing)
+
 -- | The plan-guided engine's applicability to a binding: its argument is a
 -- plan read ('planReadOf', the predicate the modality engine reads too), its
 -- body is meaningful at this call site ('bindScope'), and it is not
@@ -8797,6 +8808,7 @@ applyBinding meta cumulative rt binding sample = do
    -- the dead-binding and leading-argument handling a 'Binding' needs.
    -- Where none applies, the set-witness engine is asked anyway, for its
    -- diagnostic: its predicate is its necessary condition only.
+   let inPlaceOK = bindInline binding && not (isTArrowType rt) && ModalityInfer.inPlaceRead (bindVar binding) v (bindBody binding)
    let engines =
          [ ("plan-guided enumeration", planApplicable meta rt binding <&> \_ _ ->
               planWitnessApply meta cumulative rt binding sample)
@@ -8804,7 +8816,10 @@ applyBinding meta cumulative rt binding sample = do
          , ("affine marginalisation", affineMarginalisable meta rt binding <&> \(x, lamBody) _ ->
               Right <$> affineCollapse x lamBody)
          , ("set-valued witnesses", setWitnessApplicable meta binding <&> \_ diag ->
-              Right <$> setWitnessApply meta cumulative rt binding diag sample)
+              if inPlaceOK then declineOnRefusal (setWitnessApply meta cumulative rt binding diag sample)
+                           else Right <$> setWitnessApply meta cumulative rt binding diag sample)
+         , ("in place", (if inPlaceOK then Just () else Nothing) <&> \_ _ ->
+              Right <$> toIRInference meta cumulative (substituteVar (bindVar binding) v (bindBody binding)) sample)
          ]
    -- Set-valued witnesses invert the observation structurally into guarded
    -- constraint sets on the bound variable (intervals from comparisons, case

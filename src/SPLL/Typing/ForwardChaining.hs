@@ -23,6 +23,7 @@ module SPLL.Typing.ForwardChaining
   , WorldsShape(..)
   , WorldsCtx(..)
   , worldsShape
+  , inPlaceReadFC
   , hasRandomLeaf
   , permissiveDet
   , findEquivalentExpression
@@ -321,9 +322,11 @@ worldsShape wc occs bodyE = walk occs bodyE WTPoint <|> walk occs bodyE WTInterv
         | op `elem` ["and", "or"] -> (\x y -> WSConnective [x, y]) <$> walk os a WTPoint <*> walk os b WTPoint
         | op == "TCons", tgt == WTPoint -> WSTuple <$> walk os a WTPoint <*> walk os b WTPoint
       Expr _ (InjF (Named "not") [a]) -> WSConnective . (: []) <$> walk os a WTPoint
-      Expr _ (Apply (Expr lamTI (Lambda _ b)) v)
+      Expr _ (Apply (Expr lamTI (Lambda y b)) v)
         | hasOcc os v && not (hasOcc os b) ->
             through os (fromMaybe [] (lookup (chainName lamTI) (lambdaVarOccurrences fc))) b v tgt
+        -- PROTOTYPE: an inner binding read once is walked in place.
+        | inPlaceReadFC y v b -> walk os (substituteVar y v b) tgt
         | otherwise -> Nothing
       Expr _ (Apply _ _) -> call os e tgt
       _ -> Nothing
@@ -379,6 +382,25 @@ worldsShape wc occs bodyE = walk occs bodyE WTPoint <|> walk occs bodyE WTInterv
           | g `Set.member` seen = go seen gs
           | otherwise = go (Set.insert g seen) (callees g ++ gs)
         callees g = maybe [] (filter (`elem` map fst (wcDecls wc)) . Set.toList . freeVarsExpr) (lookup g (wcDecls wc))
+
+-- | PROTOTYPE: is @x@ read exactly once in @body@, outside every lambda, with
+-- no binder on the way shadowing a free variable of @arg@?
+inPlaceReadFC :: String -> Expr -> Expr -> Bool
+inPlaceReadFC x arg bodyE = go bodyE == Just 1
+  where
+    fvA = freeVarsExpr arg
+    go (Expr _ (Var v)) = Just (if v == x then 1 else 0 :: Int)
+    go (Expr _ (Lambda y b))
+      | y == x = Just 0
+      | not (x `Set.member` freeVarsExpr b) = Just 0
+      | otherwise = Nothing
+    go (Expr _ (Apply (Expr _ (Lambda y b)) v))
+      | y == x = go v
+      | otherwise = do
+          nv <- go v
+          nb <- if x `Set.member` freeVarsExpr b && y `Set.member` fvA then Nothing else go b
+          return (nv + nb)
+    go e = sum <$> mapM go (getSubExprs e)
 
 -- | The chain names of every node of an expression.
 subtreeCNs :: Expr -> [ChainName]

@@ -45,6 +45,7 @@ module SPLL.Typing.ModalityInfer
   , EngineCert(..)
   , engineName
   , bindingCerts
+  , inPlaceRead
   , mkICtx
   , ICtx
   , affineOf
@@ -478,6 +479,9 @@ data EngineCert
   | CertWorlds WorldsShape
     -- ^ Set-valued witnesses: how the observation inverts onto the variable
     -- ('SPLL.Typing.ForwardChaining.worldsShape').
+  | CertInPlace
+    -- ^ PROTOTYPE: the variable is read once, outside any lambda, so its law
+    -- at that read is the argument's own ('inPlaceRead').
 
 -- | The engine a certificate is for, as @-d@ and @-v@ print it.
 engineName :: EngineCert -> String
@@ -487,6 +491,7 @@ engineName c = case c of
   CertWitnessed w  -> "point inversion" ++ (if wcAtRoot w then " (witnessed)" else "")
   CertAffine _     -> "affine marginalisation"
   CertWorlds _     -> "set-valued witnesses"
+  CertInPlace      -> "in place"
 
 -- | One line per law, for the @-d@ dump and for tests.
 renderJustification :: Justification -> String
@@ -935,6 +940,7 @@ bindingCerts ctx lam arg argLaw = catMaybes
   , CertWitnessed <$> pointWitnessCert fc (icADTs ctx) (icObs ctx) lamCN
   , CertAffine <$> affineBindingCert x arg argLaw body
   , CertWorlds <$> worldsShape (WorldsCtx fc (icADTs ctx) (functions prog) permissiveDet) occs body
+  , if inPlaceRead x arg body then Just CertInPlace else Nothing
   ]
   where
     fc = icFC ctx
@@ -944,6 +950,25 @@ bindingCerts ctx lam arg argLaw = catMaybes
       Expr _ (Lambda v b) -> (v, b)
       _ -> error "bindingCerts: the head of a let is a lambda"
     occs = maybe [] id (lookup lamCN (lambdaVarOccurrences fc))
+
+-- | PROTOTYPE: is @x@ read exactly once in @body@, outside every lambda, with
+-- no binder on the way shadowing a free variable of @arg@?
+inPlaceRead :: String -> Expr -> Expr -> Bool
+inPlaceRead x arg body = go body == Just 1
+  where
+    fvA = freeVarsExpr arg
+    go (Expr _ (Var v)) = Just (if v == x then 1 else 0 :: Int)
+    go e@(Expr _ (Lambda y b))
+      | y == x = Just 0
+      | not (x `Set.member` freeVarsExpr b) = Just 0
+      | otherwise = const Nothing e
+    go (Expr _ (Apply (Expr _ (Lambda y b)) v))
+      | y == x = go v
+      | otherwise = do
+          nv <- go v
+          nb <- if x `Set.member` freeVarsExpr b && y `Set.member` fvA then Nothing else go b
+          return (nv + nb)
+    go e = sum <$> mapM go (getSubExprs e)
 
 -- | The affine collapse's certificate for binding @x@ to @arg@ over @body@:
 -- the argument's affine form ('affineOf'), when it has latents and every

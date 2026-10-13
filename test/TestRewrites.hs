@@ -72,8 +72,8 @@ import End2EndTesting (programRuntimeFields)
 refusalIsHard :: Family -> Bool
 refusalIsHard AliasIntro = False
 refusalIsHard HelperExtract = False
-refusalIsHard DrawIntro = False
-refusalIsHard LinearInline = False
+refusalIsHard DrawIntro = True
+refusalIsHard LinearInline = True
 
 -- | A divergence where both sides answer and disagree, pinned in
 -- @test/cases/known-issues/@ and tracked by the named document. Matched on
