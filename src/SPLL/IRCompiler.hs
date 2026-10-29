@@ -56,7 +56,9 @@ import SPLL.IR.Type (IRType(..))
 import SPLL.IRTypeBridge (irConformanceType)
 import SPLL.Semiring
 import Control.Monad (foldM, forM, mfilter, unless, void, when, zipWithM, (>=>))
-import Debug.Trace (traceM)
+import Debug.Trace (traceM, trace)
+import System.IO.Unsafe (unsafePerformIO)
+import System.Environment (lookupEnv)
 import Control.Monad.State.Strict (StateT, runStateT, get, gets, put, modify, lift)
 import Control.Monad.Except (catchError)
 import qualified Data.Map.Strict as Map
@@ -3405,7 +3407,46 @@ hasOwnInferenceHandler _    _                        = False
 -- reading a variable marginalised by its affine certificate, whose form
 -- 'toIRNormalParams' collapses, or any node without a handler of its own.
 gaussianLeaf :: CompilerMetadata -> Expr -> Bool
-gaussianLeaf meta e = readsMarginalised meta e || not (hasOwnInferenceHandler meta e)
+gaussianLeaf meta e = case probeGate of
+  Just "A1" -> lawGate False meta e
+  Just "A2" -> lawGate True meta e
+  _ -> readsMarginalised meta e || not (hasOwnInferenceHandler meta e)
+
+{-# NOINLINE probeTraceOn #-}
+probeTraceOn :: Bool
+probeTraceOn = unsafePerformIO (fmap (== Just "1") (lookupEnv "NEST_PROBE_TRACE"))
+
+{-# NOINLINE probeGate #-}
+probeGate :: Maybe String
+probeGate = unsafePerformIO (lookupEnv "NEST_PROBE_GATE")
+
+-- PROBE: the catch-all gate read off the codegen law (re-inferred on demand
+-- under every recovered variable), the binder environment and the binding
+-- certificate. @allApply@: exclude every application, not only one whose
+-- head carries a binding certificate.
+lawGate :: Bool -> CompilerMetadata -> Expr -> Bool
+lawGate allApply meta e@(Expr ti nd)
+  | isTArrowType (rType ti) = False
+  | otherwise = case nd of
+      Var n | Just bv <- Map.lookup n (lawEnv meta) -> isJust (bvForm bv)
+      Var n | Just (_, False) <- lookup n (typeEnv meta) -> False
+      Apply l _ | allApply -> False
+                | headBinding l -> False
+      _ -> gaussianJust (ModalityInfer.lawJust (codegenLaw meta e))
+  where
+    headBinding l = isBindingLaw (chainName (getTypeInfo l)) || isBindingLaw (ModalityInfer.callBindingKey (chainName ti))
+    isBindingLaw k = case Map.lookup k (lawTable meta) of
+      Just (ModalityInfer.Law _ (ModalityInfer.JBinding _)) -> True
+      _ -> False
+    gaussianJust j = case j of
+      ModalityInfer.JLeaf _ _ -> True
+      ModalityInfer.JAffine _ -> True
+      _ -> False
+
+codegenLaw :: CompilerMetadata -> Expr -> Law
+codegenLaw meta e = case recoveredVars meta of
+  [] -> nodeLaw meta e
+  rec -> ModalityInfer.reinferLawGiven (reinferContext meta) rec e
 
 -- | Does this scalar expression read a binding marginalised as an affine form
 -- ('affineVars'), with an affine form over it ('isAffineOver')?
@@ -3547,6 +3588,10 @@ toIRInference meta cumulative e@(Expr TypeInfo {rType=rt} _) sample
 -- of the nested joint enumeration the stack would otherwise get.
 toIRInference meta False e sample
   | Just net <- constraintNet meta e = compileConstraintNet meta net sample
+toIRInference meta _ e _
+  | pType (getTypeInfo e) `elem` [PNormal, PLogNormal]
+  , probeTraceOn
+  , trace (probeLine meta e) False = undefined
 toIRInference meta False e sample | pType (getTypeInfo e) == PNormal, gaussianLeaf meta e = do
   (mu, sigma0) <- toIRNormalParams meta e
   degenerateScaleGuard meta False TFloat mu sigma0 sample $ \sigma ->
@@ -11688,3 +11733,61 @@ applyBinding meta cumulative rt binding sample = do
                compiledFrom (engineLabel InPlaceEngine)
                toIRInference meta cumulative inPlace sample
    dispatchEngines compiledFrom engines fallback
+
+
+-- PROBE (task gaussian-catch-all-dispatch-on-codegen-law), not for merging.
+probeLine :: CompilerMetadata -> Expr -> String
+probeLine meta e = "PROBE\t" ++ show (pType (getTypeInfo e))
+  ++ "\ttoday=" ++ (if today then "take" else "skip")
+  ++ "\tshape=" ++ shape e
+  ++ "\tstatic=" ++ kind sj
+  ++ "\tcodegen=" ++ kind cj
+  ++ "\treadsRecovered=" ++ show readsRec
+  ++ "\treadsMarg=" ++ show (mentionsAffineVar meta e)
+  ++ "\tbinding=" ++ show isBinding
+  ++ "\tlawEnvVar=" ++ varStatus
+  ++ "\tfree=" ++ show (Set.toList (freeVarsExpr e)) ++ "\tenv=" ++ show [ (k, bvRecovered b, isJust (bvForm b)) | (k, b) <- Map.toList (lawEnv meta) ]
+  ++ "\texpr=" ++ take 200 (show e)
+  where
+    ti = getTypeInfo e
+    today = if pType ti == PNormal then gaussianLeaf meta e else not (hasOwnInferenceHandler meta e)
+    sj = ModalityInfer.lawJust (nodeLaw meta e)
+    rec = recoveredVars meta
+    readsRec = not (null rec)
+    cj = if readsRec then ModalityInfer.lawJust (ModalityInfer.reinferLawGiven (reinferContext meta) rec e) else sj
+    kind j = case j of
+      ModalityInfer.JLeaf n _ -> "leaf:" ++ n
+      ModalityInfer.JAffine _ -> "affine"
+      ModalityInfer.JDirac _ -> "dirac"
+      ModalityInfer.JStructured n _ -> "structured:" ++ n
+      ModalityInfer.JBinding _ -> "binding"
+      ModalityInfer.JReturns _ _ -> "returns"
+      ModalityInfer.JUnjustified -> "unjustified"
+      _ -> takeWhile (/= ' ') (ModalityInfer.renderJustification j)
+    isBinding = case e of
+      Expr _ (Apply l _) -> case Map.lookup (chainName (getTypeInfo l)) (lawTable meta) of
+        Just (ModalityInfer.Law _ (ModalityInfer.JBinding _)) -> True
+        _ -> case Map.lookup (ModalityInfer.callBindingKey (chainName ti)) (lawTable meta) of
+          Just (ModalityInfer.Law _ (ModalityInfer.JBinding _)) -> True
+          _ -> False
+      _ -> False
+    varStatus = case e of
+      Expr _ (Var n) -> case Map.lookup n (lawEnv meta) of
+        Just bv -> "bound(form=" ++ show (isJust (bvForm bv)) ++ ",rec=" ++ show (bvRecovered bv) ++ ")"
+        Nothing -> case lookup n (typeEnv meta) of
+          Just (_, True) -> "top"
+          Just (_, False) -> "local-notInLawEnv"
+          Nothing -> "none"
+      _ -> "-"
+    shape (Expr _ nd) = case nd of
+      Var "Normal" -> "Normal"
+      Var n -> case lookup n (typeEnv meta) of
+        Just (_, False) -> "localVar"
+        Just (_, True) -> "topVar"
+        _ -> "var?"
+      Apply (Expr _ (Lambda _ _)) _ -> "lambdaRedex"
+      Apply _ _ -> "apply"
+      IfThenElse {} -> "if"
+      InjF (Named n) _ -> n
+      ReadNN _ _ -> "ReadNN"
+      _ -> takeWhile (/= ' ') (show nd)

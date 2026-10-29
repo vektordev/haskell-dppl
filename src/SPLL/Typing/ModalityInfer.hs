@@ -67,6 +67,7 @@ module SPLL.Typing.ModalityInfer
   , ReinferCtx
   , reinferCtx
   , reinferGiven
+  , reinferLawGiven
   ) where
 
 import qualified Data.Map.Strict as Map
@@ -1936,6 +1937,22 @@ reinferGiven rc pins target = e'
       (b, env) : _ -> (declCtx b, env)
       [] -> (declCtx target, Map.union (annotatedFreeLaws target) (rcSummaries rc))
     (_, e', _) = inferE ctx (Map.union pinMap env0) target
+    declCtx b = mkICtx (rcADTs rc) (rcFC rc) (cnOf b) (rcProg rc)
+
+-- | PROBE (task gaussian-catch-all-dispatch-on-codegen-law): the law of the
+-- target node itself, re-inferred under the pinned names, as 'reinferGiven'
+-- computes and drops it.
+reinferLawGiven :: ReinferCtx -> [String] -> Expr -> Law
+reinferLawGiven rc pins target = l
+  where
+    pinSet = Set.fromList pins
+    pinMap = Map.fromList [ (n, bareLaw (IG gExact)) | n <- pins ]
+    located = [ (b, env) | (_, b) <- rcDecls rc
+                         , Just env <- [envAt (declCtx b) pinSet (rcSummaries rc) (cnOf target) b] ]
+    (ctx, env0) = case located of
+      (b, env) : _ -> (declCtx b, env)
+      [] -> (declCtx target, Map.union (annotatedFreeLaws target) (rcSummaries rc))
+    (l, _, _) = inferE ctx (Map.union pinMap env0) target
     declCtx b = mkICtx (rcADTs rc) (rcFC rc) (cnOf b) (rcProg rc)
 
 -- | The free variables of an expression at the law their current annotation
