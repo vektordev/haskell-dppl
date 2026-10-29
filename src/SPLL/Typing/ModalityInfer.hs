@@ -76,6 +76,8 @@ import Data.Map.Strict (Map)
 import qualified Data.Set as Set
 import SPLL.ReservedNames (uniformName, normalName)
 import Data.Graph (SCC(..), stronglyConnComp)
+import System.IO.Unsafe (unsafePerformIO)
+import System.Environment (lookupEnv)
 
 import SPLL.Lang.Types
   ( Expr(..), ExprF(..), Program(..), TypeInfo(..), InjFName(..), ChainName, ADTDecl, CompilerError, FnDecl
@@ -1055,6 +1057,8 @@ projectedLaw :: String -> [Law] -> IMod -> Maybe Law
 projectedLaw fname laws m0 = field >>= \l -> case l of
   _ | Just v <- lawValue l -> Just (Law (IG gExact) (JDirac (Just v)))
   Law _ j@(JStructured _ _) -> Just (Law m0 j)
+  Law _ j@(JLeaf _ _) | probeProj -> Just (Law m0 j)
+  Law _ j@(JAffine _) | probeProj -> Just (Law m0 j)
   _ -> Nothing
   where
     field = case (fname, laws) of
@@ -1995,3 +1999,10 @@ envAt ctx pins env cn e
         in env'
       _ -> env
     firstJust = foldr (\m r -> maybe r Just m) Nothing
+
+
+-- PROBE (task gaussian-catch-all-dispatch-on-codegen-law): a projected field
+-- keeps a leaf or affine law (NEST_PROBE_PROJ=1).
+{-# NOINLINE probeProj #-}
+probeProj :: Bool
+probeProj = unsafePerformIO (fmap (== Just "1") (lookupEnv "NEST_PROBE_PROJ"))
