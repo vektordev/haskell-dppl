@@ -86,7 +86,7 @@ import End2EndTesting (programRuntimeFields)
 --   deterministic if behind a binding; recursion; ANY-mask runtime refusals;
 --   interpreter type errors), so both stay log-only.
 refusalIsHard :: Family -> Bool
-refusalIsHard AliasIntro = False
+refusalIsHard AliasIntro = True
 refusalIsHard HelperExtract = False
 refusalIsHard DrawIntro = False
 refusalIsHard LinearInline = False
