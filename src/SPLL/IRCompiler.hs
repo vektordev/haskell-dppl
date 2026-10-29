@@ -2828,6 +2828,10 @@ affineFormOf :: CompilerMetadata -> Expr -> CompilerMonad AffineForm
 affineFormOf meta e@(Expr ti nd)
   | pType ti /= Deterministic || mentionsAffineVar meta e
   , Just (pas, calleeBody) <- affineCall meta e = affineCallForm meta (chainName ti) pas calleeBody
+  | probeGate == Just "A4", pType ti == PNormal
+  , Apply (Expr _ (Lambda p b)) a <- nd = affineCallForm meta (chainName ti) [(p, a)] b
+  | probeGate == Just "A4", pType ti == PNormal, not (mentionsAffineVar meta e)
+  , Just act <- envFreeStep = act
   | not (mentionsAffineVar meta e) =
       if pType ti == Deterministic
         then do c <- toIRGenerate meta e
@@ -2851,6 +2855,18 @@ affineFormOf meta e@(Expr ti nd)
   -- Invariant, not a refusal (task static-refusals-become-absent-variants): 'isAffineOver' gates every call.
   | otherwise = error $ "affineFormOf: not an affine Gaussian form (guarded by isAffineOver): " ++ show e
   where
+    envFreeStep = case nd of
+      InjF (Named "plus") [a, b] | all ((`elem` [PNormal, Deterministic]) . pType . getTypeInfo) [a, b] -> Just $ do
+        fa <- affineFormOf meta a
+        fb <- affineFormOf meta b
+        return (AffineForm (IROp OpPlus (afConst fa) (afConst fb))
+                           (Map.unionWith (IROp OpPlus) (afCoeffs fa) (afCoeffs fb)))
+      InjF (Named "mult") [a, b] | isAffineConstant meta a, pType (getTypeInfo b) == PNormal -> Just (scaleBy a b)
+                                 | isAffineConstant meta b, pType (getTypeInfo a) == PNormal -> Just (scaleBy b a)
+      InjF (Named "neg") [a] | pType (getTypeInfo a) == PNormal -> Just $ do
+        fa <- affineFormOf meta a
+        return (AffineForm (IRUnaryOp OpNeg (afConst fa)) (Map.map (IRUnaryOp OpNeg) (afCoeffs fa)))
+      _ -> Nothing
     scaleBy c f = do
       cIR <- toIRGenerate meta c
       ff <- affineFormOf meta f
@@ -3410,6 +3426,7 @@ gaussianLeaf :: CompilerMetadata -> Expr -> Bool
 gaussianLeaf meta e = case probeGate of
   Just "A1" -> lawGate False meta e
   Just "A2" -> lawGate True meta e
+  Just "A4" -> lawGate True meta e
   _ -> readsMarginalised meta e || not (hasOwnInferenceHandler meta e)
 
 {-# NOINLINE probeTraceOn #-}
@@ -3593,11 +3610,11 @@ toIRInference meta _ e _
   , probeTraceOn
   , trace (probeLine meta e) False = undefined
 toIRInference meta False e sample | pType (getTypeInfo e) == PNormal, gaussianLeaf meta e = do
-  (mu, sigma0) <- toIRNormalParams meta e
+  (mu, sigma0) <- gaussianParams meta e
   degenerateScaleGuard meta False TFloat mu sigma0 sample $ \sigma ->
     density (scaledNormalDensity (semiringOf meta) (IROp OpDiv (IROp OpSub sample mu) sigma) [sigma]) sample
 toIRInference meta True e sample | pType (getTypeInfo e) == PNormal, gaussianLeaf meta e = do
-  (mu, sigma0) <- toIRNormalParams meta e
+  (mu, sigma0) <- gaussianParams meta e
   degenerateScaleGuard meta True TFloat mu sigma0 sample $ \sigma ->
     mass (distCumulative (semiringOf meta) IRNormal (IROp OpDiv (IROp OpSub sample mu) sigma))
 toIRInference meta False e sample | pType (getTypeInfo e) == PLogNormal, not (hasOwnInferenceHandler meta e) = do
@@ -11791,3 +11808,13 @@ probeLine meta e = "PROBE\t" ++ show (pType (getTypeInfo e))
       InjF (Named n) _ -> n
       ReadNN _ _ -> "ReadNN"
       _ -> takeWhile (/= ' ') (show nd)
+
+
+-- PROBE: (mu, sigma) of a catch-all node. Under NEST_PROBE_GATE=A4 a node
+-- whose codegen law is affine is built by the affine algebra, which follows
+-- calls, redexes and the binder environment; a leaf by the scalar extractor.
+gaussianParams :: CompilerMetadata -> Expr -> CompilerMonad (IRExpr, IRExpr)
+gaussianParams meta e
+  | probeGate == Just "A4"
+  , ModalityInfer.JAffine _ <- ModalityInfer.lawJust (codegenLaw meta e) = collapseAffine <$> affineFormOf meta e
+  | otherwise = toIRNormalParams meta e
