@@ -66,6 +66,8 @@ import qualified Data.Set as Set
 import Data.Char (isUpper)
 import Data.Graph (SCC(..), stronglyConnComp, flattenSCC)
 import GHC.Stack (HasCallStack)
+import System.IO.Unsafe (unsafePerformIO)
+import System.Environment (lookupEnv)
 
 -- | 'PResult', its combinator vocabulary, and the 'Semiring' abstraction that
 -- makes the probability field's arithmetic mode-agnostic (linear vs. log-space)
@@ -207,6 +209,48 @@ semiringOf meta = mkSemiring (semiringFamily meta) (logSpace (compilerConfig met
 -- the shape the 'IfThenElse' case explicitly retreated from because it is
 -- O(2^d) in nested Bool conditions (fuzz-qc-compiler-bugs item 3), and it
 -- would not have helped the subtraction sites anyway.
+-- | PROTOTYPE (proto/semiring-second-instance-and-kbest, not for merge): the
+-- (True, False) weights of an if condition. Under sum-product this is today's
+-- shape exactly (True compiled once, unpruned; False its complement). Under
+-- any other family a condition that is itself a Bool-valued if (or a 'not')
+-- is compiled to the pair directly, each child once, so the False weight is
+-- the family's own combine over the False derivations instead of 1 - p.
+-- Leaves keep the complement: a leaf's False side is one derivation.
+-- Shortcut: the arms' bindings are emitted eagerly (no dead-arm guard).
+{-# NOINLINE protoPairOn #-}
+protoPairOn :: Bool
+protoPairOn = unsafePerformIO (isJust <$> lookupEnv "NEST_PROTO_PAIR")
+
+{-# NOINLINE protoPairAll #-}
+protoPairAll :: Bool
+protoPairAll = unsafePerformIO (isJust <$> lookupEnv "NEST_PROTO_PAIR_ALL")
+
+condWeights :: CompilerMetadata -> Expr -> CompilerMonad (PResult, PResult)
+condWeights meta cond
+  | protoPairOn && (protoPairAll || semiringFamily meta /= SRSumProduct) = pairOf cond
+  | otherwise = viaComplement cond
+  where
+    sr = semiringOf meta
+    viaComplement c = do
+      t <- toIRInference (unpruned meta) False c (IRConst (VBool True))
+      f <- mixWith (\_ p -> srComplement sr p) const0 (mass (srOne sr)) t
+      return (t, f)
+    pairOf (Expr _ (InjF (Named "not") [c])) = (\(t, f) -> (f, t)) <$> condWeights meta c
+    pairOf (Expr _ (IfThenElse c a b)) = do
+      (cT, cF) <- condWeights meta c
+      cTV <- shareR cT
+      cFV <- shareR cF
+      (aT, aF) <- condWeights meta a
+      (bT, bF) <- condWeights meta b
+      t <- mixP sr (IROp OpPlus (rBranches aT) (rBranches bT)) (prodP sr cTV aT) (prodP sr cFV bT)
+      f <- mixP sr (IROp OpPlus (rBranches aF) (rBranches bF)) (prodP sr cTV aF) (prodP sr cFV bF)
+      return (t, f)
+    pairOf c = viaComplement c
+    shareR r = do
+      v <- mkVariable "condpair"
+      setVariables [(v, packResult r)]
+      return (unpackResult v)
+
 unpruned :: CompilerMetadata -> CompilerMetadata
 unpruned meta = meta { accProb = IRConst (VFloat (1 / 0)) }
 
@@ -3174,7 +3218,7 @@ toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
   -- The condition is compiled 'unpruned': its False-weight is the complement
   -- of its True-probability, and the complement of a pruned (lower-bound)
   -- value is an upper bound -- see 'unpruned'. The arms below keep pruning.
-  condTrue <- toIRInference (unpruned meta) False cond (IRConst (VBool True))
+  (condTrue, condFalsePair) <- condWeights meta cond
   let condTrueExpr  = unP (rProb condTrue)
   -- The False weight is "certain minus p(cond=True)" in the semiring's sense
   -- ('mixSubP'), not a bare 1 - p: when the True outcome is itself a density
@@ -3190,7 +3234,7 @@ toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
   -- always the semiring one, so the two agree): max-product defines a
   -- complement but refuses 'srMinus' outright ('mapHasNoExcept'), and every
   -- if-then-else would otherwise stop compiling under it.
-  condFalseMix <- mixWith (\_ p -> srComplement sr p) const0 (mass (srOne sr)) condTrue
+  let condFalseMix = condFalsePair
   let condFalseExpr = unP (rProb condFalseMix)
   -- Every later read of a condition weight reads its binding: the raw
   -- 'condTrueExpr' is the condition's whole probability field, and the arm
