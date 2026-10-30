@@ -106,8 +106,8 @@ import End2EndTesting (programRuntimeFields)
 refusalIsHard :: Family -> Bool
 refusalIsHard AliasIntro = False
 refusalIsHard HelperExtract = False
-refusalIsHard DrawIntro = False
-refusalIsHard LinearInline = False
+refusalIsHard DrawIntro = True
+refusalIsHard LinearInline = True
 -- The M3 families of transformation-differential-testing (task
 -- transformation-differential-testing-m3-catalog-expansion) enter log-only,
 -- as that design's oracle prescribes: no milestone claims their frontier.
