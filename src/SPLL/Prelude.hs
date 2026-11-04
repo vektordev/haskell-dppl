@@ -59,6 +59,8 @@ module SPLL.Prelude
   , compile
   , compileRTyped
   , compileUnoptimized
+  , frontEnd
+  , typedStages
   , compileStages
   , StageSnapshot(..)
   , StageValue(..)

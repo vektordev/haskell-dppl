@@ -23,10 +23,12 @@ import SPLL.Typing.RType (RType(..), Extent(..))
 import Control.Monad.Random (evalRand, mkStdGen)
 import SPLL.Examples
 import SPLL.Validator (validateProgram)
-import SPLL.Prelude (compile, runProb, runInteg, runGen, uniform, constB, constF, (#+#), (#<#))
+import SPLL.Prelude (compile, letIn, var, frontEnd, typedStages, runProb, runInteg, runGen, uniform, constB, constF, (#+#), (#<#))
 import SPLL.IntermediateRepresentation (firstAnyExceptIR, anyExceptCodegenRefusal, IRValue, pattern VProbDim, genFun, lookupIREnv, IREnv(..), IRFunGroup(..), IRExpr(..), Distribution(..))
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
-import SPLL.IRCompiler (requireNoGenerateBacked, symbolCdfMessage)
+import SPLL.IRCompiler (requireNoGenerateBacked, envToIRUnoptimized, symbolCdfMessage)
+import SPLL.Typing.Typing (setPType)
+import SPLL.Typing.PType (PType(..))
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, pattern CheckedEnv)
 import TestSupport (expectVariantRefused)
 import Data.Maybe (isJust, isNothing)
@@ -920,6 +922,24 @@ centralGenerateBackedGuardTests = testGroup "CentralGenerateBackedGuard"
           assertBool ("the --noGenerate-specific message fired for genuine randomness: " ++ e)
                      (not ("nogenerate-dangling-cross-function-generate-call" `isInfixOf` e))
         Right _ -> assertFailure "a generate-backed probability body was accepted under --noGenerate"
+  , testCase "envToIRUnoptimized itself applies the guard (wiring, not just the check)" $ do
+      -- No source program reaches the guard through 'compile' (every route is
+      -- refused earlier, as a missing variant), so the typed program is
+      -- tampered with: every node of @main = let x = Uniform in x@ is relabelled
+      -- 'Deterministic', so the inference translator compiles the density as
+      -- "equal to the forward value", and the forward value of Uniform
+      -- samples. Deleting
+      -- 'requireNoGenerateBacked' from 'envToIRUnoptimized' makes this Right.
+      let prog = Program [("main", letIn "x" uniform (var "x"))] [] [] [] []
+      case frontEnd defaultCompilerConfig prog >>= typedStages defaultCompilerConfig of
+        Left e -> assertFailure ("typed stages failed: " ++ show e)
+        Right (typed, fc, laws) -> do
+          let tamper (n, ex) = (n, tMap (\e -> setPType (getTypeInfo e) Deterministic) ex)
+              typed' = typed { functions = map tamper (functions typed) }
+          case envToIRUnoptimized defaultCompilerConfig fc laws typed' of
+            Left e -> assertBool ("expected the central generate-backed refusal, got: " ++ e)
+                                 ("central-generate-backed-prob-body-guard" `isInfixOf` e)
+            Right _ -> assertFailure "envToIRUnoptimized accepted a generate-backed probability body"
   ]
 
 -- ----------------------------------------------------------------------------
