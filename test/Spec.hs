@@ -124,6 +124,22 @@ prop_CheckReadmeCodeListing2 = ioProperty $ do
         Right other -> return $ counterexample ("probability query returned " ++ show other
                                                  ++ ", not a (prob, dim) pair") False
 
+-- SPLL.Prelude.binomial n p: a sum of n Bernoulli(p) indicators. Compiles,
+-- and P(X=k) is the binomial pmf for n = 3 (task prelude-binomial-no-base-case).
+prop_PreludeBinomialPmf :: Property
+prop_PreludeBinomialPmf = once $ conjoin
+  [ case runProb defaultCompilerConfig prog [] (VInt k) of
+      Right (VProbDim prob _) ->
+        counterexample ("P(X=" ++ show k ++ ") = " ++ show prob ++ ", expected " ++ show (pmf k))
+          (VFloat prob `reasonablyClose` VFloat (pmf k))
+      other -> counterexample ("P(X=" ++ show k ++ ") returned " ++ show other) False
+  | k <- [0 .. 3] ]
+  where
+    prog = Program [("main", binomial 3 0.3)] [] [] [] []
+    choose3 :: Int -> Double
+    choose3 k = fromIntegral (product [4 - k .. 3] `div` product [1 .. k])
+    pmf k = choose3 k * 0.3 ^ k * 0.7 ^ (3 - k)
+
 checkInvalidPrograms :: Program -> Property
 checkInvalidPrograms p = case validateProgram p of
   Left _ -> property True

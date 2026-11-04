@@ -248,7 +248,9 @@ bernoulli :: Double -> Expr
 bernoulli p = uniform #<# constF p
 
 binomial :: Int -> Double -> Expr
-binomial n p = ifThenElse (bernoulli p) (constI 1) (constI 1) #+# binomial (n-1) p
+-- | A sum of @n@ independent Bernoulli(@p@) indicators. @n <= 0@ is the constant 0.
+binomial n _ | n <= 0 = constI 0
+binomial n p = ifThenElse (bernoulli p) (constI 1) (constI 0) #+# binomial (n-1) p
 
 dice :: Int -> Expr
 dice 1 = constI 1
