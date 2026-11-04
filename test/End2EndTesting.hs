@@ -1436,11 +1436,7 @@ batchedAdmissionExceptions = []
 -- the docs-repo ticket that owns the cost. Exact: a row must name a program
 -- the Slow group finds eligible.
 batchedRunExceptions :: [(String, String)]
-batchedRunExceptions =
-  -- The ten-slot product scene's batched kernel nests one split loop per slot
-  -- and is past 20 minutes (the scalar query's ~C(n,k) shape, which the
-  -- batched kernel shares).
-  [ ("wideProductSceneCount", "scene-count-query-binomial-in-count") ]
+batchedRunExceptions = []
 
 -- | The batched admission verdict over one sweep's programs: the refusals not
 -- on 'batchedAdmissionExceptions', and the exception rows that no longer hold

@@ -75,7 +75,7 @@ import SPLL.Validator (validateProgram)
 import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonRuntimeClassNames, pythonReservedIdentifiers, juliaRuntimeNames, juliaReservedIdentifiers)
 import System.Process (readProcessWithExitCode)
 import System.Exit (ExitCode(..))
-import End2EndTesting (findTorchPython, noTorch, batchedRunExceptions)
+import End2EndTesting (findTorchPython, noTorch)
 import BackendAgreement (Answer(..), AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, answersAgree, runPythonBatch, runJuliaBatch, findJulia, renderDisagreement,
                          runPythonBatchWith, runJuliaBatchWith, Disagreement(..), interpreterGenerateFails,
                          prepareBatchedCase, runBatchedPythonBatch)
@@ -2552,11 +2552,13 @@ test_nanConstantCompiles = testGroup "NaN-valued constant compiles"
 -- operand's @MultiADT@ ('SPLL.Analysis.structuralTag', 7bca66d). Ten slots
 -- under a 20 s budget is generous without being vacuous.
 --
--- Only the counts at either end are queried: the scene spelling's
--- probability query nests one split loop per slot, so its cost grows like
--- C(10, k) (k = 5 is ~5 s in the interpreter, against 0.2 s for the
--- per-object spelling; docs-repo task scene-count-query-binomial-in-count).
--- That is query time, not the compile-time wall pinned here.
+-- Every count k in [0..10] is queried. The scene spelling's probability
+-- query used to nest one split loop per slot, so its cost grew like C(10, k)
+-- (k = 5 took ~5 s in the interpreter, against 0.2 s for the per-object
+-- spelling; docs-repo task scene-count-query-binomial-in-count). The count
+-- now compiles to a tabulated chain (task
+-- product-scene-discrete-count-enumerates-slot-patterns), and all 33 rows
+-- below take about 4 s, so a middle count going binomial again shows here.
 --
 -- Not a corpus entry: the batched-eligibility probe compiles every corpus
 -- program in batched mode while the test tree is built, and the batched
@@ -2601,7 +2603,7 @@ test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCo
       envelope xs = VTuple (VInt 2) (VList (foldr (ListCont . VFloat) EmptyList xs))
       oracle = foldl (\dist q -> zipWith (+) (map (* (1 - q)) dist ++ [0]) (0 : map (* q) dist))
                      [1] (zipWith (*) pObj pRed)
-      counts = [0, 1, n - 1, n]
+      counts = [0 .. n]
       answers oLvl src args = do
         prog <- case tryParseProgram "wideProductSceneAccessorCompilesFast" src of
           Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
@@ -2654,26 +2656,6 @@ test_wideProductSceneBatchedCompilesFast = testCase "wideProductSceneBatchedComp
     Just (Right ls) ->
       assertBool "an emitted DOMAIN constant lists the Scene domain"
         (not (any (\l -> "DOMAIN = [" `isInfixOf` l && "Scene(" `isInfixOf` l) (concatMap lines ls)))
-
--- | The corpus copy of the ten-slot scene, wideProductSceneCount, stays out of
--- Slow.BatchedPython's topK differentials ('End2EndTesting.topKEntries') and
--- its batched-vs-expected: its
--- running batched kernel nests one split loop per slot and is past 20 minutes
--- at ten slots (task batched-count-chain-enumeration-factorial; the shape is
--- task scene-count-query-binomial-in-count's). The scalar topK query used to be
--- exponential in the slot count too, until task
--- topk-compiled-scene-count-query-exponential-in-slots
--- ('test_wideProductSceneTopKQueryPolynomial' pins the fix), so the batched
--- kernel is the only blocker. Batched admission is universal (task
--- batched-admission-universal), so the exclusion is a row of
--- 'End2EndTesting.batchedRunExceptions'. Drop the row and this test when the
--- kernel is affordable.
-test_wideProductSceneCountNotBatched :: TestTree
-test_wideProductSceneCountNotBatched = testCase "wideProductSceneCountNotBatched" $
-  assertBool ("wideProductSceneCount left End2EndTesting.batchedRunExceptions: its batched kernel \
-              \nests one split loop per slot and does not finish at ten slots (docs-repo task \
-              \nscene-count-query-binomial-in-count)")
-             ("wideProductSceneCount" `elem` map fst batchedRunExceptions)
 
 -- | A topK compile of the n-slot scene count answers p(0) with polynomial
 -- growth in n, and the ten-slot program answers it exactly at a cutoff that
@@ -7115,7 +7097,6 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_wideTupleCompilesFast
   , test_wideProductSceneAccessorCompilesFast
   , test_wideProductSceneBatchedCompilesFast
-  , test_wideProductSceneCountNotBatched
   , test_wideProductSceneTopKQueryPolynomial
   , test_helperApplicationsCompileLinear
   , test_markovBranchRandomRateCompilePolynomial
