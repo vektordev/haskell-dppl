@@ -2167,11 +2167,11 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     -- The ticket's own repro (formerly the known-issues pin
     -- enumLetFreshIfChainPythonParenDepth), through the real pipeline: 24
     -- nested ifs whose conditions are noisy reads of one enumerated latent.
-    -- Before the fix its enum-mass line was 200+ brackets deep. It stays out
-    -- of the corpus because the corpus's BudgetZeroMatchesDefault sweep
-    -- recompiles it at materialization budget 0, whose engines are exponential
-    -- in the depth (N = 8 takes over 2 minutes; task
-    -- budget-zero-exponential-in-nested-enum-ifs). Batched codegen, the
+    -- Before the fix its enum-mass line was 200+ brackets deep. Its budget-0
+    -- recompile (the corpus's BudgetZeroMatchesDefault sweep) was exponential
+    -- in the depth until the set-witness engine grouped same-set worlds (task
+    -- budget-zero-exponential-in-nested-enum-ifs); it now takes seconds, with
+    -- the growth pinned by Internals' setWitnessNoisyIfChainPolynomial. Batched codegen, the
     -- original blocker, now compiles it in under a second (task
     -- batched-codegen-exponential-in-nested-enum-ifs); its corpus twin at
     -- depth 6 is enumerability/noisyIfChainOverDraw6.
