@@ -1418,10 +1418,7 @@ planEnumAbsorb meta env ks e
   , Just f <- planArithOp nm (length args)
   , all (subtreeHasOcc (planEnvOccs env)) args
   , Just fps <- mapM (planFootprint meta env) args =
-      let owner k = case [ i | (i, fp) <- zip [0 :: Int ..] fps, any (inRanges fp) (conjLeaves k) ] of
-            [i] | all (inRanges (fps !! i)) (conjLeaves k), not (null (conjLeaves k)) -> Just i
-            _ -> Nothing
-          owned = [ (k, owner k) | k <- ks ]
+      let owned = conjOwners fps ks
           leftover = [ k | (k, Nothing) <- owned ]
       in if all (isNothing . snd) owned
         then fmap (\ps -> (ps, ks, False)) <$> planEnumValues meta env e
@@ -1435,6 +1432,44 @@ planEnumAbsorb meta env ks e
                     [ (f (map fst c), foldl1 intersectPlanW (map snd c)) | c <- sequence [ ps | (ps, _, _) <- parts ] ]
               grouped <- planGroupValues combos
               return (Right (grouped, leftover ++ concat [ l | (_, l, _) <- parts ], True))
+  | Just (args, fps) <- planApplyOwners meta env e
+  , let owned = conjOwners fps ks
+  , any (isJust . snd) owned = do
+      -- A call threading an accumulator through the slots (@bump acc o_i@,
+      -- task saturating-count-conditional-edit-exponential): the call is
+      -- split on the values of its plan-dependent non-slice arguments
+      -- ('planResolveApply'), and those arguments absorb their own conjuncts
+      -- first, recursively. A conjunct owned by a slice argument constrains
+      -- leaves only the callee reads, so it is intersected into the callee's
+      -- worlds, enumerated ungrouped, per split value; the result is
+      -- value-grouped again. For a fold over the slots this is the DP over
+      -- (slot, accumulator) instead of one world per scene path.
+      let ownedBy i = [ k | (k, Just j) <- owned, j == i ]
+          leftover = [ k | (k, Nothing) <- owned ]
+          splitPos = [ i | (i, a) <- zip [0 :: Int ..] args, planNeedsSplit meta env a ]
+          sliceKs = concat [ ownedBy i | i <- [0 .. length args - 1], i `notElem` splitPos ]
+      rs <- forM splitPos $ \i -> fmap (\(ps, l, _) -> ([ ((i, v), w) | (v, w) <- ps ], l))
+                                     <$> planEnumAbsorb meta env (ownedBy i) (args !! i)
+      case sequence rs of
+        Left why -> return (Left why)
+        Right parts -> do
+          let combos = filter (not . pwUnsat . snd)
+                [ (map fst c, foldl intersectPlanW (pw1 []) (map snd c)) | c <- sequence (map fst parts) ]
+          specsE <- forM combos $ \(overrides, splitW) -> do
+            r <- planResolveApplyWith meta env overrides e
+            case r of
+              Left why -> return (Left why)
+              Right (Left _) -> return (Left "internal: a call argument still needs a value split after splitting")
+              Right (Right spec) -> do
+                rawE <- planUngroupedLocally (planSpecializeEnum spec)
+                return $ flip fmap rawE $ \raw -> filter (not . pwUnsat . snd)
+                  [ (v, foldl intersectPlanW (intersectPlanW splitW (addSpecCons spec w)) combo)
+                  | (v, w) <- raw, combo <- sequence sliceKs ]
+          case sequence specsE of
+            Left why -> return (Left why)
+            Right pss -> do
+              grouped <- planGroupValues (concat pss)
+              return (Right (grouped, leftover ++ concatMap snd parts, True))
   | otherwise = do
       rawE <- planUngroupedLocally (planEnumValues meta env e)
       case rawE of
@@ -1444,6 +1479,43 @@ planEnumAbsorb meta env ks e
                 [ (v, foldl intersectPlanW w combo) | (v, w) <- raw, combo <- sequence ks ]
           grouped <- planGroupValues pairs
           return (Right (grouped, [], True))
+
+-- | Which operand owns each conjunct: the one operand whose footprint holds
+-- all of the conjunct's leaves while no other operand's touches them.
+conjOwners :: [[(Int, Int)]] -> PlanConj -> [([PlanWorld], Maybe Int)]
+conjOwners fps ks = [ (k, owner k) | k <- ks ]
+  where
+    owner k = case [ i | (i, fp) <- zip [0 :: Int ..] fps, any (inRanges fp) (conjLeaves k) ] of
+      [i] | all (inRanges (fps !! i)) (conjLeaves k), not (null (conjLeaves k)) -> Just i
+      _ -> Nothing
+
+-- | A saturated call of a top-level, value-returning (not Bool) function whose
+-- arguments all have a static footprint: its arguments and their footprints,
+-- for 'planEnumAbsorb' to distribute conjuncts over.
+planApplyOwners :: CompilerMetadata -> PlanEnv -> Expr -> Maybe ([Expr], [[(Int, Int)]])
+planApplyOwners meta env e = case e of
+  Expr ti (Apply {})
+    | rType ti /= TBool
+    , Just (fname, args) <- collect e []
+    , Just decl <- lookup fname (functions (compilingProgram meta))
+    , lambdaArity decl == length args
+    , Just fps <- mapM (planFootprint meta env) args -> Just (args, fps)
+  _ -> Nothing
+  where
+    collect (Expr _ (Apply f a)) acc = collect f (a : acc)
+    -- as 'planResolveApplyWith': a callee bound in the traversal env is a
+    -- higher-order parameter, not a top-level function
+    collect v@(Expr _ (Var n)) acc
+      | isJust (planEnvLookup env (chainName (getTypeInfo v))) = Nothing
+      | otherwise = Just (n, acc)
+    collect _ _ = Nothing
+    lambdaArity (Expr _ (Lambda _ b)) = 1 + lambdaArity b
+    lambdaArity _ = 0 :: Int
+
+-- | A call argument that is plan-dependent but not an accessor chain, which
+-- 'planResolveApply' splits on by value.
+planNeedsSplit :: CompilerMetadata -> PlanEnv -> Expr -> Bool
+planNeedsSplit meta env a = isNothing (planEvalRef meta env a) && subtreeHasOcc (planEnvOccs env) a
 
 -- | 'planInvert' of a Bool condition against a polarity target, absorbing
 -- conjuncts into it where it is a comparison of an arithmetic value with a
@@ -1461,6 +1533,9 @@ planInvertAbsorb meta env ks c target = case c of
     isDetSide x = not (subtreeHasOcc occs x) && pType (getTypeInfo x) == Deterministic
     absorbable x = case x of
       Expr _ (InjF (Named nm) args) -> isJust (planArithOp nm (length args)) && all (subtreeHasOcc occs) args
+      -- a call only where some conjunct lands on one of its arguments
+      -- ('planEnumAbsorb'); any other call is inverted as before
+      Expr _ (Apply {}) | Just (_, fps) <- planApplyOwners meta env x -> any (isJust . snd) (conjOwners fps ks)
       _ -> False
     via op pe de flipped = do
       r <- planEnumAbsorb meta env ks pe
@@ -1862,8 +1937,19 @@ foldConstIn env (IROp op a b) = do
     OpSub  -> num (-) va vb
     OpMult -> num (*) va vb
     OpEq   -> Just (VBool (va == vb))
+    -- a threaded accumulator's own test (@if c > 1 then 2 else c + 1@)
+    -- reaches here let-bound, out of 'staticBool''s sight (task
+    -- saturating-count-conditional-edit-exponential)
+    OpGreaterThan -> cmp va vb
+    OpLessThan    -> cmp vb va
+    OpAnd  | VBool x <- va, VBool y <- vb -> Just (VBool (x && y))
+    OpOr   | VBool x <- va, VBool y <- vb -> Just (VBool (x || y))
     _      -> Nothing
   where
+    -- x > y; a NaN operand compares False, as at run time
+    cmp (VFloat x) (VFloat y) = Just (VBool (x > y))
+    cmp (VInt  x)  (VInt  y)  = Just (VBool (x > y))
+    cmp _ _                   = Nothing
     num f (VFloat x) (VFloat y) = Just (VFloat (f x y))
     num f (VInt  x)  (VInt  y)  = Just (VInt (round (f (fromIntegral x :: Double) (fromIntegral y))))
     num _ _ _                   = Nothing
@@ -2287,7 +2373,7 @@ planResolveApplyWith meta env overrides planBodyExpr = case collectApply planBod
       let (ps, b) = unwrapCalleeLambdas sub in ((n, ti, chainName ti) : ps, b)
     unwrapCalleeLambdas e = ([], e)
     -- plan-dependent, but not an accessor chain: split on its value
-    needsSplit argE = isNothing (planEvalRef meta env argE) && subtreeHasOcc (planEnvOccs env) argE
+    needsSplit = planNeedsSplit meta env
     classifyArg (i, argE)
       | Just v <- lookup i overrides = return (Right (ArgDet v))
       | Just refE <- planEvalRef meta env argE = return (fmap (uncurry ArgPlan) refE)

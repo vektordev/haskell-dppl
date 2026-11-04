@@ -202,6 +202,7 @@ rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
 sceneCountConditionalEdit main.writeLogits=8
+sceneSaturatingCountEdit main.writeLogits=8
 setWitnessEqFalseInTupleArmApplied main__m1.prob=16
 setWitnessEqualityThroughExpOffImage main.integ=11 main.prob=11
 setWitnessExceptInteriorPoint main.prob=4
