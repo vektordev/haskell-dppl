@@ -427,8 +427,9 @@ compile's is not counted. The row is one `p(...)` or `cdf(...)` query with no
 corpus's job. It is a template over the knob like the `.ppl`, so its arity
 and neural envelopes can follow the family. The interpreter runs the same
 optimized IR the backends emit, so its allocation tracks the emitted code's
-work: for `defineBoundSumsComparedEvalGrowth` the interpreter's slope over
-the domain size (about 6) matches the emitted Python's wall time. Prefer
+work: for the former pin `defineBoundSumsComparedEvalGrowth` (now
+`let-bindings/defineBoundSumsCompared`) the interpreter's slope over the
+domain size (about 6) matched the emitted Python's wall time. Prefer
 `eval-alloc`; it is near-deterministic.
 
 **Code size.** The program compiles and its emitted Python must still exceed
@@ -451,9 +452,7 @@ known-issues folder holds only open bugs.
 
 The pins today, together about 1.2 s of the default suite:
 `nestedEqualityChainGrowth` (alloc at `-O2`, about 2.2x per level),
-`gaussianTrajectoryUnprunedModuleSize` (code size) and
-`defineBoundSumsComparedEvalGrowth` (eval-alloc over the neural domain size),
-among others. The harness's own tests are
+and `gaussianTrajectoryUnprunedModuleSize` (code size), among others. The harness's own tests are
 `KnownIssuesScaling` (templates, slopes, the climb) and `KnownIssuesHarness`
 (both caps, header parsing).
 
