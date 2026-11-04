@@ -962,6 +962,7 @@ planInvertNode meta env planBody target = case planBody of
   Expr _ (InjF (Named "eq") [a, b])
     | planDep a, isDetSide b -> planLeafEq a b
     | planDep b, isDetSide a -> planLeafEq b a
+    | planDep a, planDep b -> coupleEq a b
   Expr _ (InjF (Named "lt") [a, b]) -> planCmp False a b
   Expr _ (InjF (Named "gt") [a, b]) -> planCmp True  a b
   -- A directly applied literal lambda -- an inner @draw@, or a local function
@@ -1230,6 +1231,39 @@ planInvertNode meta env planBody target = case planBody of
       (Just (Left why), _) -> return (Left why)
       (_, Just (Left why)) -> return (Left why)
       _ -> return (Left "a comparison with both sides plan-dependent is only supported between two continuous plan leaves (single pairwise coupling) or two enumerated ones")
+    -- An equality of two plan-dependent sides (task
+    -- helper-on-two-inline-neural-reads-no-probability: @color a == color b@
+    -- over two reads): two enumerated leaves, or two constructor-flag
+    -- regions of one enum-like ADT (every constructor nullary). As for
+    -- 'coupleCmp' on two enumerated leaves, the outcome is split per value
+    -- of the left side -- one world pinning it to that slot and restricting
+    -- the right side to the slots that equal (True) or differ from (False)
+    -- it -- so the worlds of one outcome are disjoint and their masses add.
+    -- The same region on both sides pins and restricts one region, which
+    -- intersects them: True always, False never.
+    coupleEq ae be = case (planEvalRef meta env ae, planEvalRef meta env be) of
+      (Just (Right (PlanRef (Discretes _ (MultiDiscretes valsA)) offA, consA)),
+       Just (Right (PlanRef (Discretes _ (MultiDiscretes valsB)) offB, consB))) ->
+        pinAndRestrict offA offB (foldr insertLeafCon consB consA) (zip [0 ..] valsA) (zip [0 ..] valsB)
+      (Just (Right (PlanRef (ADTPlan _ ctorsA) offA, consA)),
+       Just (Right (PlanRef (ADTPlan _ ctorsB) offB, consB)))
+        | map fst ctorsA == map fst ctorsB, all (null . snd) ctorsA ->
+          let cons = foldr insertLeafCon consB consA in
+          if adtFlagSlots ctorsA == 0
+            -- one constructor: the two sides are always equal
+            then return (Right (planBoolWorlds target [pw1 cons] []))
+            else pinAndRestrict offA offB cons (zip [0 ..] (map fst ctorsA)) (zip [0 ..] (map fst ctorsB))
+      (Just (Left why), _) -> return (Left why)
+      (_, Just (Left why)) -> return (Left why)
+      _ -> return (Left "an equality with both sides plan-dependent is only supported between two enumerated plan leaves or two enum-like ADT regions")
+    pinAndRestrict :: Eq v => Int -> Int -> [PLeafCon] -> [(Int, v)] -> [(Int, v)] -> PlanM (Either String [PlanWorld])
+    pinAndRestrict offA offB cons slotsA slotsB = do
+      let worldsFor pos =
+            [ pw1 (insertLeafCon (PLeafCon offB restricted) (insertLeafCon (PLeafCon offA [(i, constTrueIR)]) cons))
+            | (i, va) <- slotsA
+            , let restricted = [ (j, constTrueIR) | (j, vb) <- slotsB, (va == vb) == pos ]
+            , not (null restricted) ]
+      return (Right (planBoolWorlds target (worldsFor True) (worldsFor False)))
 
 -- | A comparison of two statically known leaf values as a guard: folded to
 -- a Boolean constant where both are numbers of one kind, else the comparison
@@ -1655,30 +1689,44 @@ planBetaReduce meta env x b a
 planOpenBinding :: CompilerMetadata -> PlanEnv -> Expr -> String -> Expr -> Expr -> PlanM (Either String (PlanEnv, Expr, [PLeafCon]))
 planOpenBinding meta env lam x b a = case planBetaReduce meta env x b a of
   Right b' -> return (Right (env, b', []))
-  Left why
-    | Just (nnName, plan, symArg, readNode) <- planProjectedReadOf meta a -> do
-        let symFree = not (subtreeHasOcc (planEnvOccs env) symArg)
-                      && pType (getTypeInfo symArg) == Deterministic
-        if not symFree
-            then return (Left ("a nested neural read's argument is not deterministic and free of the plan-bound variables: "
-                               ++ x ++ " = " ++ planNodeName a))
-            else do
-              sym <- planGenDet meta env symArg
-              raw <- lift (mkVariable "nn_raw")
-              lift (setVariables [(raw, IRApply (IRVar nnName) sym)])
-              off <- gets psNextOff
-              modify (\st -> st { psRaws = psRaws st ++ [(off, raw)], psNextOff = off + getSize plan })
-              let fcd = fcData meta
-                  lamCN = chainName (getTypeInfo lam)
-                  resolvedCN = case findEquivalentExpression fcd lamCN of
-                    Just (rCN, LambdaInfo _ _, _) -> rCN
-                    _ -> lamCN
-                  occs = fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))
-              -- A projected read binds its slice, the accessors' constructor
-              -- flags constraining every world of the body.
-              return ((\(ref, cons) -> ((occs, PBPlan ref) : env, b, cons))
-                        <$> planProjectedSlice meta plan off readNode a)
-    | otherwise -> return (Left why)
+  Left why -> do
+    opened <- planOpenRead meta env a
+    case opened of
+      Nothing -> return (Left why)
+      Just (Left _) -> return (Left ("a nested neural read's argument is not deterministic and free of the plan-bound variables: "
+                                     ++ x ++ " = " ++ planNodeName a))
+      Just (Right sliced) -> do
+        let fcd = fcData meta
+            lamCN = chainName (getTypeInfo lam)
+            resolvedCN = case findEquivalentExpression fcd lamCN of
+              Just (rCN, LambdaInfo _ _, _) -> rCN
+              _ -> lamCN
+            occs = fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))
+        -- A projected read binds its slice, the accessors' constructor
+        -- flags constraining every world of the body.
+        return ((\(ref, cons) -> ((occs, PBPlan ref) : env, b, cons)) <$> sliced)
+
+-- | Open a fresh (projected) neural read met by the plan traversal as a
+-- further plan of it, at fresh offsets ('planOpenBinding'): its raw logit
+-- vector is bound once, ahead of every world, and the answer is the slice the
+-- read denotes with its accessors' constraints. 'Nothing' where the
+-- expression is not a projected read; @Just (Left ..)@ where its symbol
+-- argument is not deterministic and free of the plan-bound variables, so the
+-- read cannot be bound ahead of the worlds (nothing is emitted then).
+planOpenRead :: CompilerMetadata -> PlanEnv -> Expr -> PlanM (Maybe (Either String (Either String (PlanRef, [PLeafCon]))))
+planOpenRead meta env a = case planProjectedReadOf meta a of
+  Nothing -> return Nothing
+  Just (nnName, plan, symArg, readNode)
+    | subtreeHasOcc (planEnvOccs env) symArg || pType (getTypeInfo symArg) /= Deterministic ->
+        return (Just (Left ("a neural read's argument is not deterministic and free of the plan-bound variables: "
+                            ++ planNodeName a)))
+    | otherwise -> do
+        sym <- planGenDet meta env symArg
+        raw <- lift (mkVariable "nn_raw")
+        lift (setVariables [(raw, IRApply (IRVar nnName) sym)])
+        off <- gets psNextOff
+        modify (\st -> st { psRaws = psRaws st ++ [(off, raw)], psNextOff = off + getSize plan })
+        return (Just (Right (planProjectedSlice meta plan off readNode a)))
 
 -- | Share one plan-dependent value among the children of a node (task
 -- plan-fold-disjunction-of-comparisons-blowup).
@@ -2293,7 +2341,16 @@ planResolveApplyWith meta env overrides planBodyExpr = case collectApply planBod
       | Just refE <- planEvalRef meta env argE = return (fmap (uncurry ArgPlan) refE)
       | not (subtreeHasOcc (planEnvOccs env) argE) && pType (getTypeInfo argE) == Deterministic =
           Right . ArgDet <$> planGenDet meta env argE
-      | otherwise = return (Left ("call argument is neither a plan slice (accessor chain) nor deterministic given scope: " ++ planNodeName argE))
+      -- A fresh neural read passed straight as an argument is the same draw
+      -- as one bound first (@f (readX s)@ is @draw a = readX s in f a@): it
+      -- is opened as a further plan of the traversal, as 'planOpenBinding'
+      -- opens the draw-bound spelling, and its parameter bound to the slice
+      -- (task helper-on-two-inline-neural-reads-no-probability).
+      | otherwise = do
+          opened <- planOpenRead meta env argE
+          return $ case opened of
+            Just (Right sliced) -> uncurry ArgPlan <$> sliced
+            _ -> Left ("call argument is neither a plan slice (accessor chain), a fresh neural read, nor deterministic given scope: " ++ planNodeName argE)
     -- Bind a non-trivial det argument to a fresh variable once; constants and
     -- variables pass through (also keeps memo keys small and collision-free).
     -- A bound argument that folds to a constant under the already-known
