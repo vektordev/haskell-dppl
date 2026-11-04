@@ -1,0 +1,4 @@
+data A = A0 | A1 ab::B
+data B = B0 | B1 ba::A
+f x = if x then A0 else A1 B0
+main = isA0 (f (Uniform < 0.4))

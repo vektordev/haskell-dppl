@@ -1,0 +1,3 @@
+data A = A0 | A1 ab::B
+data B = B0 | B1 ba::A
+main = A0

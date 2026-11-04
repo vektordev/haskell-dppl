@@ -465,18 +465,31 @@ unionMultiValues a b = error ("unionMultiValues: mismatched value-set shapes " +
 -- as a continuous leaf, and Tuples/Eithers/non-recursive ADTs built from such types). Fails
 -- for Int and Symbol (unbounded domains) and for recursive ADTs (would not terminate).
 autoDeriveMultiValue :: [ADTDecl] -> RType -> Either String MultiValue
-autoDeriveMultiValue _ TFloat = Right MultiContinuous
+autoDeriveMultiValue adtDecls0 = autoDeriveFrom adtDecls0 []
+
+-- | 'autoDeriveMultiValue', carrying the ADTs being derived on the way down.
+-- A directly self-referential field never re-enters (it becomes a
+-- 'MultiTypeRef'), so meeting one of those ADTs again is recursion through
+-- another type (mutual, @A -> B -> A@), which has no depth to unroll to: it
+-- refuses rather than recursing forever (task
+-- mutually-recursive-adt-hangs-compiler).
+autoDeriveFrom :: [ADTDecl] -> [String] -> RType -> Either String MultiValue
+autoDeriveFrom _ _ TFloat = Right MultiContinuous
 -- A Float tensor's elements are each continuous (a diagonal Gaussian head);
 -- any other element type has no probabilistic plan (decision C of design
 -- tensors-in-core-language), which the Validator refuses with its own
 -- diagnostic before a plan is ever asked for.
-autoDeriveMultiValue _ (TTensor _ TFloat) = Right MultiContinuous
-autoDeriveMultiValue _ TBool = Right (MultiDiscretes [VBool True, VBool False])
-autoDeriveMultiValue _ TInt = Left "cannot auto-derive an enumeration for Int (unbounded) - specify the values explicitly, e.g. [0,1,2,...,10]"
-autoDeriveMultiValue _ TSymbol = Left "cannot auto-derive an enumeration for Symbol - specify the values explicitly"
-autoDeriveMultiValue adtDecls (Tuple a b) = MultiTuple <$> autoDeriveMultiValue adtDecls a <*> autoDeriveMultiValue adtDecls b
-autoDeriveMultiValue adtDecls (TEither a b) = MultiEither <$> autoDeriveMultiValue adtDecls a <*> autoDeriveMultiValue adtDecls b
-autoDeriveMultiValue adtDecls (TADT name) = case find ((== name) . dataName) adtDecls of
+autoDeriveFrom _ _ (TTensor _ TFloat) = Right MultiContinuous
+autoDeriveFrom _ _ TBool = Right (MultiDiscretes [VBool True, VBool False])
+autoDeriveFrom _ _ TInt = Left "cannot auto-derive an enumeration for Int (unbounded) - specify the values explicitly, e.g. [0,1,2,...,10]"
+autoDeriveFrom _ _ TSymbol = Left "cannot auto-derive an enumeration for Symbol - specify the values explicitly"
+autoDeriveFrom adtDecls visiting (Tuple a b) = MultiTuple <$> autoDeriveFrom adtDecls visiting a <*> autoDeriveFrom adtDecls visiting b
+autoDeriveFrom adtDecls visiting (TEither a b) = MultiEither <$> autoDeriveFrom adtDecls visiting a <*> autoDeriveFrom adtDecls visiting b
+autoDeriveFrom adtDecls visiting (TADT name) = case find ((== name) . dataName) adtDecls of
+  _ | name `elem` visiting ->
+        Left ("cannot auto-derive '" ++ name ++ "', which is mutually recursive with "
+              ++ intercalate ", " (reverse (takeWhile (/= name) visiting))
+              ++ " - give its MultiValue explicitly")
   Nothing -> Left ("unknown ADT '" ++ name ++ "' referenced in neural declaration")
   Just adt
     | isRecursive adt -> case adtDepth adt of
@@ -490,15 +503,17 @@ autoDeriveMultiValue adtDecls (TADT name) = case find ((== name) . dataName) adt
         Nothing -> Left ("cannot auto-derive recursive ADT '" ++ name ++ "' without a recursion depth - add `depth N` to its `data` declaration, or give a depth-limited MultiValue explicitly, e.g. 3x." ++ name ++ ".{...}")
     | otherwise -> MultiADT <$> mapM deriveConstructor (constructors adt)
   where
+    visiting' = name : visiting
     isRecursive adt = any (any ((== TADT name) . snd) . snd) (constructors adt)
-    deriveConstructor (cName, fields) = (,) cName <$> mapM (autoDeriveMultiValue adtDecls . snd) fields
+    deriveConstructor (cName, fields) = (,) cName <$> mapM (autoDeriveFrom adtDecls visiting' . snd) fields
     -- A directly self-referential field becomes a MultiTypeRef for the unroller;
     -- every other field auto-derives as usual. (Only direct recursion is detected;
-    -- nested `ListOf (TADT name)` or mutual recursion still needs an explicit `of`.)
+    -- nested `ListOf (TADT name)` or mutual recursion still needs an explicit `of`;
+    -- mutual recursion refuses through `visiting`.)
     deriveConstructorRec (cName, fields) = (,) cName <$> mapM deriveField fields
     deriveField (_, TADT n) | n == name = Right (MultiTypeRef name)
-    deriveField (_, ft)                 = autoDeriveMultiValue adtDecls ft
-autoDeriveMultiValue _ ty = Left ("cannot auto-derive a MultiValue for type " ++ show ty ++ " - specify it explicitly")
+    deriveField (_, ft)                 = autoDeriveFrom adtDecls visiting' ft
+autoDeriveFrom _ _ ty = Left ("cannot auto-derive a MultiValue for type " ++ show ty ++ " - specify it explicitly")
 
 -- | Resolve "_" (MultiAuto) placeholders within a (possibly partial) MultiValue annotation,
 -- recursing alongside the corresponding RType. Leaves everything else untouched.

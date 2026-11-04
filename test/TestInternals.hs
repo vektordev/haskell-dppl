@@ -1058,6 +1058,27 @@ test_autoDeriveRecursiveADTFails = testCase "autoDeriveRecursiveADTFails" $ case
   Left err -> assertBool ("error should mention recursion: " ++ err) ("recursive" `isInfixOf` err)
   Right mv -> assertFailure ("expected auto-derive of recursive ADT to fail, got: " ++ show mv)
 
+-- Mutually recursive, directly or below a self-recursive host with a depth:
+-- the direct-recursion check sees neither, and auto-derivation recursed
+-- A -> B -> A forever (task mutually-recursive-adt-hangs-compiler). It refuses
+-- now, naming the cycle; the timeout keeps a regression from hanging the suite.
+mutualADTs :: [ADTDecl]
+mutualADTs =
+  [ ADTDecl "A" [("A0", []), ("A1", [("ab", TADT "B")])] Nothing
+  , ADTDecl "B" [("B0", []), ("B1", [("ba", TADT "A")])] Nothing
+  , ADTDecl "R" [("R0", []), ("R1", [("r", TADT "R"), ("a", TADT "A")])] (Just 2) ]
+
+test_autoDeriveMutualADTRefuses :: TestTree
+test_autoDeriveMutualADTRefuses = testCase "autoDeriveMutualADTRefuses" $ do
+  let refusal ty = either Just (const Nothing) (autoDeriveMultiValue mutualADTs ty)
+  forM_ [("A", "B"), ("B", "A"), ("R", "B")] $ \(host, partner) -> do
+    r <- timeout 5000000 (evaluate (length (show (refusal (TADT host)))) >> return (refusal (TADT host)))
+    case r of
+      Nothing -> assertFailure ("auto-deriving " ++ host ++ " did not terminate")
+      Just Nothing -> assertFailure ("expected auto-deriving " ++ host ++ " to refuse")
+      Just (Just err) -> assertBool ("refusal should name the cycle: " ++ err)
+                           (("mutually recursive with " ++ partner ++ " ") `isInfixOf` err)
+
 -- Recursive WITH a declared depth: auto-derivation unrolls to that depth. At
 -- depth 1 the self-referential FCons tail may only be FNil (the recursive
 -- constructor is dropped at the leaf).
@@ -1108,6 +1129,7 @@ autoNeuralDerivationTests = testGroup "autoNeuralDerivation"
   , test_autoDeriveTuple
   , test_autoDeriveNonRecursiveADT
   , test_autoDeriveRecursiveADTFails
+  , test_autoDeriveMutualADTRefuses
   , test_autoDeriveRecursiveADTWithDepth
   , test_makePartitionPlanNothingFloat
   , test_makePartitionPlanNothingTuple
