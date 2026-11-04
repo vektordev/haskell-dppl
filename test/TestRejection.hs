@@ -1574,8 +1574,10 @@ setWitnessSharedLatentTests = testGroup "SetWitnessSharedLatent"
 -- engine applies and the binding is sample-only: the function is Bottom, with
 -- the no-engine reason recorded. These pin the refusal for the InjFs outside the
 -- table (sqrt/recip/sq: partial domain or non-monotone on the line) and for
--- mult by a deterministic operand that is not a literal, whose sign -- and
--- so the transported endpoints' order -- is not statically known.
+-- mult by an operand without a static sign -- here a closed constant that
+-- folds to zero, which orders no endpoints. A closed constant of known sign
+-- (@0.0 - 2.0@) certifies since task piecewise-nonmonotone-transform-no-cdf
+-- ('ForwardChaining.staticFloat'), and is answered below.
 --
 -- The arms read x again: a body reading x once, with no binder on the way,
 -- is the in-place engine's (task dispatch-on-law-certificates), which
@@ -1587,8 +1589,18 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
   [ refused "sqrt on the spine" "main = draw x = Normal in if sqrt x > 0.5 then x else 0.0 - x"
   , refused "recip on the spine" "main = draw x = Normal in if recip x > 0.5 then x else 0.0 - x"
   , refused "sq on the spine" "main = draw x = Normal in if sq x > 0.5 then x else 0.0 - x"
-  , refused "mult by a non-literal deterministic operand"
-      "main = draw x = Normal in if (x * (0.0 - 2.0)) > 1.0 then x else 0.0 - x"
+  , refused "mult by a closed constant folding to zero"
+      "main = draw x = Normal in if (x * (2.0 - 2.0)) > 1.0 then x else 0.0 - x"
+  , testCase "mult by a negative closed constant transports the interval, endpoints swapped" $
+      -- x * (0.0 - 2.0) > 1.0 is x < -0.5: at -1.0 both arms reach it
+      -- (x = -1 below -0.5, and -x = -1 at x = 1 above it), 2 phi(1).
+      withParsed "main = draw x = Normal in if (x * (0.0 - 2.0)) > 1.0 then x else 0.0 - x" $ \prog -> do
+        res <- forcedProb prog (VFloat (-1.0))
+        case res of
+          Right (Right (VTuple (VFloat p) (VTuple (VInt 1) _))) ->
+            assertBool ("expected 2 phi(1) = 0.48394145, got " ++ show p) (abs (p - 0.48394145) < 1e-6)
+          Left ex -> assertFailure ("crashed: " ++ show ex)
+          Right r -> assertFailure ("unexpected answer: " ++ show r)
   ]
   where
     refused what src = testCase (what ++ " is refused, not silently measured") $

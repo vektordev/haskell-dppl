@@ -1314,11 +1314,13 @@ stepMonotonicity fcData c@(ExprHornClause pres _ (InjFInfo name) inv) | inv > 0 
     "neg"    -> Just MonDec
     "mult"   -> do
       -- divide by the other operand: direction is the sign of that operand,
-      -- known statically only when it is a literal constant.
+      -- known statically only when it is a closed constant expression (a
+      -- literal, or @0.0 - 2.0@, or the @recip 2.0@ that @x / 2.0@ parses
+      -- to; 'staticFloat'). Task piecewise-nonmonotone-transform-no-cdf.
       parent <- spineParent (hornClauses fcData) c
       case filter (/= parent) pres of
-        [other] -> case Map.lookup (untag other) (chainNameInfo fcData) of
-          Just (ConstantInfo (VFloat f))
+        [other] -> case staticFloat fcData other of
+          Just f
             | f > 0 -> Just MonInc
             | f < 0 -> Just MonDec
           _ -> Nothing
@@ -1329,6 +1331,29 @@ stepMonotonicity fcData c@(ExprHornClause pres _ (InjFInfo name) inv) | inv > 0 
     "negI"   -> Just MonDec
     _ -> Nothing
 stepMonotonicity _ _ = Nothing
+
+-- | The value of a closed constant Float expression, folded through the
+-- forward clauses that compute it: a literal, or literals combined by @neg@,
+-- @plus@, @mult@ and @recip@ (@0.0 - 2.0@ is @plus 0.0 (neg 2.0)@, @x / c@ is
+-- @mult x (recip c)@). Nothing for anything else, including a non-finite
+-- result. A tagged chain name (a node of a copied body) is read off its
+-- own clauses where the copy has them and off the untagged node's otherwise.
+staticFloat :: FCData -> ChainName -> Maybe Double
+staticFloat fcData = go (8 :: Int)
+  where
+    allClauses = concat (hornClauses fcData)
+    forward cn = find (\hc -> conclusion hc == cn && isExprHornClause hc && inversion hc == 0) allClauses
+    go 0 _ = Nothing
+    go depth cn = do
+      hc <- forward cn <|> forward (untag cn)
+      v <- case (exprInfo hc, premises hc) of
+        (ConstantInfo (VFloat f), []) -> Just f
+        (InjFInfo "neg", [a])         -> negate <$> go (depth - 1) a
+        (InjFInfo "recip", [a])       -> recip <$> go (depth - 1) a
+        (InjFInfo "plus", [a, b])     -> (+) <$> go (depth - 1) a <*> go (depth - 1) b
+        (InjFInfo "mult", [a, b])     -> (*) <$> go (depth - 1) a <*> go (depth - 1) b
+        _ -> Nothing
+      if isNaN v || isInfinite v then Nothing else Just v
 
 -- Takes a chain name of a point in the AST and finds the lambda, this point is equivalent to.
 -- Also return the uniquely identifying tag if the lambda is tagged

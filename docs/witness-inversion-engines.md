@@ -297,9 +297,13 @@ the bound variable — `exp x > -1.0`, `(x + 1.0) > 0.0`, `x * (-2.0) > 1.0`,
 plus a static direction certificate (`Monotonicity`; a net-decreasing chain
 swaps the endpoints, infinities included). The direction table is
 `stepMonotonicity` (`plus`/`double`/`exp`/`log` increasing, `neg`
-decreasing, `mult` by a *literal* by its sign; anything else refuses the
-transport with the set-witness diagnostic — `sqrt`, `recip`, `sq`, and
-`mult` by a non-literal such as `(0.0 - 2.0)` all land there).
+decreasing, `mult` by a *closed constant* by its sign; anything else refuses
+the transport with the set-witness diagnostic — `sqrt`, `recip`, `sq`, and
+`mult` by a parameter or by zero all land there). A closed constant is a
+literal or literals combined by `neg`/`plus`/`mult`/`recip`, folded through
+their forward clauses (`staticFloat`), so `x * (0.0 - 2.0)` and `x / -2.0`
+(which parses to `x * recip (-2.0)`) both certify. The plan-guided engine's
+own `mult` step still certifies a literal operand only.
 
 Every step's input is first clamped into that step's forward **image**
 (`injFImage`, next to the direction table; `clampToImage`), because a bound
@@ -322,7 +326,8 @@ interval transport (`peelBound`) clamps per step the same way, and its
 point transport (`peelPoint`) adds strict image-membership guards instead,
 so `exp leaf == -1.0` is impossible rather than a NaN density. Corpus:
 `test/cases/set-witness/setWitnessTransport*` (one program per table entry plus the
-nested, two-sided and always-false `exp` shapes) and
+nested, two-sided and always-false `exp` shapes),
+`test/cases/set-witness/piecewise{FoldingTransform,DivideByNegative}Cdf` and
 `test/cases/plan-enumeration/planEnumContExp*`.
 
 ### A point transport that reads a wildcard

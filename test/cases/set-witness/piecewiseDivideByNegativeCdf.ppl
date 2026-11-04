@@ -1,0 +1,1 @@
+main = draw x = Normal in if x < 0.0 then x / -2.0 else 5.0
