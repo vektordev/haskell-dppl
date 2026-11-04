@@ -180,9 +180,78 @@ data BindingKind
 -- is a shared draw, so a pass that needs to tell a shared random source from a
 -- fresh one (plan factorization's 'planFactorExternals' guard) can key on the
 -- 'Apply'/'Lambda' shape alone.
+--
+-- A @define@ is not substituted on the spot, though: it is parked as a @draw@
+-- over a marked binder ('deferDefine') and decided per declaration by
+-- 'resolveDefines', once the enclosing binders are known. Most become the
+-- substitution described above; a deterministic one that is read becomes the
+-- @draw@ it is equivalent to.
 bindWith :: BindingKind -> String -> Expr -> Expr -> Expr
 bindWith DrawBinding = letIn
-bindWith DefineBinding = substituteVar
+bindWith DefineBinding = deferDefine
+
+-- | The binder a parked @define x@ carries until 'resolveDefines' decides it.
+-- The colon keeps it out of reach of anything the user can write, and it
+-- never leaves the parser: 'resolveDefines' removes every one.
+deferredDefineName :: String -> String
+deferredDefineName x = "define:" ++ x
+
+isDeferredDefine :: String -> Maybe String
+isDeferredDefine n = case splitAt (length marker) n of
+  (pre, x) | pre == marker -> Just x
+  _ -> Nothing
+  where marker = deferredDefineName ""
+
+-- | Park @define x = e in body@ as @(\define:x -> body[x := define:x]) e@.
+deferDefine :: String -> Expr -> Expr -> Expr
+deferDefine x e body = letIn x' e (substituteVar x (var x') body)
+  where x' = deferredDefineName x
+
+-- | Decide every parked @define@ in a declaration (or a standalone expression),
+-- outermost first.
+--
+-- @define x = e in body@ is @body[x := e]@, every use of @x@ its own draw of
+-- @e@. Where @e@ is deterministic -- built only from total arithmetic,
+-- comparison and boolean operators over constants and variables bound by an
+-- enclosing @draw@, lambda or parameter, all of which name values -- every
+-- draw of @e@ is the same value, so the shared @draw x = e in body@ means the
+-- same thing, and it is the better spelling for the compiler: @x@'s law is
+-- enumerated once, rather than the reads under @e@ being enumerated jointly
+-- with everything around each use. That holds for a single use too: in the
+-- ticket's chain @r1 < r2 && r2 < r3@ only @r2@ is read twice, and binding
+-- that one alone left the query at D^5 (task
+-- define-bound-sums-compared-enumerate-jointly: three sums of two 10-valued
+-- reads compared in a chain were 10^6 joint terms). Every other @define@ is
+-- substituted. A free variable not bound locally is a top-level declaration
+-- or a built-in such as @Uniform@, a fresh draw at each read, so it keeps the
+-- substitution; so does a partial operator (a list head), which a shared draw
+-- would evaluate where the substitution may not.
+resolveDefines :: Expr -> Expr
+resolveDefines = go Set.empty
+  where
+    go bound (Expr t (Apply (Expr tl (Lambda b body)) e))
+      | Just x <- isDeferredDefine b =
+          if deterministicOver bound e && occurrences b body > 0
+            then go bound (Expr t (Apply (Expr tl (Lambda x (substituteVar b (var x) body))) e))
+            else go bound (substituteVar b e body)
+    go bound (Expr t (Lambda y b)) = Expr t (Lambda y (go (Set.insert y bound) b))
+    go bound (Expr t f) = Expr t (fmap (go bound) f)
+
+    deterministicOver bound e = pureShape e && not (isAtom e)
+      && freeVarsExpr e `Set.isSubsetOf` bound
+    isAtom (Expr _ (Var _)) = True
+    isAtom (Expr _ (Constant _)) = True
+    isAtom _ = False
+    pureShape (Expr _ (Var _)) = True
+    pureShape (Expr _ (Constant _)) = True
+    pureShape (Expr _ (InjF (Named n) args)) = n `elem` totalOps && all pureShape args
+    pureShape _ = False
+    totalOps = ["plus", "plusI", "mult", "multI", "neg", "negI", "recip", "eq", "lt", "gt", "and", "or", "not"]
+
+    occurrences v (Expr _ (Var w)) = if v == w then 1 else 0 :: Int
+    occurrences v (Expr _ (Lambda y b)) | y == v = 0
+                                        | otherwise = occurrences v b
+    occurrences v (Expr _ f) = sum (fmap (occurrences v) f)
 
 pBinding :: MonadParser m => [ADTDecl] -> m Expr
 pBinding adts_ = do
@@ -808,7 +877,7 @@ pFunction adts_ = dbg "function" $ do
   _ <- symbol "="
   e <- pExpr adts_
   let lambdas = foldr (#->#) e args
-  return (name, lambdas)
+  return (name, resolveDefines lambdas)
 
 pADT :: MonadParser m => m ADTDecl
 pADT = dbg "ADT" $ do
@@ -1038,7 +1107,7 @@ expr adts_ = dbg "expr" $ withSpan (makeExprParser term opTable)
 
 -- | Top level entry point
 parseExpr :: MonadParser m => m Expr
-parseExpr = sc *> expr [] <* eof
+parseExpr = resolveDefines <$> (sc *> expr [] <* eof)
 
 -- | Parse a parenthesized expression
 parens :: MonadParser m => m a -> m a

@@ -709,8 +709,47 @@ prop_defineAvoidsCapture =
 -- inside it refers to the outer binding, not to itself.
 prop_defineIsNotRecursive :: Property
 prop_defineIsNotRecursive =
-  sameProgram "f x = define x = x + 1.0 in x * x\nmain = f Uniform"
-              "f x = (x + 1.0) * (x + 1.0)\nmain = f Uniform"
+  sameProgram "f x = define x = x + Uniform in x * x\nmain = f Uniform"
+              "f x = (x + Uniform) * (x + Uniform)\nmain = f Uniform"
+
+-- A deterministic definition -- total operators over locally bound values --
+-- denotes one value, so it is bound like `draw`: its law is enumerated once
+-- instead of jointly at every use (task
+-- define-bound-sums-compared-enumerate-jointly). Not recursive either: the
+-- `x` in the definition is the parameter.
+prop_defineDeterministicBindsLikeDraw :: Property
+prop_defineDeterministicBindsLikeDraw = once $ conjoin
+  [ sameProgram "f x = define x = x + 1.0 in x * x\nmain = f Uniform"
+                "f x = draw x = x + 1.0 in x * x\nmain = f Uniform"
+  , sameProgram "main a b = draw x = Uniform in draw y = Uniform in define r = x + y in define s = r < a in s && (r > b)"
+                "main a b = draw x = Uniform in draw y = Uniform in draw r = x + y in draw s = r < a in s && (r > b)"
+    -- The ticket's program (test/cases/let-bindings/defineBoundSumsCompared):
+    -- spelled with define it was one joint enumeration of all six reads.
+  , sameProgram (sumsCompared "define") (sumsCompared "draw")
+  ]
+  where
+    sumsCompared kw = unlines
+      [ "neural readD :: (Symbol -> Int) of [0, 1, 2]"
+      , "main a b c d e f ="
+      , "  draw x1 = readD a in draw x2 = readD b in draw x3 = readD c in"
+      , "  draw x4 = readD d in draw x5 = readD e in draw x6 = readD f in"
+      , "  " ++ kw ++ " r1 = x1 + x2 in " ++ kw ++ " r2 = x3 + x4 in " ++ kw ++ " r3 = x5 + x6 in"
+      , "  if r1 < r2 then r2 < r3 else False" ]
+
+-- A definition reading a top-level declaration (each read of it a fresh
+-- call), applying anything, or using a partial operator stays substituted,
+-- and so does a bare alias.
+prop_defineNonDeterministicStaysSubstituted :: Property
+prop_defineNonDeterministicStaysSubstituted = once $ conjoin
+  [ sameProgram "c = Uniform\nmain = define r = c + 1.0 in r * r"
+                "c = Uniform\nmain = (c + 1.0) * (c + 1.0)"
+  , sameProgram "g y = y\nmain x = define r = g x + 1.0 in r * r"
+                "g y = y\nmain x = (g x + 1.0) * (g x + 1.0)"
+  , sameProgram "main xs = define h = head xs in if isNull xs then 0 else h + h"
+                "main xs = if isNull xs then 0 else head xs + head xs"
+  , sameProgram "main x = define r = x in r * r"
+                "main x = x * x"
+  ]
 
 -- `let` is retired: it is refused, at the `let` itself, with both
 -- replacements spelled out -- and every `let` in the file is reported.

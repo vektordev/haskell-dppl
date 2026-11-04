@@ -1,0 +1,13 @@
+-- Three define-bound sums of two neural reads each, compared in a chain (task
+-- define-bound-sums-compared-enumerate-jointly). Each sum is deterministic in
+-- reads already drawn, so the parser binds it like a draw: its law is
+-- enumerated once, rather than all six reads jointly at every use (D^6 per
+-- query before, about D^3 now). Expected: P(r1 < r2 < r3) by brute force over
+-- the 3^6 joint reads.
+neural readD :: (Symbol -> Int) of [0, 1, 2]
+
+main a b c d e f =
+  draw x1 = readD a in draw x2 = readD b in draw x3 = readD c in
+  draw x4 = readD d in draw x5 = readD e in draw x6 = readD f in
+  define r1 = x1 + x2 in define r2 = x3 + x4 in define r3 = x5 + x6 in
+  if r1 < r2 then r2 < r3 else False

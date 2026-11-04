@@ -13,8 +13,21 @@ they give different distributions, so the author has to pick:
   is the shape every downstream pass calls a "let". This is what `let` used to
   mean.
 - `define x = e in body` — **lazy**: `x` stands for `e` itself, so every use is
-  an independent draw. The parser eliminates it on the spot by capture-avoiding
+  an independent draw. The parser eliminates it by capture-avoiding
   substitution (`SPLL.Lang.Lang.substituteVar`); no later pass ever sees it.
+  One exception, decided per declaration once the enclosing binders are known
+  (`SPLL.Parser.resolveDefines`): a **deterministic** `e`, built only from
+  total arithmetic, comparison and boolean operators over constants and
+  locally bound names (parameters, lambda and `draw` binders, all values), is
+  bound like `draw` instead. Every draw of such an `e` is the same value, so
+  the two readings agree, and the `draw` lets the compiler enumerate `x`'s law
+  once rather than enumerating the reads under `e` jointly at every use
+  (`test/cases/let-bindings/defineBoundSumsCompared`: three sums of two
+  neural reads compared in a chain cost D^6 per query substituted, about D^3
+  bound). A name not bound locally (a top-level declaration, `Uniform`) is a
+  fresh draw at each read, and a partial operator (`head`) may fail where the
+  substitution would not evaluate it, so either keeps the substitution, as
+  does a bare alias.
 
 Both accept the destructuring patterns (`(a, b)`, `h : t`, `Left x`, `[]`), and a
 destructuring `define` is lazy per name. A destructuring `draw` is one sample:

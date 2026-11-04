@@ -110,7 +110,7 @@ The query is one `p(...)`/`cdf(...)` row without `=` (its value is not
 checked) and is a template too:
 
 ```
--- defineBoundSumsComparedEvalGrowth.tst (the .ppl's neural domain is [0..D-1])
+-- a pin over a neural domain [0..D-1] (the former defineBoundSumsComparedEvalGrowth)
 expect-failure: growth above polynomial 4
 knob: D = 3, 4, 6, 8
 metric: eval-alloc
