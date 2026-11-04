@@ -479,9 +479,21 @@ slots. A conjunct that arrives grouped clashes when absorbed; the branch is then
 rebuilt with its own grouping off (`planUngroupedLocally`, the attempt
 discarded by `planAttempt`). Dead-branch gating is decided on a traceless probe
 of the condition (`planProbe`). Corpus `plan-enumeration/sceneCountConditionalEdit`;
-growth test `Internals.sceneCountConditionalEditPolynomial`. Not covered: a
-count threaded through a helper (`bump c o` folded over the slots), whose
-summands are not separate operands.
+growth test `Internals.sceneCountConditionalEditPolynomial`.
+
+A count threaded through a helper instead (`bump (bump 0 (o1 sc)) (o2 sc) > 1`,
+task `saturating-count-conditional-edit-exponential`) has no separate summands,
+but the call is the same shape: `planEnumAbsorb` distributes the conjuncts over
+the call's arguments by footprint (`planApplyOwners`). The accumulator argument
+absorbs its own conjuncts recursively and is value-grouped; the call is split
+on its values (`planResolveApplyWith`, as `planResolveApply` does), and a
+conjunct owned by a slice argument is intersected into the callee's ungrouped
+worlds per split value before the result is grouped again: the DP over (slot,
+accumulator). The grouping needs the accumulator's value to fold to a constant,
+so `foldConstIn` folds the comparisons and connectives a saturating update
+(`if c > 1 then 2 else c + 1`) compiles to. Corpus
+`plan-enumeration/sceneSaturatingCountEdit`; growth test
+`Internals.sceneSaturatingCountEditPolynomial`.
 
 ## Set witnesses: equality through a transform
 

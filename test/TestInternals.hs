@@ -3248,6 +3248,43 @@ test_sceneCountConditionalEditPolynomial = testCase "sceneCountConditionalEditPo
               ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
     (s7 < 3 * s4)
 
+-- | 'test_sceneCountConditionalEditPolynomial' with the count threaded
+-- through a saturating accumulator, @bump (bump 0 (o1 sc)) (o2 sc) .. > 1@
+-- (task saturating-count-conditional-edit-exponential). There are no separate
+-- summands to absorb the branch observation into, so each slot's conjuncts
+-- clashed with the accumulator's groups and the traversal reran ungrouped; and
+-- the accumulator's let-bound @c > 1@ did not fold, so its values never
+-- grouped at all (705 KB of Python at N = 2, 13 MB at 3). Now the conjuncts are
+-- absorbed into the call reading their slot, per accumulator value: linear,
+-- ~37 KB per slot. The pair (4, 7) fails in seconds if that regresses.
+test_sceneSaturatingCountEditPolynomial :: TestTree
+test_sceneSaturatingCountEditPolynomial = testCase "sceneSaturatingCountEditPolynomial" $ do
+  let prog n = unlines
+        [ "data Mat = Rubber | Metal"
+        , "data Size = Small | Large"
+        , "data Object = Nil | Obj mat::Mat, size::Size"
+        , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
+        , "neural readScene :: (Symbol -> Scene)"
+        , "isMetalObj o = if isObj o then isMetal (mat o) else False"
+        , "bump c o = if isMetalObj o then (if c > 1 then 2 else c + 1) else c"
+        , "soften o = if isObj o then (if isMetal (mat o) then Obj Rubber (size o) else o) else o"
+        , "main sym = draw sc = readScene sym in if ("
+            ++ foldl (\acc i -> "bump (" ++ acc ++ ") (o" ++ show i ++ " sc)") "0" [1 .. n]
+            ++ ") > 1 then Scene" ++ concat [ " (soften (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
+        ]
+  let sizeAt :: Int -> IO Int
+      sizeAt n = case tryParseProgram "saturatingedit" (prog n) of
+        Left e  -> assertFailure ("parse error at N = " ++ show n ++ ": " ++ show e)
+        -- Budget 0: the plan engine's growth is what is pinned (see test_planFoldDisjunctionPolynomial).
+        Right p -> case compile noMaterializationConfig p of
+          Left e   -> assertFailure ("compile error at N = " ++ show n ++ ": " ++ show e)
+          Right ir -> return (length (show ir))
+  s4 <- sizeAt 4
+  s7 <- sizeAt 7
+  assertBool ("N=7 saturating-count-guarded scene edit IR is growing exponentially: s4="
+              ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
+    (s7 < 3 * s4)
+
 -- | A count fold over a recursive scene whose summand tests one field under
 -- two branches of another field's test (task
 -- count-fold-field-tested-in-two-branches-exponential), in both spellings: a
@@ -7112,6 +7149,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_setWitnessNoisyIfChainPolynomial
   , test_productSceneDiscreteCountPolynomial
   , test_sceneCountConditionalEditPolynomial
+  , test_sceneSaturatingCountEditPolynomial
   , test_countFoldFieldTestedInTwoBranchesPolynomial
   , test_planSceneFloatPassthroughPolynomial
   , test_planEnumAccumulatorFoldPolynomial
