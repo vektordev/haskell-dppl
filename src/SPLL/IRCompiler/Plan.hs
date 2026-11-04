@@ -1233,18 +1233,20 @@ planInvertNode meta env planBody target = case planBody of
       _ -> return (Left "a comparison with both sides plan-dependent is only supported between two continuous plan leaves (single pairwise coupling) or two enumerated ones")
     -- An equality of two plan-dependent sides (task
     -- helper-on-two-inline-neural-reads-no-probability: @color a == color b@
-    -- over two reads): two enumerated leaves, or two constructor-flag
-    -- regions of one enum-like ADT (every constructor nullary). As for
-    -- 'coupleCmp' on two enumerated leaves, the outcome is split per value
-    -- of the left side -- one world pinning it to that slot and restricting
-    -- the right side to the slots that equal (True) or differ from (False)
-    -- it -- so the worlds of one outcome are disjoint and their masses add.
-    -- The same region on both sides pins and restricts one region, which
-    -- intersects them: True always, False never.
+    -- over two reads): two constructor-flag regions of one enum-like ADT
+    -- (every constructor nullary). As for 'coupleCmp' on two enumerated
+    -- leaves, the outcome is split per value of the left side -- one world
+    -- pinning it to that slot and restricting the right side to the slots
+    -- that equal (True) or differ from (False) it -- so the worlds of one
+    -- outcome are disjoint and their masses add. The same region on both
+    -- sides pins and restricts one region, which intersects them: True
+    -- always, False never.
+    --
+    -- Not for two enumerated Int leaves: the split costs V worlds of up to V
+    -- slots each, and @t == c@ over two V-valued reads has a linear route
+    -- this would preempt (the per-value veto, Internals
+    -- perValueVetoIndexedRead), so that shape keeps declining here.
     coupleEq ae be = case (planEvalRef meta env ae, planEvalRef meta env be) of
-      (Just (Right (PlanRef (Discretes _ (MultiDiscretes valsA)) offA, consA)),
-       Just (Right (PlanRef (Discretes _ (MultiDiscretes valsB)) offB, consB))) ->
-        pinAndRestrict offA offB (foldr insertLeafCon consB consA) (zip [0 ..] valsA) (zip [0 ..] valsB)
       (Just (Right (PlanRef (ADTPlan _ ctorsA) offA, consA)),
        Just (Right (PlanRef (ADTPlan _ ctorsB) offB, consB)))
         | map fst ctorsA == map fst ctorsB, all (null . snd) ctorsA ->
@@ -1255,8 +1257,8 @@ planInvertNode meta env planBody target = case planBody of
             else pinAndRestrict offA offB cons (zip [0 ..] (map fst ctorsA)) (zip [0 ..] (map fst ctorsB))
       (Just (Left why), _) -> return (Left why)
       (_, Just (Left why)) -> return (Left why)
-      _ -> return (Left "an equality with both sides plan-dependent is only supported between two enumerated plan leaves or two enum-like ADT regions")
-    pinAndRestrict :: Eq v => Int -> Int -> [PLeafCon] -> [(Int, v)] -> [(Int, v)] -> PlanM (Either String [PlanWorld])
+      _ -> return (Left "an equality with both sides plan-dependent is only supported between two enum-like ADT regions")
+    pinAndRestrict :: Int -> Int -> [PLeafCon] -> [(Int, String)] -> [(Int, String)] -> PlanM (Either String [PlanWorld])
     pinAndRestrict offA offB cons slotsA slotsB = do
       let worldsFor pos =
             [ pw1 (insertLeafCon (PLeafCon offB restricted) (insertLeafCon (PLeafCon offA [(i, constTrueIR)]) cons))
