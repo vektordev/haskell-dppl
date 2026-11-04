@@ -1,0 +1,4 @@
+-- Nested `map`s over lambdas closing over two draws and the outer lambda's
+-- parameter: the inner map is lifted first, then the outer one, whose body
+-- now calls the inner helper (task map-lambda-over-shared-draw-refused).
+main qs = draw a = Uniform < 0.3 in draw b = Uniform < 0.6 in map (\q -> map (\r -> if q == r then a else b) qs) qs
