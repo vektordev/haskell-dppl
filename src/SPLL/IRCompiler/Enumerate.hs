@@ -1139,6 +1139,14 @@ toIREnumerate :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PRe
 -- it keeps -- a 97-fold loop per cell on a CLEVR object slot (task
 -- product-scene-discrete-count-enumerates-slot-patterns). The application is
 -- deterministic given the loop, and the forward equations below compile it.
+toIREnumerate meta cumulative (Expr _ (Apply l v)) sample
+  | isEnumerableApplication meta l v
+  , not (isRecoveredVar v)
+  , deterministicGivenLoops meta v =
+  forwardBinding meta l v (\bodyMeta lBody -> toIREnumerate bodyMeta cumulative lBody sample)
+  where
+    isRecoveredVar (Expr _ (Var x)) = x `elem` recoveredVars meta
+    isRecoveredVar _ = False
 toIREnumerate meta cumulative e@(Expr _ (Apply l v)) sample
   | isEnumerableApplication meta l v
   , not (isRecoveredVar v) =
@@ -1189,6 +1197,51 @@ toIREnumerate meta cumulative e sample = do
     if cumulative
       then return (mass (compareValueExpr (semiringOf meta) rt eIR sample))
       else return (indicatorP (semiringOf meta) (leafEqIR rt sample eIR))
+
+-- | Whether a draw's argument holds one value per cell of the enclosing
+-- enumeration: it is 'Deterministic' once the variables those loops fixed
+-- read as points ('drawMeasured'), and nothing in its forward code draws.
+-- Only inside an enumeration ('fixedLatents'): outside one there is no cell
+-- to evaluate it in.
+deterministicGivenLoops :: CompilerMetadata -> Expr -> Bool
+deterministicGivenLoops meta v =
+  not (Set.null (fixedLatents meta))
+  && not (null (recoveredVars meta))
+  && pType (getTypeInfo (drawMeasured meta v)) == Deterministic
+
+-- | A @draw@ whose argument is deterministic given the enclosing enumerated
+-- latents ('deterministicGivenLoops'), bound to its forward value in each
+-- cell, as the @define@ spelling evaluates it, instead of enumerated over its
+-- whole value domain and compared against that value (task
+-- deterministic-draw-enumerated-over-its-domain). The measure of such an
+-- argument is the indicator of its forward value, so the sum
+-- 'enumerateBinding' would build keeps exactly the one term this binds:
+-- @draw s = (if x > y then x else y) in ..@ inside the loops over @x@ and
+-- @y@ cost one more @|dom(s)|@-fold loop per cell. The value is bound in
+-- the current scope (the enumeration measured it there too), and the bound
+-- variable is recorded as recovered and its chain as fixed, as in
+-- 'enumerateBinding'.
+-- A forward value that draws after all ('randomDrawSites') falls back to the
+-- enumeration.
+forwardBinding :: CompilerMetadata -> Expr -> Expr
+               -> (CompilerMetadata -> Expr -> CompilerMonad PResult) -> CompilerMonad PResult
+forwardBinding meta l v compileBody = do
+  vIR <- toIRGenerate meta (drawMeasured meta v)
+  if not (null (randomDrawSites (detGenNames meta) vIR))
+    then enumerateBinding meta l v Nothing compileBody
+    else do
+      let lCn = chainName (getTypeInfo l)
+          (_, paramVar, bodyCn, _) = equivalentLambda "forwardBinding" (fcData meta) lCn
+          fExprs = map snd (functions (compilingProgram meta))
+      -- Always a fresh name: the binding lands in the enclosing scope's
+      -- block, where a source name could meet another binding of it.
+      boundVar <- mkVariable paramVar
+      let lBodyExpr = renameFreeVar paramVar boundVar (findExprWithCN fExprs bodyCn)
+          bodyMeta = recoverVars [boundVar] meta
+                       { typeEnv = (boundVar, (rType (getTypeInfo v), False)) : typeEnv meta
+                       , fixedLatents = Set.insert (chainName (getTypeInfo v)) (fixedLatents meta) }
+      setVariables [(boundVar, vIR)]
+      compileBody bodyMeta lBodyExpr
 
 -- | The premise check of 'toIREnumerate's forward-and-compare equations, with
 -- the way out it used to lack (task enum-let-latent-gates-fresh-draw).

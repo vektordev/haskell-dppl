@@ -5835,6 +5835,33 @@ test_sharedLatentFactorizesPerSlot = testCase "sharedLatentFactorizesPerSlot" $
           Just (pf, _) -> return (loopChainCost pf)
           Nothing -> assertFailure "no probability variant"
 
+-- | A @draw@ whose value is a deterministic function of enclosing enumerated
+-- latents is bound to its forward value per cell, as its @define@ spelling
+-- is, not enumerated over its own domain (task
+-- deterministic-draw-enumerated-over-its-domain): the three-read max over
+-- ten digits costs @10^3@ loop-body evaluations on one chain in both
+-- spellings, where the @draw@ one cost @10^4@. Values are pinned by the corpus
+-- program @drawOfDeterministicIfOverEnumerated@; the random-arm side of the
+-- boundary, still enumerated, by @drawOfRandomIfOverEnumerated@.
+test_drawOfDeterministicIfBindsForward :: TestTree
+test_drawOfDeterministicIfBindsForward = testCase "drawOfDeterministicIfBindsForward" $ do
+  drawn <- cost "draw"
+  defined <- cost "define"
+  assertEqual "loop-chain cost of the draw spelling against the define spelling" defined drawn
+  assertEqual "loop-chain cost of the define spelling" 1000 defined
+  where
+    src binder = unlines
+      [ "neural readMNist :: (Symbol -> Int) of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
+      , "main a b c = draw x = readMNist a in draw y = readMNist b in draw z = readMNist c in "
+        ++ binder ++ " s = (if x > y then x else y) in (if s > z then s else z)" ]
+    cost binder = case tryParseProgram "drawOfDeterministicIf" (src binder) of
+      Left err -> assertFailure ("parse error: " ++ show err)
+      Right prog -> case compile defaultCompilerConfig prog of
+        Left err -> assertFailure ("compile error (" ++ binder ++ "): " ++ show err)
+        Right irEnv -> case probFun (lookupIREnv "main" irEnv) of
+          Just (pf, _) -> return (loopChainCost pf)
+          Nothing -> assertFailure "no probability variant"
+
 -- | The Guess-Who perception model at @j@ Bool attributes: one neural read of
 -- a single-constructor @Face@, each field feeding one slot of the result
 -- through a noisy channel. 'True' spells the read with @draw@, 'False' with
@@ -7055,6 +7082,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
       , test_agreementScalarPythonLowersTensorOps
       , test_nestedEnumerationHonoursBudget
       , test_sharedLatentFactorizesPerSlot
+      , test_drawOfDeterministicIfBindsForward
       , test_drawProductReadFactorizesPerField
       , test_productReadSplitConditions
       , test_sharedFieldAcrossListIRNotExponential

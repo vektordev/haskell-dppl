@@ -1,0 +1,6 @@
+-- The other side of drawOfDeterministicIfOverEnumerated: `s` reads a fresh
+-- neural draw on one arm, so it is not a function of the enumerated `x` and
+-- `y` and is still enumerated over its domain (task
+-- deterministic-draw-enumerated-over-its-domain).
+neural readDigit :: (Symbol -> Int) of [0, 1, 2]
+main a b c = draw x = readDigit a in draw y = readDigit b in draw s = (if x > y then readDigit c else y) in s + x

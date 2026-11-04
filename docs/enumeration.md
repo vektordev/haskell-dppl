@@ -77,6 +77,17 @@ reported as a known anchor. `detExpr`'s `Var` rule now consults the call-graph
 summary, which can only move `True → False` and so under-approximates in the
 direction the module already documents as safe.
 
+The same premise decides how a nested `draw` is compiled. One whose value is
+`Deterministic` once the enclosing loop variables read as points (`draw s = if
+x > y then x else y` inside the loops over `x` and `y`) is bound to its forward
+value in each cell (`IRCompiler.Enumerate.forwardBinding`), as its `define`
+spelling is, rather than enumerated over its own domain against an indicator
+measure: that loop multiplied every query's cells by `|dom(s)|` (task
+`deterministic-draw-enumerated-over-its-domain`; corpus
+`enumerability/drawOf{Deterministic,Random}IfOverEnumerated`). A draw whose
+value still reads fresh randomness (`if x > y then readDigit c else y`) is
+enumerated as before.
+
 ## Enumerability across a function call
 
 `SPLL.Analysis.annotateEnumsProg` derives a node's `DiscreteValues` tag from

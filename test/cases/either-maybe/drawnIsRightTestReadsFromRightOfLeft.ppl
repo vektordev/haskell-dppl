@@ -1,0 +1,9 @@
+-- Task drawn-isright-test-reads-fromright-of-left-at-o0. Drawing the isRight
+-- test of an enumerated Either (`draw r = isRight m in if r ...`) used to
+-- apply fromRight to a Left: `r` was enumerated over its own domain, so the
+-- arm reading `fromRightPartial m` ran in cells where `m` was a Left. `r` is a
+-- deterministic function of the enumerated `m`, and is now bound to its
+-- forward value per cell (task deterministic-draw-enumerated-over-its-domain),
+-- so the arm's guard sees the test. The draw-intro rewrite of
+-- either-maybe/enumeratedEitherSelectOnDomainConstant.
+main = draw m = (if Uniform < 0.3 then right True else if Uniform < 0.5 then right False else left False) in draw r = isRight m in if r then (if fromRightPartial m then right 5 else left True) else left False

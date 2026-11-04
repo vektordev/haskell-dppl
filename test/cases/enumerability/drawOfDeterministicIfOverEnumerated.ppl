@@ -1,0 +1,9 @@
+-- `s` is a deterministic function of the enumerated `x` and `y`, so inside
+-- their loops it is bound to its forward value, as `define s = ...` would be,
+-- instead of enumerated over its own domain and compared against that value
+-- (one more |dom(s)|-fold loop per cell; 32.6 s against 0.03 s per query in
+-- an operator-sequence experiment). Task
+-- deterministic-draw-enumerated-over-its-domain; the loop count is pinned by
+-- TestInternals' drawOfDeterministicIfBindsForward.
+neural readDigit :: (Symbol -> Int) of [0, 1, 2]
+main a b c = draw x = readDigit a in draw y = readDigit b in draw z = readDigit c in draw s = (if x > y then x else y) in (if s > z then s else z)
