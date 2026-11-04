@@ -2602,21 +2602,29 @@ test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCo
       oracle = foldl (\dist q -> zipWith (+) (map (* (1 - q)) dist ++ [0]) (0 : map (* q) dist))
                      [1] (zipWith (*) pObj pRed)
       counts = [0, 1, n - 1, n]
-      answers src args = do
+      answers oLvl src args = do
         prog <- case tryParseProgram "wideProductSceneAccessorCompilesFast" src of
           Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
           Right p  -> return p
-        let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig prog)
+        let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig { optimizerLevel = oLvl } prog)
         result <- timeout (20 * 1000000) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
-        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count did not finish \
-                              \within 20s -- the accessor-tag wall of task \
-                              \enum-tag-accessor-walks-product-domain is back") >> error "unreachable")
+        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
+                              ++ " did not finish within 20s -- the accessor-tag wall of task \
+                              \enum-tag-accessor-walks-product-domain (or, at -O0, the interpreter wall of \
+                              \task unoptimized-interpreter-exponential-in-scene-slots) is back") >> error "unreachable")
               return result
-  scene <- answers sceneSrc [envelope (concat perSlot)]
-  perObj <- answers perObjSrc (map envelope perSlot)
-  forM_ (zip3 counts (map (oracle !!) counts) (zip scene perObj)) $ \(k, expected, ((ps, ds), (po, dob))) -> do
+  scene <- answers 2 sceneSrc [envelope (concat perSlot)]
+  perObj <- answers 2 perObjSrc (map envelope perSlot)
+  -- The scene spelling again at -O0, where neither CSE nor the let-inliner
+  -- runs (task unoptimized-interpreter-exponential-in-scene-slots: filed as
+  -- ~5x per slot, hours at ten; about 0.25 s per row when re-measured).
+  sceneO0 <- answers 0 sceneSrc [envelope (concat perSlot)]
+  forM_ (zip3 counts (map (oracle !!) counts) (zip3 scene perObj sceneO0)) $ \(k, expected, ((ps, ds), (po, dob), (p0, d0))) -> do
     assertBool ("scene spelling: P(count = " ++ show k ++ ") = " ++ show ps ++ ", oracle " ++ show expected)
       (abs (ps - expected) < 1e-9)
+    assertBool ("scene spelling at -O0: P(count = " ++ show k ++ ") = " ++ show p0 ++ ", oracle " ++ show expected)
+      (abs (p0 - expected) < 1e-9)
+    assertEqual "scene dimension at -O0" 0 d0
     assertBool ("per-object spelling: P(count = " ++ show k ++ ") = " ++ show po ++ ", oracle " ++ show expected)
       (abs (po - expected) < 1e-9)
     assertEqual "scene dimension" 0 ds
@@ -7873,3 +7881,4 @@ conformsToListElementTests = testGroup "IRConformsTo list elements"
   , testCase "a non-conforming first element does not conform" $
       assertBool "expected False" (not (valueConformsTo (ITList ITFloat) (VList (ListCont (VInt 0) EmptyList) :: IRValue)))
   ]
+
