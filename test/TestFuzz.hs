@@ -2876,8 +2876,8 @@ adtRecursionGeneratorTests = testGroup "ADT and recursion generator"
                           .&&. validateProgram (withADTs p) === Right ()
         | d <- ds ]
   , testProperty "a mutually recursive pair validates, is mutual, and has finite leaves" $
-      -- Not generated in programs yet (ArbitrarySPLL.generateMutualPairs:
-      -- such programs hang the compiler, a filed bug), so pinned here.
+      -- The pair on its own: programs draw it only one context in four
+      -- (ArbitrarySPLL.generateMutualPairs).
       forAll genMutualADTPair $ \pair ->
         let ds = adtPool ++ pair
         in counterexample (show pair) $

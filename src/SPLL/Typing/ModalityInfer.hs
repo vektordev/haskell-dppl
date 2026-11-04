@@ -1415,13 +1415,19 @@ determinedByWitnesses env arg = not (hasRandomLeaf arg) && all pinned (Set.toLis
 -- observation (task neural-read-at-recursive-walk-of-observed-list-no-code).
 -- Calls go through the callees' own summaries, so a helper that draws fresh
 -- randomness still answers random.
+--
+-- The variables the compiler holds at a point where it compiles the read
+-- ('icPoint') are fixed the same way: an enumerated @draw@'s variable is one
+-- value per world, so @see (nth s board)@ with @s@ drawn from a finite domain
+-- and unobserved reads a point in each world (task
+-- symbol-selected-by-helper-has-no-probability, the @(ANY, _)@ mask).
 pointGivenWitnesses :: ICtx -> Env -> Expr -> Bool
 pointGivenWitnesses ctx env e
   | null wits = False
   | otherwise = let (l, _, _) = inferE ctx pinnedEnv e in gCap (outerI (lawMod l)) == Exact
   where
     wits = [ v | v <- Set.toList (freeVarsExpr e)
-               , Just (Law m _) <- [Map.lookup v env], isWitI m ]
+               , Just (Law m _) <- [Map.lookup v env], isWitI m || icPoint ctx v ]
     pinnedEnv = foldr (\v -> Map.insert v (bareLaw (IG gExact))) env wits
 
 -- | The certificates of the engines that apply to a random binding: the

@@ -1,0 +1,7 @@
+-- `map` over a lambda closing over an enclosing *parameter* (the shared
+-- draw is passed in): lifted like a draw-bound capture (task
+-- map-lambda-over-shared-draw-refused).
+data Pair = Pair l::Bool, r::Bool
+pickField i f = if i == 0 then l f else r f
+answers h qs = map (\q -> pickField q h) qs
+main qs = draw h = Pair (Uniform < 0.3) (Uniform < 0.6) in answers h qs

@@ -1,0 +1,9 @@
+main = 1.0 > (1e400 - 1e400)
+-- A comparison against NaN is False, whichever side the NaN is on. Both
+-- operands are Deterministic, so probability is the indicator of the forward
+-- value. It used to measure the other side through a CDF at the bound, and
+-- inverting `Infinity - Infinity` through plus evaluated that CDF at an
+-- infinite point, answering p(True) = 1.0 (the mirrored spelling
+-- `(1e400 - 1e400) < 1.0` was right by luck). Found by the rewrite-invariance
+-- net's compare-flip family over arithmetic/nanConstantMixture. Docs task
+-- nan-operand-comparison-measured-through-cdf.

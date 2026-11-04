@@ -184,8 +184,6 @@ knownDivergences =
   -- (The helper-extract and pair-fst sites of maskSwappedWrapper no longer
   -- diverge; the IgnoreSlow sweep showed their entries stale.)
   -- The M3 families (task transformation-differential-testing-m3-catalog-expansion).
-  -- `1.0 > NaN` answers p(True) = 1 (the mirrored `NaN < 1.0` is right).
-  , Known "nanConstantMixture" CompareFlip "compare-swap" nanComparison
   -- The if-flip's `not` is swapped back into the arms, but a negation behind
   -- a binding, a helper or a projection still reaches the IfThenElse
   -- complement, which drops the equality's density.
@@ -207,7 +205,6 @@ knownDivergences =
   ]
   where
     hiddenNegation = "if-complement-drops-hidden-negation-density"
-    nanComparison = "nan-operand-comparison-measured-through-cdf"
     structuredReread = "structured-draw-reread-through-binder-drops-field"
     variantsSilenceReread = "mask-variants-silence-reread-refusal-into-wrong-result"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"

@@ -1,0 +1,3 @@
+data A = A0 | A1 ab::B
+data B = B0 | B1 ba::A
+main = if Uniform < 0.3 then A0 else A1 (if Uniform < 0.5 then B0 else B1 A0)

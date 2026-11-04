@@ -1161,7 +1161,13 @@ def _pack(vs):
 
 def _slice_arg(a, idx, total):
   # A per-point extra argument (e.g. a [B, n] neural symbol batch) is sliced to
-  # the bucket; a shared/broadcast argument is passed through untouched.
+  # the bucket; a shared/broadcast argument is passed through untouched. A
+  # tuple or list argument is sliced through its fields and elements (a list
+  # of per-point symbol columns, task batched-harness-list-of-symbol-parameters).
+  if isinstance(a, T):
+    return T(_slice_arg(a.t1, idx, total), _slice_arg(a.t2, idx, total))
+  if isinstance(a, ConsInferenceList):
+    return toList([_slice_arg(x, idx, total) for x in a])
   if torch.is_tensor(a) and a.dim() > 0 and a.shape[0] == total:
     return a[torch.tensor(idx)]
   return a

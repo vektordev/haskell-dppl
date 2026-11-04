@@ -75,7 +75,7 @@ import SPLL.Validator (validateProgram)
 import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonRuntimeClassNames, pythonReservedIdentifiers, juliaRuntimeNames, juliaReservedIdentifiers)
 import System.Process (readProcessWithExitCode)
 import System.Exit (ExitCode(..))
-import End2EndTesting (findTorchPython, noTorch, batchedRunExceptions)
+import End2EndTesting (findTorchPython, noTorch)
 import BackendAgreement (Answer(..), AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, answersAgree, runPythonBatch, runJuliaBatch, findJulia, renderDisagreement,
                          runPythonBatchWith, runJuliaBatchWith, Disagreement(..), interpreterGenerateFails,
                          prepareBatchedCase, runBatchedPythonBatch)
@@ -1058,6 +1058,27 @@ test_autoDeriveRecursiveADTFails = testCase "autoDeriveRecursiveADTFails" $ case
   Left err -> assertBool ("error should mention recursion: " ++ err) ("recursive" `isInfixOf` err)
   Right mv -> assertFailure ("expected auto-derive of recursive ADT to fail, got: " ++ show mv)
 
+-- Mutually recursive, directly or below a self-recursive host with a depth:
+-- the direct-recursion check sees neither, and auto-derivation recursed
+-- A -> B -> A forever (task mutually-recursive-adt-hangs-compiler). It refuses
+-- now, naming the cycle; the timeout keeps a regression from hanging the suite.
+mutualADTs :: [ADTDecl]
+mutualADTs =
+  [ ADTDecl "A" [("A0", []), ("A1", [("ab", TADT "B")])] Nothing
+  , ADTDecl "B" [("B0", []), ("B1", [("ba", TADT "A")])] Nothing
+  , ADTDecl "R" [("R0", []), ("R1", [("r", TADT "R"), ("a", TADT "A")])] (Just 2) ]
+
+test_autoDeriveMutualADTRefuses :: TestTree
+test_autoDeriveMutualADTRefuses = testCase "autoDeriveMutualADTRefuses" $ do
+  let refusal ty = either Just (const Nothing) (autoDeriveMultiValue mutualADTs ty)
+  forM_ [("A", "B"), ("B", "A"), ("R", "B")] $ \(host, partner) -> do
+    r <- timeout 5000000 (evaluate (length (show (refusal (TADT host)))) >> return (refusal (TADT host)))
+    case r of
+      Nothing -> assertFailure ("auto-deriving " ++ host ++ " did not terminate")
+      Just Nothing -> assertFailure ("expected auto-deriving " ++ host ++ " to refuse")
+      Just (Just err) -> assertBool ("refusal should name the cycle: " ++ err)
+                           (("mutually recursive with " ++ partner ++ " ") `isInfixOf` err)
+
 -- Recursive WITH a declared depth: auto-derivation unrolls to that depth. At
 -- depth 1 the self-referential FCons tail may only be FNil (the recursive
 -- constructor is dropped at the leaf).
@@ -1108,6 +1129,7 @@ autoNeuralDerivationTests = testGroup "autoNeuralDerivation"
   , test_autoDeriveTuple
   , test_autoDeriveNonRecursiveADT
   , test_autoDeriveRecursiveADTFails
+  , test_autoDeriveMutualADTRefuses
   , test_autoDeriveRecursiveADTWithDepth
   , test_makePartitionPlanNothingFloat
   , test_makePartitionPlanNothingTuple
@@ -2530,11 +2552,13 @@ test_nanConstantCompiles = testGroup "NaN-valued constant compiles"
 -- operand's @MultiADT@ ('SPLL.Analysis.structuralTag', 7bca66d). Ten slots
 -- under a 20 s budget is generous without being vacuous.
 --
--- Only the counts at either end are queried: the scene spelling's
--- probability query nests one split loop per slot, so its cost grows like
--- C(10, k) (k = 5 is ~5 s in the interpreter, against 0.2 s for the
--- per-object spelling; docs-repo task scene-count-query-binomial-in-count).
--- That is query time, not the compile-time wall pinned here.
+-- Every count k in [0..10] is queried. The scene spelling's probability
+-- query used to nest one split loop per slot, so its cost grew like C(10, k)
+-- (k = 5 took ~5 s in the interpreter, against 0.2 s for the per-object
+-- spelling; docs-repo task scene-count-query-binomial-in-count). The count
+-- now compiles to a tabulated chain (task
+-- product-scene-discrete-count-enumerates-slot-patterns), and all 33 rows
+-- below take about 4 s, so a middle count going binomial again shows here.
 --
 -- Not a corpus entry: the batched-eligibility probe compiles every corpus
 -- program in batched mode while the test tree is built, and the batched
@@ -2579,22 +2603,30 @@ test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCo
       envelope xs = VTuple (VInt 2) (VList (foldr (ListCont . VFloat) EmptyList xs))
       oracle = foldl (\dist q -> zipWith (+) (map (* (1 - q)) dist ++ [0]) (0 : map (* q) dist))
                      [1] (zipWith (*) pObj pRed)
-      counts = [0, 1, n - 1, n]
-      answers src args = do
+      counts = [0 .. n]
+      answers oLvl src args = do
         prog <- case tryParseProgram "wideProductSceneAccessorCompilesFast" src of
           Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
           Right p  -> return p
-        let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig prog)
+        let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig { optimizerLevel = oLvl } prog)
         result <- timeout (20 * 1000000) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
-        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count did not finish \
-                              \within 20s -- the accessor-tag wall of task \
-                              \enum-tag-accessor-walks-product-domain is back") >> error "unreachable")
+        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
+                              ++ " did not finish within 20s -- the accessor-tag wall of task \
+                              \enum-tag-accessor-walks-product-domain (or, at -O0, the interpreter wall of \
+                              \task unoptimized-interpreter-exponential-in-scene-slots) is back") >> error "unreachable")
               return result
-  scene <- answers sceneSrc [envelope (concat perSlot)]
-  perObj <- answers perObjSrc (map envelope perSlot)
-  forM_ (zip3 counts (map (oracle !!) counts) (zip scene perObj)) $ \(k, expected, ((ps, ds), (po, dob))) -> do
+  scene <- answers 2 sceneSrc [envelope (concat perSlot)]
+  perObj <- answers 2 perObjSrc (map envelope perSlot)
+  -- The scene spelling again at -O0, where neither CSE nor the let-inliner
+  -- runs (task unoptimized-interpreter-exponential-in-scene-slots: filed as
+  -- ~5x per slot, hours at ten; about 0.25 s per row when re-measured).
+  sceneO0 <- answers 0 sceneSrc [envelope (concat perSlot)]
+  forM_ (zip3 counts (map (oracle !!) counts) (zip3 scene perObj sceneO0)) $ \(k, expected, ((ps, ds), (po, dob), (p0, d0))) -> do
     assertBool ("scene spelling: P(count = " ++ show k ++ ") = " ++ show ps ++ ", oracle " ++ show expected)
       (abs (ps - expected) < 1e-9)
+    assertBool ("scene spelling at -O0: P(count = " ++ show k ++ ") = " ++ show p0 ++ ", oracle " ++ show expected)
+      (abs (p0 - expected) < 1e-9)
+    assertEqual "scene dimension at -O0" 0 d0
     assertBool ("per-object spelling: P(count = " ++ show k ++ ") = " ++ show po ++ ", oracle " ++ show expected)
       (abs (po - expected) < 1e-9)
     assertEqual "scene dimension" 0 ds
@@ -2624,26 +2656,6 @@ test_wideProductSceneBatchedCompilesFast = testCase "wideProductSceneBatchedComp
     Just (Right ls) ->
       assertBool "an emitted DOMAIN constant lists the Scene domain"
         (not (any (\l -> "DOMAIN = [" `isInfixOf` l && "Scene(" `isInfixOf` l) (concatMap lines ls)))
-
--- | The corpus copy of the ten-slot scene, wideProductSceneCount, stays out of
--- Slow.BatchedPython's topK differentials ('End2EndTesting.topKEntries') and
--- its batched-vs-expected: its
--- running batched kernel nests one split loop per slot and is past 20 minutes
--- at ten slots (task batched-count-chain-enumeration-factorial; the shape is
--- task scene-count-query-binomial-in-count's). The scalar topK query used to be
--- exponential in the slot count too, until task
--- topk-compiled-scene-count-query-exponential-in-slots
--- ('test_wideProductSceneTopKQueryPolynomial' pins the fix), so the batched
--- kernel is the only blocker. Batched admission is universal (task
--- batched-admission-universal), so the exclusion is a row of
--- 'End2EndTesting.batchedRunExceptions'. Drop the row and this test when the
--- kernel is affordable.
-test_wideProductSceneCountNotBatched :: TestTree
-test_wideProductSceneCountNotBatched = testCase "wideProductSceneCountNotBatched" $
-  assertBool ("wideProductSceneCount left End2EndTesting.batchedRunExceptions: its batched kernel \
-              \nests one split loop per slot and does not finish at ten slots (docs-repo task \
-              \nscene-count-query-binomial-in-count)")
-             ("wideProductSceneCount" `elem` map fst batchedRunExceptions)
 
 -- | A topK compile of the n-slot scene count answers p(0) with polynomial
 -- growth in n, and the ten-slot program answers it exactly at a cutoff that
@@ -3139,6 +3151,35 @@ test_planEnumM4Polynomial = testCase "planEnumM4Polynomial" $ do
   assertBool ("depth-30 counting-fold IR is not polynomially bounded (2^depth would give a ~10^6 ratio): s10="
               ++ show s10 ++ " s30=" ++ show s30 ++ " ratio=" ++ show (fromIntegral s30 / fromIntegral s10 :: Double))
     (s30 < 30 * s10)
+
+-- | N nested ifs, each conditioned on a noisy read of one enumerated latent
+-- (@if (if Uniform < 0.1 then not b else b) then .. else False@), at
+-- materialization budget 0, where the dense arm is declined and the
+-- set-witness engine inverts the body (task
+-- budget-zero-exponential-in-nested-enum-ifs). Each level crossed its
+-- condition's worlds with its arm's, so the world list doubled per level over
+-- a Boolean @b@ with two distinct sets: 4x per level in compile time, N = 8
+-- took over a minute. 'groupWorlds' merges same-set worlds by mixing their
+-- factors, and the chain is linear. Pinned as the -O0 IR growth from N = 3 to
+-- N = 6: under 5x now, about 27x before.
+test_setWitnessNoisyIfChainPolynomial :: TestTree
+test_setWitnessNoisyIfChainPolynomial = testCase "setWitnessNoisyIfChainPolynomial" $ do
+  let prog n =
+        let cond = "(if Uniform < 0.1 then (not b) else b)"
+            chain = iterate (\e -> "(if " ++ cond ++ " then " ++ e ++ " else False)") "True" !! n
+        in "main = draw b = Uniform < 0.5 in " ++ chain
+      cfg = noMaterializationConfig { optimizerLevel = 0, noIntegrate = True }
+      sizeAt :: Int -> IO Int
+      sizeAt n = case tryParseProgram "noisyIfChain" (prog n) of
+        Left e  -> assertFailure ("parse error at N = " ++ show n ++ ": " ++ show e)
+        Right p -> case compile cfg p of
+          Left e   -> assertFailure ("compile error at N = " ++ show n ++ ": " ++ show e)
+          Right ir -> return (length (show ir))
+  s3 <- sizeAt 3
+  s6 <- sizeAt 6
+  assertBool ("budget-0 noisy if chain IR is not polynomially bounded (2^N worlds gave ~27x): s3="
+              ++ show s3 ++ " s6=" ++ show s6 ++ " ratio=" ++ show (fromIntegral s6 / fromIntegral s3 :: Double))
+    (s6 < 5 * s3)
 
 -- | A flat `+` chain counting over the fields of a PRODUCT scene (task
 -- plan-flat-sum-over-product-exponential). Each summand reads a disjoint field,
@@ -7056,7 +7097,6 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_wideTupleCompilesFast
   , test_wideProductSceneAccessorCompilesFast
   , test_wideProductSceneBatchedCompilesFast
-  , test_wideProductSceneCountNotBatched
   , test_wideProductSceneTopKQueryPolynomial
   , test_helperApplicationsCompileLinear
   , test_markovBranchRandomRateCompilePolynomial
@@ -7069,6 +7109,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_noisyProductOfReadsPerCell
   , test_planEnumBoolCtorPolynomial
   , test_planFlatSumOverProductPolynomial
+  , test_setWitnessNoisyIfChainPolynomial
   , test_productSceneDiscreteCountPolynomial
   , test_sceneCountConditionalEditPolynomial
   , test_countFoldFieldTestedInTwoBranchesPolynomial
@@ -7851,3 +7892,4 @@ conformsToListElementTests = testGroup "IRConformsTo list elements"
   , testCase "a non-conforming first element does not conform" $
       assertBool "expected False" (not (valueConformsTo (ITList ITFloat) (VList (ListCont (VInt 0) EmptyList) :: IRValue)))
   ]
+

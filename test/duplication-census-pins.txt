@@ -12,7 +12,7 @@
 # presult-blocks-shared-by-construction.
 #
 # program  group.variant=M ...
-absNTopLevelSetWitness absN.integ=6 absN.prob=6
+absNTopLevelSetWitness absN.prob=3
 adtCoin main.integ=6 main.prob=8
 adtConstructorNamedRuntimeTest main.integ=4 main.prob=4
 adtConstructorTestNamedRuntimeTest main.integ=6 main.prob=8
@@ -33,7 +33,6 @@ anyMarkPassedAsRecursiveState ev.integ=4 ev.prob=4 gen.prob=3
 applyEnumComparison selF.prob=3
 applyEnumForwardOnly notB.prob=3
 applyEnumOperandPair sel.prob=3
-arrowApplyIfSelected main.integ=8 main.prob=8
 betaBernoulliTwoFlips main__m011.prob=7
 call distr.integ=3 distr.prob=3
 cdfFstOfNestedTuple main.integ=4 main.prob=8
@@ -108,13 +107,11 @@ hoNestedLambdas main.integ=3 main.prob=3
 if main.integ=4 main.prob=4
 ifRootDeterministicConditionAnyHead main.prob=10 main__m01.prob=10 main__m11.prob=8
 ifRootDeterministicConditionAnyHeadNamed f.prob=10 f__m01.prob=10 f__m11.prob=6
-ifSelectNormalDet main.integ=8 main.prob=8
 injDouble main.prob=3
 intMultKnownFactor main.integ=48 main.prob=4
 intTimesNegativeInlineCdf main.integ=48 main.prob=4
 isNullFalse main.prob=4
 isNullTrue main.prob=4
-letBoundEitherDestructure main.prob=15
 letInProbChainedMults main.integ=11 main.prob=8
 letThreadEnumerable contrib.prob=3
 letTwoUniformIndirect main.prob=20 main__m01.prob=4
@@ -125,6 +122,7 @@ listOfFieldReads main.integ=17 main.prob=4
 listSignatureEmptyArmFirst main.integ=4 main.prob=4
 map main.prob=3
 mapEither main.integ=17 main.prob=18
+mapLambdaNestedOverSharedDraws p_map0.prob=4
 mapMultList main.prob=3
 maskComplementSlot main__m10.prob=4
 maskShiftedWitness main.integ=8 main.prob=7
@@ -200,11 +198,11 @@ planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
-rewriteProbeHelperIfGate f.integ=6 f.prob=6
+rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
 sceneCountConditionalEdit main.writeLogits=8
-setWitnessEqFalseInTupleArmApplied main.prob=4 main__m1.prob=16
+setWitnessEqFalseInTupleArmApplied main__m1.prob=16
 setWitnessEqualityThroughExpOffImage main.integ=11 main.prob=11
 setWitnessExceptInteriorPoint main.prob=4
 setWitnessInnerTupleInPlace main__m01.prob=3
@@ -251,8 +249,8 @@ twoIsLeftSplitsInOneBatch main.integ=8 main.prob=10
 uniformIf main.integ=4 main.prob=4
 uniformNeg main.prob=3
 witnessThroughDetIfElse main.prob=10 main__m01.prob=10 main__m11.prob=8
-witnessThroughDetIfNamed f.integ=6 f.prob=6 main.prob=12
-witnessThroughDetIfNamedLast f.integ=6 f.prob=6 main.prob=12
+witnessThroughDetIfNamed f.integ=3 f.prob=6 main.prob=12
+witnessThroughDetIfNamedLast f.integ=3 f.prob=6 main.prob=12
 witnessThroughDetIfScalar main.prob=5
 witnessThroughDetIfThen main.prob=10 main__m01.prob=10 main__m11.prob=8
 witnessThroughDrawBoundIfElse main.prob=12 main__m01.prob=12

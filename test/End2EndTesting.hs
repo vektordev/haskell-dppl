@@ -1427,11 +1427,7 @@ memoSweepExceptions =
 -- is no corpus program. Universal admission makes every row a bug; there is
 -- no principled exception class.
 batchedAdmissionExceptions :: [(String, String)]
-batchedAdmissionExceptions =
-  -- The batched compile succeeds; the harness's 'batchSymParamCols' cannot
-  -- build a column for main's list-of-Symbols board parameter.
-  [ ("symbolSelectedByHelper", "batched-harness-list-of-symbol-parameters")
-  , ("neuralReadListWalkRecursion", "batched-harness-list-of-symbol-parameters") ]
+batchedAdmissionExceptions = []
 
 -- | Batched-eligible corpus programs whose batched kernel is unaffordable to
 -- run: the Slow group's topK differentials ('topKEntries') and its
@@ -1440,11 +1436,7 @@ batchedAdmissionExceptions =
 -- the docs-repo ticket that owns the cost. Exact: a row must name a program
 -- the Slow group finds eligible.
 batchedRunExceptions :: [(String, String)]
-batchedRunExceptions =
-  -- The ten-slot product scene's batched kernel nests one split loop per slot
-  -- and is past 20 minutes (the scalar query's ~C(n,k) shape, which the
-  -- batched kernel shares).
-  [ ("wideProductSceneCount", "scene-count-query-binomial-in-count") ]
+batchedRunExceptions = []
 
 -- | The batched admission verdict over one sweep's programs: the refusals not
 -- on 'batchedAdmissionExceptions', and the exception rows that no longer hold
@@ -2171,11 +2163,11 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     -- The ticket's own repro (formerly the known-issues pin
     -- enumLetFreshIfChainPythonParenDepth), through the real pipeline: 24
     -- nested ifs whose conditions are noisy reads of one enumerated latent.
-    -- Before the fix its enum-mass line was 200+ brackets deep. It stays out
-    -- of the corpus because the corpus's BudgetZeroMatchesDefault sweep
-    -- recompiles it at materialization budget 0, whose engines are exponential
-    -- in the depth (N = 8 takes over 2 minutes; task
-    -- budget-zero-exponential-in-nested-enum-ifs). Batched codegen, the
+    -- Before the fix its enum-mass line was 200+ brackets deep. Its budget-0
+    -- recompile (the corpus's BudgetZeroMatchesDefault sweep) was exponential
+    -- in the depth until the set-witness engine grouped same-set worlds (task
+    -- budget-zero-exponential-in-nested-enum-ifs); it now takes seconds, with
+    -- the growth pinned by Internals' setWitnessNoisyIfChainPolynomial. Batched codegen, the
     -- original blocker, now compiles it in under a second (task
     -- batched-codegen-exponential-in-nested-enum-ifs); its corpus twin at
     -- depth 6 is enumerability/noisyIfChainOverDraw6.
@@ -3031,8 +3023,13 @@ batchGroups enumOf isNeural tcs = mapM build grouped
     -- every *other* point of that program out of the differential either.
     keyed = [ q | t <- tcs, Just q@(_, _, sm, _, _, _) <- [asQuery t], not (containsAnyExceptV sm) ]
     grouped
-      | isNeural  = groupBy ((==) `on` (\(c, _, _, _, _, _) -> c)) keyed
+      | isNeural  = groupBy ((==) `on` (\(c, ps, _, _, _, _) -> (c, map listLength ps))) keyed
       | otherwise = groupBy ((==) `on` (\(c, ps, _, _, _, _) -> (c, show ps))) keyed
+    -- A list argument's length is structure, like a list sample's: the
+    -- batched runtime's cons spine is uniform within a call, so points whose
+    -- lists differ in length go to separate groups ('batchSymColumn').
+    listLength (VList ls) = Just (length ls)
+    listLength _          = Nothing
     build g@((c, _, _, _, _, _):_) =
       let samples = [s | (_, _, s, _, _, _) <- g]
           paramRows = [ps | (_, ps, _, _, _, _) <- g]
@@ -3061,7 +3058,7 @@ batchGroups enumOf isNeural tcs = mapM build grouped
 -- transpose to columns (one per argument position) and stack each column's
 -- logit vectors into a @[B, n]@ tensor literal — fed to the identity mock the
 -- driver installs for every declared network. A column of Float arguments,
--- shaped tensors or tuples of those becomes the matching batched value
+-- shaped tensors, or tuples or lists of those becomes the matching batched value
 -- ('batchSymColumn'). 'Nothing' if the rows are ragged or an argument is none
 -- of these.
 batchSymParamCols :: [[IRValue]] -> Maybe [String]
@@ -3096,6 +3093,13 @@ batchSymColumn vs@(v0 : _)
       a <- batchSymColumn (map fst pairs)
       b <- batchSymColumn (map snd pairs)
       Just ("T(" ++ a ++ ", " ++ b ++ ")")
+  -- A list input (@[Symbol]@, a board of envelopes): the runtime's cons
+  -- structure over its positions' columns, the per-bucket uniform spine
+  -- 'toList' builds. Every point's list must have the same length; a ragged
+  -- column is not batched.
+  | Just lists <- mapM asList vs, all ((== length (head lists)) . length) lists = do
+      cols <- mapM batchSymColumn (transpose lists)
+      Just ("toList([" ++ intercalate ", " cols ++ "])")
   | otherwise = Nothing
   where
     column rows = "torch.tensor([" ++ intercalate ", " rows ++ "], dtype=torch.float64)"
@@ -3107,6 +3111,8 @@ batchSymColumn vs@(v0 : _)
     tensorOf _ _                             = Nothing
     asPair (VTuple a b) = Just (a, b)
     asPair _            = Nothing
+    asList (VList ls) = Just (toList ls)
+    asList _          = Nothing
     renderRow ls = "[" ++ intercalate ", " (map num ls) ++ "]"
     num (VFloat f) = show f
     num (VInt i)   = show (fromIntegral i :: Double)
@@ -3339,7 +3345,7 @@ batchedDriverWith logArg accArg eligible = unlines $
   [ "import torch, sys, traceback, math"
   -- T for structure-of-arrays tuple sample batches; the list constructors and
   -- the bucketing wrapper for heterogeneous (list-shaped) samples.
-  , "from pythonLibBatched import T, ConsInferenceList, EmptyInferenceList, AnyInferenceList, Left, Right, bucketed, bucket_count"
+  , "from pythonLibBatched import T, ConsInferenceList, EmptyInferenceList, AnyInferenceList, Left, Right, toList, bucketed, bucket_count"
   , "TOL = " ++ show probTolerance
   , "LOGSPACE = " ++ (if logArg then "True" else "False")
   , "failures = []"
@@ -3532,7 +3538,7 @@ runBatchedDense accArg py entries = ioProperty $ do
 denseDriver :: Bool -> [(String, String, [BatchGroup], [NetMock])] -> String
 denseDriver accArg entries = unlines $
   [ "import torch, sys, traceback"
-  , "from pythonLibBatched import T, ConsInferenceList, EmptyInferenceList, AnyInferenceList, Left, Right"
+  , "from pythonLibBatched import T, ConsInferenceList, EmptyInferenceList, AnyInferenceList, Left, Right, toList"
   , "TOL = " ++ show probTolerance
   , "failures = []"
   , "def _leaf(x, i):"
@@ -3908,9 +3914,17 @@ generateDriver :: Bool -> [(String, String, [(String, Double, Int)])]
                -> String
 generateDriver whole nonNeuralProbes neuralProbes = unlines $
   [ "import torch, sys, traceback, inspect"
-  , "from pythonLibBatched import T"
+  , "from pythonLibBatched import T, InferenceList, toList"
   , "torch.manual_seed(1234)"
   , "N = 50000"
+  -- One point's argument, repeated N times: row i of each [B, ...] column,
+  -- through a tuple's fields and a list's elements ('batchSymColumn').
+  , "def _row(x, i, n):"
+  , "    if isinstance(x, T):"
+  , "        return T(_row(x.t1, i, n), _row(x.t2, i, n))"
+  , "    if isinstance(x, InferenceList):"
+  , "        return toList([_row(e, i, n) for e in x])"
+  , "    return x[i:i + 1].expand(n, *x.shape[1:])"
   , "TOL = " ++ show samplingTolerance
   , "failures = []"
   , "checked = 0"
@@ -3980,7 +3994,7 @@ generateDriver whole nonNeuralProbes neuralProbes = unlines $
       ]
     neuralPointCheck name paramExprs (xExpr, expProb, expDim, rowIx) =
       let argVar j = "_sym" ++ show rowIx ++ "_" ++ show j
-          argSetup = [ "        " ++ argVar j ++ " = (" ++ e ++ ")[" ++ show rowIx ++ ":" ++ show (rowIx + 1) ++ "].expand(N, -1)"
+          argSetup = [ "        " ++ argVar j ++ " = _row(" ++ e ++ ", " ++ show rowIx ++ ", N)"
                      | (j, e) <- zip [0 :: Int ..] paramExprs ]
           callArgs = intercalate ", " (map argVar [0 .. length paramExprs - 1] ++ ["N"])
           batchVar = "_batch" ++ show rowIx
@@ -4408,15 +4422,15 @@ headerBackendsTests es = testProperty "a .tst names backends only for a program 
 -- for it, and only here -- the same program still anchors the fast group's
 -- recursive-ADT/ANY-marginal coverage.
 --
--- 'wideProductSceneCount' is a ten-slot product scene read by one network
--- (task batched-compile-ooms-on-wide-product-scene). At -O2 its tail rows
--- answer in well under a second; at -O0 one query grows about 5x per slot
--- (0.08s at 2 slots, 6.5s at 5), so ten slots would take hours. The entry
--- exists for its batched compile and its -O2 answers on the scalar
--- backends; the -O0 cost is a separate interpreter defect, not the optimizer
--- changing an answer (task unoptimized-interpreter-exponential-in-scene-slots).
+-- 'wideProductSceneCount' (task batched-compile-ooms-on-wide-product-scene)
+-- was listed here when one -O0 query grew about 5x per slot (6.5s at 5 slots,
+-- hours at ten). Re-measured at 021708b it answers each row in about 0.25s at
+-- -O0 against about 0.04s at -O2, and the program's whole -O0 check takes
+-- under 2s, so it is back in the group (task
+-- unoptimized-interpreter-exponential-in-scene-slots; Internals'
+-- wideProductSceneAccessorCompilesFast times the ten-slot rows at -O0 too).
 unoptimizedRecompileExempt :: [String]
-unoptimizedRecompileExempt = ["recursiveAdtMultiCtor", "wideProductSceneCount"]
+unoptimizedRecompileExempt = ["recursiveAdtMultiCtor"]
 
 -- | Programs the -O0 *codegen* groups could not run, for a defect that was
 -- not the optimizer changing an answer but the optimizer being required to

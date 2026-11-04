@@ -1572,21 +1572,17 @@ genADTDecls = (do
 declsValid :: [ADTDecl] -> Bool
 declsValid ds = validateProgram (Program [("main", constB True)] [] ds [] []) == Right ()
 
--- | Off: a program using a mutually recursive pair of types does not finish
--- compiling -- @data A = A0 | A1 ab::B; data B = B0 | B1 ba::A@ with @main =
--- A0@, or @main = isA1 (head [A0])@, never returns (internal-docs
--- @mutually-recursive-adt-hangs-compiler@; the first runs of this generator
--- found it within a few hundred draws). A hang reads as a timeout to every
--- property, so generating the shape would only re-find a filed bug on every
--- run while starving the budgets -- the reason milestone M4 does not
--- generate the diverging scalar recursion either. Turn on when that bug is
--- fixed; 'genMutualADTPair' is pinned meanwhile so the generator does not
--- rot.
+-- | On: programs over a mutually recursive pair of types are generated. They
+-- used to hang the compiler (@data A = A0 | A1 ab::B; data B = B0 | B1
+-- ba::A@ with @main = A0@ never returned: the writeLogits plan's
+-- auto-derivation recursed @A -> B -> A@), which internal-docs
+-- @mutually-recursive-adt-hangs-compiler@ fixed. Kept as a switch so the
+-- shape can be taken out again if it starves the budgets.
 generateMutualPairs :: Bool
-generateMutualPairs = False
+generateMutualPairs = True
 
--- | A mutually recursive pair over the pool, for the pin that keeps
--- 'genMutualPair' working while 'generateMutualPairs' is off.
+-- | A mutually recursive pair over the pool, for the pin that checks
+-- 'genMutualPair' directly, whether or not 'generateMutualPairs' is on.
 genMutualADTPair :: Gen [ADTDecl]
 genMutualADTPair = genMutualPair adtPool
 

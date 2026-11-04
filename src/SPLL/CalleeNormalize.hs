@@ -66,12 +66,13 @@ module SPLL.CalleeNormalize
   , etaExpandArrowResults
   ) where
 
+import Control.Monad.State (State, evalState, get, modify, put)
 import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Set as Set
 
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
-import SPLL.ReservedNames (etaBinderPrefix)
+import SPLL.ReservedNames (etaBinderPrefix, mapLiftPrefix, mapLiftListPrefix)
 import SPLL.Typing.RType (RType(..))
 
 -- | The @let@-bound values in scope, innermost first. Only bindings introduced
@@ -89,7 +90,80 @@ normalizeCallees prog
   | rewritten == prog = Nothing
   | otherwise         = Just rewritten
   where
-    rewritten = prog { functions = [ (n, rewrite (adts prog) [] body) | (n, body) <- etaExpandAliases (functions prog) ] }
+    rewritten = prog { functions = liftMapClosures [ (n, rewrite (adts prog) [] body) | (n, body) <- etaExpandAliases (functions prog) ] }
+
+-- | Lift every @map@ whose function is a lambda literal closing over a local
+-- (a @draw@-bound value, an enclosing parameter) into a recursive helper of
+-- its own (task @map-lambda-over-shared-draw-refused@):
+--
+-- > main qs = draw h = .. in map (\q -> pickField q h) qs
+--
+-- becomes
+--
+-- > p_map0 h p_ml1 = if isNull p_ml1 then [] else pickField (head p_ml1) h : p_map0 h (tail p_ml1)
+-- > main qs = draw h = .. in p_map0 h qs
+--
+-- one parameter per captured local, in name order, then the list. The @map@
+-- builtin is an injective function in the 'SPLL.PredefinedFunctions' table,
+-- inverted elementwise through the inverse of a function it assumes is
+-- deterministic, so a lambda reading a local never compiled through it:
+-- forward chaining found no inversion path through the lambda's parameter
+-- (a hard error even for a deterministic capture, @main c = map (\x -> x + c)
+-- ..@). The helper is the explicit recursion a user writes instead, which the
+-- engines answer, and its meaning is @map@'s: the captured values are passed
+-- as they are, so a shared draw stays one draw read by every element.
+--
+-- A closed lambda (@map (\x -> x + 1.0) xs@) and any other function argument
+-- are left to the builtin, which answers them. Inner @map@s are lifted first,
+-- so a nested one is a call of its own helper by the time its enclosing
+-- lambda is lifted. Each declaration is followed by the helpers lifted out of
+-- it; the helpers' names are reserved ('mapLiftPrefix'), and skip any name
+-- the program already uses, so a second run (after arrow-result eta
+-- expansion) neither clashes nor relifts.
+liftMapClosures :: [FnDecl] -> [FnDecl]
+liftMapClosures decls = concat (evalState (mapM liftDecl decls) (0, []))
+  where
+    taken = Set.unions (Set.fromList (map fst decls) : map (allNamesExpr . snd) decls)
+    -- The state is the name counter and the helpers lifted out of the
+    -- declaration being walked.
+    liftDecl :: FnDecl -> State (Int, [FnDecl]) [FnDecl]
+    liftDecl (n, body) = do
+      body' <- go Set.empty body
+      (k, helpers) <- get
+      put (k, [])
+      return ((n, body') : helpers)
+    fresh :: String -> State (Int, [FnDecl]) String
+    fresh prefix = do
+      (k, hs) <- get
+      put (k + 1, hs)
+      let candidate = prefix ++ show k
+      if candidate `Set.member` taken then fresh prefix else return candidate
+    -- @locals@: the binders in scope, a declaration's parameters among them.
+    go :: Set.Set String -> Expr -> State (Int, [FnDecl]) Expr
+    go locals e = case node e of
+      Lambda x b -> Expr (ann e) . Lambda x <$> go (Set.insert x locals) b
+      InjF (Named "map") [f, xs] -> do
+        f' <- go locals f
+        xs' <- go locals xs
+        case node f' of
+          Lambda q b
+            | captured <- Set.toList (Set.intersection locals (freeVarsExpr f'))
+            , not (null captured) -> do
+                name <- fresh mapLiftPrefix
+                lst <- fresh mapLiftListPrefix
+                let at = Expr (ann e)
+                    v = at . Var
+                    call args = foldl (\g a -> at (Apply g a)) (v name) args
+                    element = substituteVar q (at (InjF (Named "head") [v lst])) b
+                    rest = call (map v captured ++ [at (InjF (Named "tail") [v lst])])
+                    step = at (IfThenElse (at (InjF (Named "isNull") [v lst]))
+                                          (at (Constant (VList EmptyList)))
+                                          (at (InjF (Named "Cons") [element, rest])))
+                    helper = foldr (\p h -> at (Lambda p h)) step (captured ++ [lst])
+                modify (\(k, hs) -> (k, hs ++ [(name, helper)]))
+                return (call (map v captured ++ [xs']))
+          _ -> return (Expr (ann e) (InjF (Named "map") [f', xs']))
+      other -> Expr (ann e) <$> traverse (go locals) other
 
 -- | Eta-expand every point-free alias of a top-level function: a declaration
 -- whose whole body is a 'Var' naming another declaration that, through any
