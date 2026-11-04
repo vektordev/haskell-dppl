@@ -159,7 +159,21 @@ toIRInferenceSave meta cumulative (Expr t (Lambda name subExpr)) sample = do
   return (detP (IRLambda name irTuple))
 toIRInferenceSave meta cumulative expr sample = do
   o <- scoped (toIRInference meta cumulative expr sample)
-  anySafeShared (semiringOf meta) sample o
+  if protoMayFail meta expr
+    then closeResult (semiringOf meta) "partial" [] o
+    else anySafeShared (semiringOf meta) sample o
+
+-- PROTOTYPE (task any-query-ignores-failure-mass-of-partial-program): does
+-- this expression syntactically contain a partial accessor?
+protoMayFail :: CompilerMetadata -> Expr -> Bool
+protoMayFail meta = go
+  where
+    go e@(Expr _ (InjF (Named n) _)) | partialName n = True
+                             | otherwise = any go (getSubExprs e)
+    go e = any go (getSubExprs e)
+    partialName n = n `elem` ["head", "tail", "fromLeftPartial", "fromRightPartial"]
+      || or [ n `elem` map fst fs
+            | d <- adtDecls meta, length (constructors d) > 1, (_, fs) <- constructors d ]
 
 -- | Does every value of this type necessarily contribute dimension 0 -- i.e.
 -- is it discrete through and through?
