@@ -419,7 +419,15 @@ two independent reads, `planReadInsideHelperTwoCalls`), and re-entering a body
 on the stack after a read was opened below it is declined, since fresh offsets
 do not bound a recursion. Refused for a symbol argument that is not plan-free
 and deterministic; pinned in `known-issues/planPairwise*`, together with the
-helper shapes ModalityInfer types `Bottom` first.
+helper shapes ModalityInfer types `Bottom` first. A fresh read passed straight
+as a call argument, `add (readMNist x1) (readMNist x2)`, is the same draw as the
+draw-bound spelling and opens the same way (`planOpenRead`, from
+`planResolveApplyWith`'s argument classification), its parameter bound to the
+slice (corpus `neural/helperOnTwoInline*Reads`). An equality of two
+plan-dependent enum-like ADT values (`color a == color b`, every constructor
+nullary) is split per constructor of the left side, the right side's flags
+restricted to the equal or the other constructors (`coupleEq`); two enumerated
+Int leaves are not coupled this way (`known-issues/helperEqOnTwoInlineIntReadsRefused`).
 
 A call argument that *is* plan-dependent but not an accessor chain -- a fold's
 result handed to a helper, `isValid (checksumSum 1 ds)` -- is **case-split on

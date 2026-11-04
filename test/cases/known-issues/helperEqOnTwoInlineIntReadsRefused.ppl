@@ -1,0 +1,4 @@
+neural camNN   :: (Symbol -> Int) of [0, 1, 2]
+neural depthNN :: (Symbol -> Int) of [0, 1, 2]
+agree a b = a == b
+main img depth = agree (camNN img) (depthNN depth)

@@ -1,0 +1,14 @@
+-- The enumerated-Int sibling of neural/helperOnTwoInlineAdtReads: a helper
+-- `agree a b = a == b` applied straight to two Int reads. The read passed as
+-- an argument now opens as a plan (task
+-- helper-on-two-inline-neural-reads-no-probability), but the plan traversal
+-- does not measure an equality of two enumerated leaves: the per-value split
+-- used for two enum-like ADT regions (Plan.coupleEq) costs V worlds of up to
+-- V slots and, enabled for Int leaves, preempted the linear per-value veto of
+-- Internals perValueVetoIndexedRead (200 one-hot terms at V = 100). So
+-- probability is refused with "set-valued witness construction failed".
+-- The draw-bound spelling compiles. Docs task
+-- helper-eq-on-two-inline-int-reads-refused.
+-- Idealized: camNN = [0.5, 0.3, 0.2], depthNN = [0.1, 0.6, 0.3]:
+--   p(True) = 0.5*0.1 + 0.3*0.6 + 0.2*0.3 = 0.29.
+expect-failure: refused "set-valued witness construction failed"
