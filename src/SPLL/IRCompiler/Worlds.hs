@@ -59,6 +59,7 @@ import SPLL.IRCompiler.Gaussian
 -- interval by a CDF difference (mass needs no change-of-variables correction).
 
 data WBound = WNegInf | WPosInf | WFinite IRExpr
+  deriving Eq
 
 -- | A constraint set over the bound variable's (scalar) domain.
 data WSet = WPoint IRExpr IRExpr     -- witness value, |d inverse / d observation|
@@ -95,6 +96,7 @@ data WSet = WPoint IRExpr IRExpr     -- witness value, |d inverse / d observatio
           -- continuous set leaves its measure unchanged; a discrete point's
           -- mass is subtracted. See 'measureSet'.
           | WExcept WSet IRExpr
+  deriving Eq
 
 -- | Mirrors an inverse-witness expression's structure to build a runtime Bool
 -- expression that evaluates to True iff the value that expression produces
@@ -265,8 +267,9 @@ intInRange lo hi x = IROp OpAnd (IROp OpLessThan (IRConst (VInt (lo - 1))) x)
 --
 -- A factor carried by several worlds ('intersectW', 'intersectPlanW',
 -- 'planAddFactor') is still emitted once per world: binding it once above the
--- worlds would evaluate it outside their guards, and is part of the
--- world-grouping design in task budget-zero-exponential-in-nested-enum-ifs.
+-- worlds would evaluate it outside their guards. What keeps the set-witness
+-- engine's world list from doubling per nested @if@ is 'groupWorlds', which
+-- merges same-set worlds into one carrying the mixture of their factors.
 --
 -- 'WMass' is the other kind of factor: a pre-measured dim-0 mass, already in
 -- the ambient semiring, multiplied into the world's constraint mass with no
@@ -949,10 +952,102 @@ measureIntInterval meta v below lo hi = do
 invertToWorlds :: CompilerMetadata -> [ChainName] -> Expr -> WSet -> CompilerMonad (Maybe [World])
 invertToWorlds meta occs exprBody target = do
   ws <- invertToWorldsStep meta occs exprBody target
-  return (case occurrenceType occs exprBody of
-    Just TFloat -> map closeWorld <$> ws
-    _           -> ws)
+  let closed = case occurrenceType occs exprBody of
+        Just TFloat -> map closeWorld <$> ws
+        _           -> ws
+  traverse (groupWorlds meta) closed
   where closeWorld (DrawWorld gs s fs) = DrawWorld gs (closeNullExcept s) fs
+
+-- | Merge the worlds that constrain the bound draw to the same set under the
+-- same guards (task budget-zero-exponential-in-nested-enum-ifs). Such worlds
+-- differ only in their x-free factors, and measure as
+-- @sum_i mu(S) * prod F_i = mu(S) * sum_i prod F_i@: one world whose factor is
+-- the mixture ('mixP') of the group's factor products. The set-witness twin of
+-- the plan engine's value grouping ('planGroupValues').
+--
+-- Without it, an @if@ whose condition is a noisy read of the bound draw (@if
+-- (if Uniform < 0.1 then not b else b) then .. else ..@) intersects every
+-- world of its condition with every world of its arm, and nesting N of them
+-- left 2^N worlds over a Boolean @b@ that has only two distinct sets.
+--
+-- Guards and sets are first folded where they are literal ('foldStatic'): an
+-- intersection of two literal points leaves a compatibility guard that is
+-- statically True or False. A statically False world is dropped, a
+-- statically True guard is dropped; worlds then compare by structure.
+--
+-- The merged factor is one binding (as 'worldFactorFree''s is), emitted by
+-- 'measureWorlds' under the shared guards; a world of one is left alone.
+groupWorlds :: CompilerMetadata -> [World] -> CompilerMonad [World]
+groupWorlds meta ws = mapM merge (collect (mapMaybe normWorld ws))
+  where
+    normWorld w@(DrawWorld gs s _)
+      | any (== constFalseIR) gs' = Nothing
+      | otherwise = Just w { wGuards = filter (/= constTrueIR) gs', wCons = [OnDraw (foldSet s)] }
+      where gs' = map foldStatic gs
+    groupable w = and [ True | WFactor _ <- wFactors w ] && null [ () | WMass _ <- wFactors w ]
+    key (DrawWorld gs s _) = (gs, s)
+    -- Grouping in order of first occurrence, so a world list that has nothing
+    -- to merge comes back unchanged.
+    collect [] = []
+    collect (w : rest)
+      | groupable w = let (same, others) = span' (\x -> groupable x && key x == key w) rest
+                      in (w : same) : collect others
+      | otherwise = [w] : collect rest
+    span' p xs = (filter p xs, filter (not . p) xs)
+    merge [w] = return w
+    merge grp@(DrawWorld gs s _ : _) = do
+      block <- scoped (do
+        prods <- mapM (inline . worldProduct) grp
+        foldM (\a b -> mixP sr (IROp OpPlus (rBranches a) (rBranches b)) a b) (head prods) (tail prods))
+      fv <- mkVariable "world_group"
+      return (DrawWorld gs s [WFactor (openWith [(fv, generateLetInBlock meta block)] (unpackResult fv))])
+    merge [] = error "groupWorlds: empty group"
+    sr = semiringOf meta
+    worldProduct w = case [ o | WFactor o <- wFactors w ] of
+      [] -> pure (mass (srOne sr))
+      os -> foldl1 (prodP sr) <$> sequenceA os
+
+-- | Folds the literal parts of a guard or witness the set-witness engine
+-- builds: wildcard tests and equalities on literals, the conditionals and
+-- connectives over them, and the unit change-of-variables factor. Only
+-- scalar, non-float literals are compared (a float's equality is approximate
+-- elsewhere). Anything else is left as it is.
+foldStatic :: IRExpr -> IRExpr
+foldStatic e = case e of
+  IRIf c t f -> case foldStatic c of
+    IRConst (VBool True)  -> foldStatic t
+    IRConst (VBool False) -> foldStatic f
+    c' -> IRIf c' (foldStatic t) (foldStatic f)
+  IRUnaryOp OpIsAny a -> case foldStatic a of
+    IRConst v | literal v -> constFalseIR
+    a' -> IRUnaryOp OpIsAny a'
+  IRUnaryOp OpNot a -> notIR (foldStatic a)
+  IROp OpEq a b -> case (foldStatic a, foldStatic b) of
+    (IRConst x, IRConst y) | literal x, literal y -> IRConst (VBool (x == y))
+    (a', b') -> IROp OpEq a' b'
+  IROp OpAnd a b -> andIR (foldStatic a) (foldStatic b)
+  IROp OpOr a b -> orIR (foldStatic a) (foldStatic b)
+  IROp OpMult a b -> case (foldStatic a, foldStatic b) of
+    (a', b') | a' == const1 -> b'
+             | b' == const1 -> a'
+             | otherwise -> IROp OpMult a' b'
+  _ -> e
+  where
+    literal (VBool _)   = True
+    literal (VInt _)    = True
+    literal (VSymbol _) = True
+    literal VUnit       = True
+    literal _           = False
+
+-- | 'foldStatic' over a set's points.
+foldSet :: WSet -> WSet
+foldSet (WPoint p c) = WPoint (foldStatic p) (foldStatic c)
+foldSet (WChoice c a b) = case foldStatic c of
+  IRConst (VBool True)  -> foldSet a
+  IRConst (VBool False) -> foldSet b
+  c' -> WChoice c' (foldSet a) (foldSet b)
+foldSet (WExcept s p) = WExcept (foldSet s) (foldStatic p)
+foldSet s = s
 
 -- | The type of the bound variable, read off one of its occurrences.
 occurrenceType :: [ChainName] -> Expr -> Maybe RType

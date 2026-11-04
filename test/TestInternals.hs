@@ -3170,6 +3170,35 @@ test_planEnumM4Polynomial = testCase "planEnumM4Polynomial" $ do
               ++ show s10 ++ " s30=" ++ show s30 ++ " ratio=" ++ show (fromIntegral s30 / fromIntegral s10 :: Double))
     (s30 < 30 * s10)
 
+-- | N nested ifs, each conditioned on a noisy read of one enumerated latent
+-- (@if (if Uniform < 0.1 then not b else b) then .. else False@), at
+-- materialization budget 0, where the dense arm is declined and the
+-- set-witness engine inverts the body (task
+-- budget-zero-exponential-in-nested-enum-ifs). Each level crossed its
+-- condition's worlds with its arm's, so the world list doubled per level over
+-- a Boolean @b@ with two distinct sets: 4x per level in compile time, N = 8
+-- took over a minute. 'groupWorlds' merges same-set worlds by mixing their
+-- factors, and the chain is linear. Pinned as the -O0 IR growth from N = 3 to
+-- N = 6: under 5x now, about 27x before.
+test_setWitnessNoisyIfChainPolynomial :: TestTree
+test_setWitnessNoisyIfChainPolynomial = testCase "setWitnessNoisyIfChainPolynomial" $ do
+  let prog n =
+        let cond = "(if Uniform < 0.1 then (not b) else b)"
+            chain = iterate (\e -> "(if " ++ cond ++ " then " ++ e ++ " else False)") "True" !! n
+        in "main = draw b = Uniform < 0.5 in " ++ chain
+      cfg = noMaterializationConfig { optimizerLevel = 0, noIntegrate = True }
+      sizeAt :: Int -> IO Int
+      sizeAt n = case tryParseProgram "noisyIfChain" (prog n) of
+        Left e  -> assertFailure ("parse error at N = " ++ show n ++ ": " ++ show e)
+        Right p -> case compile cfg p of
+          Left e   -> assertFailure ("compile error at N = " ++ show n ++ ": " ++ show e)
+          Right ir -> return (length (show ir))
+  s3 <- sizeAt 3
+  s6 <- sizeAt 6
+  assertBool ("budget-0 noisy if chain IR is not polynomially bounded (2^N worlds gave ~27x): s3="
+              ++ show s3 ++ " s6=" ++ show s6 ++ " ratio=" ++ show (fromIntegral s6 / fromIntegral s3 :: Double))
+    (s6 < 5 * s3)
+
 -- | A flat `+` chain counting over the fields of a PRODUCT scene (task
 -- plan-flat-sum-over-product-exponential). Each summand reads a disjoint field,
 -- so the value grouping stays on for all of them and the count is a
@@ -7099,6 +7128,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_noisyProductOfReadsPerCell
   , test_planEnumBoolCtorPolynomial
   , test_planFlatSumOverProductPolynomial
+  , test_setWitnessNoisyIfChainPolynomial
   , test_productSceneDiscreteCountPolynomial
   , test_sceneCountConditionalEditPolynomial
   , test_countFoldFieldTestedInTwoBranchesPolynomial
