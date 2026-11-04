@@ -6,8 +6,9 @@
 -- symbol-selected-by-helper-has-no-probability; a known-issues pin until
 -- haskell-dppl 7373c79 admitted a neural read whose input is a point once its
 -- witnessed variables are fixed: `nth s board` with s observed). The query
--- with s unobserved, p((ANY, True)) = 0.375, is still declined at run time:
--- `main` answers no (ANY, _) mask.
+-- with s unobserved, p((ANY, True)) = 0.375, was declined at run time until
+-- the same rule also fixed the variables the compiler holds at a point, here
+-- s, which the enumeration engine binds to each value of pick's domain.
 neural see :: (Symbol -> Bool)
 neural pick :: (Symbol -> Int) of [0, 1]
 main p board = draw s = pick p in draw t = see (nth s board) in (s, t)
