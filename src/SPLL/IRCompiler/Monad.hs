@@ -816,7 +816,8 @@ discreteFloatAtoms e
         -- Finite atoms only: an infinite one has no neighbour beyond it to
         -- stand for "below every atom", and a NaN constant compares unequal
         -- to itself, so the optimizer's fixpoint over IR equality never
-        -- settles on it (it hung on known-issues/nanOperandComparisonThroughCdf).
+        -- settles on it (it hung on nanOperandComparisonThroughCdf, then a
+        -- known-issues pin).
         asFloat (VFloat d) | not (isNaN d || isInfinite d) = Just d
         asFloat _ = Nothing
 

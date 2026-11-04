@@ -574,6 +574,21 @@ toIRInference meta False (Expr _ (InjF (Named cmp) [left, right])) sample
       _ -> refuse (chainName (getTypeInfo randE))
              ("a comparison's upper tail under a semiring without complements (max-product) "
               ++ "needs an operand with a single derivation or a finite enumerated domain")
+-- Both operands Deterministic: the comparison has one forward value, and its
+-- probability is the indicator of that value, as for any deterministic leaf.
+-- The bound equations below would measure one side's point mass through a
+-- CDF at the other, which agrees with the forward value except under IEEE
+-- edge cases: a NaN operand compares False either way round, but the CDF of
+-- @Infinity - Infinity@ (through plus's inverse at an infinite point) is 1
+-- (task nan-operand-comparison-measured-through-cdf).
+toIRInference meta False e@(Expr _ (InjF (Named cmp) [left, right])) sample
+  | cmp `elem` ["gt", "lt"]
+  , pType (getTypeInfo left) == Deterministic
+  , pType (getTypeInfo right) == Deterministic = do
+    fwd <- toIRGenerate meta e
+    v <- mkVariable "det_cmp"
+    return (indicatorP (semiringOf meta)
+              (IRLetIn v fwd (equalityGuard TBool (IRVar v) sample)))
 -- Both sides Gaussian: left - right ~ Normal(muL - muR, sqrt(sL^2 + sR^2)), so the
 -- comparison is that difference's CDF evaluated at 0. Neither side is Deterministic,
 -- so the bound-based equations below do not apply. resolveCompCons types this Bool
