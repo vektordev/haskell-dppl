@@ -68,7 +68,7 @@ data Tier = Default | Slow | Aspirational
 -- 'SkipSlow' leaves it out (the usual policy: those programs are slow to
 -- compile or run); 'OnlySlow' takes nothing else (the slow twins of the
 -- End2End groups); 'IgnoreSlow' takes it like any other, for static checks that
--- neither compile nor run the program.
+-- neither run the program nor compile it past its verdict.
 data SlowHeader = SkipSlow | OnlySlow | IgnoreSlow
   deriving (Eq, Show)
 

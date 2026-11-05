@@ -71,12 +71,13 @@ enumerateBinding meta l v preTable compileBody = do
   -- binder of the same name inside the argument (@observe .. (\m -> m > 0)@
   -- passed to @f m = ..@) shadows it, and the measure compared the argument's
   -- own value with itself (task callee-body-name-sensitive-across-call).
+  let lBody = appliedLambdaBody fExprs l bodyCn
   (boundVar, lBodyExpr) <-
     if paramVar `Set.member` allNamesExpr v
       then do
         fresh <- mkVariable paramVar
-        return (fresh, renameFreeVar paramVar fresh (findExprWithCN fExprs bodyCn))
-      else return (paramVar, findExprWithCN fExprs bodyCn)
+        return (fresh, renameFreeVar paramVar fresh lBody)
+      else return (paramVar, lBody)
   let newTypeEnv = (boundVar, (rType (getTypeInfo v), False)):typeEnv meta
   let discreteVVals = head [x | DiscreteValues x <- tags (getTypeInfo v)]
   -- Inside an enclosing enumeration, the argument's measure is tabulated once
@@ -113,6 +114,22 @@ enumerateBinding meta l v preTable compileBody = do
   enumSumTerms meta dimBound boundVar discreteVVals irTuple
   where
     (keepsDims, dimBound) = enumSumDims meta (rType (getTypeInfo l))
+
+-- | The body an enumerated or forward-bound application @l v@ continues
+-- with. A lambda in place (a @draw@) is taken as it stands, since it carries
+-- the renames enclosing bindings applied to it: 'forwardBinding' always binds
+-- a fresh name, and 'enumerateBinding' does on a clash, renaming the parameter
+-- in the body it compiles. The program's own copy of that body, found by chain
+-- name, predates those renames, so a nested draw that fetched its body from
+-- there read the outer draw's source name, which is in no type env:
+-- @draw (a, b) = e in a == b@ inside an enumeration crashed with "Could not
+-- find name in TypeEnv: a" (task slow-corpus-sweeps-typeenv-a-regression).
+-- Any other head (a named function, a let-bound lambda) resolves through its
+-- chain name as before.
+appliedLambdaBody :: [Expr] -> Expr -> ChainName -> Expr
+appliedLambdaBody _ (Expr _ (Lambda _ inPlace)) bodyCn
+  | chainName (getTypeInfo inPlace) == bodyCn = inPlace
+appliedLambdaBody fExprs _ bodyCn = findExprWithCN fExprs bodyCn
 
 -- | A draw's argument as 'enumerateBinding' measures it: with the enclosing
 -- enumerated latents fixed. Inside their loops each holds one value, and a
@@ -1236,7 +1253,7 @@ forwardBinding meta l v compileBody = do
       -- Always a fresh name: the binding lands in the enclosing scope's
       -- block, where a source name could meet another binding of it.
       boundVar <- mkVariable paramVar
-      let lBodyExpr = renameFreeVar paramVar boundVar (findExprWithCN fExprs bodyCn)
+      let lBodyExpr = renameFreeVar paramVar boundVar (appliedLambdaBody fExprs l bodyCn)
           bodyMeta = recoverVars [boundVar] meta
                        { typeEnv = (boundVar, (rType (getTypeInfo v), False)) : typeEnv meta
                        , fixedLatents = Set.insert (chainName (getTypeInfo v)) (fixedLatents meta) }
