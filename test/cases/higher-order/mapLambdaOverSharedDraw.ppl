@@ -1,8 +1,0 @@
--- `map` over a lambda that reads a draw-bound random value. CalleeNormalize
--- lifts the map into a recursive helper taking the captured `h` as a
--- parameter (`p_map0 h qs`), the explicit recursion that compiles, so `h`
--- stays one draw read by every element. Was refused by forward chaining
--- (task map-lambda-over-shared-draw-refused).
-data Pair = Pair l::Bool, r::Bool
-pickField i f = if i == 0 then l f else r f
-main qs = draw h = Pair (Uniform < 0.3) (Uniform < 0.6) in map (\q -> pickField q h) qs

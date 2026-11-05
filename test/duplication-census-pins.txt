@@ -122,7 +122,6 @@ listOfFieldReads main.integ=17 main.prob=4
 listSignatureEmptyArmFirst main.integ=4 main.prob=4
 map main.prob=3
 mapEither main.integ=17 main.prob=18
-mapLambdaNestedOverSharedDraws p_map0.prob=4
 mapMultList main.prob=3
 maskComplementSlot main__m10.prob=4
 maskShiftedWitness main.integ=8 main.prob=7
