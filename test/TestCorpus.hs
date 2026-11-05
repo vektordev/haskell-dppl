@@ -57,7 +57,13 @@ import Data.List (nub, nubBy, isPrefixOf)
 import Data.Function (on)
 import Data.Foldable (toList)
 import Control.Monad.Random.Lazy (evalRandIO, replicateM)
-import qualified Data.Map.Strict as Map
+-- Lazy in the values, on purpose: a compile that throws (an internal
+-- invariant, not a 'Left' refusal) must fail only the checks that look that
+-- program up. A strict map forces every compile to WHNF when it is built, so
+-- one crashing program made every lookup in it raise that program's exception
+-- (task slow-corpus-sweeps-typeenv-a-regression: 1195 slow-tier failures, all
+-- "Could not find name in TypeEnv: a", from three destructured-draw programs).
+import qualified Data.Map as Map
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
@@ -212,9 +218,44 @@ expectedProb e other = error ("malformed probability expectation in .tst corpus 
 -- (today 'Corpus.LogSpaceMatchesLinear', see 'logSpaceKey').
 corpusTests :: Corpus -> Manifest -> IO TestTree
 corpusTests corpus manifest = do
+  crashFree <- compilesWithoutCrash corpus
   ordinary <- corpusGroup ordinaryVariant corpus manifest
   slowTwin <- corpusGroup slowVariant corpus manifest
-  return (testGroup "Tests" [ordinary, testGroup "Slow" [slowTwin]])
+  return (testGroup "Tests" [crashFree, ordinary, testGroup "Slow" [slowTwin]])
+
+-- | Default tier, over the @slow@-headered corpus programs ('slowForCompileCost'
+-- aside, as everywhere): no compile under any of the six configs the corpus
+-- sweeps compile with throws when forced to its 'Either'. A throwing compile
+-- is an internal-invariant crash (a refusal is a 'Left'). The ordinary
+-- programs' compiles are forced by the default sweeps every run, but outside
+-- the slow sweeps nothing compiles the @slow@ ones, so a crash in one went
+-- unnoticed until a @NEST_SLOW_TESTS@ run, where it failed 1195 checks (task
+-- slow-corpus-sweeps-typeenv-a-regression). Forcing the 'Either' is cheap,
+-- about 1.5 s per config over the slow programs, since the verdict is decided
+-- before the IR is built; one test per config lets tasty run them in parallel.
+compilesWithoutCrash :: Corpus -> IO TestTree
+compilesWithoutCrash corpus = corpusSweepAll corpus SweepSpec
+  { sweepName = "Corpus.CompilesWithoutCrash", sweepTier = Default, sweepSlow = OnlySlow
+  , sweepSelect = notSlowForCompileCost
+  , sweepNote = "no slow program's compile throws instead of returning its verdict, under each sweep config" } $ \es ->
+  return $ testGroup "CompilesWithoutCrash"
+    [ testCaseInfo confName $ do
+        crashes <- concat <$> mapM (crashOf conf) es
+        if null crashes
+          then return (show (length es) ++ " programs")
+          else assertFailure (unlines crashes) >> return ""
+    | (confName, conf) <- configs ]
+  where
+    configs =
+      [ ("default", defaultCompilerConfig), ("topK", topKConf 0.05), ("branch counting", bcConf)
+      , ("log space", defaultCompilerConfig {logSpace = True})
+      , ("topK log space", (topKConf 0.05) {logSpace = True})
+      , ("O0", defaultCompilerConfig {optimizerLevel = 0}) ]
+    crashOf conf e = do
+      r <- try (evaluate (compile conf (ceProgram e)))
+      return $ case r of
+        Left ex -> [ ceName e ++ ": " ++ takeWhile (/= '\n') (show (ex :: SomeException)) ]
+        Right _ -> []
 
 -- | Which programs a copy of the sweeps runs over, and under which tier.
 data Variant = Variant
