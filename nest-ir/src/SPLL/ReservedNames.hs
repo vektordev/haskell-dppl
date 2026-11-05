@@ -71,8 +71,6 @@ module SPLL.ReservedNames
   , destructBinderPrefix
   , observeBinderPrefix
   , etaBinderPrefix
-  , mapLiftPrefix
-  , mapLiftListPrefix
   , isFrontendBinder
   , reservedIdentifierReason
   , internalNameReason
@@ -190,15 +188,11 @@ reservedNumberedPrefixes =
 -- | The binders the /frontend/ generates while desugaring: @p_d<n>@ for a
 -- destructuring @h : t@ pattern, @p_ob<n>@ for @observe@'s bound base (both
 -- the parser), @p_eta<n>@ for the parameters of an eta-expanded point-free
--- alias (@alias = coin@, 'SPLL.CalleeNormalize'), and @p_map<n>@ \/ @p_ml<n>@
--- for the recursive helper (and its list parameter) that a @map@ over a lambda
--- closing over a local is lifted into ('SPLL.CalleeNormalize').
-destructBinderPrefix, observeBinderPrefix, etaBinderPrefix, mapLiftPrefix, mapLiftListPrefix :: String
+-- alias (@alias = coin@, 'SPLL.CalleeNormalize').
+destructBinderPrefix, observeBinderPrefix, etaBinderPrefix :: String
 destructBinderPrefix = "p_d"
 observeBinderPrefix  = "p_ob"
 etaBinderPrefix      = "p_eta"
-mapLiftPrefix        = "p_map"
-mapLiftListPrefix    = "p_ml"
 
 -- | Is this a binder the frontend generated ('parserBinderPrefixes'), rather
 -- than a name the user wrote? Diagnostics that name a variable skip these.
@@ -215,8 +209,6 @@ parserBinderPrefixes =
   [ (destructBinderPrefix, "names 'p_d<number>' are the binders the parser generates for destructuring patterns")
   , (observeBinderPrefix,  "names 'p_ob<number>' are the binders the parser generates for observe")
   , (etaBinderPrefix,      "names 'p_eta<number>' are the parameters the compiler generates when eta-expanding a point-free alias")
-  , (mapLiftPrefix,        "names 'p_map<number>' are the helper functions the compiler generates for a map over a closure")
-  , (mapLiftListPrefix,    "names 'p_ml<number>' are the list parameters of the helpers the compiler generates for a map over a closure")
   ]
 
 -- ---------------------------------------------------------------------------

@@ -1,0 +1,7 @@
+-- `map` over a partial application closing over a draw-bound value: the
+-- `add h` spelling of `map (\x -> x + h) qs`. Forward chaining dies with a
+-- hard `error` (ForwardChaining.hs) rather than a Semiring.refuse refusal.
+-- Task map-lambda-over-shared-draw-refused (absorbed
+-- map-partial-application-closing-over-local-hard-error).
+add c x = x + c
+main qs = draw h = (if Uniform < 0.3 then 1 else 2) in map (add h) qs

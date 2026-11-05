@@ -113,27 +113,6 @@ A second declaration-level rewrite runs *after* RInfer, from task
   (`higher-order/namedHelperReturnsSelectedLambda*`, formerly known-issues
   pins of a forward-chaining crash).
 
-One more runs last, over the rewritten declarations, from task
-`map-lambda-over-shared-draw-refused`:
-
-- **A `map` over a lambda closing over a local is lifted into a recursive
-  helper**: `draw h = .. in map (\q -> pickField q h) qs` becomes `draw h =
-  .. in p_map0 h qs`, with a new declaration `p_map0 h p_ml1 = if isNull
-  p_ml1 then [] else pickField (head p_ml1) h : p_map0 h (tail p_ml1)`, one
-  parameter per captured local (a `draw` binder, an enclosing parameter or
-  lambda binder; `liftMapClosures`). The `map` builtin is an InjF inverted
-  elementwise through its function's inverse, which presupposes a
-  deterministic, closed function: forward chaining found no inversion path
-  through the lambda's parameter and crashed the compile, for a
-  deterministic capture (`main c = map (\x -> x + c) ..`) as much as for a
-  random one. The helper is the explicit recursion a user writes instead,
-  and passing the captured values as arguments keeps a shared draw one draw
-  read by every element (`higher-order/mapLambda*`). A closed lambda and
-  any other function argument stay with the builtin, which answers them
-  (`data-structures/map`). Inner `map`s are lifted first, so a nested one is
-  already a helper call when its enclosing lambda is lifted. The helper and
-  list names are reserved (`p_map<n>`, `p_ml<n>`).
-
 Whatever the pass does not reach is refused by IRCompiler's point-inversion
 `Apply` arm ("does not resolve to a lambda the compiler can see"), an absent
 variant rather than the `error` it used to be.
