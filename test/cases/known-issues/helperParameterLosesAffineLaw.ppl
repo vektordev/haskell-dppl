@@ -1,0 +1,2 @@
+twice a = a + a
+main = twice Normal

@@ -1,0 +1,1 @@
+main = draw xs = [Normal, Normal] in (head xs, head (tail xs))
