@@ -73,7 +73,8 @@ there: it cannot re-enter at the top, since validation forbids its holes.
 classes, which slots are enumerated and why, and the mask table).
 `--marginalSlots N` (default 4, `CompilerConfig.marginalSlots`) bounds the
 enumerated slots per function — `k` of them means `2^k` masks — and a function
-over budget is reported as over budget and compiles exactly as it does today.
+over budget is reported as over budget and compiles exactly as it does today,
+unless its correlation classes each fit the budget (per-class factors, below).
 The budget is a cost ceiling the user may raise, not a correctness gate, which
 is why it sits beside `materializationCardinality`.
 
@@ -137,6 +138,24 @@ Things worth knowing:
   function and `--marginalSlots` (`CompileWarnings.MarginalSlotsOverBudget`,
   from `Prelude.programWarnings`; see "Compile-time warnings" in
   `docs/pipeline-and-types.md`).
+- **Per-class factors over the joint budget** (`Prelude.MaskPlan`'s
+  `FactoredMasks`, `MaskVariants.withFactoredDispatcher`). A function with
+  more than `marginalSlots` enumerated slots, in two or more correlation
+  classes that each have at most `marginalSlots`, is factored instead of
+  declined. Classes share no latent, so a masked query's density is the
+  product of each class's density at its part of the mask. Class `i` gets a
+  factor `f__c<i>m<bits>` per mask over its own slots, the empty mask
+  included, compiled from the program with every enumerated slot outside the
+  class pruned (class 1 keeps the self-contained slots, later classes prune
+  them too, so each slot is observed once): `Σ 2^|C|` groups instead of
+  `2^k - 1`. When a slot is masked, the dispatcher binds each class's factor,
+  chosen by a decision tree over that class's flags, and returns their
+  `prodP`. With several arms, the classes are each arm's, restricted to the
+  enumerated slots and merged where they overlap. Within budget the joint
+  variants are kept as they were, and a function with one class over the
+  budget still gets none. `--marginals` prints the per-class tables.
+  `TestObservationMask` checks every mask of a two-class program against the
+  joint variants.
 - **The let-fold `ANY` guard is now the fallback**: over-budget functions,
   non-constructor roots, list tails. `TestInternals`' "witnessed-inference ANY
   refusal" group pins it at `marginalSlots = 0` and the dispatcher at default.

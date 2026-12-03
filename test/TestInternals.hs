@@ -2779,7 +2779,13 @@ test_markovBranchRandomRateCompilePolynomial = testCase "markovBranchRandomRateC
 -- jointly, 14 / 21 / 39 / 102 / 380 KB of Python at N = 2..6 (slopes 1.0,
 -- 2.2, 4.3, 7.2), and N = 7 ran past 6 GB. IRCompiler's @drawStack@ now takes
 -- the product over the groups: about 8 KB per group (slopes about 1). The
--- bound admits quadratic growth and fails on the old shape.
+-- bound admits quadratic growth and fails on the old shape. From N = 2 the
+-- record is over the --marginalSlots budget in N classes of three slots, so
+-- it also gets 8 per-class mask factors per group (task
+-- any-slots-keep-fields-shared-in-answer-group): 81 / 134 / 197 / 269 / 350
+-- KB at N = 2..6. Each factor reads only its class's two fields; before the
+-- unread-field split in 'SPLL.DrawSinking' it enumerated the whole record,
+-- and the size grew as 2^(2N).
 test_recordSharedFieldGroupsCodeSizePolynomial :: TestTree
 test_recordSharedFieldGroupsCodeSizePolynomial = testCase "recordSharedFieldGroupsCodeSizePolynomial" $ do
   verdict <- climb 2.0 [2, 3, 4, 5, 6] point
@@ -6043,6 +6049,10 @@ test_productReadSplitConditions = testGroup "productReadSplitConditions"
       readsIn (face ["x0", "x1"] ++ body "if isFace t then Face (tells (x0 t)) (tells (x1 t)) else Face False False") @?= 1
   , testCase "fields meet in one if: not split" $
       readsIn (face ["x0", "x1"] ++ body "if x0 t then tells (x1 t) else False") @?= 1
+  , testCase "fields meet in one if, a field unread: split, the unread one dropped" $
+      -- a per-class mask factor prunes the other classes' slots and leaves
+      -- this (task any-slots-keep-fields-shared-in-answer-group)
+      readsIn (face ["x0", "x1", "x2"] ++ body "if x0 t then tells (x1 t) else False") @?= 2
   , testCase "non-variable argument: bound once" $ do
       let sunk = sinkSrc (face ["x0", "x1"] ++ unlines
                    [ "neural see :: (Symbol -> Face)"

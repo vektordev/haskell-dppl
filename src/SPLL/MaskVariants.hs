@@ -18,6 +18,8 @@ module SPLL.MaskVariants
   , variantGroupName
   , maskBits
   , withDispatcher
+  , factorGroupName
+  , withFactoredDispatcher
   , maskedAtIR
   , overBudgetNote
   ) where
@@ -26,6 +28,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.Lang.Types (GenericValue(..), GenericList(..))
 import SPLL.IR.Type (IRADTDecl(..))
 import SPLL.ObservationMask (Accessor(..), Slot, Mask, prettyMask)
+import SPLL.Semiring (Semiring, prodP, packResult, unpackResult)
 
 import Data.List (intercalate)
 import Data.Maybe (isJust, catMaybes)
@@ -196,6 +199,155 @@ withDispatcher decls slots variants g =
     orAll [e] = e
     orAll (e : es) = IRIf e trueIR (orAll es)
 
+-- | @f__c\<i\>m\<bits\>@: the group of correlation class @i@'s factor at a
+-- mask over that class's slots (bits over the class's slots, in tree order).
+-- Classes are numbered from 1 in the order of their first slot.
+factorGroupName :: String -> Int -> [Slot] -> Mask -> String
+factorGroupName f i classSlots m = f ++ "__c" ++ show i ++ "m" ++ maskBits classSlots m
+
+-- | 'withDispatcher' for a function whose enumerated slots fall into several
+-- correlation classes (task @any-slots-keep-fields-shared-in-answer-group@,
+-- the per-class variant of @mask-variants-per-class-factoring@).
+--
+-- Two classes share no latent, so their observations are independent and the
+-- density of a masked query is the product, over the classes, of each class's
+-- density at its part of the mask. Each class @C@ therefore gets one /factor/
+-- per mask over its own slots, the empty mask included: the program with
+-- every enumerated slot outside @C@ pruned, plus that mask. The first class's
+-- factors also observe the self-contained slots (every later class prunes
+-- them), so each slot is observed by exactly one factor. That is
+-- @Σ 2^|C|@ variants where the joint scheme compiles @2^k - 1@.
+--
+-- The dispatcher has the joint one's frame (parameter lambdas, query-type
+-- guard, the all-concrete body for a root @ANY@ or a query with nothing
+-- masked). When some enumerated slot is masked, it binds each class's factor,
+-- chosen by a decision tree over that class's flags, and returns their
+-- product ('prodP': probabilities multiply, dims and branch counts add, the
+-- product is impossible when a factor is). A mask the lattice declines for a
+-- class is a runtime refusal naming the class and the masks it answers.
+--
+-- Each entry of @classes@ holds a class's slots (tree order), the slots its
+-- factors prune besides their mask, and one 'MaskVariant' per mask over the
+-- class, the empty mask included.
+--
+-- A factor is called with the query whose pruned slots are set to @ANY@
+-- ('maskPathsIR'), not the query itself: a factor is the program pruned at
+-- those slots, i.e. a joint variant of that mask, and a variant is only ever
+-- handed a query that is @ANY@ where it was pruned. Dense enumeration ignores
+-- the query at a hole either way, but budget 0's plan engine compared the
+-- other classes' concrete answers against the holes and answered impossible.
+withFactoredDispatcher :: Semiring -> [IRADTDecl] -> [Slot] -> [([Slot], [Slot], [MaskVariant])]
+                       -> IRFunGroup -> [IRFunGroup]
+withFactoredDispatcher sr decls slots classes g =
+  g { probFun  = fmap (dispatch "prob" "probability" mvProb) (probFun g)
+    , integFun = fmap (dispatch "integ" "integrate" mvInteg) (integFun g)
+    , groupDoc = groupDoc g ++ dispatchNote
+    }
+  : variantGroups
+  where
+    fname = groupName g
+    numbered = [ (i, (cs, vs)) | (i, (cs, _, vs)) <- zip [1 :: Int ..] classes ]
+    prunedOf i = maybe [] (\(_, ps, _) -> ps) (lookup i (zip [1 :: Int ..] classes))
+
+    variantGroups =
+      [ IRFunGroup { groupName = factorGroupName fname i cs (mvMask v)
+                   , genFun = Nothing
+                   , probFun = realise i cs "probability" (mvMask v) (probFun g) (mvProb v)
+                   , integFun = realise i cs "integrate" (mvMask v) (integFun g) (mvInteg v)
+                   , writeLogitsFun = Nothing
+                   , normalFun = Nothing
+                   , groupDoc = "Per-class factor of " ++ fname ++ ": correlation class " ++ show i
+                                ++ " (slots " ++ slotNumbers cs ++ ") at mask " ++ prettyMask cs (mvMask v)
+                                ++ ", compiled from the program with every other enumerated slot"
+                                ++ (if i == 1 then "" else " and every self-contained slot")
+                                ++ " unobserved, and the masked ones too"
+                   , refusedVariants = []
+                   , sampleDomain = Nothing
+                   , maskVariantOf = Just fname }
+      | (i, (cs, vs)) <- numbered
+      , v <- vs
+      , isJust (realise i cs "" (mvMask v) (probFun g) (mvProb v))
+        || isJust (realise i cs "" (mvMask v) (integFun g) (mvInteg v)) ]
+
+    realise i cs modeWord m base vmode = case (base, vmode) of
+      (Just (baseBody, _), Just compiled) -> Just $ case compiled of
+        Right (d, doc) -> (assumeObserved decls (observedPaths cs m) d, doc)
+        Left why  -> ( spineOf baseBody (IRError (refusal i cs modeWord m ("NeST refused to compile it: " ++ why)))
+                     , "Refused per-class factor" )
+      _ -> Nothing
+
+    dispatchNote =
+      "\nPer-class mask dispatcher over " ++ show (length slots) ++ " enumerated slots in "
+      ++ show (length classes) ++ " correlation classes; factors: "
+      ++ intercalate ", " (map groupName variantGroups)
+
+    dispatch :: String -> String -> (MaskVariant -> Maybe (Either String IRFunDecl)) -> IRFunDecl -> IRFunDecl
+    dispatch suffix modeWord field (body, doc) = (underLambdas [] body, doc)
+      where
+        underLambdas ps (IRLambda n b) = IRLambda n (underLambdas (ps ++ [n]) b)
+        underLambdas ps (IRIf c@(IRConformsTo _ _) b err) = IRIf c (wrap ps b) err
+        underLambdas ps b = wrap ps b
+
+        wrap [] inner = inner
+        wrap ps@(q : _) inner =
+          let sample = IRVar q
+              flag s = maskedAtIR decls sample s
+              anyMasked = IRIf (IRUnaryOp OpIsAny sample) falseIR (orAll (map flag slots))
+              factorVar i = "l_mask_factor_" ++ show i
+              -- Each class's tree runs under a binder holding the query
+              -- with the other classes' slots masked. A redex rather than a
+              -- let: the branch-count strip reads a let-bound application
+              -- as a callee's result and would collapse a tuple query.
+              factorOf i cs =
+                let sv = "l_mask_sample_" ++ show i
+                in IRApply (IRLambda sv (decide (sv : drop 1 ps) i cs (map flag cs) []))
+                           (maskPathsIR decls (prunedOf i) sample)
+              bound = [ (factorVar i, factorOf i cs) | (i, (cs, _)) <- numbered ]
+              product' = packResult (foldl1 (prodP sr) [ unpackResult v | (v, _) <- bound ])
+          in IRIf anyMasked (foldr (\(v, e) acc -> IRLetIn v e acc) product' bound) inner
+
+        decide ps i cs (f : fs) acc = IRIf f (decide ps i cs fs (acc ++ [True])) (decide ps i cs fs (acc ++ [False]))
+        decide ps i cs [] acc = leaf ps i cs (Set.fromList [ s | (s, True) <- zip cs acc ])
+
+        leaf ps i cs m
+          | any (\v -> mvMask v == m && isJust (field v)) (variantsOf i) =
+              foldl IRApply (IRVar (factorGroupName fname i cs m ++ "_" ++ suffix)) (map IRVar ps)
+          | otherwise = IRError (refusal i cs modeWord m
+              ("the masked program is intractable for this mode (typically, a latent the "
+               ++ "remaining slots share could only be integrated out by a convolution)"))
+
+    variantsOf i = maybe [] snd (lookup i numbered)
+    modeOf modeWord = if modeWord == "integrate" then mvInteg else mvProb
+
+    refusal i cs modeWord m reason =
+      "cannot compute marginal of '" ++ fname ++ "' with " ++ maskedNames m
+      ++ " unobserved: there is no " ++ modeWord ++ " function for its correlation class "
+      ++ show i ++ " (slots " ++ slotNumbers cs ++ ") at mask " ++ prettyMask cs m ++ "; " ++ reason
+      ++ ". The masks over that class that '" ++ fname ++ "' answers are: "
+      ++ intercalate ", " [ prettyMask cs (mvMask v) | v <- variantsOf i, isJust (modeOf modeWord v) ]
+      ++ "."
+
+    slotNumbers cs = intercalate ", " [ show n | (n, s) <- zip [1 :: Int ..] slots, s `elem` cs ]
+    maskedNames m = case [ show n | (n, s) <- zip [1 :: Int ..] slots, s `Set.member` m ] of
+      []    -> "no slot of that class"
+      [one] -> "slot " ++ one
+      many  -> "slots " ++ intercalate ", " many
+
+    spineOf (IRLambda n b) e = IRLambda n (spineOf b e)
+    spineOf _ e = e
+
+    -- A factor is called once every enumerated flag tested false outside the
+    -- query's mask, so the root and every node on the path to one of its
+    -- class's slots it observes are known not to be ANY.
+    observedPaths cs m = Set.fromList ([] : [ take n s | s <- cs, not (s `Set.member` m)
+                                                       , n <- [1 .. length s] ])
+
+    falseIR = IRConst (VBool False)
+    trueIR = IRConst (VBool True)
+    orAll [] = falseIR
+    orAll [e] = e
+    orAll (e : es) = IRIf e trueIR (orAll es)
+
 -- | Is the query value's slot at this accessor path @ANY@ — either itself, or
 -- because a node above it is?
 --
@@ -213,15 +365,49 @@ maskedAtIR decls v (Accessor c i : rest) =
        (IRConst (VBool True))
        (guarded (maskedAtIR decls (projectIR decls c i v) rest))
   where
-    guarded k = case tagTest c v of
+    guarded k = case tagTestIR c v of
       Nothing -> k
       Just t  -> IRIf t k (IRConst (VBool False))
-    tagTest ctor x = case ctor of
-      "TCons" -> Nothing
-      "Cons"  -> Just (IRUnaryOp OpNot (IROp OpEq x (IRConst (VList EmptyList))))
-      "left"  -> Just (IRDestruct AcIsLeft x)
-      "right" -> Just (IRDestruct AcIsRight x)
-      _       -> Just (IRApply (IRVar ("is" ++ ctor)) x)
+
+-- | The test that a (non-@ANY@) value was built by this constructor, if one is
+-- needed: a pair always is one.
+tagTestIR :: String -> IRExpr -> Maybe IRExpr
+tagTestIR ctor x = case ctor of
+  "TCons" -> Nothing
+  "Cons"  -> Just (IRUnaryOp OpNot (IROp OpEq x (IRConst (VList EmptyList))))
+  "left"  -> Just (IRDestruct AcIsLeft x)
+  "right" -> Just (IRDestruct AcIsRight x)
+  _       -> Just (IRApply (IRVar ("is" ++ ctor)) x)
+
+-- | The query value with the slots at these accessor paths replaced by @ANY@.
+--
+-- Rebuilt constructor by constructor along the paths, reading every other
+-- field back off the value. A node that is @ANY@ already, or built by a
+-- constructor no path goes through (@[]@ against a cons path, @Right@
+-- against a @left@ one), is returned as it is: there is no slot there to mask.
+maskPathsIR :: [IRADTDecl] -> [Slot] -> IRExpr -> IRExpr
+maskPathsIR decls paths v
+  | null paths = v
+  | [] `elem` paths = IRConst VAny
+  | otherwise = IRIf (IRUnaryOp OpIsAny v) v (foldr alt v ctors)
+  where
+    ctors = foldr (\c acc -> if c `elem` acc then acc else c : acc) [] [ c | (Accessor c _ : _) <- paths ]
+    alt c orElse = case tagTestIR c v of
+      Nothing -> rebuild c
+      Just t  -> IRIf t (rebuild c) orElse
+    rebuild c =
+      let field i = maskPathsIR decls [ rest | (Accessor c' i' : rest) <- paths, c' == c, i' == i ]
+                                (projectIR decls c i v)
+      in case c of
+        "TCons" -> IRConstruct TgTuple [field 0, field 1]
+        "Cons"  -> IRConstruct TgCons [field 0, field 1]
+        "left"  -> IRConstruct TgLeft [field 0]
+        "right" -> IRConstruct TgRight [field 0]
+        _       -> foldl IRApply (IRVar c) (map field [0 .. arity c - 1])
+    arity c = case [ length fs | d <- decls, (cName, fs) <- irConstructors d, cName == c ] of
+      (n : _) -> n
+      [] -> error ("maskPathsIR: unknown constructor " ++ c
+                   ++ " (invariant: slots come from this program's own observation tree)")
 
 -- | Fold the @isAny@ tests a variant body makes on query nodes the dispatcher
 -- has already shown are not @ANY@ (task

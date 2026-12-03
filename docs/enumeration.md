@@ -236,8 +236,12 @@ was refused past the dense budget at `J = 14`. A field read by several
 operands keeps one shared draw above them. Not split: multi-constructor reads
 (the constructor couples the fields), bodies using `t` whole (`isFace t`), and
 reads none of whose per-field draws would then reach an operand of its own
-(nothing to gain, and the plan engine's accessor descent handles the single
-draw: `planEnumInlineADT` at budget 0). Each field's read calls the network
+and that read every field (nothing to gain, and the plan engine's accessor
+descent handles the single draw: `planEnumInlineADT` at budget 0). A neural
+read with a field the body never reads is split anyway, so the unread fields
+are not enumerated: a per-class mask factor (`observation-masks.md`) prunes
+every other class's slots and was walking the whole record, `2^(2N)` worlds
+for two fields (task `any-slots-keep-fields-shared-in-answer-group`). Each field's read calls the network
 again, as the `define` spelling always has: `J` calls per evaluation instead of
 one (follow-up `repeated-neural-read-not-shared`). Pinned by
 `Internals.drawProductReadFactorizesPerField` (cost),

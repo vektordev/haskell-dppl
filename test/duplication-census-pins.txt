@@ -161,7 +161,7 @@ ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.pr
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
 partialInjFMapPlus main.prob=3
-planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.integ=13 main__m11.prob=6
+planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
 planCtorFieldPartialAny main.prob=18
 planEnumContFree existsRed.integ=4 existsRed.prob=4
 planEnumRecChain existsRed.integ=4 existsRed.prob=4 goOne.integ=4 goOne.prob=4
@@ -197,6 +197,8 @@ planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
+recordSharedFieldGroups main__c1m010.integ=4 main__c1m010.prob=4 main__c1m011.integ=5 main__c1m110.integ=5 main__c2m01.integ=5 main__c2m10.integ=3 main__c2m10.prob=3
+recordSharedFieldGroupsNoisy main__c1m001.integ=3 main__c1m001.prob=3 main__c1m011.integ=3 main__c1m011.prob=3 main__c1m101.integ=3 main__c1m101.prob=3 main__c1m110.integ=3 main__c1m110.prob=3 main__c2m001.integ=3 main__c2m001.prob=3
 rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3

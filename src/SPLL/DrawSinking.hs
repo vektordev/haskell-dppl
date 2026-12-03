@@ -181,10 +181,13 @@ namesIn e = Set.unions (map namesIn (getSubExprs e))
 --   on) is not split.
 --
 -- __Scope.__ Like the moves below, the split is taken only when it pays: when
--- at least one per-field draw then reaches an 'InjF' operand of its own. Reads
--- whose fields all meet in one @if@ or one operand gain nothing from it and
--- keep their single draw, so the plan engine's accessor descent still sees
--- them (@planEnumInlineADT@ at budget 0 is one).
+-- at least one per-field draw then reaches an 'InjF' operand of its own, or
+-- when the body leaves some field of a neural read unread (the split then
+-- never enumerates it: a per-class mask factor reads one class's fields of a
+-- record and prunes the rest). Reads whose fields all meet in one @if@ or one
+-- operand, and are all read, gain nothing from it and keep their single draw,
+-- so the plan engine's accessor descent still sees them (@planEnumInlineADT@
+-- at budget 0 is one).
 --
 -- The read's argument is evaluated once in the original, so unless it is a
 -- variable or a constant it is bound first (@draw a = arg in .. see a ..@)
@@ -224,7 +227,15 @@ splitProductDraw adtDecls taken x v letTi b = do
         withFields = foldr (\(n, rhs) inner -> bindAs letTi n rhs inner) body' bindings
         sinks (n, rhs) = sourceSinksAny source rhs && isJust (sinkDraw n rhs letTi body')
         fieldVars = Set.fromList [ n | (n, rhs) <- bindings, sourceSinksAny source rhs ]
-    if not (any sinks bindings || splitsIntoGroups adtDecls fieldVars body') then Nothing else
+        -- A neural read whose body reads only some of its fields: split, the
+        -- unread fields are never enumerated (task
+        -- any-slots-keep-fields-shared-in-answer-group: a per-class mask
+        -- factor prunes every other class's slots, and then enumerated the
+        -- whole record, 2^(2N) worlds, to read two fields).
+        unreadFields = case source of
+          ProductRead{} -> length fieldsRead < length fieldNames
+          ProductCtor{} -> False
+    if not (any sinks bindings || splitsIntoGroups adtDecls fieldVars body' || unreadFields) then Nothing else
       return (wrapArg withFields)
   where
     hasEnumerableTag ti = isJust (enumerableDomain (tags ti))

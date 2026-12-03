@@ -115,6 +115,7 @@ import SPLL.Typing.PType (PType(..))
 import qualified SPLL.Typing.RType as R
 import SPLL.ObservationMask
 import SPLL.MaskVariants
+import SPLL.Semiring (mkSemiring)
 import SPLL.AutoNeural (validateWriteLogitsGaussian, topLevelWriteLogitsPlan, fitPlanToSupport)
 import SPLL.CompileWarnings
 import SPLL.IntermediateRepresentation
@@ -155,7 +156,7 @@ import Text.Pretty.Simple (pShow)
 import qualified Data.Text.Lazy as TL
 import Data.Char (toUpper)
 import Data.Maybe (isNothing, isJust, fromMaybe, maybeToList)
-import Data.List (find, intercalate, foldl', nub)
+import Data.List (find, intercalate, foldl', nub, partition, sortOn, isPrefixOf)
 
 -- | Build an AST node with a blank annotation. All the smart constructors
 -- below are annotation-free by construction; the inference passes fill them in.
@@ -998,6 +999,10 @@ data MaskTable
     -- today.
   | MaskTable [(Mask, PType)]
     -- ^ The projected 'PType' of each masked program, all-concrete mask first.
+  | FactoredTable [([Slot], [(Mask, PType)])]
+    -- ^ Over the joint budget but factored per correlation class
+    -- ('FactoredMasks'): per class, its slots and the projected 'PType' of its
+    -- factor at each mask over them, all-concrete first.
   deriving (Eq, Show)
 
 -- | What the @--marginals@ report says about one function.
@@ -1064,15 +1069,19 @@ marginalReport conf p = do
   let named = chainNamedProgram rtyped
       decls = adts named
       fenv  = functions named
-  mapM (oneFunction conf rtyped decls fenv) (functions named)
+      plans = maskPlans conf rtyped
+  mapM (oneFunction conf rtyped plans decls fenv) (functions named)
 
-oneFunction :: CompilerConfig -> Program -> [ADTDecl] -> [FnDecl] -> FnDecl
+oneFunction :: CompilerConfig -> Program -> [(String, MaskPlan)] -> [ADTDecl] -> [FnDecl] -> FnDecl
             -> Either CompilerError FnMarginals
-oneFunction conf rtyped decls fenv decl@(fname, _) = do
-  table <- case () of
+oneFunction conf rtyped plans decls fenv decl@(fname, _) = do
+  table <- case lookup fname plans of
     _ | k == 0                    -> return NoEnumeratedSlots
-      | k > marginalSlots conf    -> return (OverBudget k (marginalSlots conf))
-      | otherwise                 -> MaskTable <$> mapM row (masksOver enums)
+      | k <= marginalSlots conf   -> MaskTable <$> mapM row (masksOver enums)
+    Just (FactoredMasks _ fclasses leaves) ->
+      FactoredTable <$> sequence
+        [ (,) cs <$> mapM (factorRow i cs leaves) (masksOver cs) | (i, cs) <- zip [1 :: Int ..] fclasses ]
+    _ -> return (OverBudget k (marginalSlots conf))
   return FnMarginals { fmName = fname, fmSlots = verdicts, fmClasses = classes
                      , fmEnumerated = enums, fmTable = table }
   where
@@ -1090,6 +1099,9 @@ oneFunction conf rtyped decls fenv decl@(fname, _) = do
       Just SelfContained -> [ (s', if s' == s then v else v') | (s', v') <- acc ]
       Just _ -> acc
     row m    = (,) m <$> maskedPType rtyped decls fname m
+    factorRow i cs leaves m =
+      let others = Set.fromList [ s | s <- leaves, s `notElem` cs, i > 1 || s `elem` enums ]
+      in (,) m <$> maskedPType rtyped decls fname (Set.union others m)
 
 -- | The projected 'PType' of one masked program: prune, then run the rest of
 -- the typing pipeline on it exactly as an unpruned program would be.
@@ -1137,6 +1149,13 @@ renderMarginalReport decls = unlines . concatMap fn
       MaskTable rows    -> "  mask table:"
                            : [ "    " ++ padTo 24 (prettyMask (fmEnumerated r) m)
                                  ++ " -> " ++ show pt | (m, pt) <- rows ]
+      FactoredTable cls -> ("  mask table: factored per correlation class ("
+                             ++ show (sum [ length rows | (_, rows) <- cls ]) ++ " factors)")
+                           : concat [ ("    class " ++ show i ++ ": { "
+                                         ++ intercalate ", " (map (prettySlot decls) cs) ++ " }")
+                                      : [ "      " ++ padTo 22 (prettyMask cs m) ++ " -> " ++ show pt
+                                        | (m, pt) <- rows ]
+                                    | (i, (cs, rows)) <- zip [1 :: Int ..] cls ]
 
     verdict SelfContained         = "self-contained"
     verdict (SharesLatents ss)    = "enumerated: shares a latent with "
@@ -1158,6 +1177,12 @@ data MaskPlan
     -- ^ @k@ enumerated slots, over @--marginalSlots@.
   | Masks [Slot]
     -- ^ The enumerated slots, in tree order.
+  | FactoredMasks [Slot] [[Slot]] [Slot]
+    -- ^ Over the joint budget, but in two or more correlation classes that
+    -- each fit it: the enumerated slots in tree order, the classes (each in
+    -- tree order, ordered by their first slot), and every leaf slot of the
+    -- observation (pruned outside a class's factor). See
+    -- 'withFactoredDispatcher'.
 
 -- | The mask plan of every function of an RType-inferred program.
 --
@@ -1180,13 +1205,41 @@ maskPlans conf rtyped
     plan decl@(n, _)
       | not (any isTree arms) = (n, NoMasks)
       | null enums        = (n, NoMasks)
-      | k > marginalSlots conf = (n, MasksOverBudget k)
-      | otherwise         = (n, Masks enums)
+      | k <= marginalSlots conf = (n, Masks enums)
+      | length classes >= 2, all ((<= marginalSlots conf) . length) classes
+      -- A factor's query has the slots it prunes masked, which is only a
+      -- per-slot rewrite when no leaf of one arm lies under another's.
+      , not (or [ s `isPrefixOf` s' | s <- leaves, s' <- leaves, s /= s' ]) =
+          (n, FactoredMasks enums classes leaves)
+      | otherwise         = (n, MasksOverBudget k)
       where
         arms  = observationArms decls fenv decl
         -- Arms whose enumerated slots nest have no plan ('armsEnumeratedSlots').
         enums = fromMaybe [] (armsEnumeratedSlots decls fenv arms)
         k     = length enums
+        classes = enumeratedClasses decls fenv arms enums
+        leaves = nub (concatMap obsSlots arms)
+
+-- | The correlation classes of a function's enumerated slots, over all its
+-- arms ('observationArms'): each arm's classes restricted to the enumerated
+-- slots, then merged wherever two arms' classes overlap, so a class of the
+-- result is a union of classes of every arm. Merging only coarsens a
+-- partition, and slots in different classes of the result share no latent in
+-- any arm. Each class is in tree order, the classes ordered by their first
+-- slot.
+enumeratedClasses :: [ADTDecl] -> [FnDecl] -> [ObsTree] -> [Slot] -> [[Slot]]
+enumeratedClasses decls fenv arms enums =
+  sortOn firstIndex (map inOrder (foldl' merge [] perArm))
+  where
+    perArm = [ c' | arm <- arms
+                  , c <- correlationClasses (slotLatents decls fenv arm)
+                  , let c' = filter (`elem` enums) c, not (null c') ]
+    merge acc c =
+      let (touching, rest) = partition (any (`elem` c)) acc
+      in rest ++ [nub (concat touching ++ c)]
+    inOrder c = [ s | s <- enums, s `elem` c ]
+    firstIndex c = length (takeWhile (`notElem` c) enums)
+
 
 -- | The compile-time warnings that read only the program, not what the compile
 -- emitted: one per function over the @--marginalSlots@ budget, then one per
@@ -1293,7 +1346,7 @@ compileWarnings conf p compiled = programWarnings conf p ++ compiledWarnings con
 withMaskVariants :: CompilerConfig -> Program -> IREnv -> IREnv
 withMaskVariants conf rtyped env@(IREnv groups decls consts)
   | pruneAnyChecks conf || (noProbability conf && noIntegrate conf) = env
-  | null work && null overBudget = env
+  | null work && null factored && null overBudget = env
   | otherwise = IREnv (concatMap expand groups) decls consts
   where
     plans = maskPlans conf rtyped
@@ -1301,11 +1354,20 @@ withMaskVariants conf rtyped env@(IREnv groups decls consts)
     work = [ (n, slots) | (n, Masks slots) <- plans
                         , not (any (`Set.member` existing)
                                    [ variantGroupName n slots m | m <- drop 1 (masksOver slots) ]) ]
+    factored = [ (n, (slots, classes, leaves)) | (n, FactoredMasks slots classes leaves) <- plans
+                 , not (any (`Set.member` existing)
+                            [ factorGroupName n i cs m | (i, cs) <- zip [1 ..] classes, m <- masksOver cs ]) ]
     overBudget = [ (n, k) | (n, MasksOverBudget k) <- plans ]
 
     expand g
       | Just slots <- lookup (groupName g) work =
-          withDispatcher decls slots [ variantFor (groupName g) m | m <- drop 1 (masksOver slots) ] g
+          withDispatcher decls slots [ variantFor (groupName g) m m | m <- drop 1 (masksOver slots) ] g
+      | Just (slots, classes, leaves) <- lookup (groupName g) factored =
+          let others i cs = Set.fromList [ s | s <- leaves, s `notElem` cs
+                                             , i > (1 :: Int) || s `elem` slots ]
+          in withFactoredDispatcher (mkSemiring SRSumProduct (logSpace conf)) decls slots
+               [ (cs, Set.toList (others i cs), [ variantFor (groupName g) m (Set.union (others i cs) m) | m <- masksOver cs ])
+               | (i, cs) <- zip [1 ..] classes ] g
       | Just k <- lookup (groupName g) overBudget =
           [ g { groupDoc = groupDoc g ++ "\n" ++ overBudgetNote (groupName g) k (marginalSlots conf) } ]
       | otherwise = [g]
@@ -1315,7 +1377,10 @@ withMaskVariants conf rtyped env@(IREnv groups decls consts)
     -- function's endpoint, not a variant's.
     quiet = conf { verbose = 0, showIntermediates = False, optStats = False, extraSemirings = [] }
 
-    variantFor fname m = case typedStages quiet pruned of
+    -- A variant at mask @m@, compiled from the program pruned at @pruneAt@
+    -- (@m@ itself for a joint variant; for a per-class factor, @m@ plus the
+    -- slots outside its class).
+    variantFor fname m pruneAt = case typedStages quiet pruned of
       -- The masked program does not even type: no mode is admitted.
       Left _ -> MaskVariant m Nothing Nothing
       Right (typedPruned, fc, prunedLaws) ->
@@ -1335,7 +1400,7 @@ withMaskVariants conf rtyped env@(IREnv groups decls consts)
              (if admitted && not (noIntegrate conf) then Just (body "integ" integFun) else Nothing)
       where
         pruned = restrictToCallees fname rtyped
-          { functions = [ if n == fname then pruneObservation (adts rtyped) (functions rtyped) m d else d
+          { functions = [ if n == fname then pruneObservation (adts rtyped) (functions rtyped) pruneAt d else d
                         | d@(n, _) <- functions rtyped ] }
 
     irGroups (IREnv gs _ _) = gs
