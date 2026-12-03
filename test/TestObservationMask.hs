@@ -375,6 +375,21 @@ pruneTests = testGroup "pruneObservation and the pipeline below it"
       assertProbDim "B (_, 1.0 - x)" (runProbC prog env [] q) 1.0 1
   ]
 
+-- | Two correlation classes, {q1, q2, q3} over two Bool draws and {q4, q5}
+-- over one Normal, beside a self-contained slot q6.
+progFactored :: String
+progFactored = unlines
+  [ "data Ans = Ans q1::Bool, q2::Bool, q3::Bool, q4::Float, q5::Bool, q6::Bool"
+  , "main = draw a = Uniform < 0.3 in draw b = Uniform < 0.6 in draw x = Normal in"
+  , "  Ans a b (a && b) x (x > 0.0) (Uniform < 0.4)" ]
+
+ans :: Bool -> Bool -> Bool -> Double -> Bool -> Bool -> IRValue
+ans a b c x d e = VADT "Ans" [VBool a, VBool b, VBool c, VFloat x, VBool d, VBool e]
+
+-- | Every bit string of a length, in any order.
+bitsOf :: Int -> [String]
+bitsOf n = sequence (replicate n "01")
+
 -- | Assert a probability query's (prob, dim) pair.
 assertProbDim :: String -> Either CompilerError IRValue -> Double -> Int -> IO ()
 assertProbDim what res expP expD = case res of
@@ -523,6 +538,62 @@ variantUnitTests =
           assertBool ("names the function: " ++ w) ("'main'" `isInfixOf` w)
           assertBool ("names the flag: " ++ w) ("--marginalSlots" `isInfixOf` w)
         ws -> assertFailure ("expected one warning, got " ++ show ws)
+
+    -- Task any-slots-keep-fields-shared-in-answer-group (per-class factoring):
+    -- over the joint budget, a function whose enumerated slots fall into
+    -- several classes that each fit it gets one factor per class mask, and the
+    -- dispatcher multiplies them. Raising the budget to k gives the joint
+    -- variants, which are the reference.
+  , testCase "per-class factors: two classes over the joint budget get Σ 2^|C| factors, no warning" $ do
+      prog <- parseOrFail progFactored
+      let tight = defaultCompilerConfig { marginalSlots = 3 }
+      case compile tight prog of
+        Left err -> assertFailure err
+        Right (CheckedEnv (IREnv groups _ _)) ->
+          assertEqual "factor groups"
+            (sort ([ "main__c1m" ++ b | b <- bitsOf 3 ] ++ [ "main__c2m" ++ b | b <- bitsOf 2 ]))
+            (sort [ groupName g | g <- groups, isJust (maskVariantOf g) ])
+      assertEqual "no over-budget warning" []
+        (map renderCompileWarning (programWarnings tight prog))
+      case marginalReport tight prog of
+        Left err -> assertFailure err
+        Right rs -> case fmTable <$> find ((== "main") . fmName) rs of
+          Just (FactoredTable cls) -> assertEqual "class sizes" [3, 2] [ length cs | (cs, _) <- cls ]
+          other -> assertFailure ("expected a factored table, got " ++ show other)
+
+  , testCase "per-class factors agree with the joint variants at every mask" $ do
+      prog <- parseOrFail progFactored
+      let factoredConf = defaultCompilerConfig { marginalSlots = 3 }
+          jointConf = defaultCompilerConfig { marginalSlots = 5 }
+          compiled c = either (\e -> error ("compile: " ++ e)) id (compile c prog)
+          envF = compiled factoredConf
+          envJ = compiled jointConf
+          CheckedEnv (IREnv gsF _ _) = envF
+          CheckedEnv (IREnv gsJ _ _) = envJ
+      assertBool "the factored compile has per-class factors"
+        (any (("main__c1m" `isPrefixOf`) . groupName) gsF)
+      assertBool "the joint compile has joint variants"
+        (any (("main__m" `isPrefixOf`) . groupName) gsJ)
+      let slots = [ [Accessor "Ans" i] | i <- [0 .. 4] ]
+          samples =
+            [ ans True False False 0.4 True False
+            , ans True True True (-0.7) False True
+            , ans False True True 0.2 True False    -- q3 contradicts q1: impossible
+            , ans False False False (-0.3) True True ] -- q5 contradicts q4: impossible
+      checked <- fmap sum $ forM samples $ \x -> fmap sum $ forM (masksOver slots) $ \m ->
+        case applyMask m x of
+          Nothing -> assertFailure "mask does not fit the sample" >> return (0 :: Int)
+          Just q -> do
+            let f = runProbC prog envF [] q
+                j = runProbC prog envJ [] q
+            case (f, j) of
+              (Right (VProbDim pf df), Right (VProbDim pj dj)) -> do
+                assertEqual ("dim at " ++ show q) dj df
+                assertBool ("probability at " ++ show q ++ ": factored " ++ show pf ++ ", joint " ++ show pj)
+                           (abs (pf - pj) < 1e-9)
+                return 1
+              _ -> assertFailure ("at " ++ show q ++ ": factored " ++ show f ++ ", joint " ++ show j) >> return 0
+      assertEqual "queries checked" (4 * 32) checked
 
   , testCase "--pruneAnyChecks collapses the dispatcher to the all-concrete body" $ do
       prog <- parseOrFail progW
