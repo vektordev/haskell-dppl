@@ -646,6 +646,10 @@ data ICtx = ICtx
     -- ('pointInverseTable'): shared by every context made from one
     -- 'ReinferCtx', and by every declaration of one inference pass.
   , icInverses :: PointInverses
+    -- | The top-level declarations that draw nothing fresh, through any
+    -- call they make ('drawFreeDecls'): a call of one at point arguments is
+    -- a point ('pointHere').
+  , icDrawFree :: Set.Set String
   }
 
 -- | The inference context of the declaration observed at @obsCN@.
@@ -659,8 +663,26 @@ mkICtxWith invs adtsDecls fcData obsCN prog = ctx
   where
     ctx = ICtx adtsDecls fcData obsCN prog (planReadCNs prog) (isWitnessedLambda fcData adtsDecls obsCN)
             (Map.fromList [ (cnOf e, e) | (_, b) <- functions prog, e <- universe b ])
-            (callSyntaxTable ctx) (const False) invs
+            (callSyntaxTable ctx) (const False) invs (drawFreeDecls prog)
     universe e = e : concatMap universe (getSubExprs e)
+
+-- | The top-level declarations that draw nothing fresh: no primitive draw
+-- or neural read in their body, and no call of a declaration that does
+-- (the least fixpoint over the call graph, so a recursive one is judged by
+-- its whole component). Such a declaration's value is a point wherever its
+-- arguments are ('pointHere'); a function-valued argument it applies is a
+-- free variable of the call and is judged there.
+drawFreeDecls :: Program -> Set.Set String
+drawFreeDecls prog = Set.fromList names `Set.difference` drawing
+  where
+    decls = functions prog
+    names = map fst decls
+    declNames = Set.fromList names
+    direct = Set.fromList [ n | (n, b) <- decls, hasRandomLeaf b ]
+    callsOf = Map.fromList [ (n, Set.intersection declNames (freeVarsExpr b)) | (n, b) <- decls ]
+    drawing = grow direct
+    grow s = let s' = Set.union s (Set.fromList [ n | n <- names, any (`Set.member` s) (Set.toList (Map.findWithDefault Set.empty n callsOf)) ])
+             in if Set.size s' == Set.size s then s else grow s'
 
 -- | The context with the observation moved to @obsCN@.
 withObs :: ICtx -> ChainName -> ICtx
@@ -1344,7 +1366,9 @@ calleeBindingCerts ctx env ti f arg argLaw
     isArrow _ = False
 
 -- | Does a value draw nothing fresh where it is compiled: no primitive draw
--- or neural read of its own, no call of a top-level declaration, and every
+-- or neural read of its own, no call of a top-level declaration that draws
+-- ('icDrawFree'; a helper such as @wrap acc = acc + 1@ applied to a point is
+-- one, task named-callee-floor-drops-recursive-walk-probability), and every
 -- variable it reads a point here -- one the compiler holds at a point
 -- ('icPoint'), or one whose law is a point or witnessed. Such a value is
 -- random only through bindings made, and measured, elsewhere, so binding it
@@ -1354,7 +1378,7 @@ pointHere ctx env arg = not (hasRandomLeaf arg) && all pinned (Set.toList (freeV
   where
     pinned v
       | icPoint ctx v = True
-      | isJust (lookup v (functions (icProg ctx))) = False
+      | isJust (lookup v (functions (icProg ctx))) = v `Set.member` icDrawFree ctx
       | otherwise = maybe True (inputIsPoint . lawMod) (Map.lookup v env)
 
 -- | What a named callee's binding has for engines whatever its argument's

@@ -368,7 +368,8 @@ argument, which inside a recursive component costs the fixpoint an
 iteration per floored call), the certificates are recorded under
 `callBindingKey`, `-v` lists the binding as "binding of the call of 'g'",
 and `bindingWithoutEngine` names it. No engine is asked where the argument
-draws nothing fresh and reads only variables the compiler holds at a point
+draws nothing fresh (it may call a top-level declaration that draws nothing,
+transitively: `icDrawFree`) and reads only variables the compiler holds at a point
 where the call is compiled (`icPoint`): the parameters of the closure being
 evaluated (a caller passing a random argument there has its own binding),
 and `draw`-bound variables that enumeration, a plan read or point inversion

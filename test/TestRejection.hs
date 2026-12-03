@@ -1031,6 +1031,23 @@ refusedVariantTests = testGroup "RefusedVariant"
         expectVariantRefused "main" "integ" "no inference engine applies to the parameter bound by the call of 'g'" compiled
         assertBool "generate went down with the refused variants"
           (either (const False) (isJust . genFun . lookupIREnv "main") compiled)
+  , testCase "a draw-free helper applied to a closure parameter is not floored" $
+      -- Task named-callee-floor-drops-recursive-walk-probability: @wrap acc@
+      -- draws nothing fresh where @acc@ is a point, so the binding the
+      -- recursive call makes needs no engine. It counted as random for
+      -- calling a top-level declaration, floored the closure at the other
+      -- arm's random @acc@, and the fixpoint left go and main generate-only.
+      -- The Int-counting spelling, which batched mode does not take; the
+      -- corpus holds the list walk (higher-order/namedCalleeInRecursiveArm).
+      withParsed (unlines
+          [ "wrap acc = acc + 1"
+          , "go k acc = if k == 0 then acc == 1 else (draw t = (if Uniform < 0.3 then 0 else 1) in (if t == 0 then go (k - 1) (wrap acc) else go (k - 1) (acc + t + 1)))"
+          , "main = go 1 0" ]) $ \prog -> case compile defaultCompilerConfig prog of
+        Left e -> assertFailure ("compile refused outright: " ++ e)
+        Right env -> forM_ ["go", "main"] $ \f -> do
+          let g = lookupIREnv f env
+          assertBool (f ++ " lost its probability variant") (isJust (probFun g))
+          assertBool (f ++ " lost its integrate variant") (isJust (integFun g))
   , testCase "generate survives on both the helper and its caller" $
       withParsed refusedHelperSrc $ \prog -> do
         let compiled = compile defaultCompilerConfig prog

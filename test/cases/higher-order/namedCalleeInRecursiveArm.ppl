@@ -1,0 +1,3 @@
+wrap acc = acc + 1
+go xs acc = if isNull xs then acc == 2 else (draw t = (if Uniform < 0.3 then 0 else 1) in (if t == 0 then go (tail xs) (wrap acc) else go (tail xs) (acc + t + 1)))
+main = go [0, 0] 0
