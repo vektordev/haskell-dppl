@@ -1833,7 +1833,10 @@ planEnumTopKAndBCTest testName baseName = testCase testName $ do
   let probCases = [ (s, ps, expectationProb expct) | ProbTestCase _ s ps expct _ <- tcs ]
   assertBool (baseName ++ ".tst should contain prob cases") (not (null probCases))
   -- compile once per config, evaluate every pinned case against each
-  let compiledWith conf = either (error . show) id (compile conf prog)
+  -- At budget 0, so the plan engine answers: under the default budget these
+  -- programs enumerate the scene densely, and a dense enumeration prunes on
+  -- each world's read weight (task topk-ignores-neural-read-weight).
+  let compiledWith conf = either (error . show) id (compile conf{materializationCardinality = 0} prog)
   let cDef  = compiledWith defaultCompilerConfig
   let cTopK = compiledWith defaultCompilerConfig{topKThreshold = Just 0.05}
   let cBC   = compiledWith defaultCompilerConfig{countBranches = True}
@@ -2671,7 +2674,11 @@ test_wideProductSceneBatchedCompilesFast = testCase "wideProductSceneBatchedComp
 -- after. A point past the allocation cap counts as the wall being back.
 test_wideProductSceneTopKQueryPolynomial :: TestTree
 test_wideProductSceneTopKQueryPolynomial = testCase "wideProductSceneTopKQueryPolynomial" $ do
-  verdict <- climb 2.5 [2, 3, 4, 5, 6, 7] (\n -> queryAlloc n 0.3)
+  -- The climb starts at 3 slots: since an enumerated read's weight enters
+  -- acc_prob (task topk-ignores-neural-read-weight) the two-slot query prunes
+  -- on it and allocates half what it did (7.8 MB against 15.6 MB), while
+  -- 3..7 slots allocate as before; the drop at 2 alone read as a slope of 3.2.
+  verdict <- climb 2.5 [3, 4, 5, 6, 7] (\n -> queryAlloc n 0.3)
   case verdict of
     WithinBound _ -> return ()
     Exceeds why -> assertFailure ("the topK p(0) query on the n-slot scene count grows faster than n^2.5 \
@@ -5519,6 +5526,38 @@ conditionPairTopKTests = testGroup "Condition pair: topK prunes inside a conditi
         assertBool ("pruned p(" ++ show q ++ ") = " ++ show pruned ++ ", got " ++ show pK) (abs (pK - pruned) < 1e-9)
   ]
 
+-- | Task topk-ignores-neural-read-weight: an enumerated read's weight is part
+-- of the path probability the topK cutoff sees. Before, a value drawn from a
+-- neural read was weighted after every cutoff test inside the enumerated body,
+-- so a program whose only uncertainty was neural reads was never pruned
+-- (p(main = 2) stayed at the exact 0.001 under a 0.01 cutoff). The second
+-- case checks that the weights accumulate across nested reads: every single
+-- read's weight (0.1) clears the cutoff 0.05, only their product (0.01) does
+-- not.
+enumeratedReadTopKTests :: TestTree
+enumeratedReadTopKTests = testGroup "topK: an enumerated read's weight enters acc_prob"
+  [ testCase "a neural read below the cutoff is pruned" $ do
+      prog <- parseOrFail "neural glyph :: (Symbol -> Int) of [0, 1]\nmain x = draw t = glyph x in (if t == 0 then 1 else 2)"
+      let net = mockNet [0.999, 0.001]
+      forM_ [False, True] $ \logS -> forM_ [(1, 0.999, 0.999), (2, 0, 0.001 :: Double)] $ \(q, pruned, exact) ->
+        checkPair logS 0.01 prog net q pruned exact
+  , testCase "nested reads prune on the product of their weights" $ do
+      prog <- parseOrFail "neural glyph :: (Symbol -> Int) of [0, 1]\nmain x = draw a = glyph x in draw b = glyph x in (if a == 1 then (if b == 1 then 2 else 1) else 0)"
+      let net = mockNet [0.9, 0.1]
+      forM_ [False, True] $ \logS -> forM_ [(0, 0.9, 0.9), (1, 0.09, 0.09), (2, 0, 0.01 :: Double)] $ \(q, pruned, exact) ->
+        checkPair logS 0.05 prog net q pruned exact
+  ]
+  where
+    mockNet ps = VTuple (VInt 2) (constructVList (map VFloat ps))
+    checkPair logS t prog net q pruned exact = do
+      let base = defaultCompilerConfig { logSpace = logS }
+          unlog x = if logS then exp x else x
+      pK <- unlog <$> probUnder base { topKThreshold = Just t } prog [net] (VInt q)
+      pE <- unlog <$> probUnder base prog [net] (VInt q)
+      let tag = " (logSpace=" ++ show logS ++ ")"
+      assertBool ("exact p(" ++ show q ++ ") = " ++ show exact ++ ", got " ++ show pE ++ tag) (abs (pE - exact) < 1e-9)
+      assertBool ("pruned p(" ++ show q ++ ") = " ++ show pruned ++ ", got " ++ show pK ++ tag) (abs (pK - pruned) < 1e-9)
+
 -- | The consumer-grade decomposability walk. Unlike 'injFLatentVerdicts' it
 -- binds bare lambda parameters -- see 'materializationVerdicts'.
 materializationVerdictTests :: TestTree
@@ -7209,6 +7248,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , tupleCdfCorrelatedRefusedTests
   , semiringMapTests
   , conditionPairTopKTests
+  , enumeratedReadTopKTests
   , semiringSatisfiabilityTests
   , materializationVerdictTests
   , planEnumStructuralADTTests

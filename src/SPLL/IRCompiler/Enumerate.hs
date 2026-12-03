@@ -36,6 +36,7 @@ import Data.Graph (stronglyConnComp, flattenSCC)
 import SPLL.IRCompiler.Monad
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.Materialize
+import SPLL.ReservedNames (topKCutoffParamName)
 
 -- | Enumerate the application of a conditional/enumerable lambda to a discrete
 -- argument. Computes sum over the argument's discrete support of
@@ -109,8 +110,7 @@ enumerateBinding meta l v preTable compileBody = do
     let bodyMeta = recoverVars [boundVar] meta{ typeEnv=newTypeEnv
                        , fixedLatents = Set.insert (chainName (getTypeInfo v)) (fixedLatents meta)
                        , dimAwareEnum = keepsDims }
-    bodyRes <- compileBody bodyMeta lBodyExpr
-    return (pBranch, bodyRes))
+    prunedEnumTerm bodyMeta pBranch (`compileBody` lBodyExpr))
   enumSumTerms meta dimBound boundVar discreteVVals irTuple
   where
     (keepsDims, dimBound) = enumSumDims meta (rType (getTypeInfo l))
@@ -683,10 +683,43 @@ enumerateCurriedArgument meta cumulative mkBody v sample = do
                       , dimAwareEnum = keepsDims }
   irTuple <- scoped (do
     pBranch <- (unP . rProb) <$> toIRInference meta False (reinferRecovered meta (recoveredVars meta) v) (IRVar boundVar)
-    bodyRes <- toIREnumerate bodyMeta cumulative loopBody sample
-    return (pBranch, bodyRes))
+    prunedEnumTerm bodyMeta pBranch (\m -> toIREnumerate m cumulative loopBody sample))
   let discreteVVals = head [x | DiscreteValues x <- tags vTi]
   enumSumTerms meta dimBound boundVar discreteVVals irTuple
+
+-- | One term of an enumerated sum: the mass @pBranch@ of the loop variable's
+-- current value and the body compiled at it, the pair 'enumSumTerms' weighs
+-- and sums. Under topK the value's mass is part of the path probability: the
+-- body is compiled with @accProb ⊗ pBranch@ as its 'accProb', and a term whose
+-- path falls below the cutoff is pruned -- an impossible zero, its body's
+-- bindings guarded so they are not evaluated -- exactly as a pruned
+-- 'IfThenElse' arm is. Before, the mass multiplied the body's result after
+-- every cutoff test inside it, so a value drawn from a neural read was never
+-- pruned on its own weight (task topk-ignores-neural-read-weight).
+--
+-- The term's bindings then read the loop variable through the weight, so
+-- under topK they are not hoisted out of the loop ('hoistInvariantBindings').
+--
+-- Inside a materialized table's cell ('inTabulatedLeaf') terms are not
+-- pruned. The table's consumer already guards each cell on @accProb ⊗ cell@
+-- (see the TOPK note in "SPLL.IRCompiler.Materialize"); a guard per term
+-- would grow every copy past 'maxTabulatedLeafNodes', so the leaf would no
+-- longer be tabulated, and would tie the cells to the loop variable they are
+-- hoisted away from. A cell pruned less is still a lower bound.
+prunedEnumTerm :: CompilerMetadata -> IRExpr -> (CompilerMetadata -> CompilerMonad PResult)
+               -> CompilerMonad (IRExpr, PResult)
+prunedEnumTerm bodyMeta pBranch compileBody = case topKThreshold (compilerConfig bodyMeta) of
+  Just _ | not (inTabulatedLeaf bodyMeta) -> do
+    let sr = semiringOf bodyMeta
+    w <- mkVariable "enum_w"
+    acc <- mkVariable "enum_acc"
+    setVariables [(w, pBranch), (acc, srTimes sr (accProb bodyMeta) (IRVar w))]
+    bodyO <- scoped ((: []) <$> compileBody bodyMeta { accProb = IRVar acc })
+    closed <- closeResults sr "enum_term" [notIR (IROp OpLessThan (IRVar acc) (IRVar topKCutoffParamName))] bodyO
+    case closed of
+      [r] -> return (IRVar w, r)
+      _ -> error "prunedEnumTerm: closeResults returned other than one result"
+  _ -> (,) pBranch <$> compileBody bodyMeta
 
 -- | How an enumerated sum whose body measures a value of type @rt@ combines
 -- its terms (task enumerated-sum-over-density-body). The first component is

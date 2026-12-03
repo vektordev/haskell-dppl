@@ -302,7 +302,14 @@ probability of reaching the current point) through inference; each
 `IfThenElse` arm is guarded on its *accumulated* path probability
 (`accProb * p_cond`) against the cutoff, and an arm below the cutoff is
 dropped. The same threshold filters enumerable `InjF` branches by
-`accProb * p_left`.
+`accProb * p_left`. An enumerated binding (`draw t = e in body` summed over
+`e`'s domain, a neural read included) is a branch point too: each value's term
+compiles its body with `accProb * p(e = t)` as the body's `accProb`, and a term
+below the cutoff is an impossible zero whose body is not evaluated
+(`Enumerate.prunedEnumTerm`; `Internals` group "topK: an enumerated read's
+weight enters acc_prob"). Before, the weight multiplied the body's result after
+every test inside it, so a program whose only uncertainty was neural reads was
+never pruned (task `topk-ignores-neural-read-weight`).
 
 The cutoff is a **runtime parameter**, not a compile-time constant: under
 topK every `_prob` function takes `(sample, acc_prob, top_k_cutoff, ...)` and
@@ -335,7 +342,8 @@ higher one.
 
 What is dropped depends on **operand order**. An enumerated InjF `l (+) r`
 guards each term on `accProb * p(l = e)` and never on `p(r = …)`, and `accProb`
-changes only at an `if`, so a commutative swap changes what is pruned. In
+changes only at an `if` and an enumerated binding, so a commutative swap
+changes what is pruned. In
 `test/cases/topk-pruning/topKOperandOrder`, `(x + y) + z` over three
 Bernoulli(0.3) bits answers `p(3) = 0` at threshold 0.1 (`p(x + y = 2) = 0.09`),
 while `z + (x + y)` keeps the exact `0.027`. `Corpus.TopKOperandOrder` (Slow)
