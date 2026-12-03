@@ -193,9 +193,12 @@ enumeratedCount mv = case mv of
 --
 -- TOPK. The cutoff is `accProb * pLeft > top_k_cutoff`, where accProb is the
 -- globally accumulated path probability. A context-free table could not see it
--- -- except that accProb is only ever modified at an 'IfThenElse', so every
--- level of an enum chain shares the one accProb IRExpr, and the cells are bound
--- in the scope where it is live. The per-term guard emitted below is therefore
+-- -- except that accProb is only ever modified at an 'IfThenElse' and at an
+-- enumerated binding's term ('SPLL.IRCompiler.Enumerate.prunedEnumTerm'), never
+-- inside an InjF chain, so every level of an enum chain shares the one accProb
+-- IRExpr, and the cells are bound in the scope where it is live. (Inside an
+-- enumerated binding's body that accProb reads the loop variable, so under topK
+-- such cells stay inside the loop rather than being hoisted out of it.) The per-term guard emitted below is therefore
 -- the same test on the same value, dropping exactly the terms today's in-loop
 -- cutoff drops: table-local pruning drops no more mass than accProb pruning
 -- would, by identity rather than by argument.
