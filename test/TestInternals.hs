@@ -5651,6 +5651,70 @@ enumeratedReadTopKTests = testGroup "topK: an enumerated read's weight enters ac
       assertBool ("exact p(" ++ show q ++ ") = " ++ show exact ++ ", got " ++ show pE ++ tag) (abs (pE - exact) < 1e-9)
       assertBool ("pruned p(" ++ show q ++ ") = " ++ show pruned ++ ", got " ++ show pK ++ tag) (abs (pK - pruned) < 1e-9)
 
+-- | Task topk-if-guard-evaluates-both-arms: under topK an @if@ computes its
+-- condition, tests each arm's path weight against the cutoff on its own, and
+-- evaluates only the arms it keeps. Before, both arms (recursive calls
+-- included) were bound ahead of the test, so a pruned recursion never
+-- terminated, the else arm was kept unchecked whenever the then arm was
+-- pruned, the weight carried density factors, and a fully pruned answer was
+-- flagged impossible.
+ifArmTopKTests :: TestTree
+ifArmTopKTests = testGroup "topK: an if tests each arm and evaluates only the arms it keeps"
+  [ testCase "a recursion in a pruned arm terminates" $ do
+      -- Exact p(True) = 2/3; every unrolling below the cutoff is dropped.
+      prog <- parseOrFail "f = if Uniform < 0.5 then True else (if Uniform < 0.5 then False else f)\nmain = f"
+      forM_ [(0.1, 0.625), (0.01, 0.65625 :: Double)] $ \(t, pruned) -> do
+        r <- timeout 10000000 (probUnder (topK t) prog [] (VBool True) >>= evaluate)
+        case r of
+          Nothing -> assertFailure ("p(True) under cutoff " ++ show t ++ " did not return within 10 s")
+          Just p -> assertBool ("p(True) under cutoff " ++ show t ++ " = " ++ show pruned ++ ", got " ++ show p)
+                               (abs (p - pruned) < 1e-9)
+  , testCase "each arm is tested on its own weight" $ do
+      -- p(cond) = 0.0975, p(not cond) = 0.9025. At 0.95 both arms fall below
+      -- the cutoff; the else arm used to survive because the then arm was
+      -- tested first. At 0.9 the else arm alone survives.
+      prog <- parseOrFail "main = if (if Uniform < 0.05 then True else Uniform < 0.05) then (if Uniform < 0.5 then 1 else 3) else 2"
+      forM_ [(0.95, 2, 0), (0.95, 1, 0), (0.9, 2, 0.9025), (0.9, 1, 0), (0, 1, 0.04875 :: Double)] $ \(t, q, expected) -> do
+        (p, _, imp) <- resultUnder (topK t) prog (VInt q)
+        assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " = " ++ show expected ++ ", got " ++ show p)
+                   (abs (p - expected) < 1e-9)
+        assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " flagged impossible") (not imp)
+  , testCase "the cutoff sees probability factors, not densities" $ do
+      -- The arm weight past a density condition is the arm's probability
+      -- (0.3): rescaling the Normal, which rescales the density 1000-fold,
+      -- does not change what is pruned.
+      forM_ [("Normal == 0.5", 0.10561959802928986), ("Normal * 0.001 == 0.0005", 105.61959802928986)] $ \(cond, exact) -> do
+        prog <- parseOrFail ("main = if " ++ cond ++ " then (if Uniform < 0.3 then 1 else 2) else 3")
+        forM_ [(0.2, exact), (0.35, 0 :: Double)] $ \(t, expected) -> do
+          (p, _, _) <- resultUnder (topK t) prog (VInt 1)
+          assertBool (cond ++ ": p(1) under cutoff " ++ show t ++ " = " ++ show expected ++ ", got " ++ show p)
+                     (abs (p - expected) < 1e-9 * max 1 expected)
+  , testCase "a pruned-to-nothing answer is not flagged impossible" $ do
+      prog <- parseOrFail "main = if Uniform < 0.5 then 1 else 2"
+      (p, _, imp) <- resultUnder (topK 0.6) prog (VInt 1)
+      assertBool ("p(1) under cutoff 0.6 = 0, got " ++ show p) (p == 0)
+      assertBool "p(1) under cutoff 0.6 flagged impossible" (not imp)
+      (_, _, impStructural) <- resultUnder (topK 0) prog (VInt 3)
+      assertBool "p(3) is impossible" impStructural
+  , testCase "a pruned arm leaves a density sibling's dim in place" $ do
+      -- The then arm's two values are both pruned (0.25 < 0.3); the else
+      -- arm's density at 0 is what remains, at dim 1, not a pruned zero at dim 0.
+      prog <- parseOrFail "main = if Uniform < 0.5 then (if Uniform < 0.5 then 1.0 else 2.0) else Normal"
+      (p, d, _) <- resultUnder (topK 0.3) prog (VFloat 0)
+      assertBool ("p(0) = 0.19947 at dim 1, got " ++ show (p, d)) (abs (p - 0.19947114020071635) < 1e-9 && d == 1)
+  , testCase "a pruned arm counts no branches" $ do
+      prog <- parseOrFail "main = if Uniform < 0.5 then 1 else (if Uniform < 0.5 then 2 else 3)"
+      forM_ [(0, 3), (0.3, 1 :: Double)] $ \(t, bc) ->
+        case runProb (topK t) { countBranches = True } prog [] (VInt 1) of
+          Right (VProbDimBC _ _ got) -> assertBool ("branch count under cutoff " ++ show t ++ " = " ++ show bc ++ ", got " ++ show got) (got == bc)
+          other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+  ]
+  where
+    topK t = defaultCompilerConfig { topKThreshold = Just t }
+    resultUnder conf prog q = case runProb conf prog [] q of
+      Right v@(VProbDim p d) | Just imp <- resultImpossible v -> return (p, d, imp)
+      other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+
 -- | The consumer-grade decomposability walk. Unlike 'injFLatentVerdicts' it
 -- binds bare lambda parameters -- see 'materializationVerdicts'.
 materializationVerdictTests :: TestTree
@@ -7354,6 +7418,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , semiringMapTests
   , conditionPairTopKTests
   , enumeratedReadTopKTests
+  , ifArmTopKTests
   , semiringSatisfiabilityTests
   , materializationVerdictTests
   , planEnumStructuralADTTests

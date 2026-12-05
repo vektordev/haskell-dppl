@@ -45,6 +45,20 @@ import qualified SPLL.IRCompiler.Generate as Generate (toIRGenerate)
 deadWeightIR :: Semiring -> IRExpr -> IRExpr
 deadWeightIR sr c = IROp OpEq c (srZero sr)
 
+-- | The path weight topK compares with the cutoff past a branch of weight @w@
+-- and dim @wDim@: @acc * w@ when @w@ is a probability (dim 0), and @acc@
+-- unchanged when it is a density (task topk-if-guard-evaluates-both-arms). A
+-- density is not a probability: compared with an absolute cutoff it is
+-- unit-dependent (@Normal * 0.001 == 0.5@ has a density 1000 times that of
+-- @Normal == 0.5@), and topK's guarantee, dropped mass at most the cutoff,
+-- holds for probability weights only. A statically known dim folds.
+probabilityWeight :: Semiring -> IRExpr -> IRExpr -> IRExpr -> IRExpr
+probabilityWeight sr acc w wDim = case wDim of
+  IRConst (VInt 0) -> times
+  IRConst (VInt _) -> acc
+  _ -> IRIf (IROp OpEq wDim dim0) times acc
+  where times = srTimes sr acc w
+
 -- | The (True, False) weights of a Bool @if@ condition, compiled in one pass
 -- (task map-semiring-complement-and-cdf-wrong).
 --
@@ -86,31 +100,41 @@ condWeights meta (Expr _ (IfThenElse c a b)) = do
   (cT, cF) <- condWeights meta c
   cTV <- shareWeight "condpairT" cT
   cFV <- shareWeight "condpairF" cF
-  (aT, aF) <- armPair cTV a
-  (bT, bF) <- armPair cFV b
-  let bc x y = IROp OpPlus (IRIf (deadWeightIR sr (unP (rProb cTV))) const0 (rBranches x))
-                           (IRIf (deadWeightIR sr (unP (rProb cFV))) const0 (rBranches y))
+  (aT, aF, accT) <- armPair cTV a
+  (bT, bF, accF) <- armPair cFV b
+  -- A pruned arm counts 0, as in the 'IfThenElse' case.
+  let armBC w mAcc x = IRIf (deadWeightIR sr (unP (rProb w))) const0 (case mAcc of
+        Just acc -> IRIf (belowCutoff acc) const0 (rBranches x)
+        Nothing -> rBranches x)
+      bc x y = IROp OpPlus (armBC cTV accT x) (armBC cFV accF y)
   t <- mixP sr (bc aT bT) (weigh cTV aT) (weigh cFV bT)
   f <- mixP sr (bc aF bF) (weigh cTV aF) (weigh cFV bF)
   return (t, f)
   where
     sr' = semiringOf meta
+    belowCutoff x = IROp OpLessThan x (IRVar topKCutoffParamName)
     weigh w arm = onBranches (const (rBranches arm)) (prodP sr' w arm)
     shareWeight tag r = do
       v <- mkVariable tag
       setVariables [(v, packResult r)]
       return (unpackResult v)
     armPair w arm = do
-      let accArm = srTimes sr' (accProb meta) (unP (rProb w))
-          pruneGuard = case topKThreshold (compilerConfig meta) of
-            Just _  -> [notIR (IROp OpLessThan accArm (IRVar topKCutoffParamName))]
-            Nothing -> []
-          guards = notIR (deadWeightIR sr' (unP (rProb w))) : pruneGuard
+      accArm <- case topKThreshold (compilerConfig meta) of
+        Just _ -> do
+          v <- mkVariable "condpair_acc"
+          setVariables [(v, probabilityWeight sr' (accProb meta) (unP (rProb w)) (rDim w))]
+          return (IRVar v)
+        Nothing -> return (srTimes sr' (accProb meta) (unP (rProb w)))
+      let guards = case topKThreshold (compilerConfig meta) of
+            Just _  -> [ (notIR (deadWeightIR sr' (unP (rProb w))), prunedOrImpossibleP sr' (rDim w))
+                       , (notIR (belowCutoff accArm), prunedP sr') ]
+            Nothing -> [ (notIR (deadWeightIR sr' (unP (rProb w))), impossibleP sr') ]
       armO <- scoped ((\(t, f) -> [t, f]) <$> condWeights meta { accProb = accArm } arm)
       -- Each weight is read once, by one of the two mixtures above.
-      closed <- closeResults sr' "condpair_arm" guards armO
+      closed <- closeResultsWith "condpair_arm" guards armO
+      let accUsed = accArm <$ topKThreshold (compilerConfig meta)
       case closed of
-        [t, f] -> return (t, f)
+        [t, f] -> return (t, f, accUsed)
         _ -> error "condWeights: closeResults returned other than two results"
 condWeights meta c
   | srConserves sr || singleDerivation c = do
@@ -469,16 +493,39 @@ toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
         mixP sr branchesZ weighedTrue weighedFalse) <&> generateLetInBlock meta
       return (detP (foldr IRLambda closureBody zVars))
     _ -> do
-      -- p(y) = if p_cond < thresh then p_else(y) * (1-p_cond(y)) else if p_cond > 1 - thresh then p_then(y) * p_cond(y) else p_then(y) * p_cond(y) + p_else(y) * (1-p_cond(y))
+      -- p(y) = p_then(y) * p_cond(y) + p_else(y) * (1-p_cond(y))
+      --
+      -- Under topK each arm is guarded on its own path weight (task
+      -- topk-if-guard-evaluates-both-arms): 'armAcc' binds @acc * p_cond@ (the
+      -- probability factor only, see 'probabilityFactor') ahead of the arms,
+      -- and the cutoff test is a guard of the arm's own block ('closeResultWith'),
+      -- so a pruned arm -- and any recursive call inside it -- is never
+      -- evaluated. Both arms are tested independently, and a pruned arm is
+      -- 'prunedP': dropped from the mixture below by its dim, without the
+      -- impossibility flag. The previous form picked among three packed
+      -- results (else alone, then alone, the mixture) whose arms were all
+      -- bound in front of the test, so every arm was computed, the else arm
+      -- was kept unchecked whenever the then arm was pruned, and a program
+      -- that recursed in a pruned arm never terminated.
       let thr = topKThreshold (compilerConfig meta)
+      let armAcc tag v condRes = do
+            a <- mkVariable tag
+            setVariables [(a, probabilityWeight sr (accProb meta) (IRVar v) (rDim condRes))]
+            return (IRVar a)
+          belowCutoff acc = IROp OpLessThan acc (IRVar topKCutoffParamName)
+      (accT, accF) <- case thr of
+        Just _ -> (,) <$> armAcc "accTrue" var_condT_p condTrue
+                      <*> armAcc "accFalse" var_condF_p condFalseMix
+        Nothing -> return ( srTimes sr (accProb meta) (IRVar var_condT_p)
+                          , srTimes sr (accProb meta) (IRVar var_condF_p))
       -- We need to restart the monad stack, because variables inside the branches may not be valid outside
       -- E.g. if length(a) > 0 then a[0] else ...
       -- If we were to access a[0] outside of the branch we would error
       mul1Raw <- scoped (do
-        let metaTrue = meta { accProb = srTimes sr (accProb meta) (IRVar var_condT_p) }
+        let metaTrue = meta { accProb = accT }
         weighByCond var_condT_p condTrue <$> toIRInference metaTrue cumulative left sample)
       mul2Raw <- scoped (do
-        let metaFalse = meta { accProb = srTimes sr (accProb meta) (IRVar var_condF_p) }
+        let metaFalse = meta { accProb = accF }
         weighByCond var_condF_p condFalse <$> toIRInference metaFalse cumulative right sample)
       -- If probability of this branch is 0 then set the product to 0 manually. This branch could throw an error multiplied by 0
       -- A condition that cannot hold makes its arm an impossible event, which is
@@ -486,11 +533,14 @@ toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
       -- rather than leaving the zeroed product to be recognised numerically.
       -- The check is the arm block's guard (see 'closeResult'), so an arm whose
       -- condition cannot hold is never evaluated -- it may hold the recursive call
-      -- the check exists to skip.
-      mul1Zeroed <- closeResult sr "armT" [liveArm condTrueV] mul1Raw
-      mul2Zeroed <- closeResult sr "armF" [liveArm condFalseV] mul2Raw
-      let leftBranchesExpr  = rBranches mul1Zeroed
-      let rightBranchesExpr = rBranches mul2Zeroed
+      -- the check exists to skip. Under topK a condition weight that was itself
+      -- pruned to zero makes its arm pruned, not impossible ('prunedOrImpossibleP').
+      let armGuards condV condRes acc = case thr of
+            Just _  -> [ (liveArm condV, prunedOrImpossibleP sr (rDim condRes))
+                       , (notIR (belowCutoff acc), prunedP sr) ]
+            Nothing -> [ (liveArm condV, impossibleP sr) ]
+      mul1Zeroed <- closeResultWith sr "armT" (armGuards condTrueV condTrue accT) mul1Raw
+      mul2Zeroed <- closeResultWith sr "armF" (armGuards condFalseV condFalseMix accF) mul2Raw
       -- Dispatching is free: a node that delegates to sub-computations contributes
       -- no branch of its own, so the count is the sum of whichever arms were
       -- actually alive -- no term for evaluating the condition, and no -1 wash.
@@ -500,39 +550,14 @@ toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
       -- inflated the parent by its dispatch cost for no principled reason. Every
       -- other combinator here -- the enumerated sum, toIREnumerate, the topK dispatch --
       -- already sums surviving children and adds nothing for dispatching.)
-      let branches = IROp OpPlus (zeroCheckBC condTrueV  leftBranchesExpr)
-                                 (zeroCheckBC condFalseV rightBranchesExpr)
-      addRes <- mixP sr branches mul1Zeroed mul2Zeroed
-      case thr of
-        Just _ -> do
-          -- Pick among the three whole packed results ONCE, bound to a single
-          -- variable, rather than wrapping each of the four PResult fields in
-          -- its own copy of the accTrue/accFalse IRIf (the previous shape):
-          -- that field-wise wrapping is exactly the duplication pattern
-          -- 'closeResult' exists to avoid (see its docs) -- here it wasn't
-          -- routed through closeResult at all, so it re-embedded mul1Zeroed's/
-          -- mul2Zeroed's/addRes's own fields FOUR times per level. Since this
-          -- whole 'IfThenElse' case can itself be 'cond' of an enclosing
-          -- topK-guarded IfThenElse, that 4x-per-level duplication compounds
-          -- with nesting depth into an exponential blowup independent of (and
-          -- compounding on top of) the condTrue/condFalse fix above
-          -- (fuzz-qc-compiler-bugs item 3: nested topK-guarded conditions timed
-          -- out well before the plain default-config case did).
-          accTrueV <- mkVariable "accTrue"
-          accFalseV <- mkVariable "accFalse"
-          setVariables [(accTrueV, srTimes sr (accProb meta) (IRVar var_condT_p))]
-          setVariables [(accFalseV, srTimes sr (accProb meta) (IRVar var_condF_p))]
-          prunedV <- mkVariable "pruned"
-          let prunedExpr = IRIf
-                (IROp OpLessThan (IRVar accTrueV) (IRVar topKCutoffParamName))
-                (packResult mul2Zeroed)
-                (IRIf (IROp OpLessThan (IRVar accFalseV) (IRVar topKCutoffParamName))
-                  (packResult mul1Zeroed)
-                  (packResult addRes))
-          setVariables [(prunedV, prunedExpr)]
-          return (unpackResult prunedV)
-        -- p(y) = p_then(y) * p_cond(y) + p_else(y) * (1-p_cond(y))
-        Nothing -> return addRes
+      -- A pruned arm counts 0: the count is the work done, and a pruned arm's
+      -- count may read the recursive call the cutoff exists to skip.
+      let armBC condV acc bc = zeroCheckBC condV (case thr of
+            Just _  -> IRIf (belowCutoff acc) const0 bc
+            Nothing -> bc)
+      let branches = IROp OpPlus (armBC condTrueV  accT (rBranches mul1Zeroed))
+                                 (armBC condFalseV accF (rBranches mul2Zeroed))
+      mixP sr branches mul1Zeroed mul2Zeroed
 -- A comparison against a deterministic bound under a semiring that does not
 -- conserve probability ('srConserves', max-product): the fixed-bound
 -- equations below answer the upper tail as the complement of the operand's

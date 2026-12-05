@@ -1416,7 +1416,8 @@ forwardOrInfer meta cumulative whole sample operands forward
       if cumulative || floatFree (adtDecls meta) (rType (getTypeInfo whole)) || dimAwareEnum meta
         then return res
         else do
-          let isMass = orIR (rImposs res) (IROp OpEq (rDim res) dim0)
+          -- A pruned result ('prunedP') is a zero, summed as one.
+          let isMass = orIR (rImposs res) (orIR (IROp OpEq (rDim res) dim0) (isPrunedDim (rDim res)))
               refusal = IRError $ "probability-mode inference of an enumerated conditional (chain name "
                           ++ chainName (getTypeInfo whole) ++ ") met a continuous density: given the"
                           ++ " enumerated latents the query measures a fresh continuous draw, and an"

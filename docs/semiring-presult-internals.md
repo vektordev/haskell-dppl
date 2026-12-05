@@ -301,7 +301,21 @@ probability-based branch pruning. The compiler threads an `accProb` (the
 probability of reaching the current point) through inference; each
 `IfThenElse` arm is guarded on its *accumulated* path probability
 (`accProb * p_cond`) against the cutoff, and an arm below the cutoff is
-dropped. The same threshold filters enumerable `InjF` branches by
+dropped. The guard is part of the arm's own bound block (`closeResultWith`),
+so a pruned arm, and any recursive call in it, is never evaluated, and each
+arm is tested on its own weight; a recursion whose unrollings fall below the
+cutoff therefore terminates. Only probability factors enter the weight: a
+condition whose weight is a density (dim > 0, a continuous `x == c`) leaves
+`accProb` unchanged (`Inference.probabilityWeight`), since a density compared
+with an absolute cutoff depends on the unit. A pruned arm is `prunedP`: zero,
+no branch, and **not** impossible, since the flag claims structural
+impossibility. It carries the dim `prunedDim` (2^30), above every real dim, so
+`mixWith`'s lowest-dim rule drops it beside any possible sibling, and a fully
+pruned answer reports a zero at a dim at or above `prunedDim`
+(`isPrunedDim`); an arm whose condition weight was itself pruned to zero is
+pruned too (`prunedOrImpossibleP`). `Internals` group "topK: an if tests each
+arm and evaluates only the arms it keeps" (task
+`topk-if-guard-evaluates-both-arms`). The same threshold filters enumerable `InjF` branches by
 `accProb * p_left`. An enumerated binding (`draw t = e in body` summed over
 `e`'s domain, a neural read included) is a branch point too: each value's term
 compiles its body with `accProb * p(e = t)` as the body's `accProb`, and a term

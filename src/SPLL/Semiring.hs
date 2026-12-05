@@ -46,9 +46,9 @@ module SPLL.Semiring (
   const0, const1, dim0, dim1, constTrueIR, constFalseIR, notIR, orIR, andIR,
   outsideUnitInterval, anyGuardedDim,
   -- * PResult combinators
-  density, mass, detP, impossibleP, indicatorP, impossibleWhen,
+  density, mass, detP, impossibleP, prunedP, prunedDim, isPrunedDim, prunedOrImpossibleP, indicatorP, impossibleWhen,
   prodP, onProb, onDim, onBranches, underLambdas, substResult, errorWhen, constantResult, guardP, zipResult, zip3Result,
-  scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, closeResult, closeResults, guardedResult, shareUnlessLeaf,
+  scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, closeResult, closeResults, closeResultWith, closeResultsWith, guardedResult, shareUnlessLeaf,
   packResult, unpackResult, packedProb, mixP, mixSubP, mixWith,
   -- * Compiler monad plumbing (generic; not Semiring-specific, but shared by
   -- combinators that bind fresh variables)
@@ -670,6 +670,37 @@ detP p = PResult (P p) dim0 const0 constFalseIR
 impossibleP :: Semiring -> PResult
 impossibleP sr = PResult (P (srZero sr)) dim0 const0 constTrueIR
 
+-- | A @topK@-pruned alternative: weight zero, no branch, and NOT impossible
+-- (task topk-if-guard-evaluates-both-arms). The flag claims structural
+-- impossibility, which a pruned path does not have: the observation may well
+-- be in its support. The mixture still has to drop it, which 'mixWith' does
+-- by dim: a pruned result reports 'prunedDim', above any real dim, so every
+-- sibling that is possible wins, and only a mixture of pruned alternatives
+-- reports it. Its dim stays at or above 'prunedDim' through products, which
+-- add dims ('isPrunedDim'), so a fully pruned answer reads as "zero, at a
+-- dimension above every real one" rather than as a mass or density of 0.
+prunedP :: Semiring -> PResult
+prunedP sr = PResult (P (srZero sr)) (IRConst (VInt prunedDim)) const0 constFalseIR
+
+-- | The dim a pruned result reports: far above the real leaf count of any
+-- program, and far below an overflow of the dims added to it.
+prunedDim :: Int
+prunedDim = 2 ^ (30 :: Int)
+
+-- | Whether a dim is a pruned result's ('prunedP').
+isPrunedDim :: IRExpr -> IRExpr
+isPrunedDim d = IROp OpGreaterThan d (IRConst (VInt (prunedDim - 1)))
+
+-- | The fallback for an arm whose condition weight @w@ is zero: impossible,
+-- unless the weight itself was pruned to zero ('isPrunedDim' on its dim),
+-- in which case the arm is pruned too. A statically real dim folds to
+-- 'impossibleP'.
+prunedOrImpossibleP :: Semiring -> IRExpr -> PResult
+prunedOrImpossibleP sr wDim = case wDim of
+  IRConst (VInt d) | d < prunedDim -> impossibleP sr
+  _ -> PResult (P (srZero sr)) (IRIf pr (IRConst (VInt prunedDim)) dim0) const0 (notIR pr)
+  where pr = isPrunedDim wDim
+
 -- | An indicator leaf: mass 1 (semiring one) where @cond@ holds, and a flagged
 -- impossibility where it does not. The flag is the structural fact the
 -- indicator was built from, not a re-reading of the mass it produced.
@@ -1253,7 +1284,13 @@ opaqueMass sr p bc = do
 -- every field made the -O2 OUTPUT 2.7x larger even as the -O0 input shrank 400x,
 -- with 'mixWith's dim comparisons left as runtime tests that used to fold away.
 closeResult :: Semiring -> String -> [IRExpr] -> Open PResult -> CompilerMonad PResult
-closeResult sr tag guards (Open r binds)
+closeResult sr tag guards = closeResultWith sr tag [(g, impossibleP sr) | g <- guards]
+
+-- | 'closeResult' with a fallback per guard: the outermost failing guard's
+-- result replaces the block. A @topK@ cutoff falls back to 'prunedP' where a
+-- dead weight falls back to 'impossibleP'.
+closeResultWith :: Semiring -> String -> [(IRExpr, PResult)] -> Open PResult -> CompilerMonad PResult
+closeResultWith _ tag guards (Open r binds)
   -- Sharing only pays when two or more fields would each carry a copy of the
   -- block; below two there is no duplication to remove, and the tuple is not
   -- free: packing and projecting costs assignments per arm, the failed-guard
@@ -1261,29 +1298,29 @@ closeResult sr tag guards (Open r binds)
   -- dim or flag through it hides that constant from folding. Sharing every
   -- result unconditionally shrank -O0 400x but grew the -O2 OUTPUT 2.7x.
   | length readers <= 1 = return (PResult
-      (P (guarded (srZero sr)  (wrapIfRead (unP (rProb r)))))
-      (guarded dim0        (wrapIfRead (rDim r)))
+      (P (guarded (unP . rProb) (wrapIfRead (unP (rProb r)))))
+      (guarded rDim        (wrapIfRead (rDim r)))
       -- The branch count is deliberately not guarded: an arm that cannot occur
       -- still reports the branches it would have traversed, as before.
       (                     wrapIfRead (rBranches r))
-      (guarded constTrueIR (wrapIfRead (rImposs r))))
+      (guarded rImposs (wrapIfRead (rImposs r))))
   | otherwise = do
       v <- mkVariable tag
       let block = generateLetInExpr binds (packResult r)
-      setVariables [(v, foldr (\g acc -> IRIf g acc (packResult (impossibleP sr))) block guards)]
-      let proj prj e = if reads' e then prj (IRVar v) else guarded dim0 e
+      setVariables [(v, foldr (\(g, fb) acc -> IRIf g acc (packResult fb)) block guards)]
+      let proj prj e = if reads' e then prj (IRVar v) else guarded rDim e
       return (PResult
         (P (IRDestruct AcFst (IRVar v)))
         (proj (IRDestruct AcFst . IRDestruct AcSnd) (rDim r))
         (if reads' (rBranches r) then IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar v))) else rBranches r)
         (if reads' (rImposs r)   then IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar v)))
-                                 else guarded constTrueIR (rImposs r)))
+                                 else guarded rImposs (rImposs r)))
   where
     reads' = mentionsAny (map fst binds)
     readers = filter reads' [unP (rProb r), rDim r, rBranches r, rImposs r]
     wrapIfRead e = if reads' e then generateLetInExpr binds e else e
     -- Guards nest as IRIf, never OpOr/OpAnd -- see 'guardP'.
-    guarded orElse e = foldr (\g acc -> IRIf g acc orElse) e guards
+    guarded field e = foldr (\(g, fb) acc -> IRIf g acc (field fb)) e guards
 
 -- | 'closeResult' for several results sharing ONE block (the True and False
 -- weights of a condition arm, 'IRCompiler.condWeights'): the block is bound
@@ -1293,35 +1330,39 @@ closeResult sr tag guards (Open r binds)
 -- tuple where it would no longer fold. At most one reading field takes the
 -- block inline instead, as in 'closeResult'.
 closeResults :: Semiring -> String -> [IRExpr] -> Open [PResult] -> CompilerMonad [PResult]
-closeResults sr tag guards (Open rs binds)
+closeResults sr tag guards = closeResultsWith tag [(g, impossibleP sr) | g <- guards]
+
+-- | 'closeResults' with a fallback per guard, as 'closeResultWith'; the
+-- fallback stands in for every result.
+closeResultsWith :: String -> [(IRExpr, PResult)] -> Open [PResult] -> CompilerMonad [PResult]
+closeResultsWith tag guards (Open rs binds)
   | length readers <= 1 = return (map inlined rs)
   | otherwise = do
       v <- mkVariable tag
       let n = length readers
-          fallbacks = [fb | r <- rs, (f, fb) <- zip (fieldsOf r) impossibleFields, reads' f]
+          fallbacksOf fb = [ffb | r <- rs, (f, ffb) <- zip (fieldsOf r) (fieldsOf fb), reads' f]
           block = generateLetInExpr binds (packMany readers)
-      setVariables [(v, foldr (\g acc -> IRIf g acc (packMany fallbacks)) block guards)]
+      setVariables [(v, foldr (\(g, fb) acc -> IRIf g acc (packMany (fallbacksOf fb))) block guards)]
       let field k e orElse
             | reads' e  = (k + 1, projMany k n (IRVar v))
             | otherwise = (k, orElse e)
           rebuild k r =
-            let (k1, p)   = field k  (unP (rProb r)) (guarded (srZero sr))
-                (k2, d)   = field k1 (rDim r)        (guarded dim0)
+            let (k1, p)   = field k  (unP (rProb r)) (guarded (unP . rProb))
+                (k2, d)   = field k1 (rDim r)        (guarded rDim)
                 (k3, bc)  = field k2 (rBranches r)   id
-                (k4, imp) = field k3 (rImposs r)     (guarded constTrueIR)
+                (k4, imp) = field k3 (rImposs r)     (guarded rImposs)
             in (k4, PResult (P p) d bc imp)
       return (snd (mapAccumL rebuild 0 rs))
   where
     reads' = mentionsAny (map fst binds)
     fieldsOf r = [unP (rProb r), rDim r, rBranches r, rImposs r]
-    impossibleFields = [srZero sr, dim0, const0, constTrueIR]
     readers = filter reads' (concatMap fieldsOf rs)
     wrapIfRead e = if reads' e then generateLetInExpr binds e else e
-    guarded orElse e = foldr (\g acc -> IRIf g acc orElse) e guards
-    inlined r = PResult (P (guarded (srZero sr) (wrapIfRead (unP (rProb r)))))
-                       (guarded dim0 (wrapIfRead (rDim r)))
+    guarded field e = foldr (\(g, fb) acc -> IRIf g acc (field fb)) e guards
+    inlined r = PResult (P (guarded (unP . rProb) (wrapIfRead (unP (rProb r)))))
+                       (guarded rDim (wrapIfRead (rDim r)))
                        (wrapIfRead (rBranches r))
-                       (guarded constTrueIR (wrapIfRead (rImposs r)))
+                       (guarded rImposs (wrapIfRead (rImposs r)))
 
 -- | Re-attach a sub-result's let-in block: bound once ('closeResult', under
 -- @guards@) when copying it could compound, inline in each reading field when
