@@ -1,0 +1,1 @@
+main t = draw c = (if Uniform < 0.3 then 0 else 1) in (c < 1) && (t == c)

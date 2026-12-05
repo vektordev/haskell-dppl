@@ -62,6 +62,7 @@ rejectionTests = testGroup "Rejection"
   , adtCumulativeTests
   , symbolCumulativeTests
   , generateBackedTests
+  , parameterEqualityConjunctTests
   , generateBackedReadNNSymbolTests
   , centralGenerateBackedGuardTests
   , generateBackedProjectionTests
@@ -794,6 +795,36 @@ mutualUnchangedSrc = unlines
   , "pick n = draw a = genA in if a == A then a else (if n == 0 then B else other n)"
   , "other m = pick m"
   , "main = pick 2"
+  ]
+
+-- A fresh soft guard conjoined with an equality between a parameter and a
+-- neural read (task uniform-conjunct-with-param-equality-refused, the shape
+-- the llm-decoding-operator-stack experiment needs). The equality had no
+-- DiscreteValues tag, since the parameter lists no values, so the `and` found
+-- no rule and the program was generate-only. The plain-parameter twin is the
+-- corpus program conditionals/uniformConjunctParamEquality; this one stays out
+-- of the corpus because the neural corpus harness passes only Symbol
+-- arguments, not a plain Float and Int beside one.
+paramEqualityNeuralSrc :: String
+paramEqualityNeuralSrc = unlines
+  [ "neural lmAnti :: (Symbol -> Int) of [0, 1, 2, 3, 4]"
+  , "main ctxC cut t = draw c = lmAnti ctxC in (Uniform < cut) && (t == c)"
+  ]
+
+parameterEqualityConjunctTests :: TestTree
+parameterEqualityConjunctTests = testGroup "ParameterEqualityConjunct"
+  [ testCase "a soft guard conjoined with an equality against a neural read gets probability" $
+      withParsed paramEqualityNeuralSrc $ \prog -> do
+        let logits = VTuple (VInt 2) (VList (foldr (ListCont . VFloat) EmptyList [0.1, 0.2, 0.3, 0.25, 0.15]))
+            at cut t x = runProb symbolCfg prog [logits, VFloat cut, VInt t] (VBool x)
+            -- p(True | cut, t) = cut * P(lmAnti ctxC = t)
+            rows = [ (0.5, 1, True, 0.1), (0.4, 3, True, 0.1), (0.5, 2, False, 0.85) ]
+        forM_ rows $ \(cut, t, x, want) -> case at cut t x of
+          Right (VProbDim pr 0) -> assertBool ("cut = " ++ show cut ++ ", t = " ++ show t ++ ", x = " ++ show x
+                                               ++ ": expected " ++ show want ++ ", got " ++ show pr)
+                                     (abs (pr - want) < 1e-9)
+          Right v -> assertFailure ("expected a mass, got " ++ show v)
+          Left e -> assertFailure ("refused: " ++ show e)
   ]
 
 generateBackedTests :: TestTree

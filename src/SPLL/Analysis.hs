@@ -180,6 +180,17 @@ discretesTags adtsParam funEnv fuel visited env e = case e of
       -- them lets and/or (and any boolean InjF above them) take the
       -- discrete-enumeration path. Must come before the generic InjF case.
       (Expr _ (InjF (Named name) [_, _])) | name `elem` ["gt", "lt"] -> Just $ MultiDiscretes [VBool True, VBool False]
+      -- An equality whose operands have no listed values (a parameter, a
+      -- value read from outside the enumeration) is still Bool-valued, so it
+      -- gets the comparisons' {True, False} as well -- but only over discrete
+      -- operand types, where its True is a real mass. Over a continuous one
+      -- (@Uniform == t@) True has measure zero and the node is no Bernoulli.
+      -- With every operand listed, the generic case below gives the exact set.
+      -- Lets a fresh conjunct beside it take the and/or grid (task
+      -- uniform-conjunct-with-param-equality-refused).
+      (Expr _ (InjF (Named "eq") params@[_, _]))
+        | all (discreteType adtsParam . rType . getTypeInfo) params
+        , Nothing <- mapM getValuesFromExpr params -> Just $ MultiDiscretes [VBool True, VBool False]
       -- 'collapse' is a Gaussian, not an image of its operand's values: listing
       -- its (identity) forward over a discrete operand would claim the operand's
       -- support for a continuous law.
@@ -614,6 +625,9 @@ definitelyUntagged funEnv visited e = case e of
   Expr _ (Constant VAny) -> True
   Expr _ (Constant _) -> False
   Expr _ (InjF (Named name) [_, _]) | name `elem` ["gt", "lt"] -> False
+  -- An equality over discrete operands is tagged even when they are not
+  -- ('discretesTags'); its operand types are not checked here: a "maybe".
+  Expr _ (InjF (Named "eq") [_, _]) -> False
   Expr _ (InjF (Named name) _) | isCollapse name -> True
   Expr _ (InjF _ params) -> any (definitelyUntagged funEnv visited) params
   -- A closed-constant condition reads one arm only ('liveArm'), which this
@@ -629,6 +643,27 @@ definitelyUntagged funEnv visited e = case e of
     bodyUntagged vis b 0 = definitelyUntagged funEnv vis b
     bodyUntagged vis (Expr _ (Lambda _ b)) k = bodyUntagged vis b (k - 1)
     bodyUntagged _ _ _ = True
+
+-- | Whether every value of the type is discrete (no 'TFloat', tensor or
+-- function anywhere inside it), so a point of it carries mass. A recursive
+-- ADT is discrete when its non-recursive fields are.
+discreteType :: [ADTDecl] -> RType -> Bool
+discreteType decls = go []
+  where
+    go _ TBool = True
+    go _ TInt = True
+    go _ TSymbol = True
+    go _ TUnit = True
+    go _ NullList = True
+    go seen (ListOf t) = go seen t
+    go seen (Tuple a b) = go seen a && go seen b
+    go seen (TEither a b) = go seen a && go seen b
+    go seen (TADT n)
+      | n `elem` seen = True
+      | otherwise = case [d | d <- decls, dataName d == n] of
+          [d] -> and [go (n:seen) ft | (_, fs) <- constructors d, (_, ft) <- fs]
+          _ -> False
+    go _ _ = False
 
 getValuesFromExpr :: Expr -> Maybe MultiValue
 getValuesFromExpr e = case [mv | DiscreteValues mv <- tags $ getTypeInfo e] of
