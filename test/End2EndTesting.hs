@@ -1419,7 +1419,8 @@ memoSweepExceptions =
   -- The identity mock of a Symbol-input network hands the row's resolved
   -- (index, logits) tuple straight back, which the emitted read cannot use:
   -- the scalar twin of batched-harness-list-of-symbol-parameters.
-  [ ("neuralReadListWalkRecursion", "batched-harness-list-of-symbol-parameters") ]
+  [ ("neuralReadListWalkRecursion", "batched-harness-list-of-symbol-parameters")
+  , ("neuralReadMutualRecursion", "batched-harness-list-of-symbol-parameters") ]
 
 -- | Corpus programs batched mode does not take yet, each with the docs-repo
 -- ticket that owns the refusal. Exact: a listed program that becomes eligible

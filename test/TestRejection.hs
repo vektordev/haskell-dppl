@@ -772,6 +772,30 @@ recursiveHelperSrc = unlines
   , "       if a == A then a else retry True"
   ]
 
+-- Mutual recursion through a helper (task neural-read-mutual-recursion-refused):
+-- @pick@ re-enters itself through @other@. When the chain changes the counter
+-- (@other (n - 1)@), each probability function measures a different
+-- invocation and the program compiles; when every call passes its parameter
+-- along unchanged (@other n@), @pick_prob@ would re-enter its own enumeration,
+-- and that stays refused.
+mutualDecreasingSrc :: String
+mutualDecreasingSrc = unlines
+  [ "data Sym = A | B"
+  , "genA = if Uniform < 0.7 then A else B"
+  , "pick n = draw a = genA in if a == A then a else (if n == 0 then B else other (n - 1))"
+  , "other m = pick m"
+  , "main = pick 2"
+  ]
+
+mutualUnchangedSrc :: String
+mutualUnchangedSrc = unlines
+  [ "data Sym = A | B"
+  , "genA = if Uniform < 0.7 then A else B"
+  , "pick n = draw a = genA in if a == A then a else (if n == 0 then B else other n)"
+  , "other m = pick m"
+  , "main = pick 2"
+  ]
+
 generateBackedTests :: TestTree
 generateBackedTests = testGroup "GenerateBackedInference"
   -- The refusal is an absent probability variant with a recorded reason
@@ -786,6 +810,25 @@ generateBackedTests = testGroup "GenerateBackedInference"
           Left ex -> assertFailure ("the refusal crashed instead of being recorded: " ++ show ex)
           Right (Right _) -> assertFailure
             "a probability function re-entering its own enumeration was accepted"
+  , testCase "mutual recursion with every argument passed unchanged is refused" $
+      withParsed mutualUnchangedSrc $ \prog -> do
+        res <- forcedProb prog (VADT "B" [])
+        case res of
+          Right (Left e) -> assertBool ("expected the generate-backed refusal naming other_gen, got: " ++ e)
+                                ("generate-backed fallback" `isInfixOf` e && "other_gen" `isInfixOf` e)
+          Left ex -> assertFailure ("the refusal crashed instead of being recorded: " ++ show ex)
+          Right (Right _) -> assertFailure
+            "a probability function re-entering its own enumeration through a helper was accepted"
+  , testCase "mutual recursion that changes an argument on the cycle is measured" $
+      withParsed mutualDecreasingSrc $ \prog -> do
+        res <- forcedProb prog (VADT "B" [])
+        case res of
+          -- B needs three misses of genA: 0.3^3.
+          Right (Right (VProbDim pr _)) -> assertBool ("expected p(B) = 0.027, got " ++ show pr)
+                                              (abs (pr - 0.027) < 1e-9)
+          Right (Right v) -> assertFailure ("expected a probability, got " ++ show v)
+          Right (Left e) -> assertFailure ("a mutual recursion with a changed argument was refused: " ++ e)
+          Left ex -> assertFailure ("compilation crashed: " ++ show ex)
   , testCase "unbounded self-recursion in an enumerated branch is refused" $
       withParsed selfRecursiveAgreeSrc $ \prog -> do
         res <- forcedProb prog (VADT "A" [])

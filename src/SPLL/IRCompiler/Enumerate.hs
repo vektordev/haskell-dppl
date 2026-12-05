@@ -1099,7 +1099,7 @@ contiguousIntDomain mv = case multiValueToValueList mv of
 -- @generate-backed-inference-sweep@.
 requireDeterministicUnderEnum :: CompilerMetadata -> String -> Expr -> IRExpr -> CompilerMonad ()
 requireDeterministicUnderEnum meta what src ir =
-  case nub (recursiveDrawCalls (cyclicGenNames meta Set.\\ detGenNames meta) (enclosingFunction meta src) ir) of
+  case nub (recursiveDrawCalls (functions (compilingProgram meta)) (cyclicGenNames meta Set.\\ detGenNames meta) (enclosingFunction meta src) ir) of
     [] -> return ()
     gens -> refuse cn $ init $ unlines
       [ "probability-mode compilation reached a generate-backed fallback."
@@ -1109,41 +1109,48 @@ requireDeterministicUnderEnum meta what src ir =
       , "which does not terminate, and generating it forward instead would produce a probability"
       , "function that returns a different number on every call with the same query value."
       , "NeST does exact inference, so this is refused. This is the shape of an unbounded"
-      , "self-recursive branch (`... else main`), or of a call through another function on the"
-      , "cycle, where no argument of a direct self-call changes. Rewrite the recursion so that"
-      , "it calls itself directly with a changed argument (a counter, `tail xs`), or use the"
-      , "program in generate mode only."
+      , "self-recursive branch (`... else main`), or of a chain of calls (directly or through"
+      , "other functions on the cycle) that leads back into the enclosing function with every"
+      , "argument unchanged. Rewrite the recursion so that some call on the cycle changes an"
+      , "argument (a counter, `tail xs`), or use the program in generate mode only."
       , "(task self-recursive-prob-nondeterministic-fallback)" ]
   where cn = chainName (getTypeInfo src)
 
 -- | The function whose body contains the node, with its parameter names; the
--- context 'recursiveDrawCalls' needs to tell a self-call that changes an
--- argument from one that does not. 'Nothing' when no declaration contains it.
+-- context 'recursiveDrawCalls' needs to tell a call that changes an argument
+-- from one that does not. 'Nothing' when no declaration contains it.
 enclosingFunction :: CompilerMetadata -> Expr -> Maybe (Varname, [Varname])
 enclosingFunction meta src =
-  listToMaybe [ (n ++ "_gen", params b)
+  listToMaybe [ (n, declParams b)
               | (n, b) <- functions (compilingProgram meta), contains b ]
   where
     cn = chainName (getTypeInfo src)
     contains e = chainName (getTypeInfo e) == cn || any contains (getSubExprs e)
-    params (Expr _ (Lambda x rest)) = x : params rest
-    params _ = []
+
+-- | A declaration's parameter names (its leading lambdas).
+declParams :: Expr -> [Varname]
+declParams (Expr _ (Lambda x rest)) = x : declParams rest
+declParams _ = []
 
 -- | The random calls in a generate-mode IR expression that go to a function on
 -- a call cycle -- the subset of 'randomDrawSites' 'requireDeterministicUnderEnum'
 -- still refuses.
 --
--- A direct self-call that changes an argument is not one of them (task
--- decreasing-recursion-refused-as-generate-fallback): the call is made with a
--- different argument than the enclosing invocation received (@loop (r - 1)@,
--- @walk (tail xs)@), so its probability function is a different invocation,
--- not the same enumeration re-entered, and the callee's own probability
--- function measures it. What stays refused is a call whose every argument is
--- the enclosing function's own parameter in its own position (@... else main@),
--- any call to a different function on the cycle (mutual recursion: the
--- argument comparison says nothing there), and a bare or partial reference.
-recursiveDrawCalls :: Set.Set Varname -> Maybe (Varname, [Varname]) -> IRExpr -> [String]
-recursiveDrawCalls cyc encl = go
+-- A call that cannot lead back into the enclosing invocation unchanged is not
+-- one of them (tasks decreasing-recursion-refused-as-generate-fallback,
+-- neural-read-mutual-recursion-refused): its probability function is then a
+-- different invocation, not the same enumeration re-entered, and the callee's
+-- own probability function measures it. That covers a direct self-call with a
+-- changed argument (@loop (r - 1)@, @walk (tail xs)@) and a call into another
+-- function on the cycle every way back from which changes an argument (the
+-- recursive-descent pair @wantA xs = ... wantB (tail xs)@,
+-- @wantB xs = ... wantA (tail xs)@); 'reentersUnchanged' decides it. What
+-- stays refused is a call from which some chain of calls reaches the enclosing
+-- function with every argument its own parameter in its own position
+-- (@... else main@, @main = ... retry True@ with @retry x = main@), and a call
+-- with no enclosing function to compare against.
+recursiveDrawCalls :: [(String, Expr)] -> Set.Set Varname -> Maybe (Varname, [Varname]) -> IRExpr -> [String]
+recursiveDrawCalls decls cyc encl = go
   where
     go ir = case collectApplyChain ir of
       (IRVar n, args)
@@ -1151,10 +1158,72 @@ recursiveDrawCalls cyc encl = go
             [ n | not (changesArgument n args) ] ++ concatMap go args
       (IRVar n, _) | Set.member n cyc -> [n]
       _ -> concatMap go (getIRSubExprs ir)
-    changesArgument n args = case encl of
-      Just (self, ps) | self == n, length args == length ps ->
-        or (zipWith (\p a -> a /= IRVar p) ps args)
+    changesArgument n args = case (encl, stripSuffix "_gen" n) of
+      (Just (self, ps), Just callee) ->
+        not (reentersUnchanged decls self (length ps) callee (Just (map (argIndex ps) args)))
       _ -> False
+    argIndex ps (IRVar v) = elemIndex v ps
+    argIndex _ _ = Nothing
+    stripSuffix suf s
+      | reverse suf == take (length suf) (reverse s) = Just (take (length s - length suf) s)
+      | otherwise = Nothing
+
+-- | Whether some chain of calls, starting with a call into @callee@, re-enters
+-- @self@ with every argument unchanged.
+--
+-- An argument mapping names, for each parameter of the function a chain has
+-- reached, the parameter of @self@ it still holds unchanged (a bare variable
+-- passed along), or 'Nothing' once it was computed from something
+-- (@tail xs@, a literal). The mapping as a whole is 'Nothing' when it is
+-- unknown: a partial application or a bare reference to a function, whose
+-- eventual arguments the walk cannot see. Reaching @self@ with an unknown
+-- mapping or with the identity (each parameter its own) is a re-entry with an
+-- unchanged argument; a computed argument never becomes a parameter again, so
+-- the search over (function, mapping) states is finite.
+--
+-- The comparison is syntactic: a call is unchanged when it passes the
+-- enclosing function's parameter names in place. A parameter shadowed by a
+-- local binding of the same name reads as unchanged, which can only refuse
+-- more; an alias (@let y = x in f y@) reads as changed, the same blind spot the
+-- direct self-call test has always had.
+reentersUnchanged :: [(String, Expr)] -> String -> Int -> String -> Maybe [Maybe Int] -> Bool
+reentersUnchanged decls self selfArity callee m0 = search Set.empty [(callee, fit callee m0)]
+  where
+    params = Map.fromList [ (n, declParams b) | (n, b) <- decls ]
+    bodies = Map.fromList decls
+    names = Map.keysSet bodies
+    arityOf n = maybe 0 length (Map.lookup n params)
+    -- Saturate a mapping to the callee's arity: too few arguments is a partial
+    -- application, whose remaining arguments are unknown.
+    fit n m = do
+      ms <- m
+      let a = arityOf n
+      if length ms < a then Nothing else Just (take a ms)
+    identity = Just (map Just [0 .. selfArity - 1])
+    search _ [] = False
+    search seen ((n, m) : rest)
+      | n == self && (isNothing m || m == identity) = True
+      | Set.member (n, m) seen = search seen rest
+      | otherwise =
+          search (Set.insert (n, m) seen)
+                 (rest ++ [ (h, fit h (compose m e)) | (h, e) <- callEdges n ])
+    compose m e = do
+      ms <- m
+      es <- e
+      Just [ ej >>= \j -> if j < length ms then ms !! j else Nothing | ej <- es ]
+    -- Every call (or reference) in @n@'s body to a declared function, with
+    -- its arguments as indices into @n@'s parameters.
+    callEdges n = case Map.lookup n bodies of
+      Nothing -> []
+      Just b -> edges (Map.findWithDefault [] n params) (stripParams b)
+    stripParams (Expr _ (Lambda _ rest)) = stripParams rest
+    stripParams e = e
+    edges ps e = case flattenApplySpine e of
+      (Expr _ (Var h), args) | Set.member h names ->
+        (h, Just (map (exprIndex ps) args)) : concatMap (edges ps) args
+      _ -> concatMap (edges ps) (getSubExprs e)
+    exprIndex ps (Expr _ (Var v)) = elemIndex v ps
+    exprIndex _ _ = Nothing
 
 -- | The randomness sources in a generate-mode IR expression, named for a
 -- diagnostic; empty exactly when 'isPureGiven' would call the expression pure.
@@ -1318,10 +1387,9 @@ forwardBinding meta l v compileBody = do
 -- that to 'toIRInference' turns @... else main@ into a @main_prob@ call with an
 -- unchanged argument, which re-enters this same enumeration and never returns.
 -- That is the shape 'requireDeterministicUnderEnum' was written for (task
--- self-recursive-prob-nondeterministic-fallback). A call to any recursive
--- function is refused, not only one reaching back into the function being
--- compiled: 'CompilerMetadata' does not know which one that is, and refusing
--- more keeps the old verdict rather than risking a non-terminating body.
+-- self-recursive-prob-nondeterministic-fallback). A call to a recursive
+-- function is refused unless every chain of calls from it back into the
+-- enclosing function changes an argument ('reentersUnchanged').
 forwardOrInfer :: CompilerMetadata -> Bool -> Expr -> IRExpr
                -> [(String, Expr, IRExpr)] -> CompilerMonad PResult -> CompilerMonad PResult
 forwardOrInfer meta cumulative whole sample operands forward
