@@ -10,10 +10,12 @@
 -- loaded at 8b8223d. Found by experiments_nest symbolic-latent-scene-editing
 -- (its 10-slot d03/d05/d13/d14/d16 edit programs); docs task
 -- cross-slot-scene-edit-exceeds-python-paren-depth.
+-- no-normalization: the output support is 97 x 97 scenes, too wide for the sampled
+-- sum-to-one check.
 -- P(ob1 Obj and Metal) = 0.6 x 0.8 = 0.48
 -- p(Scene ANY (Obj ANY ANY ANY Rubber)) = 0.9 x (0.48 + 0.52 x 0.7) = 0.7596
 -- p(Scene ANY (Obj Sphere ANY ANY Metal)) = 0.9 x 0.3 x 0.52 x 0.3 = 0.04212
-backends: python
+no-normalization
 p(Scene ANY (Obj ANY ANY ANY Rubber), (2, [0.4, 0.6, 0.2, 0.3, 0.5, 0.5, 0.5, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.2, 0.8, 0.1, 0.9, 0.3, 0.3, 0.4, 0.6, 0.4, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.7, 0.3]))=(0.7596, 0.0)
 p(Scene (Obj ANY ANY ANY Metal) ANY, (2, [0.4, 0.6, 0.2, 0.3, 0.5, 0.5, 0.5, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.2, 0.8, 0.1, 0.9, 0.3, 0.3, 0.4, 0.6, 0.4, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.7, 0.3]))=(0.48, 0.0)
 p(Scene ANY (Obj Sphere ANY ANY Metal), (2, [0.4, 0.6, 0.2, 0.3, 0.5, 0.5, 0.5, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.2, 0.8, 0.1, 0.9, 0.3, 0.3, 0.4, 0.6, 0.4, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.7, 0.3]))=(0.04212, 0.0)
