@@ -450,6 +450,19 @@ clash rule below), so each split argument carries one world per scene path, and 
 Corpus `plan-enumeration/planHelperOnFoldResult*`; differential
 `Internals.planHelperOnFoldResultMatchesDense`.
 
+The split value may be structured: a helper's object result handed to another
+helper (`shrink (soften o)`, task
+`count-conditional-composed-helper-edit-loses-probability`). Value enumeration
+covers a slice of a finite structure (a tuple, or a non-recursive ADT whose
+every declared constructor is planned: `planRefValues`, the cross of its
+fields' values under each constructor flag) and a user constructor applied to
+enumerable fields, its value folded to a constant (`planCtorConst`) so equal
+objects group. The domain is capped (`planStructuredValueCap`, 1024: one CLEVR
+object is 97, a pair is past it), so a split never turns into a dense
+enumeration of a whole scene. Corpus `plan-enumeration/sceneCountConditionalComposedEdit`,
+`neural/countConditionalComposedHelperSceneEdit`; growth test
+`Internals.sceneCountComposedHelperEditPolynomial`.
+
 The same split applies to a value **shared by several children of one node**
 without any call (`planShareSplit`, task
 `plan-fold-disjunction-of-comparisons-blowup`): in `(f ds == 0) || (f ds == 10)`,

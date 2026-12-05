@@ -44,6 +44,7 @@ collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
 constantListCdfComponentwise main.integ=4 main.prob=8
+countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=4 hit.prob=4 main.integ=10 main.prob=10
 crossSlotConditionalSceneEditExceedsParserNesting main.writeLogits=4 main__m01.prob=144
 ctorTestBesideFstOfPairedDraw main__m01.prob=5
@@ -203,6 +204,7 @@ recordSharedFieldGroupsNoisy main__c1m001.integ=3 main__c1m001.prob=3 main__c1m0
 rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
+sceneCountConditionalComposedEdit main.writeLogits=8
 sceneCountConditionalEdit main.writeLogits=8
 sceneSaturatingCountEdit main.writeLogits=8
 setWitnessEqFalseInTupleArmApplied main__m1.prob=16

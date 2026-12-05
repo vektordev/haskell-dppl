@@ -3261,6 +3261,49 @@ test_sceneCountConditionalEditPolynomial = testCase "sceneCountConditionalEditPo
               ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
     (s7 < 3 * s4)
 
+-- | 'test_sceneCountConditionalEditPolynomial' with a per-object step that
+-- composes two helpers, @step o = shrink (soften o)@ (task
+-- count-conditional-composed-helper-edit-loses-probability). @shrink@'s
+-- argument is an object-valued helper result, which the plan engine could not
+-- enumerate ("unsupported node in plan value enumeration: InjF Obj"), so main
+-- had no probability at budget 0 and the default compile fell back to dense
+-- enumeration of the whole scene (OOM at 4 CLEVR slots). The call is now
+-- split on the object's values. Pins that main has a probability function and
+-- that its size stays polynomial in the slot count.
+test_sceneCountComposedHelperEditPolynomial :: TestTree
+test_sceneCountComposedHelperEditPolynomial = testCase "sceneCountComposedHelperEditPolynomial" $ do
+  let prog n = unlines
+        [ "data Shape = Cube | Sphere"
+        , "data Size = Small | Large"
+        , "data Mat = Rubber | Metal"
+        , "data Object = Nil | Obj shape::Shape, size::Size, mat::Mat"
+        , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
+        , "neural readScene :: (Symbol -> Scene)"
+        , "withSize s o = Obj (shape o) s (mat o)"
+        , "withMat m o = Obj (shape o) (size o) m"
+        , "isMetalObj o = if isObj o then isMetal (mat o) else False"
+        , "metal o = if isMetalObj o then 1 else 0"
+        , "soften o = if isMetalObj o then (if isLarge (size o) then withMat Rubber o else o) else o"
+        , "shrink o = if isObj o then (if isSphere (shape o) then (if isLarge (size o) then withSize Small o else o) else o) else o"
+        , "step o = shrink (soften o)"
+        , "main sym = draw sc = readScene sym in if (" ++ intercalate " + " [ "metal (o" ++ show i ++ " sc)" | i <- [1 .. n] ]
+            ++ ") > 1 then Scene" ++ concat [ " (step (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
+        ]
+  let sizeAt :: Int -> IO Int
+      sizeAt n = case tryParseProgram "composededit" (prog n) of
+        Left e  -> assertFailure ("parse error at N = " ++ show n ++ ": " ++ show e)
+        -- Budget 0: the plan engine's growth is what is pinned (see test_planFoldDisjunctionPolynomial).
+        Right p -> case compile noMaterializationConfig p of
+          Left e   -> assertFailure ("compile error at N = " ++ show n ++ ": " ++ show e)
+          Right ir -> case probFun (lookupIREnv "main" ir) of
+            Nothing -> assertFailure ("main has no probability function at N = " ++ show n)
+            Just _  -> return (length (show ir))
+  s4 <- sizeAt 4
+  s7 <- sizeAt 7
+  assertBool ("N=7 composed-helper count-guarded scene edit IR is growing exponentially: s4="
+              ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
+    (s7 < 3 * s4)
+
 -- | 'test_sceneCountConditionalEditPolynomial' with the count threaded
 -- through a saturating accumulator, @bump (bump 0 (o1 sc)) (o2 sc) .. > 1@
 -- (task saturating-count-conditional-edit-exponential). There are no separate
@@ -6850,6 +6893,15 @@ structuralPropagationTests corpus = corpusSweepAll corpus SweepSpec
 structuralListingBound :: Integer
 structuralListingBound = 65536
 
+-- | Past this many tuples a node is not listed at all, not even directly:
+-- the listing is a materialized value list, and the 4-slot CLEVR scene of
+-- neural/countConditionalComposedHelperSceneEdit (97^4, ~88M scenes) ran the
+-- test binary out of 6 GB (task
+-- count-conditional-composed-helper-edit-loses-probability). The widest node
+-- compared is the 2^20 @Face@ of drawProductReadPerField20.
+structuralListingCeiling :: Integer
+structuralListingCeiling = 2 ^ (22 :: Int)
+
 -- | Listing without the interpreter, for the ADT implicit functions
 -- (constructors, constructor tests, field accessors): the same cross product,
 -- filtered by 'implicitFunctionApplicable' and evaluated by
@@ -6891,6 +6943,7 @@ compareStructuralWithListing entries = do
                     , Just operands <- [mapM tagOf params]
                     , all listable operands
                     , let size = product (mapMaybe enumeratedCount operands)
+                    , size <= structuralListingCeiling
                     , Just structural' <- [rule operands] ]
             label name operands = path ++ ": " ++ name ++ " " ++ show operands
         results <- forM nodes $ \(name, operands, s, size) ->
@@ -7227,6 +7280,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_productSceneDiscreteCountPolynomial
   , test_sceneCountConditionalEditPolynomial
   , test_sceneSaturatingCountEditPolynomial
+  , test_sceneCountComposedHelperEditPolynomial
   , test_countFoldFieldTestedInTwoBranchesPolynomial
   , test_planSceneFloatPassthroughPolynomial
   , test_planEnumAccumulatorFoldPolynomial

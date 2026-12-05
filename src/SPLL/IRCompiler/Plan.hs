@@ -2221,15 +2221,82 @@ planEnumValuesRaw meta env bodyExpr
         else return (Left ("a subtree independent of the plan-bound variables draws fresh randomness: " ++ planNodeName bodyExpr))
   | Just refE <- planEvalRef meta env bodyExpr = return $ case refE of
       Left why -> Left why
-      Right (PlanRef (Discretes _ (MultiDiscretes vals)) off, cons) ->
-        Right [ (IRConst (valueToIR v), pw1 (insertLeafCon (PLeafCon off [(i, constTrueIR)]) cons))
-              | (i, v) <- zip [0..] vals ]
-      Right _ -> Left "value enumeration is only supported for enum plan leaves"
+      Right (ref, cons) -> map (\(v, w) -> (IRConst v, w)) <$> planRefValues (adtDecls meta) ref cons
   | otherwise = do
       shared <- planShareSplit meta env bodyExpr planEnumValuesRaw
       maybe (planEnumValuesNode meta env bodyExpr) return shared
   where
     occs = planEnvOccs env
+
+-- | Every value a plan slice can take, each with the world it takes it in: a
+-- partition of the slice's outcomes. An enum leaf is one world per value. A
+-- finite structure over enum leaves (a tuple, a non-recursive ADT whose every
+-- declared constructor is in the plan) is the cross product of its fields'
+-- values under each constructor's flag (task
+-- count-conditional-composed-helper-edit-loses-probability): this is what lets
+-- a helper whose result is an object be split on by value (@shrink (soften
+-- o)@, 'planResolveApply'). The structure's domain is bounded by
+-- 'planStructuredValueCap'; a wider one, or one with a continuous or pruned
+-- part, is refused.
+planRefValues :: [ADTDecl] -> PlanRef -> [PLeafCon] -> Either String [(IRValue, PlanWorld)]
+planRefValues _ (PlanRef (Discretes _ (MultiDiscretes vals)) off) cons =
+  Right [ (valueToIR v, pw1 (insertLeafCon (PLeafCon off [(i, constTrueIR)]) cons)) | (i, v) <- zip [0 ..] vals ]
+planRefValues adtDecls' ref@(PlanRef p _) cons = case domain p of
+  Nothing -> Left "value enumeration is only supported for enum plan leaves and finite structures (tuples, fully planned non-recursive ADTs) over them"
+  Just n
+    | n > planStructuredValueCap ->
+        Left ("value enumeration of a structured plan slice with " ++ show n ++ " values exceeds the cap of "
+              ++ show planStructuredValueCap)
+    | otherwise -> Right (go ref cons)
+  where
+    -- the number of values, when every part is enumerable
+    domain (Discretes _ (MultiDiscretes vals)) = Just (length vals)
+    domain (TuplePlan a b) = (*) <$> domain a <*> domain b
+    domain (ADTPlan adtName ctorPlans)
+      | Just decl <- find ((== adtName) . dataName) adtDecls'
+      , map fst (constructors decl) == map fst ctorPlans
+      , not (any (any (mentionsADT adtName) . snd) ctorPlans) =
+          sum <$> mapM (fmap product . mapM domain . snd) ctorPlans
+    domain _ = Nothing
+    mentionsADT n (ADTPlan m cps) = n == m || any (any (mentionsADT n) . snd) cps
+    mentionsADT n (TuplePlan a b) = mentionsADT n a || mentionsADT n b
+    mentionsADT _ _ = False
+    live = filter (not . pwUnsat . snd)
+    go (PlanRef (Discretes _ (MultiDiscretes vals)) off) cs =
+      [ (valueToIR v, pw1 (insertLeafCon (PLeafCon off [(i, constTrueIR)]) cs)) | (i, v) <- zip [0 ..] vals ]
+    go (PlanRef (TuplePlan a b) off) cs = live
+      [ (VTuple va vb, intersectPlanW wa wb) | (va, wa) <- go (PlanRef a off) cs, (vb, wb) <- go (PlanRef b (off + getSize a)) [] ]
+    go (PlanRef (ADTPlan _ ctorPlans) off) cs = live
+      [ (VADT cn (map fst combo), foldl intersectPlanW flagW (map snd combo))
+      | (ci, (cn, fps), cbase) <- zip3 [0 ..] ctorPlans (adtCtorBases off ctorPlans)
+      , flagW <- adtFlagWorlds off ctorPlans [(ci, constTrueIR)] cs
+      , combo <- sequence [ go (PlanRef fp (cbase + sum (map getSize (take j fps)))) [] | (j, fp) <- zip [0 :: Int ..] fps ] ]
+    -- 'domain' admitted only the shapes above
+    go (PlanRef sub _) _ = error ("planRefValues: unenumerable plan part " ++ head (words (show sub)))
+
+-- | The widest structured plan slice 'planRefValues' enumerates value by
+-- value. A CLEVR object (one Nil plus 3 x 2 x 8 x 2 Obj values) is 97; a pair
+-- of them is 9409, past it. Every value is a world and, when a helper is split
+-- on it, a specialization, so the cap is what keeps a split from silently
+-- turning into a dense enumeration of a whole scene.
+planStructuredValueCap :: Int
+planStructuredValueCap = 1024
+
+-- | A constructor application's enumerated value as a constant, when every
+-- field is one (a nullary constructor generates as its bare name): what lets
+-- the value grouping ('planGroupValues') merge equal constructed values.
+planCtorConst :: [ADTDecl] -> [(String, IRValue)] -> IRExpr -> Maybe IRValue
+planCtorConst adtDecls' consts e = case foldConstIn consts e of
+  Just v -> Just v
+  Nothing -> case collect e [] of
+    Just (nm, args)
+      | Just fields <- lookupADTConstructor adtDecls' nm, length fields == length args ->
+          VADT nm <$> mapM (planCtorConst adtDecls' consts) args
+    _ -> Nothing
+  where
+    collect (IRApply f a) acc = collect f (a : acc)
+    collect (IRVar n) acc = Just (n, acc)
+    collect _ _ = Nothing
 
 -- | 'planEnumValuesRaw' at a plan-dependent node that is neither a plan slice
 -- nor split on a shared value: dispatch on the node.
@@ -2267,6 +2334,24 @@ planEnumValuesNode meta env bodyExpr = case bodyExpr of
         vssE <- planEnumOperands meta env args
         return (map (\combo -> (f (map fst combo), foldl1 intersectPlanW (map snd combo)))
                   . filter (not . pwUnsat . foldl1 intersectPlanW . map snd) . sequence <$> vssE)
+      -- A user constructor applied to plan-dependent fields (@withMaterial m o
+      -- = Obj (shape o) (size o) (color o) m@): the cross product of the
+      -- fields' value worlds, each value the constructed one (task
+      -- count-conditional-composed-helper-edit-loses-probability), bounded
+      -- like a structured slice ('planStructuredValueCap').
+      Expr _ (InjF (Named nm) args)
+        | Just fields <- lookupADTConstructor (adtDecls meta) nm
+        , length fields == length args, not (null args) -> do
+            vssE <- planEnumOperands meta env args
+            consts <- gets psDetConsts
+            let ctorValue vs = let ir = foldl IRApply (IRVar nm) vs
+                               in maybe ir IRConst (planCtorConst (adtDecls meta) consts ir)
+            return $ vssE >>= \vss ->
+              if product (map length vss) > planStructuredValueCap
+                then Left ("value enumeration of constructor " ++ nm ++ " crosses " ++ show (product (map length vss))
+                           ++ " field values, over the cap of " ++ show planStructuredValueCap)
+                else Right (map (\combo -> (ctorValue (map fst combo), foldl1 intersectPlanW (map snd combo)))
+                             (filter (not . pwUnsat . foldl1 intersectPlanW . map snd) (sequence vss)))
       Expr _ (Apply lam@(Expr _ (Lambda x b)) a) -> do
         opened <- planOpenBinding meta env lam x b a
         case opened of
