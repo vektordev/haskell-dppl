@@ -666,9 +666,9 @@ def _memo_key(x, scope):
   if t is tuple or t is list:
     return (t, tuple(_memo_key(v, scope) for v in x))
   fields = getattr(x, "_fields", None)
-  if type(fields) is list and t.__bases__ == (object,):
+  if type(fields) is list and isinstance(x, ADTValue):
     return ("ctor", t, tuple(_memo_key(v, scope) for v in fields))
-  if t.__bases__ == (object,) and "__eq__" in t.__dict__ and not getattr(x, "__dict__", True):
+  if isinstance(x, ADTValue) and "__eq__" in t.__dict__ and not getattr(x, "__dict__", True):
     return ("ctor", t)  # a nullary constructor value
   return _memo_pin(x, scope)
 

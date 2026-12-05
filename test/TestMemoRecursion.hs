@@ -30,6 +30,7 @@ memoRecursionTests = testGroup "MemoRecursion (recursive-prob-calls-not-shared-a
   , testCase "canFinish at k = 50 costs at most the reachable (n, k) pairs and matches a hand DP" $ probeCheck "canfinish"
   , testCase "the rung-2 noisy channel at word length 20 matches the alignment DP" $ probeCheck "corrupt"
   , testCase "several entries into one cycle key their pass-through rate apart (floats and tensors)" $ probeCheck "walk"
+  , testCase "an ADT-valued argument is keyed by value, like its Int twin" $ probeCheck "adt"
   , testCase "a neural-transition HMM has the same -log p and gradient with the memo" $ probeCheck "neural"
   , testCase "the batched backend runs the same programs with the memo" $ probeCheck "batched"
   , testCase "a program without recursion compiles byte-identically with the flag" $
@@ -90,6 +91,7 @@ programsFor = \case
   "canfinish" -> [("canfinish", canFinish)]
   "corrupt"   -> [("corrupt", corrupt)]
   "walk"      -> [("walk", walk), ("walkp", walkP)]
+  "adt"       -> [("adtwalk", adtWalk), ("intwalk", intWalk)]
   "neural"    -> [("nhmm", neuralHmm)]
   "batched"   -> [("hmm", hmm), ("canfinish", canFinish), ("walk", walk)]
   other       -> error ("memo_recursion_probe: no programs for " ++ other)
@@ -162,3 +164,20 @@ neuralHmm = unlines
   , "gen x s = if Uniform < 0.1 then [] else (if step x s == 0 then (emit 0) : gen x 0 else (emit 1) : gen x 1)"
   , ""
   , "main x = gen x 0" ]
+
+-- | A walk whose state is an ADT value: every call builds a fresh constructor
+-- object, so the memo has to key it by value.
+adtWalk :: String
+adtWalk = unlines
+  [ "data St = Lo | Hi"
+  , ""
+  , "walk k s = if k == 0 then isHi s else (if Uniform < 0.5 then walk (k - 1) Lo else walk (k - 1) Hi)"
+  , ""
+  , "main k = walk k Lo" ]
+
+-- | The same walk over an Int state.
+intWalk :: String
+intWalk = unlines
+  [ "walk k s = if k == 0 then s == 1 else (if Uniform < 0.5 then walk (k - 1) 0 else walk (k - 1) 1)"
+  , ""
+  , "main k = walk k 0" ]

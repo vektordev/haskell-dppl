@@ -226,6 +226,19 @@ def check_walk():
     fail("walkp with one tensor for both rates: " + str(calls[0]) + " executions of walk.forward, more than 7")
 
 
+# --- an ADT-valued argument
+
+def check_adt():
+  for name in ("intwalk", "adtwalk"):
+    memo = load(name + "_memo")
+    calls = count_body(memo, "Walk", "forward")
+    k = 12
+    r = memo["main"].forward(True, k)
+    close(r[0], 0.5, 1e-12, name + " p(True | k = 12)")
+    if calls[0] > 2 * k + 1:
+      fail(name + ": " + str(calls[0]) + " executions of walk.forward at k = 12, more than 2k+1")
+
+
 # --- gradients through a neural transition ----------------------------------------
 
 def check_neural():
@@ -269,5 +282,5 @@ def check_batched():
   close(r[0][0], 0.1215, 1e-12, "batched walk")
 
 
-{"hmm": check_hmm, "canfinish": check_canfinish, "corrupt": check_corrupt, "walk": check_walk,
+{"adt": check_adt, "hmm": check_hmm, "canfinish": check_canfinish, "corrupt": check_corrupt, "walk": check_walk,
  "neural": check_neural, "batched": check_batched}[CHECK]()
