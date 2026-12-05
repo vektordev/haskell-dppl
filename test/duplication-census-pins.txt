@@ -45,6 +45,7 @@ collapseMixture main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
 constantListCdfComponentwise main.integ=4 main.prob=8
 countFoldRelateDigitEncoded hit.integ=4 hit.prob=4 main.integ=10 main.prob=10
+crossSlotConditionalSceneEditExceedsParserNesting main.writeLogits=4 main__m01.prob=144
 ctorTestBesideFstOfPairedDraw main__m01.prob=5
 ctorTestFalseBesideValue main.prob=5 main__m01.prob=4
 ctorTestFalseOfCtorApplication main.integ=7 main.prob=7

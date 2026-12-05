@@ -202,8 +202,13 @@ spillable callables pureCalls = go
     -- reach under the outer binder before, then sits on a line of its own.
     go (IRBuiltin BMap [IRLambda _ body, t]) = go body && go t
     go (IRLambda _ _) = False
-    go (IRVar n)      = not (n `elem` callables || isEffectfulVar n
-                             || ".generate" `isSuffixOf` n)
+    -- A nullary constructor (@Rubber@) is a bare variable that is also a
+    -- callable name; it is a pure value, and refusing it made every
+    -- comprehension that mentions an ADT constant unspillable (task
+    -- cross-slot-scene-edit-exceeds-python-paren-depth).
+    go (IRVar n)      = n `elem` pureCalls
+                        || not (n `elem` callables || isEffectfulVar n
+                                || ".generate" `isSuffixOf` n)
     go e              = all go (getIRSubExprs e)
 
     adtCall (IRVar n) = n `elem` pureCalls && not (n `elem` callables)
