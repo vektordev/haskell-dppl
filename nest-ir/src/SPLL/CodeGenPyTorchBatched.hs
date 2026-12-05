@@ -1682,10 +1682,11 @@ checkCallGraph env pureNames methods = do
 -- Deterministic is 'deterministicGens' (the same whole-program purity fixed
 -- point the IR compiler's generate-backed-inference check uses), and
 -- non-recursive is 'hasGenCycle' -- inlining a recursive helper would not
--- terminate. Only a /complete/ application (or a bare reference to a nullary
--- generator) is inlined; extra arguments are re-applied to the result, and a
--- partial application is left alone, so it is refused exactly as before. So is
--- any call to a random generator: this narrows no refusal it does not lift.
+-- terminate. An application (or a bare reference to a nullary generator) is
+-- inlined; extra arguments are re-applied to the result, and a partial
+-- application becomes a lambda over the parameters it leaves open. A bare
+-- reference to a generator with parameters is left alone, and so is any call
+-- to a random generator: this narrows no refusal it does not lift.
 --
 -- Every binder in the inlined body, parameters included, gets a fresh
 -- @_inlN_@-prefixed name, so an inlined copy can neither capture nor shadow a
@@ -1731,8 +1732,13 @@ inlineDetGenCalls (IREnv funcs adts consts) = (IREnv funcs' adts consts, evals)
       | (IRVar n, args) <- collectApplyChain e
       , Just body <- lookup n inlinable
       , let (params, inner) = unwrapLambdas body
-      , length args >= length params = do
+      , not (null args) || null params = do
+          -- A partial application (@map (add h) qs@) is inlined too, as a
+          -- lambda over the parameters it leaves open: the helper draws
+          -- nothing, so the closure is the same pure function its lambda
+          -- spelling @\x -> x + h@ is (task map-lambda-over-shared-draw-refused).
           let (now, extra) = splitAt (length params) args
+              open = drop (length now) params
           k <- get
           put (k + 1)
           let fresh v = "_inl" ++ show k ++ "_" ++ v
@@ -1745,7 +1751,7 @@ inlineDetGenCalls (IREnv funcs adts consts) = (IREnv funcs' adts consts, evals)
               body' = irMap (\x -> case x of
                                 IRVar v | Just a <- lookup v [(fresh p, a) | (p, a) <- subst] -> a
                                 _ -> x) (renameBound fresh params inner)
-              bound = foldr (\(v, a) b -> IRLetIn (fresh v) a b) body' bind
+              bound = foldr (\(v, a) b -> IRLetIn (fresh v) a b) (foldr (IRLambda . fresh) body' open) bind
           inl (foldl IRApply bound extra)
       | otherwise = irDescendM inl e
 

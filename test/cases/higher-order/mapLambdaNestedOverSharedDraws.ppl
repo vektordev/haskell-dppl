@@ -1,4 +1,4 @@
 -- Nested `map`s over lambdas closing over two draws and the outer lambda's
--- parameter. Refused by forward chaining. Task
+-- parameter. Both draws are enumerated at the outer map. Task
 -- map-lambda-over-shared-draw-refused.
 main qs = draw a = Uniform < 0.3 in draw b = Uniform < 0.6 in map (\q -> map (\r -> if a then q + r else (if b then q else r)) qs) qs

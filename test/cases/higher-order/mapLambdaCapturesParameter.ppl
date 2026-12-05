@@ -1,6 +1,8 @@
 -- `map` over a lambda closing over an enclosing *parameter* (the shared
 -- draw is passed in): the parameter-capture spelling of
--- mapLambdaOverSharedDraw, refused by forward chaining the same way. Task
+-- mapLambdaOverSharedDraw. The draw is enumerated at main (a call into a
+-- function whose body maps is a case split), so the lambda is a point in each
+-- world and the map is compared against the query. Task
 -- map-lambda-over-shared-draw-refused.
 data Pair = Pair l::Bool, r::Bool
 pickField i f = if i == 0 then l f else r f

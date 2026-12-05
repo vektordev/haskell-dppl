@@ -47,18 +47,18 @@ import Test.QuickCheck.Random (mkQCGen)
 import SPLL.Lang.Types
 import SPLL.Typing.PType (PType(..))
 import SPLL.Lang.Lang (freeVarsExpr, getTypeInfo)
-import SPLL.IntermediateRepresentation (IRValue, pattern VProbDim, pattern VProbDimBC)
+import SPLL.IntermediateRepresentation (IRValue, IRFunGroup(..), lookupIREnv, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.Parser (tryParseProgram)
 import SPLL.Prelude (compile, compileStages, runProbC, runGenC, rtypedProgram, StageSnapshot(..), StageValue(..))
-import TestCaseParser (TestCase(..), Backend(..))
+import TestCaseParser (TestCase(..), Backend(..), parseTestCasesFromString, expectationProb, expectationDim)
 import CorpusSweep
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), StageRow(Rewrite, Same, Diverges), defaultStageDiffOpts, stageDiff, stageDiffStages, renderStageReport, answersStage)
 import TestTolerances (probTolerance, samplingTolerance)
 import Rewrites
 import ImpactManifest
 import End2EndTesting (programRuntimeFields)
-import SPLL.IRTypeCheck (CheckedIR)
+import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 
 -- ---------------------------------------------------------------------------
 -- Promotion and known divergences
@@ -869,7 +869,7 @@ unitTests = testGroup "Units"
 -- ---------------------------------------------------------------------------
 
 rewriteTests :: TestTree
-rewriteTests = testGroup "RewriteInvariance" [unitTests, probeTests]
+rewriteTests = testGroup "RewriteInvariance" [unitTests, probeTests, mapSpellingTests]
 
 -- | One test per corpus program: every family at every site, compared at the
 -- program's own probability query points (both possible and impossible rows).
@@ -1271,3 +1271,91 @@ ofToggleCorpusTests corpus = corpusSweep corpus SweepSpec
         Nothing -> Nothing
         Just (Left ex) -> Just (crashLine ex)
         Just (Right s) -> Just s
+
+-- ---------------------------------------------------------------------------
+-- The spellings of a mapped function
+-- ---------------------------------------------------------------------------
+
+-- | @map f qs@ where @f@ closes over a local (a shared draw, a parameter),
+-- with @f@ spelled six ways: a lambda literal, a partial application of a
+-- top-level function, a @define@-bound lambda, a function-valued parameter
+-- (given a partial application, and given a lambda), and an @if@ choosing
+-- between two spellings of the same function. All six denote one program, so
+-- the compiler owes them the same variants and the same answers, or the same
+-- absence, and never a crash (task map-lambda-over-shared-draw-refused).
+--
+-- Each base program is @main b c qs = DRAW <map f qs>@ with the element
+-- function @\x -> BODY@, spelled partially as @elemFn CAP@ for @elemFn CAP x
+-- = BODY@. @b@ is the @if@ spelling's condition; every row is asked at both
+-- of its values.
+data MapCase = MapCase
+  { mcName :: String
+  , mcDecls :: String        -- ^ declarations ahead of @elemFn@
+  , mcDraw :: String         -- ^ the prefix of main's body (a @draw@, or empty)
+  , mcCap :: String          -- ^ the local the element function closes over
+  , mcBody :: String         -- ^ the element function's body, over @x@
+  , mcRows :: Maybe [(String, String, String, String)] -- ^ @(sample, c, qs, expected)@ rows; 'Nothing': probability absent
+  }
+
+mapCases :: [MapCase]
+mapCases =
+  [ MapCase "shared Pair draw" "data Pair = Pair l::Bool, r::Bool\npickField i f = if i == 0 then l f else r f\n"
+      "draw h = Pair (Uniform < 0.3) (Uniform < 0.6) in " "h" "pickField x h" $ Just
+      [ ("[True, True]", "0", "[0, 1]", "0.18"), ("[False, True]", "0", "[0, 1]", "0.42"), ("[True, False]", "0", "[0, 1]", "0.12")
+      , ("[True, True]", "0", "[0, 0]", "0.3"), ("[True, False]", "0", "[0, 0]", "0.0"), ("[False, False]", "0", "[0, 0]", "0.7") ]
+  , MapCase "shared discrete draw" "" "draw h = (if Uniform < 0.3 then 1 else 2) in " "h" "x + h" $ Just
+      [ ("[2, 3]", "0", "[1, 2]", "0.3"), ("[3, 4]", "0", "[1, 2]", "0.7"), ("[2, 4]", "0", "[1, 2]", "0.0") ]
+  , MapCase "deterministic parameter capture" "" "" "c" "x + c" $ Just
+      [ ("[2, 3]", "1", "[1, 2]", "1.0"), ("[2, 4]", "1", "[1, 2]", "0.0") ]
+  , MapCase "shared continuous draw" "" "draw h = Uniform in " "h" "x + h" Nothing
+  ]
+
+-- | The six spellings of one case, labelled.
+mapSpellings :: MapCase -> [(String, String)]
+mapSpellings mc =
+  [ (lbl, decls ++ "main b c qs = " ++ mcDraw mc ++ app) | (lbl, app) <- apps ]
+  where
+    lam = "(\\x -> " ++ mcBody mc ++ ")"
+    partial = "(elemFn " ++ mcCap mc ++ ")"
+    decls = mcDecls mc ++ "elemFn " ++ mcCap mc ++ " x = " ++ mcBody mc ++ "\napplyAll f ys = map f ys\n"
+    apps =
+      [ ("lambda literal", "map " ++ lam ++ " qs")
+      , ("partial application", "map " ++ partial ++ " qs")
+      , ("define-bound lambda", "define g = " ++ lam ++ " in map g qs")
+      , ("parameter given a partial application", "applyAll " ++ partial ++ " qs")
+      , ("parameter given a lambda", "applyAll " ++ lam ++ " qs")
+      , ("if-chosen function", "map (if b then " ++ partial ++ " else " ++ lam ++ ") qs")
+      ]
+
+mapSpellingTests :: TestTree
+mapSpellingTests = testGroup "MapFunctionSpellings"
+  [ testCase (mcName mc) $ do
+      outcomes <- forM (mapSpellings mc) $ \(lbl, src) -> do
+        let prog = parseSrc lbl src
+        compiled <- compileTimed prog
+        case compiled of
+          Left why -> assertFailure (lbl ++ ": did not compile: " ++ why ++ "\n" ++ src) >> return (lbl, (False, False, False), Refused why)
+          Right env -> do
+            let grp = lookupIREnv "main" (checkedEnv env)
+                vs = (isJust (genFun grp), isJust (probFun grp), isJust (integFun grp))
+            o <- runCompiled prog compiled queries
+            return (lbl, vs, o)
+      let (lbl0, vs0, _) = head outcomes
+      mapM_ (\(lbl, vs, _) -> assertBool (lbl ++ " has variants (gen, prob, integ) = " ++ show vs ++ ", "
+                                          ++ lbl0 ++ " has " ++ show vs0) (vs == vs0)) outcomes
+      mapM_ (\(lbl, (g, _, _), _) -> assertBool (lbl ++ ": no generate variant") g) outcomes
+      case expected of
+        Nothing -> mapM_ (\(lbl, (_, pr, _), _) -> assertBool (lbl ++ ": has a probability variant") (not pr)) outcomes
+        Just ex -> mapM_ (\(lbl, _, o) -> case o of
+          Refused why -> assertFailure (lbl ++ ": refused: " ++ why)
+          Answered got -> mapM_ (\(i, e, a) -> assertBool (lbl ++ ", row " ++ show (i :: Int) ++ ": expected "
+                                                             ++ show e ++ ", got " ++ show a) (agrees e a))
+                                (zip3 [1 ..] ex got)) outcomes
+  | mc <- mapCases
+  , let rows = maybe [] id (mcRows mc)
+        tst = unlines [ "p(" ++ smp ++ ", " ++ b ++ ", " ++ c ++ ", " ++ qs ++ ")=(" ++ ex ++ ", 0.0)"
+                      | (smp, c, qs, ex) <- rows, b <- ["True", "False"] ]
+        parsed = either (error . ("mapSpellingTests: " ++)) (\(_, _, _, cs) -> cs) (parseTestCasesFromString "mapSpellings.tst" tst)
+        queries = [ (smp, params) | ProbTestCase _ smp params _ _ <- parsed ]
+        expected = fmap (const [ (expectationProb e, maybe 0 id (expectationDim e)) | ProbTestCase _ _ _ e _ <- parsed ]) (mcRows mc)
+  ]

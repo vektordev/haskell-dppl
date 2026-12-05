@@ -1,0 +1,8 @@
+-- `map` over a lambda that reads a draw-bound random value, h one draw
+-- shared by every element. The builtin is a case split like its recursive
+-- definition, so h is enumerated and the lambda is a point in each world.
+-- Found by experiments_nest exact-eig-question-asking. Task
+-- map-lambda-over-shared-draw-refused.
+data Pair = Pair l::Bool, r::Bool
+pickField i f = if i == 0 then l f else r f
+main qs = draw h = Pair (Uniform < 0.3) (Uniform < 0.6) in map (\q -> pickField q h) qs

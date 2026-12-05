@@ -121,7 +121,13 @@ sinkDraw x v letTi b = case b of
         return (Expr ti (Apply (Expr lti (Lambda y inner)) v2'))
   Expr ti (InjF f ps)
     | length ps >= 2
-    , [i] <- [i | (i, p) <- zip [0 :: Int ..] ps, x `Set.member` freeVarsExpr p] ->
+    , [i] <- [i | (i, p) <- zip [0 :: Int ..] ps, x `Set.member` freeVarsExpr p]
+    -- Not into a function-valued operand (the @f@ of @map f xs@): the binding
+    -- would become part of a closure value, which enumeration cannot split
+    -- ('SPLL.Analysis.enumerableApplication' declines an application yielding
+    -- a function), while at the 'InjF' the builtin's own case split enumerates
+    -- it (task map-lambda-over-shared-draw-refused).
+    , not (isArrow (rType (getTypeInfo (ps !! i)))) ->
         let reader = ps !! i
             rebuild p' = Expr ti (InjF f [if j == i then p' else p | (j, p) <- zip [0 ..] ps])
         in if any mayBeRandom [p | (j, p) <- zip [0 ..] ps, j /= i]
@@ -358,3 +364,7 @@ substAccessors x names = go
       | otherwise = e
     go e@(Expr _ (Lambda y _)) | y == x = e
     go e = setSubExprs e (map go (getSubExprs e))
+
+isArrow :: RType -> Bool
+isArrow (TArrow _ _) = True
+isArrow _ = False

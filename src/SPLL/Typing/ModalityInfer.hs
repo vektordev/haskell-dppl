@@ -91,7 +91,7 @@ import SPLL.Typing.PType (PType(..))
 import SPLL.Typing.RType (RType(..))
 import SPLL.Typing.Modality
 import SPLL.Typing.ForwardChaining (FCData(..), ExprInfo(..), InvChain, toInvExprMaybeVia, PointInverses, pointInverseTable, findEquivalentExpression, untag, isWitnessedLambda, WitnessCert(..), pointWitnessCertVia, WorldsShape, WorldsCtx(..), worldsShape, hasRandomLeaf, permissiveDet, unwrapLambdas)
-import PredefinedFunctions (isFieldConstructor, propagateValuesLazily, isCollapse, collapseName)
+import PredefinedFunctions (isFieldConstructor, isHigherOrder, propagateValuesLazily, isCollapse, collapseName)
 
 -- ---------------------------------------------------------------------------
 -- Internal closure-carrying modality
@@ -151,6 +151,12 @@ outerI (IProd a b) = (meetGroundParts (outerI a) (outerI b))       { gFam = FamN
 outerI (ISum t a b)= (meetGroundParts t (meetGroundMixture (outerI a) (outerI b))) { gFam = FamNone }
 outerI (IRec s e)  = (meetGroundParts s (outerI e))               { gFam = FamNone }
 outerI (IWit m)    = outerI m   -- witnessing never lifts the standalone law
+
+-- | The outer law of what a function value yields once applied to a
+-- representative argument at every arrow of its type.
+appliedGround :: RType -> IMod -> GroundMod
+appliedGround (TArrow a b) m = appliedGround b (applyI m (repIMod a))
+appliedGround _ m = outerI m
 
 -- | Project an 'IMod' onto the flat 'PType' (the per-node annotation).
 projectI :: IMod -> PType
@@ -788,7 +794,21 @@ inferE ctx env expr = case expr of
         affine = case affineInjF fname (zipWith (affineOf . cnOf) args laws) of
                    Just c | not (Map.null (acLatents c)) -> Just c
                    _ -> Nothing
-        m0   = gateScalarFamily (rType ti) (tagFinMod ti (injFMod (icADTs ctx) fname (isJust affine) (map lawMod laws) (map lawValue laws)))
+        -- A higher-order builtin (@map f xs@) applies its function operand,
+        -- so the operand enters the combination as what an application of it
+        -- yields, not as the closure's outer law: a closure is a known value
+        -- (outer 'Exact') even where its body reads a random local (@\x -> x
+        -- + h@, @add h@), and @map@ over it was typed 'Deterministic' (task
+        -- map-lambda-over-shared-draw-refused). A closed deterministic
+        -- function yields 'Exact', as its outer law did.
+        opMods
+          | isHigherOrder (icADTs ctx) fname =
+              [ case rType (getTypeInfo a) of
+                  t@(TArrow _ _) -> IG (appliedGround t (lawMod al))
+                  _ -> lawMod al
+              | (a, al) <- zip args laws ]
+          | otherwise = map lawMod laws
+        m0   = gateScalarFamily (rType ti) (tagFinMod ti (injFMod (icADTs ctx) fname (isJust affine) opMods (map lawValue laws)))
         l | Just z <- zeroFactor                  = Law (IG gExact) (JDirac (Just z))
           | isFieldConstructor (icADTs ctx) fname = structuredLaw fname laws m0
           | Just c <- affine                      = Law m0 (JAffine c)

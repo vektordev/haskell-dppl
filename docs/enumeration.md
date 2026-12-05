@@ -199,6 +199,32 @@ and therefore not a probability function at all -- a pre-existing defect
 reachable at HEAD by `bump coin ++ 1`, tracked by the docs-repo investigation
 `generate-backed-inference-sweep`, not by the tag.
 
+### A function a higher-order builtin applies
+
+`map f qs`, where `f` reads a draw (`draw h = .. in map (\q -> pickField q h)
+qs`), is the one draw shared by every element. Three rules, each read off the
+`map` node or the operands' modalities and never off how `f` is spelled (a
+lambda literal, `add h`, a `define`-bound or parameter-bound function, an
+`if` choosing one), make it enumerated (task
+`map-lambda-over-shared-draw-refused`):
+
+- **A higher-order `InjF` is a case split** (`Analysis.isConditionalWith`),
+  as its recursive definition `if isNull xs then [] else f (head xs) : ..`
+  is, so the enclosing binding takes the enumeration engine.
+- **ModalityInfer types the function operand as its application**
+  (`appliedGround`): a closure's outer law is `Exact` even when its body
+  reads a random local, and `map` over it was typed `Deterministic`.
+- **Draw sinking does not move a binding into a function-valued operand**:
+  it would become part of a closure, which no engine enumerates.
+
+In each enumerated world `f` is then a point, and the `InjF` probability
+clause compares the forward `map` against the query when every operand is
+deterministic. Elementwise inversion through `f`'s inverse remains for a
+deterministic `f` over a random list; a random `f` there, or an `f` forward
+chaining cannot invert, is a refusal (`createHOInverse`), not a crash. The
+spellings are checked against each other in
+`RewriteInvariance.MapFunctionSpellings`.
+
 ## Stacked draws are sunk into their operands
 
 IRCompiler enumerates a `draw`-bound discrete variable over the whole body of

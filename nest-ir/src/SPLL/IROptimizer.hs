@@ -492,7 +492,12 @@ optimizeLetIns det (IRLetIn name val scope)
   -- uses would re-draw the sample (task ir-effectful-var-purity). Multi-use
   -- non-duplicable bindings stay as a let; single use is still inlined below.
   | duplicableBinding det val = replaceAll (IRVar name) val scope
-  | countUses name scope == 1 && not (usedInEnumSumBodyInvariant name val scope) = replaceAll (IRVar name) val scope
+  -- Not an effectful value into a lambda body: the body runs once per
+  -- application, so @let h = rand() in map (\q -> f q h) qs@ would draw @h@
+  -- afresh per element instead of once (task
+  -- map-lambda-over-shared-draw-refused).
+  | countUses name scope == 1 && not (usedInEnumSumBodyInvariant name val scope)
+  , not (usedUnderLambda name scope) || isPureGiven (optDetGens det) val = replaceAll (IRVar name) val scope
   | countUses name scope == 0 = scope
   | hasTupleLeaf val, scope' <- foldConstProjections name val scope, scope' /= scope = IRLetIn name val scope'
 optimizeLetIns _ ex = ex
@@ -593,6 +598,12 @@ usedInEnumSumBodyInvariant :: String -> IRExpr -> IRExpr -> Bool
 usedInEnumSumBodyInvariant var val scope =
   usedInEnumSumBody var scope &&
   all (\loopVar -> countUses loopVar val == 0) (enumSumBoundVars scope)
+
+-- | True if `var` occurs inside the body of some 'IRLambda' in `expr`.
+usedUnderLambda :: String -> IRExpr -> Bool
+usedUnderLambda var expr = case expr of
+  IRLambda _ body -> countUses var body > 0
+  _ -> any (usedUnderLambda var) (getIRSubExprs expr)
 
 -- | True if `var` appears free inside at least one iterating body in `expr`.
 usedInEnumSumBody :: String -> IRExpr -> Bool

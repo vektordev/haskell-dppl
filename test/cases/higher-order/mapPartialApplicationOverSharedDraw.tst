@@ -1,4 +1,3 @@
-expect-failure: diagnostic "no inversion path could be constructed for variable"
 p([2, 3], [1, 2])=(0.3, 0.0)
 p([3, 4], [1, 2])=(0.7, 0.0)
 p([2, 4], [1, 2])=(0.0, 0.0)

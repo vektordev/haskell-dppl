@@ -21,7 +21,7 @@ import Data.List ((\\), find)
 import Data.Functor ((<&>))
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
-import Control.Monad (foldM, when)
+import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (catchError)
 import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave)
@@ -1129,8 +1129,34 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
   -- the non-empty-list test carried by the Cons inverses).
   let guardCond = foldr1 (IROp OpAnd) (map snd fieldResults)
   return (guardP (semiringOf meta) [guardCond] combined)
-toIRInference meta cumulative (Expr ti (InjF (Named name) params)) sample | isHigherOrder (adtDecls meta) name = do
+-- A higher-order InjF ('map') is inverted elementwise through its function
+-- argument's inverse ('createHOInverse'), which presupposes a deterministic
+-- function and a random data operand. Which clause answers is read off the
+-- operands' modalities, never off how the function is spelled (a lambda
+-- literal, a partial application, a let-bound or parameter-bound function, a
+-- function chosen by an @if@): every spelling of one function value carries
+-- the same 'pType' (task map-lambda-over-shared-draw-refused).
+--
+-- * Every operand deterministic: the whole application is a deterministic
+--   value, compared against the sample by the indicator clause below. This is
+--   the shape of @map (\q -> pickField q h) qs@ under an enumerated @draw h@,
+--   where 'reinferRecovered' has retyped @h@ 'Deterministic': the closure is a
+--   point in each enumerated world.
+-- * A random function operand: its randomness is not in the data operand the
+--   inversion recovers, so there is no elementwise inverse. Refused.
+-- * A deterministic function and a random data operand: elementwise inversion;
+--   a function forward chaining cannot invert is refused in 'createHOInverse'.
+toIRInference meta cumulative (Expr ti (InjF (Named name) params)) sample
+  | isHigherOrder (adtDecls meta) name
+  , not (countProbParams params == 0 && allParamsMeasurable params) = do
   let localAdts = adtDecls meta
+  let randomFs = [ f | f <- map (params !!) (getFunctionParamIdx localAdts name)
+                     , pType (getTypeInfo f) /= Deterministic ]
+  unless (null randomFs) $
+    refuse (chainName ti) ("'" ++ name ++ "' over a random function: the function argument reads a random value ("
+                           ++ show (pType (getTypeInfo (head randomFs))) ++ "), so the result cannot be inverted"
+                           ++ " elementwise through the function's inverse; an enumerable random value the function"
+                           ++ " reads is enumerated by its draw, which makes the function a point in each world")
   let resolvedName = resolveInjF (rType ti) name
   -- FPair of the InjF with unique names
   fPair <- instantiate mkVariable localAdts resolvedName
@@ -1796,7 +1822,17 @@ createHOInverse meta (fVar, f) = do
   -- deconstructing InjF crossed while inverting a user-defined function passed
   -- through createHOInverse can still crash. Not hit by any current test case;
   -- tracked as follow-up alongside the other HO-inverse gaps.
-  let InvChain{invValue = inverseF0, invCoV = inverseCoV0} = toInvExpr fcData' localAdts (chainName $ getTypeInfo f)
+  let fCN = chainName (getTypeInfo f)
+  -- A function forward chaining cannot invert in its parameter -- one reading
+  -- a local it does not bind (@\x -> x + c@ with @c@ a parameter, a partial
+  -- application @add c@), a many-to-one body -- or a function value that does
+  -- not resolve to a lambda at all, is a static refusal, not a crash.
+  InvChain{invValue = inverseF0, invCoV = inverseCoV0} <-
+    case findEquivalentExpression fcData' fCN of
+      Just (_, LambdaInfo _ _, _) | Just ch <- toInvExprMaybe fcData' localAdts fCN -> return ch
+      _ -> refuse fCN ("the function argument of a higher-order builtin ('map') has no inverse in its parameter:"
+                       ++ " forward chaining finds no inversion path through it, so the builtin cannot be"
+                       ++ " inverted elementwise")
   inverseF   <- materializeAnchors meta inverseF0
   inverseCoV <- materializeAnchors meta inverseCoV0
   let (_, _, lBodyChainName, tag) = equivalentLambda "createHOInverse" fcData' (chainName $ getTypeInfo f)

@@ -1,4 +1,3 @@
-expect-failure: diagnostic "Forward chaining failed to find a solution"
 p([True, True], [0, 1])=(0.18, 0.0)
 p([False, True], [0, 1])=(0.42, 0.0)
 p([True, True], [0, 0])=(0.3, 0.0)

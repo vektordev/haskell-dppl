@@ -1,0 +1,6 @@
+-- `map` of a deterministic function reading a local (here an enumerated
+-- draw h) over a random list: forward chaining finds no inverse through the
+-- function's parameter, because it treats h as unknown, so probability is
+-- refused. The closed lambda `map (\x -> x + 1.0) [Uniform]` answers. Task
+-- map-closure-over-local-random-list-refused.
+main = draw h = (if Uniform < 0.3 then 1.0 else 2.0) in map (\x -> x + h) [Uniform]

@@ -731,6 +731,16 @@ isConditionalWith _ _ _ _ (Expr _ (IfThenElse _ _ _)) = True
 isConditionalWith _ _ _ _ (Expr _ (InjF (Named n) _)) | n `elem` ["and", "or"] = True
 -- A comparison, where the caller counts it ('enumerableApplication').
 isConditionalWith True _ _ _ (Expr _ (InjF (Named n) _)) | n `elem` ["eq", "lt", "gt"] = True
+-- A higher-order builtin (@map f xs@) is its recursive definition, @if isNull
+-- xs then [] else f (head xs) : map f (tail xs)@: a case split on the list, and
+-- an application of its function argument to every element. The explicit
+-- recursive helper is conditional by its @if@, so the builtin is too, whatever
+-- its function argument is and however it is spelled (a lambda literal, a
+-- partial application, a let- or parameter-bound function, an @if@ choosing
+-- one). That is what enumerates a draw read by the function argument --
+-- @draw h = .. in map (\q -> pickField q h) qs@ -- so the function is a point
+-- in each enumerated world (task map-lambda-over-shared-draw-refused).
+isConditionalWith _ _ p _ (Expr _ (InjF (Named n) _)) | isHigherOrder (adts p) n = True
 isConditionalWith _ _ _ _ (Expr _ (Lambda _ _)) = False
 -- An application is conditional if the applied function or any argument is:
 -- the enumeration fallback in toIREnumerate evaluates the whole application
