@@ -32,6 +32,7 @@ import Data.List (maximumBy, foldl', findIndex, partition, intercalate)
 import Data.Ord (comparing)
 import Data.Foldable (toList)
 import qualified Data.Map.Strict as Map
+import qualified Data.Map.Lazy as LMap
 import qualified Data.Set as Set
 import Control.Monad.State (State, runState, get, put, modify')
 import Debug.Trace (trace)
@@ -1028,6 +1029,15 @@ substCond v atom everywhere b = go
 --     condition can be what keeps the call off an argument the network cannot
 --     take, @isAny(img)@ for instance, so the call stays under it.
 --
+-- "Reads" is through let bindings, on both sides: the compiler binds an
+-- arm's condition weight before the if (@l_condF = ... isNull(ys) ...@ then
+-- @if l_condF != 0@), and an argument can name an alias of the variable the
+-- condition tests. Both are closed over the let bindings of the whole
+-- expression ('netReach'; task neural-read-arg-hoisted-out-of-guard). The
+-- closure does not pass through a network application: a value computed from
+-- @n(arg)@ (a field equation's guarded block reads the network's output) does
+-- not test @arg@, so a condition on it protects nothing and stays no barrier.
+--
 -- A condition that reads none of the argument's variables cannot protect the
 -- call, so leaving its arm is sound for a pure expression. The cost side is
 -- that a call previously reached only in some arms is now evaluated once even
@@ -1047,8 +1057,8 @@ data NetKid = NetKid
 -- inside a curried call (the scalar backends flatten a spine into one call;
 -- see 'unconditionalAnns'), and an enumeration loop's lambda is not a child of
 -- its own: the loop's body is.
-netKids :: IRExpr -> ([NetKid], [IRExpr] -> IRExpr)
-netKids e = case e of
+netKids :: NetReach -> IRExpr -> ([NetKid], [IRExpr] -> IRExpr)
+netKids reach e = case e of
   IRApply{} ->
     let (hd, args) = spine e []
     in (map plain (hd : args), rebuildSpine)
@@ -1061,7 +1071,7 @@ netKids e = case e of
   _ -> (map plain (getIRSubExprs e), setIRSubExprs e)
   where
     plain x = NetKid x Set.empty False
-    guarded c x = NetKid x (Set.fromList (freeVarsIR c)) False
+    guarded c x = NetKid x (reach (Set.fromList (freeVarsIR c))) False
     spine (IRApply f a) acc = spine f (a : acc)
     spine f acc = (f, acc)
     rebuildSpine (h : as) = foldl' IRApply h as
@@ -1073,6 +1083,32 @@ netKids e = case e of
     rebuild3 k [a, b, c] = k a b c
     rebuild3 _ _ = error "netKids: arity mismatch (3)"
 
+-- | A set of names closed over the let bindings they (transitively) read.
+type NetReach = Set.Set Varname -> Set.Set Varname
+
+-- | 'NetReach' over every let binding in @top@. A name bound more than once
+-- reads the union of its values' free variables, which can only widen a
+-- barrier, never narrow one. A network application's argument is not read
+-- (see the section comment). Each name's closure is computed at most once
+-- (lazy map values), and only for the names a barrier or key asks about.
+netReach :: OptEnv -> IRExpr -> NetReach
+netReach env top = \s -> Set.unions (s : [ LMap.findWithDefault Set.empty n closed | n <- Set.toList s ])
+  where
+    direct :: Map.Map Varname (Set.Set Varname)
+    direct = Map.fromListWith Set.union (lets (dropNets top))
+    dropNets e
+      | isNetworkApp env e = IRConst VUnit
+      | otherwise = setIRSubExprs e (map dropNets (getIRSubExprs e))
+    lets e = case e of
+      IRLetIn n v b -> (n, Set.fromList (freeVarsIR v)) : lets v ++ lets b
+      _ -> concatMap lets (getIRSubExprs e)
+    closed :: LMap.Map Varname (Set.Set Varname)
+    closed = LMap.mapWithKey (\n _ -> bfs (Set.singleton n) [n]) direct
+    bfs seen [] = seen
+    bfs seen (n : rest) =
+      let new = Set.difference (Map.findWithDefault Set.empty n direct) seen
+      in bfs (Set.union seen new) (Set.toList new ++ rest)
+
 -- | A saturated application of a declared network to a pure argument.
 isNetworkApp :: OptEnv -> IRExpr -> Bool
 isNetworkApp env (IRApply (IRVar n) arg) =
@@ -1082,25 +1118,25 @@ isNetworkApp _ _ = False
 -- | The network applications in @e@ that may be moved to just above it, given
 -- the names they may not read ('nkBarrier's accumulated on the way down).
 -- Visited nodes are always spine roots, so a match is a whole call.
-netOccs :: OptEnv -> Set.Set Varname -> IRExpr -> [IRExpr]
-netOccs env barrier e =
-  [ e | isNetworkApp env e, Set.disjoint barrier (Set.fromList (freeVarsIR e)) ]
-  ++ concat [ netOccs env (barrier `Set.union` nkBarrier k) (nkExpr k) | k <- fst (netKids e) ]
+netOccs :: OptEnv -> NetReach -> Set.Set Varname -> IRExpr -> [IRExpr]
+netOccs env reach barrier e =
+  [ e | isNetworkApp env e, Set.disjoint barrier (reach (Set.fromList (freeVarsIR e))) ]
+  ++ concat [ netOccs env reach (barrier `Set.union` nkBarrier k) (nkExpr k) | k <- fst (netKids reach e) ]
 
 -- | Any network application at all in @e@, ignoring scope.
 hasNetworkApp :: OptEnv -> IRExpr -> Bool
-hasNetworkApp env e = isNetworkApp env e || any (hasNetworkApp env . nkExpr) (fst (netKids e))
+hasNetworkApp env e = isNetworkApp env e || any (hasNetworkApp env . nkExpr) (fst (netKids id e))
 
 -- | Replace the occurrences of @key@ that 'netOccs' would report from here.
-replaceNetOcc :: IRExpr -> IRExpr -> IRExpr -> IRExpr
-replaceNetOcc key rep = walk Set.empty
+replaceNetOcc :: NetReach -> IRExpr -> IRExpr -> IRExpr -> IRExpr
+replaceNetOcc reach key rep = walk Set.empty
   where
-    fvKey = Set.fromList (freeVarsIR key)
+    fvKey = reach (Set.fromList (freeVarsIR key))
     walk barrier e
       | not (Set.disjoint barrier fvKey) = e
       | e == key = rep
       | otherwise =
-          let (ks, rebuild) = netKids e
+          let (ks, rebuild) = netKids reach e
           in rebuild [ walk (barrier `Set.union` nkBarrier k) (nkExpr k) | k <- ks ]
 
 -- | The sharing pass, plus the number of bindings it introduced.
@@ -1110,6 +1146,7 @@ shareNetworkCallsCounted env top
   | otherwise = runState (go top) 0
   where
     reserved = allNamesIR top
+    reach = netReach env top
     fresh :: State Int String
     fresh = do
       i <- get
@@ -1118,8 +1155,8 @@ shareNetworkCallsCounted env top
       if n `Set.member` reserved then fresh else return n
     go :: IRExpr -> State Int IRExpr
     go x = do
-      let kids = fst (netKids x)
-          perKid = [ (nkLoop k, netOccs env (nkBarrier k) (nkExpr k)) | k <- kids ]
+      let kids = fst (netKids reach x)
+          perKid = [ (nkLoop k, netOccs env reach (nkBarrier k) (nkExpr k)) | k <- kids ]
           keys = nubEq (concatMap snd perKid)
           -- Covered by this node and no lower one: spread over two or more
           -- children, or confined to a loop body it does not vary with.
@@ -1130,8 +1167,8 @@ shareNetworkCallsCounted env top
           here = filter placeHere keys
       names <- mapM (const fresh) here
       let pairs = zip here names
-          x' = foldl' (\acc (k, n) -> replaceNetOcc k (IRVar n) acc) x pairs
-          (kids', rebuild) = netKids x'
+          x' = foldl' (\acc (k, n) -> replaceNetOcc reach k (IRVar n) acc) x pairs
+          (kids', rebuild) = netKids reach x'
       kids'' <- mapM (\k -> if hasNetworkApp env (nkExpr k) then go (nkExpr k) else return (nkExpr k)) kids'
       return (foldr (\(k, n) acc -> IRLetIn n k acc) (rebuild kids'') pairs)
     nubEq = foldl' (\acc a -> if a `elem` acc then acc else acc ++ [a]) []

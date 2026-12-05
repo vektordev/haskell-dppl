@@ -642,6 +642,43 @@ test_repeatedNeuralReadShared = testGroup "repeatedNeuralReadShared"
           assertBool "the shared call must not sit inside an enumeration loop"
             (not (nnCallInsideEnumSum "see" probExpr))
 
+-- | Task neural-read-arg-hoisted-out-of-guard: in an enumerated draw on a
+-- recursive walk, @if isNull ys then f (head xs) else g (head ys)@ compiles
+-- each arm under an if on a let-bound condition weight (@l_condF@), which
+-- reads @ys@ only through its binding. The network sharing pass took that
+-- condition for one that does not read the argument and bound @g(ys[0])@
+-- above the loop, outside every if inside it, so @ys = []@ crashed on
+-- @head []@. Every application of @g@ in walk's probability body must stay
+-- in the loop, under an if arm of the loop body (the walk's own @isNull xs@
+-- if, which encloses the loop, does not count).
+test_neuralReadArgStaysUnderGuard :: TestTree
+test_neuralReadArgStaysUnderGuard = testCase "neuralReadArgStaysUnderGuard" $ do
+  let src = unlines
+        [ "neural f :: (Symbol -> Int) of [0, 1]"
+        , "neural g :: (Symbol -> Int) of [0, 1]"
+        , "walk xs ys = if isNull xs then True else (draw t = (if isNull ys then f (head xs) else g (head ys)) in (if t == 1 then walk (tail xs) ys else False))"
+        , "main xs ys = walk xs ys" ]
+  prog <- either (\e -> assertFailure ("parse error: " ++ show e) >> error "unreachable") return
+            (tryParseProgram "<guardedRead>" src)
+  irEnv <- either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+             (compile defaultCompilerConfig { noIntegrate = True } prog)
+  pf <- case probFun (lookupIREnv "walk" irEnv) of
+    Just (pf, _) -> return pf
+    Nothing -> assertFailure "compiled walk has no probability variant" >> error "unreachable"
+  assertBool "walk's probability body should apply g" (countNNApply "g" pf > 0)
+  assertEqual "applications of g outside the loop, or in it but under no if arm" 0 (unguarded Nothing pf)
+  where
+    -- Nothing: outside every enumeration loop, where an application of g has
+    -- left the guard that sits inside the loop body. Just armed: inside one.
+    unguarded :: Maybe Bool -> IRExpr -> Int
+    unguarded st e = case e of
+      IRBuiltin BMap [IRLambda _ body, d] -> unguarded (Just False) body + unguarded st d
+      IRIf c t f     -> unguarded st c + unguarded (arm st) t + unguarded (arm st) f
+      IRSelect c t f -> unguarded st c + unguarded (arm st) t + unguarded (arm st) f
+      IRApply (IRVar v) a | v == "g" -> (if st == Just True then 0 else 1) + unguarded st a
+      _ -> sum (map (unguarded st) (getIRSubExprs e))
+    arm = fmap (const True)
+
 -- | The scoping rules of 'shareNetworkCallsCounted' (task
 -- repeated-neural-read-not-shared), on hand-built IR: what may be shared, and
 -- what must stay where it is.
@@ -670,6 +707,19 @@ test_networkShareScoping = testGroup "networkShareScoping"
           val @?= call
           body @?= IROp OpPlus (IRVar v) (IRVar v)
         other -> assertFailure ("expected the call shared inside the guarded arm, got " ++ show other)
+  , testCase "a condition reading the argument through a let alias keeps the call under it" $ do
+      -- Task neural-read-arg-hoisted-out-of-guard: the compiler binds an
+      -- if's condition (@l_condF@) before the if, so the condition reads the
+      -- argument only through that binding. It still guards the call.
+      let guardC = IRUnaryOp OpIsAny (IRVar "x")
+          e = IRLetIn "c" guardC (IRLetIn "c2" (IRUnaryOp OpNot (IRVar "c"))
+                (IRIf (IRVar "c2") (IROp OpPlus call one) (IROp OpMult call two)))
+      share e @?= e
+      -- The same aliasing on the argument's side: the call reads @y@, bound
+      -- to @x@, and the condition reads @x@.
+      let callY = IRApply (IRVar "n") (IRVar "y")
+          e2 = IRLetIn "y" (IRVar "x") (IRIf guardC (IROp OpPlus callY one) (IROp OpMult callY two))
+      share e2 @?= e2
   , testCase "a single loop-invariant call leaves the loop; a loop-dependent one stays" $ do
       let dep = IRApply (IRVar "n") (IRVar "k")
           loopE = IRBuiltin BMap [IRLambda "k" (IROp OpPlus call dep), IRVar "dom"]
@@ -7216,6 +7266,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
       , test_tabulatedLeafBackendIndependent
       , test_repeatedNeuralReadShared
       , test_networkShareScoping
+      , test_neuralReadArgStaysUnderGuard
       , test_agreementFusesToElementwiseProduct
       , test_agreementPointQueryIndexes
       , test_agreementScalarPythonLowersTensorOps

@@ -241,14 +241,22 @@ CSE, knows the declared networks from `OptEnv.optNeurals`
 single occurrence out of an enumeration loop that `arg` does not read. It never
 moves a call past a binder of `arg`'s free variables, or past an `if`/select
 whose condition reads them, since such a condition (`isAny(img)`) may be what
-keeps the call off an argument the network cannot take. The cost: a call that
+keeps the call off an argument the network cannot take. "Reads" is through let
+bindings on both sides: the compiler binds an arm's condition weight before the
+`if` (`l_condF` from `isNull ys`, then `if l_condF != 0`), so a call
+`g(head ys)` in that arm stays there (task
+`neural-read-arg-hoisted-out-of-guard`: it used to leave the loop and crash on
+`ys = []`). The closure stops at a network application, since a value computed
+from `n(arg)` does not test `arg`; otherwise the field equations' guarded
+blocks, which read the network's output, would pin every per-field call in
+place. The cost: a call that
 used to be reached only in some arms (an all-ANY query skips every field's
 loop) now runs once even when no arm needs it. `generate` is unaffected, because
 `n_auto_gen` samples and is not pure. Pinned by `Internals.repeatedNeuralReadShared`
 (one application of `see` in `main`'s probability body, for the `define`
 spelling, `drawProductReadPerField20` and the Guess-Who shape
-`drawProductReadUnderBinding`) and `Internals.networkShareScoping` (the scoping
-rules). Task `repeated-neural-read-not-shared`.
+`drawProductReadUnderBinding`), `Internals.networkShareScoping` (the scoping
+rules) and `Internals.neuralReadArgStaysUnderGuard`. Task `repeated-neural-read-not-shared`.
 
 ## AutoNeural naming: `readLogits` / `writeLogits`
 
