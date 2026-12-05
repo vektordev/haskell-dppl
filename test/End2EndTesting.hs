@@ -16,6 +16,7 @@ import Control.Monad.Random
 import Data.Maybe
 import Data.List (intercalate, nub, isInfixOf, isPrefixOf, stripPrefix, transpose, zip4, zip5, sort)
 import Data.Text (replace, pack, unpack)
+import qualified Data.Text as T
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
 import SPLL.Prelude
@@ -1466,7 +1467,7 @@ admissionProp names verdicts = counterexample (unlines (refusedMsg ++ staleMsg +
 
 -- | 'batchedRunExceptions' names only programs the Slow group finds batched
 -- eligible: a refused or renamed one is a stale row.
-runExceptionsProp :: [(String, String, [BatchGroup], [NetMock])] -> Property
+runExceptionsProp :: [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runExceptionsProp eligible = counterexample
   ("batchedRunExceptions rows naming no batched-eligible corpus program (remove them):\n"
    ++ unlines [ "  " ++ n | n <- stale ])
@@ -1483,11 +1484,11 @@ runExceptionsProp eligible = counterexample
 -- topK-recompiled entries; their dense-declaring share; the torch python;
 -- and each eligible program's uncertified batched constructs.
 batchedPythonFixtures :: [CorpusEntry]
-                      -> IO ( [(String, Either String (String, [BatchGroup], [NetMock]))]
-                             , [(String, String, [BatchGroup], [NetMock])]
-                             , [(String, String, [BatchGroup], [NetMock])]
-                             , ([(String, String, [BatchGroup], [NetMock])], [String], [String])
-                             , [(String, String, [BatchGroup], [NetMock])]
+                      -> IO ( [(String, Either String (T.Text, [BatchGroup], [NetMock]))]
+                             , [(String, T.Text, [BatchGroup], [NetMock])]
+                             , [(String, T.Text, [BatchGroup], [NetMock])]
+                             , ([(String, T.Text, [BatchGroup], [NetMock])], [String], [String])
+                             , [(String, T.Text, [BatchGroup], [NetMock])]
                              , Maybe FilePath
                              , [(String, [String])] )
 batchedPythonFixtures corpusEntries' = do
@@ -1623,8 +1624,8 @@ batchedLogSpaceTests corpus manifest = corpusSweepAll corpus SweepSpec
 -- skip-shaped (a parameterised @main@, a stub generate); a subset of three
 -- such programs is a legitimate rerun that checks nothing (task
 -- gaussian-catch-all-dispatch-on-codegen-law).
-cachedTorch :: Manifest -> String -> String -> [(String, String, [BatchGroup], [NetMock])]
-            -> (Bool -> [(String, String, [BatchGroup], [NetMock])] -> Property) -> Property
+cachedTorch :: Manifest -> String -> String -> [(String, T.Text, [BatchGroup], [NetMock])]
+            -> (Bool -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property) -> Property
 cachedTorch manifest torch name entries run
   | null entries = run True entries
   | otherwise = cachedBatch manifest ("BatchedPython." ++ name)
@@ -1704,24 +1705,29 @@ certifiedNote censuses nEligible routed check = ioProperty $ do
 -- batchable query samples) plus the precondition that the @.tst@ file has
 -- prob/cumulative points at all. Runs in IO so that a compiler @error@ (rather
 -- than a @Left@) becomes a named diagnostic instead of derailing the group.
-batchedEligibility :: Program -> [TestCase] -> IO (Either String (String, [BatchGroup], [NetMock]))
+batchedEligibility :: Program -> [TestCase] -> IO (Either String (T.Text, [BatchGroup], [NetMock]))
 batchedEligibility p tcs = fmap fst <$> batchedEligibilityCensus p tcs
 
 -- | 'batchedEligibility', with the constructs of the batched compile the
 -- batched fuzz arm does not certify ('batchedUncertifiedConstructs').
-batchedEligibilityCensus :: Program -> [TestCase] -> IO (Either String ((String, [BatchGroup], [NetMock]), [String]))
+batchedEligibilityCensus :: Program -> [TestCase] -> IO (Either String ((T.Text, [BatchGroup], [NetMock]), [String]))
 batchedEligibilityCensus = batchedEligibilityCensusWith defaultCompilerConfig{batched = True}
 
 -- | 'batchedEligibilityCensus' under a given (batched) compiler configuration,
 -- e.g. with @logSpace@ set ('batchedLogSpaceTests').
-batchedEligibilityCensusWith :: CompilerConfig -> Program -> [TestCase] -> IO (Either String ((String, [BatchGroup], [NetMock]), [String]))
+--
+-- The emitted module is strict 'T.Text': the verdicts are built with the tree
+-- and live as long as it does, and as a 'String' (a 24-byte cons cell per
+-- character) the 1-3 MB modules of the 4-slot CLEVR scene programs raised the
+-- whole binary's floor by over 1 GB.
+batchedEligibilityCensusWith :: CompilerConfig -> Program -> [TestCase] -> IO (Either String ((T.Text, [BatchGroup], [NetMock]), [String]))
 batchedEligibilityCensusWith conf p tcs = do
-  r <- try (evaluate (force (go p tcs))) :: IO (Either SomeException (Either String ((String, [BatchGroup], [NetMock]), [String])))
+  r <- try (evaluate (force (go p tcs))) :: IO (Either SomeException (Either String ((T.Text, [BatchGroup], [NetMock]), [String])))
   return $ either (\e -> Left ("crashed while compiling for batched mode: " ++ show e)) id r
   where
     force res = case res of
       Left msg              -> length msg `seq` res
-      Right ((src, gs, nets), c) -> length src `seq` length gs `seq` length nets `seq` length (concat c) `seq` res
+      Right ((src, gs, nets), c) -> T.length src `seq` length gs `seq` length nets `seq` length (concat c) `seq` res
     go prog cs = do
       let qtcs = filter (\t -> isProbTestCase t || isCumulTestCase t) cs
           netNames = networkMocks prog
@@ -1733,7 +1739,7 @@ batchedEligibilityCensusWith conf p tcs = do
       groups <- maybe (Left "query samples are not structure-of-arrays batchable") Right
                       (batchGroups (collapsedEnumCtors (adts prog) (intercalate "\n" srcLines)) (not (null netNames)) qtcs)
       let census = batchedUncertifiedConstructs (batchedProgramCensus (Right env :: Either () CheckedIR))
-      return ((intercalate "\n" srcLines, groups, netNames), census)
+      return ((T.pack (intercalate "\n" srcLines), groups, netNames), census)
 
 -- ===========================================================================
 -- Batched-mode refusal coverage (design pytorch-tensorizer)
@@ -2502,14 +2508,32 @@ batchedNestedSelectTests = testGroup "batched nested select distribution (batche
                           ++ show big ++ " at depth 8") (big <= 3 * small)
         (Left err, _) -> counterexample err False
         (_, Left err) -> counterexample err False
+  -- The same chain under topK (docs-repo task
+  -- slow-tier-memory-regression-2026-12-05-dispatch). Each arm's block is
+  -- closed by two nested guards (live weight, then the cutoff,
+  -- 'SPLL.Semiring.closeResultWith'), so the outer select's then-arm is
+  -- itself a select rather than a tuple. Projecting a tuple out of it copied
+  -- the whole inner select into every leaf: 4^N again (the depth-6 corpus twin
+  -- emitted 14.7 MB, up from 74 KB, and the slow BatchedPython topK sweep ran
+  -- out of 7 GB). Depths 3 and 6, since the old emission is 230 KB -> 14.7 MB.
+  , testProperty "under topK, doubling the depth of a nested noisy if chain at most triples the batched output (depth 3 -> 6)" $
+      once $ case (emittedWith topK 3, emittedWith topK 6) of
+        (Right small, Right big) ->
+          counterexample ("batched topK output: " ++ show small ++ " chars at depth 3, "
+                          ++ show big ++ " at depth 6") (big <= 3 * small)
+        (Left err, _) -> counterexample err False
+        (_, Left err) -> counterexample err False
   ]
   where
     cond = "(if Uniform < 0.1 then (not b) else b)"
     chain levels = iterate (\e -> "(if " ++ cond ++ " then " ++ e ++ " else False)") "True" !! levels
+    topK = defaultCompilerConfig{topKThreshold = Just 0.3}
     emitted :: Int -> Either String Int
-    emitted levels = do
+    emitted = emittedWith defaultCompilerConfig
+    emittedWith :: CompilerConfig -> Int -> Either String Int
+    emittedWith conf levels = do
       prog <- either (Left . show) Right (tryParseProgram "" ("main = draw b = Uniform < 0.5 in " ++ chain levels))
-      env <- either (Left . show) Right (compile defaultCompilerConfig{batched = True} prog)
+      env <- either (Left . show) Right (compile conf{batched = True} prog)
       srcLines <- generateFunctionsBatched True env
       return (sum (map length srcLines))
 
@@ -3306,12 +3330,12 @@ noTorchProperty what = maybe (property True) (`counterexample` False) <$> noTorc
 
 -- | Run every eligible program's batched code in one shared torch process and
 -- assert every batched query point matches its expected value.
-runBatchedPython :: FilePath -> [(String, String, [BatchGroup], [NetMock])] -> Property
+runBatchedPython :: FilePath -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runBatchedPython = runBatchedPythonWith False
 
 -- | 'runBatchedPython' on programs compiled in log space when the flag is set
 -- ('batchedDriverWith').
-runBatchedPythonWith :: Bool -> FilePath -> [(String, String, [BatchGroup], [NetMock])] -> Property
+runBatchedPythonWith :: Bool -> FilePath -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runBatchedPythonWith _ _ [] = counterexample "BatchedPython: no eligible corpus programs found" False
 runBatchedPythonWith logArg py eligible = ioProperty $ do
   hPutStrLn stderr ("BatchedPython: " ++ show (length eligible) ++ " eligible corpus programs, "
@@ -3335,13 +3359,13 @@ runBatchedPythonWith logArg py eligible = ioProperty $ do
 -- (torch imported once), run every batched group, and exit non-zero listing any
 -- element whose prob (or dim, where prob is non-zero) disagrees with the corpus
 -- expectation beyond 'probTolerance'.
-batchedDriver :: Bool -> [(String, String, [BatchGroup], [NetMock])] -> String
+batchedDriver :: Bool -> [(String, T.Text, [BatchGroup], [NetMock])] -> String
 batchedDriver = batchedDriverWith False
 
 -- | 'batchedDriver', where @logArg@ says the programs were compiled in log
 -- space: each answer is exponentiated before it is compared with the linear
 -- corpus expectation.
-batchedDriverWith :: Bool -> Bool -> [(String, String, [BatchGroup], [NetMock])] -> String
+batchedDriverWith :: Bool -> Bool -> [(String, T.Text, [BatchGroup], [NetMock])] -> String
 batchedDriverWith logArg accArg eligible = unlines $
   [ "import torch, sys, traceback, math"
   -- T for structure-of-arrays tuple sample batches; the list constructors and
@@ -3379,7 +3403,7 @@ batchedDriverWith logArg accArg eligible = unlines $
     programBlock (name, src, groups, netNames) =
       [ "try:"
       , "    _ns = {}"
-      , "    exec(" ++ show src ++ ", _ns)"
+      , "    exec(" ++ show (T.unpack src) ++ ", _ns)"
       -- Install an identity mock for every declared network: the .tst symbols
       -- are mode-2 verbatim-logit envelopes, batched into a [B, n] logit
       -- tensor, so net(sym) = sym returns those logits directly.
@@ -3435,13 +3459,13 @@ batchedDriverWith logArg accArg eligible = unlines $
 -- Scoped to the @Main@ class block, because a helper group can perfectly well
 -- have a finite domain while @main@ does not (@coin@'s own @Coin@ class does;
 -- @Main@ there does too, but @gaussList@ is the shape where they differ).
-denseEntryPoints :: String -> [String]
+denseEntryPoints :: T.Text -> [String]
 denseEntryPoints src =
-  [ m | m <- ["forward", "integrate"], ("def " ++ m ++ "_dense(") `isInfixOf` block ]
+  [ m | m <- ["forward", "integrate"], T.pack ("def " ++ m ++ "_dense(") `T.isInfixOf` block ]
   where
-    block = unlines $ takeWhile indented $ drop 1
-          $ dropWhile (/= "class Main(Module):") (lines src)
-    indented l = null l || " " `isPrefixOf` l
+    block = T.unlines $ takeWhile indented $ drop 1
+          $ dropWhile (/= T.pack "class Main(Module):") (T.lines src)
+    indented l = T.null l || T.pack " " `T.isPrefixOf` l
 
 -- | The point of the @dense@ routing token: a program that declares it must
 -- actually receive dense entry points.
@@ -3472,7 +3496,7 @@ denseGainNoteProp gained = ioProperty $ do
 -- these rows pin the *reasons* it sits there.
 --
 -- Torch-free: it reads the emitted source, like the eligibility assertions.
-denseBoundaryProp :: [(String, String, [BatchGroup], [NetMock])] -> Property
+denseBoundaryProp :: [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 denseBoundaryProp eligible = counterexample (unlines wrong) (null wrong)
   where
     rows =
@@ -3517,7 +3541,7 @@ denseBoundaryProp eligible = counterexample (unlines wrong) (null wrong)
 -- value* and the vector is identical to querying those values one at a time.
 -- That is the whole answer to the design's open question about topK in dense
 -- mode, and this property is what pins it.
-runBatchedDense :: Bool -> FilePath -> [(String, String, [BatchGroup], [NetMock])] -> Property
+runBatchedDense :: Bool -> FilePath -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runBatchedDense accArg _ [] = counterexample
   ("BatchedPython dense: no dense-declaring corpus programs found"
    ++ (if accArg then " at a topK threshold" else "")) False
@@ -3536,7 +3560,7 @@ runBatchedDense accArg py entries = ioProperty $ do
     ExitSuccess -> counterexample (out ++ err) True
     ExitFailure _ -> counterexample ("Batched PyTorch dense differential failed:\n" ++ out ++ err) False
 
-denseDriver :: Bool -> [(String, String, [BatchGroup], [NetMock])] -> String
+denseDriver :: Bool -> [(String, T.Text, [BatchGroup], [NetMock])] -> String
 denseDriver accArg entries = unlines $
   [ "import torch, sys, traceback"
   , "from pythonLibBatched import T, ConsInferenceList, EmptyInferenceList, AnyInferenceList, Left, Right, toList"
@@ -3592,7 +3616,7 @@ denseDriver accArg entries = unlines $
     programBlock (name, src, groups, netNames) =
       [ "try:"
       , "    _ns = {}"
-      , "    exec(" ++ show src ++ ", _ns)"
+      , "    exec(" ++ show (T.unpack src) ++ ", _ns)"
       ] ++
       [ "    _ns[" ++ show (netMockName nm) ++ "] = " ++ batchedMockExpr nm | nm <- netNames ] ++
       [ "    _main = _ns['main']"
@@ -3654,7 +3678,7 @@ topKDiffThresholds = [0.3, 0.6]
 -- degenerate into "topK changed nothing anywhere". The third component names
 -- the declared programs with a prob query that produced no pair at all, so a
 -- silent drop is visible on stderr ('runBatchedTopK').
-topKEntries :: [(String, Program, [TestCase])] -> ([(String, String, [BatchGroup], [NetMock])], [String], [String])
+topKEntries :: [(String, Program, [TestCase])] -> ([(String, T.Text, [BatchGroup], [NetMock])], [String], [String])
 topKEntries entries = (map fst built, nub [n | ((n, _, _, _), True) <- built], dropped)
   where
     dropped = [ n | (n, _, tcs) <- entries, any isProbTestCase tcs
@@ -3662,8 +3686,14 @@ topKEntries entries = (map fst built, nub [n | ((n, _, _, _), True) <- built], d
     -- env0 (the plain default compile, used only to retarget expectations) does
     -- not depend on the threshold, so it is bound once per program -- outside
     -- the per-threshold loop -- rather than once per (program, threshold) pair.
+    -- The source is held as strict 'T.Text', forced with its entry: the pairs
+    -- outlive the tree's construction (two tests share them), and as a
+    -- 'String' each emitted character costs a 24-byte cons cell. The 4-slot
+    -- CLEVR scenes emit 1-3 MB of Python per threshold, and holding those as
+    -- Strings ran this group out of 7 GB (docs-repo task
+    -- slow-tier-memory-regression-2026-12-05-dispatch).
     built =
-      [ ((n ++ "@k=" ++ show thresh, src, groups', netNames), bites)
+      [ src `seq` ((n ++ "@k=" ++ show thresh, src, groups', netNames), bites)
       | (n, p, tcs) <- entries
       , let qtcs = filter isProbTestCase tcs
       , not (null qtcs)
@@ -3683,7 +3713,7 @@ topKEntries entries = (map fst built, nub [n | ((n, _, _, _), True) <- built], d
       , Just groups  <- [batchGroups (collapsedEnumCtors (adts p) (intercalate "\n" srcLines)) (not (null netNames)) qtcs]
       , Just groups' <- [mapM (retarget p envKint) groups]
       , Just groups0 <- [mapM (retarget p env0) groups]
-      , let src = intercalate "\n" srcLines
+      , let src = T.pack (intercalate "\n" srcLines)
       , let bites = topKBites groups' groups0 ]
     -- Replace the .tst expectations by what the scalar/interpreter pipeline
     -- computes at the same threshold. A point the interpreter cannot evaluate
@@ -3702,7 +3732,7 @@ topKBites withK withoutK =
   or [ abs (a - b) > probTolerance
      | (gk, g0) <- zip withK withoutK, (a, b) <- zip (bgExpProb gk) (bgExpProb g0) ]
 
-runBatchedTopK :: FilePath -> ([(String, String, [BatchGroup], [NetMock])], [String], [String]) -> Property
+runBatchedTopK :: FilePath -> ([(String, T.Text, [BatchGroup], [NetMock])], [String], [String]) -> Property
 runBatchedTopK py (topkEligible, biting, dropped)
   | null topkEligible = counterexample "BatchedPython topK: no eligible programs" False
   | null biting = counterexample
@@ -3742,7 +3772,7 @@ runBatchedTopK py (topkEligible, biting, dropped)
 -- Restricted to non-neural programs with a plain-float sample batch (a
 -- differentiable leaf); the log-domain programs (@logNormal@ and friends) are the
 -- ones that actually exhibit the bug.
-runBatchedGradients :: FilePath -> [(String, String, [BatchGroup], [NetMock])] -> Property
+runBatchedGradients :: FilePath -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runBatchedGradients py eligible
   | null probes = ioProperty $ do
       hPutStrLn stderr "BatchedPython gradients: no safe_log/safe_div programs found (skipped)."
@@ -3763,7 +3793,7 @@ runBatchedGradients py eligible
     probes = [ (name, src, xs, bgParamExprs g)
              | (name, src, groups, netNames) <- eligible
              , null netNames
-             , "safe_log(" `isInfixOf` src || "safe_div(" `isInfixOf` src
+             , T.pack "safe_log(" `T.isInfixOf` src || T.pack "safe_div(" `T.isInfixOf` src
              , g <- take 1 [gr | gr <- groups, not (bgIsCumul gr)]
              , Just xs <- [floatBatchLit (bgSamples g)] ]
 
@@ -3781,7 +3811,7 @@ floatBatchLit vs
 -- | The single Python script for the gradient check: run each program's
 -- @main.forward@ on a @requires_grad@ float batch, backward through the prob
 -- field, and record any NaN gradient.
-gradientDriver :: [(String, String, String, [String])] -> String
+gradientDriver :: [(String, T.Text, String, [String])] -> String
 gradientDriver probes = unlines $
   [ "import torch, sys, traceback"
   , "from pythonLibBatched import T"
@@ -3797,7 +3827,7 @@ gradientDriver probes = unlines $
     block (name, src, xs, params) =
       [ "try:"
       , "    _ns = {}"
-      , "    exec(" ++ show src ++ ", _ns)"
+      , "    exec(" ++ show (T.unpack src) ++ ", _ns)"
       , "    _main = _ns['main']"
       , "    _x = (" ++ xs ++ ").requires_grad_(True)"
       , "    _r = _main.forward(_x" ++ concatMap (", " ++) params ++ ")"
@@ -3851,7 +3881,7 @@ gradientDriver probes = unlines $
 -- skipped dynamically in the driver (arity-checked via
 -- @inspect.signature@), since Haskell-side arity bookkeeping would only
 -- duplicate what the emitted signature already says.
-runBatchedGenerate :: FilePath -> Bool -> [(String, String, [BatchGroup], [NetMock])] -> Property
+runBatchedGenerate :: FilePath -> Bool -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
 runBatchedGenerate _ _ [] = counterexample "BatchedPython generate: no eligible corpus programs found" False
 runBatchedGenerate py whole eligible
   | null nonNeuralProbes && null neuralProbes = ioProperty $ do
@@ -3910,8 +3940,8 @@ isScalarSample v = isNum v || isBoolV v
 -- fresh per-point batch (the point's own read-logits symbol, repeated) and test
 -- that point alone. Single-shot rather than retried -- the batch size is
 -- fixed large enough, and the seed is pinned, to keep this non-flaky.
-generateDriver :: Bool -> [(String, String, [(String, Double, Int)])]
-               -> [(String, String, [NetMock], [String], [(String, Double, Int, Int)])]
+generateDriver :: Bool -> [(String, T.Text, [(String, Double, Int)])]
+               -> [(String, T.Text, [NetMock], [String], [(String, Double, Int, Int)])]
                -> String
 generateDriver whole nonNeuralProbes neuralProbes = unlines $
   [ "import torch, sys, traceback, inspect"
@@ -3947,7 +3977,7 @@ generateDriver whole nonNeuralProbes neuralProbes = unlines $
     block (name, src, points) =
       [ "try:"
       , "    _ns = {}"
-      , "    exec(" ++ show src ++ ", _ns)"
+      , "    exec(" ++ show (T.unpack src) ++ ", _ns)"
       , "    _main = _ns['main']"
       , "    _sig = inspect.signature(_main.generate)"
       , "    if len(_sig.parameters) != 1:"
@@ -3975,7 +4005,7 @@ generateDriver whole nonNeuralProbes neuralProbes = unlines $
     neuralBlock (name, src, netNames, paramExprs, points) =
       [ "try:"
       , "    _ns = {}"
-      , "    exec(" ++ show src ++ ", _ns)"
+      , "    exec(" ++ show (T.unpack src) ++ ", _ns)"
       ] ++
       [ "    _ns[" ++ show (netMockName nm) ++ "] = " ++ batchedMockExpr nm | nm <- netNames ] ++
       [ "    _main = _ns['main']"
@@ -4320,10 +4350,10 @@ juliaWriteLogitsKey m (Right env) rows nets = do
 -- | Key of one program's part of a batched-backend differential (@check@
 -- names which): everything the driver renders for it (name, batched source,
 -- query groups, network mocks) and the torch runtime ('torchFingerprint').
-batchedKey :: Manifest -> String -> String -> (String, String, [BatchGroup], [NetMock]) -> IO (Maybe String)
+batchedKey :: Manifest -> String -> String -> (String, T.Text, [BatchGroup], [NetMock]) -> IO (Maybe String)
 batchedKey m torch check (n, src, gs, nets) = do
   h <- harnessFingerprint m
-  return $ Just $ hashKey [batchedCheckVersion, check, h, torch, n, src, show gs, show nets]
+  return $ Just $ hashKey [batchedCheckVersion, check, h, torch, n, T.unpack src, show gs, show nets]
 
 -- | Key of 'discreteProbsNormalized' on one program.
 normalizationKey :: Manifest -> Program -> Either CompilerError CheckedIR -> IO (Maybe String)

@@ -1140,7 +1140,19 @@ distributeSelects env0 e0 = evalState (go env0 e0) (0 :: Int)
     -- spines are not copied into every component select: copying them made
     -- a chain of nested tuple-valued selects emit 4^N code (task
     -- batched-codegen-exponential-in-nested-enum-ifs).
-    split env mk c t f = do
+    --
+    -- An arm that is not itself a tuple (under its spine) but holds one, such
+    -- as a further select of two tuples, is distributed first. Projecting a
+    -- component out of it would otherwise copy the whole arm into every
+    -- component select, and that arm's own selects with it. A block closed by
+    -- two nested guards, @if live then (if kept then block else pruned) else
+    -- impossible@ ('SPLL.Semiring.closeResultWith' under topK), is that shape
+    -- at every level of a nested if, and emitted 4^N code (docs-repo task
+    -- slow-tier-memory-regression-2026-12-05-dispatch). Distributed, the arm
+    -- is a spine over a tuple, which the spine hoisting below handles.
+    split env mk c t0 f0 = do
+      t <- if tupleValued t0 then return t0 else go env t0
+      f <- if tupleValued f0 then return f0 else go env f0
       (bc, c') <- shareExpr c
       (bt, t1) <- shareArm t
       (bf, f1) <- shareArm f
