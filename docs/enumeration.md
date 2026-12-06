@@ -760,6 +760,34 @@ belongs in `benchmarks/stressAgreementProduct.ppl`.
 which is how `showcase_poe_with_prior` and `showcase_poe_three_sensors`
 spell three-way fusion. Those stay O(V²)/O(V³).
 
+### Agreement with a known value: two terms
+
+The one-sided case is the per-value veto, `draw c = lmAnti ctx in if t == c
+then False else G` with `t` known (a parameter, the per-value slot, or a
+variable an enclosing loop fixed). The `if` makes the read enumerable, and the
+sum over `c` cost one V-term loop per value of `t`. Where the body reads `c`
+only as an operand of `x == c` (either order, every occurrence the same `x`,
+deterministic in scope), it depends on `c` only through `[c == x]`, and
+`enumerateBinding` takes two terms instead of the loop
+(`Enumerate.pointAgreementShape`, task
+`per-value-veto-guard-pair-exceeds-python-paren-depth`):
+
+```
+sum_c p(c) · B(c) = p(x) · B(x) + (1 − p(x)) · B(d)      d any domain value ≠ x
+```
+
+The body is compiled once as a function of `c` and called at `x` and `d`;
+`p(x)` is the read's point query, zero outside the domain, and `1 − p(x)` is
+`srComplement` of it, compiled unpruned. That complement is the mass off `x`
+only for a normalised measure, so the argument must be a neural read (the
+same complement the plan engine's `PLeafEq` takes for the bare `not (t ==
+c)`). Declined as agreement fusion is, under branch counting, topK and
+max-product, and for a dim-aware sum, a non-contiguous or non-Int domain, or
+a body rebinding `c` or a variable `x` reads. Measured on the per-value
+vector: 0.17 s / 2.7 s / 10.9 s at V = 200 / 800 / 1600 before, 3 / 10 /
+23 ms after. Corpus `neural/perValueVetoGuardPair`; structure
+`Internals.perValueVetoGuardPairTwoTerms`.
+
 ## Tensors in the IR
 
 `IRBuiltin Builtin [IRExpr]` carries five operations over a **tensor** — a
