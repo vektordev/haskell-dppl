@@ -2966,6 +2966,40 @@ test_perValueVetoIndexedRead = testGroup "perValueVetoIndexedRead"
       , "posterior :: Symbol -> Symbol -> (Enumerated Int, Bool)"
       , "posterior = main" ]
 
+-- | The per-value veto spelled as an @if@ beside a guard pair, @if t == c then
+-- False else (dashGuard t) && (parenGuard t)@ (docs task
+-- per-value-veto-guard-pair-exceeds-python-paren-depth; corpus
+-- neural/perValueVetoGuardPair): the @if@ makes the anti-model read
+-- enumerable, and the sum over @c@ was one V-term loop per value of @t@,
+-- O(V^2) for the per-value vector. The body reads @c@ only through @t == c@,
+-- so the sum is two terms now ('pointAgreementShape'): no loop over a wide
+-- domain sits inside another loop, in @main@'s point query or in the
+-- per-value @posterior@. The control is branch counting, which declines the
+-- rewrite and keeps the nested loop the predicate must see.
+test_perValueVetoGuardPairTwoTerms :: TestTree
+test_perValueVetoGuardPairTwoTerms = testCase "perValueVetoGuardPairTwoTerms" $ do
+  prog <- loadCorpusProgram "perValueVetoGuardPair"
+  irEnv <- either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+             (compile defaultCompilerConfig prog)
+  ctlEnv <- either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+              (compile defaultCompilerConfig { countBranches = True } prog)
+  let body env fn = maybe (assertFailure (fn ++ " has no probability variant") >> error "unreachable")
+                          (return . fst) (probFun (lookupIREnv fn env))
+  -- main's point query enumerates t, posterior loops over t's domain; each
+  -- summed over c in every iteration.
+  forM_ ["main", "posterior"] $ \fn -> do
+    fused <- body irEnv fn
+    assertBool (fn ++ ": a loop over the anti-model's domain per value of t") (not (wideLoopInsideLoop fused))
+  ctl <- body ctlEnv "posterior"
+  assertBool "posterior, branch-counting control: the nested loop is kept" (wideLoopInsideLoop ctl)
+  where
+    wideLoopInsideLoop e = case e of
+      IRBuiltin BMap [IRLambda _ body, dom] -> wideLoop body || wideLoopInsideLoop dom
+      _ -> any wideLoopInsideLoop (getIRSubExprs e)
+    wideLoop e = case e of
+      IRBuiltin BMap [_, IRBuiltin (BTensor _) vals] | length vals >= 100 -> True
+      _ -> any wideLoop (getIRSubExprs e)
+
 -- | A bare neural Int read over an explicit V-value domain, @neural lm ::
 -- (Symbol -> Int) of [1, .., V]@ with @main ctx = lm ctx@, was
 -- known-issues/neuralIntReadDomainCompileGrowth (docs task
@@ -7503,6 +7537,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_listOfFieldReadsCompileFlat
   , test_neuralIntReadDomainCompileLinear
   , test_perValueVetoIndexedRead
+  , test_perValueVetoGuardPairTwoTerms
   , test_enumeratedSumLowestDimWins
   , test_noisyProductOfReadsPerCell
   , test_planEnumBoolCtorPolynomial

@@ -81,6 +81,27 @@ enumerateBinding meta l v preTable compileBody = do
       else return (paramVar, lBody)
   let newTypeEnv = (boundVar, (rType (getTypeInfo v), False)):typeEnv meta
   let discreteVVals = head [x | DiscreteValues x <- tags (getTypeInfo v)]
+  -- Inside the loop the bound variable holds one fixed domain value, so it is
+  -- recorded as recovered, exactly as 'residueFactor' records a variable fixed
+  -- at its witness. Only a body that leaves the enumeration for 'toIRInference'
+  -- reads this (the over-budget nested application in 'toIREnumerate'); there
+  -- the plan traversal must see the loop variable as fixed, not as an enclosing
+  -- random binding shared across factors ('planFactorExternals').
+  let bodyMeta = recoverVars [boundVar] meta{ typeEnv=newTypeEnv
+                     , fixedLatents = Set.insert (chainName (getTypeInfo v)) (fixedLatents meta)
+                     , dimAwareEnum = keepsDims }
+  case pointAgreementShape meta dimBound v boundVar discreteVVals lBodyExpr of
+    Just (x, lo, n) -> pointAgreementSum meta v boundVar x lo n (compileBody bodyMeta lBodyExpr)
+    Nothing -> enumerateBindingSum meta v boundVar discreteVVals preTable bodyMeta (`compileBody` lBodyExpr) dimBound
+  where
+    (keepsDims, dimBound) = enumSumDims meta (rType (getTypeInfo l))
+
+-- | 'enumerateBinding''s general case: the sum over the argument's whole
+-- domain of its measure at each value times the body there.
+enumerateBindingSum :: CompilerMetadata -> Expr -> Varname -> MultiValue -> Maybe MeasureTable
+                    -> CompilerMetadata -> (CompilerMetadata -> CompilerMonad PResult) -> Maybe Int
+                    -> CompilerMonad PResult
+enumerateBindingSum meta v boundVar discreteVVals preTable bodyMeta compileBody dimBound = do
   -- Inside an enclosing enumeration, the argument's measure is tabulated once
   -- per domain value ahead of this loop rather than recomputed in it (task
   -- split-read-field-leaf-rebuilt-per-world). The cells depend on this loop's
@@ -101,19 +122,122 @@ enumerateBinding meta l v preTable compileBody = do
     pBranch <- case table of
       Just tbl -> measureTableResult meta tbl (IRVar boundVar)
       Nothing  -> toIRInference meta False (drawMeasured meta v) (IRVar boundVar)
-    -- Inside the loop the bound variable holds one fixed domain value, so it is
-    -- recorded as recovered, exactly as 'residueFactor' records a variable fixed
-    -- at its witness. Only a body that leaves the enumeration for 'toIRInference'
-    -- reads this (the over-budget nested application in 'toIREnumerate'); there
-    -- the plan traversal must see the loop variable as fixed, not as an enclosing
-    -- random binding shared across factors ('planFactorExternals').
-    let bodyMeta = recoverVars [boundVar] meta{ typeEnv=newTypeEnv
-                       , fixedLatents = Set.insert (chainName (getTypeInfo v)) (fixedLatents meta)
-                       , dimAwareEnum = keepsDims }
-    prunedEnumTerm bodyMeta pBranch (`compileBody` lBodyExpr))
+    prunedEnumTerm bodyMeta pBranch compileBody)
   enumSumTerms meta dimBound boundVar discreteVVals irTuple
+
+-- | A draw read by its body only through equality tests against one known
+-- value (task per-value-veto-guard-pair-exceeds-python-paren-depth): every
+-- occurrence of the bound @c@ is an operand of @x == c@ (either order) with
+-- the same @x@, deterministic in this scope. The body then depends on @c@ only
+-- through the indicator @[c == x]@, so its sum over @c@'s domain has two
+-- terms, not one per value:
+--
+-- > sum_c p(c) * B(c) = p(x) * B(x) + (1 - p(x)) * B(d)
+--
+-- for any domain value @d /= x@ ('pointAgreementSum'). That is the per-value
+-- veto @draw c = lmAnti ctx in if t == c then False else G@ with @t@ the
+-- per-value slot: one read of the anti-model at @t@ per value instead of a
+-- @V@-term sum per value (O(V) for the vector, not O(V^2)). The bare
+-- comparison @not (t == c)@ reaches the plan engine's 'PLeafEq' instead,
+-- since a comparison alone does not make a neural read enumerable
+-- ('SPLL.Analysis.enumerableApplication'); an @if@ or a connective does.
+--
+-- Answers @(x, lo, n)@ for a contiguous Int domain @[lo .. lo + n - 1]@, or
+-- 'Nothing' for the ordinary sum. Declined, keeping that sum exactly as
+-- before:
+--
+--   * __an argument that is not a neural read__. @1 - p(x)@ is the mass off
+--     @x@ only for a normalised measure; a network's categorical output is
+--     one, an argument that conditions (an @observe@) need not be. This is
+--     the same complement 'PLeafEq' takes.
+--   * __branch counting__ and __topK__, as for agreement fusion: two terms
+--     have neither the enumerated path's branch count nor its per-term prune
+--     sites.
+--   * __a semiring that does not conserve mass__ (max-product), where the
+--     complement is not the other side's weight.
+--   * __a dim-aware sum__ ('enumSumDims'): a body measuring a value with
+--     real leaves, whose terms the sum would have to compare by dim.
+--   * a domain that is not a contiguous Int range, so that membership and
+--     the other value @d@ are arithmetic.
+--   * a body that rebinds @c@ or a variable @x@ reads, so that every @x@ is
+--     the same value.
+pointAgreementShape :: CompilerMetadata -> Maybe Int -> Expr -> Varname -> MultiValue -> Expr
+                    -> Maybe (Expr, Int, Int)
+pointAgreementShape meta dimBound v c dom lBody = do
+  let cfg = compilerConfig meta
+  require (not (countBranches cfg))
+  require (isNothing (topKThreshold cfg))
+  require (not (prunes meta))
+  require (srConserves (semiringOf meta))
+  require (isNothing dimBound)
+  require (isNeuralRead v)
+  (lo, n) <- contiguousIntDomain dom
+  partners <- eqPartners lBody
+  (x, rest) <- case partners of
+    (p : ps) -> Just (p, ps)
+    [] -> Nothing
+  require (all (sameExpr x) rest)
+  require (rType (getTypeInfo x) == TInt)
+  let binders = Set.fromList [ y | Expr _ (Lambda y _) <- subtrees lBody ]
+  require (Set.null (Set.insert c (freeVarsExpr x) `Set.intersection` binders))
+  require (pType (getTypeInfo (reinferRecovered meta (recoveredVars meta) x)) == Deterministic)
+  return (x, lo, n)
   where
-    (keepsDims, dimBound) = enumSumDims meta (rType (getTypeInfo l))
+    isNeuralRead (Expr _ (ReadNN _ _)) = True
+    isNeuralRead _ = False
+    isC (Expr _ (Var y)) = y == c
+    isC _ = False
+    readsC e = c `Set.member` freeVarsExpr e
+    -- The partners of every occurrence of @c@, or 'Nothing' where one is not
+    -- an operand of an equality against a @c@-free side.
+    eqPartners e@(Expr _ f) = case f of
+      InjF (Named "eq") [a, b]
+        | isC a, not (readsC b) -> Just [b]
+        | isC b, not (readsC a) -> Just [a]
+      Var y | y == c -> Nothing
+      _ -> concat <$> mapM eqPartners (getSubExprs e)
+    subtrees e = e : concatMap subtrees (getSubExprs e)
+    sameExpr (Expr _ f1) (Expr _ f2) =
+      fmap (const ()) f1 == fmap (const ()) f2
+        && and (zipWith sameExpr (foldr (:) [] f1) (foldr (:) [] f2))
+
+-- | The two-term sum of a 'pointAgreementShape' binding: the body at @x@
+-- weighted by the argument's mass there, plus the body at another domain
+-- value weighted by the mass off @x@ ('srComplement', its operand compiled
+-- unpruned). The body is compiled once, as a function of the bound variable,
+-- and called at both values. Outside the domain the mass at @x@ is zero and
+-- is not read (the network's reader indexes by value). The result is the
+-- plain sum's mass, impossible where it is zero ('opaqueMass'), as
+-- 'enumSumP' makes it.
+pointAgreementSum :: CompilerMetadata -> Expr -> Varname -> Expr -> Int -> Int
+                  -> CompilerMonad PResult -> CompilerMonad PResult
+pointAgreementSum meta v c x lo n compiledBody = do
+  let sr = semiringOf meta
+  xIR <- toIRGenerate meta x
+  xV <- mkVariable "agree_point"
+  setVariables [(xV, xIR)]
+  let xE = IRVar xV
+      inDomain = IROp OpAnd (notIR (IROp OpLessThan xE (IRConst (VInt lo))))
+                            (IROp OpLessThan xE (IRConst (VInt (lo + n))))
+  measO <- scoped ((unP . rProb) <$> toIRInference (unpruned meta) False (drawMeasured meta v) xE)
+  pAtV <- mkVariable "agree_point_mass"
+  otherV <- mkVariable "agree_other"
+  setVariables
+    [ (pAtV, IRIf inDomain (closeExpr measO id) (srZero sr))
+      -- A domain value other than @x@; with one value, @x@ off it is all of it.
+    , (otherV, if n >= 2 then IRIf (IROp OpEq xE (IRConst (VInt lo))) (IRConst (VInt (lo + 1))) (IRConst (VInt lo))
+                         else IRConst (VInt lo)) ]
+  bodyO <- scoped compiledBody
+  atC <- mkVariable "agree_body"
+  atX <- mkVariable "agree_at_point"
+  atOther <- mkVariable "agree_off_point"
+  setVariables
+    [ (atC, IRLambda c (closeExpr bodyO packResult))
+    , (atX, IRApply (IRVar atC) xE)
+    , (atOther, IRApply (IRVar atC) (IRVar otherV)) ]
+  let pAt = IRVar pAtV
+      term r w = srTimes sr (unP (rProb (unpackResult r))) w
+  opaqueMass sr (srPlus sr (term atX pAt) (term atOther (srComplement sr pAt))) const0
 
 -- | The body an enumerated or forward-bound application @l v@ continues
 -- with. A lambda in place (a @draw@) is taken as it stands, since it carries

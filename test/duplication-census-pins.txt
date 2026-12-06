@@ -164,6 +164,7 @@ ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.pr
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
 partialInjFMapPlus main.prob=3
+perValueVetoGuardPair parenGuard.prob=3
 planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
 planCtorFieldPartialAny main.prob=18
 planEnumContFree existsRed.integ=4 existsRed.prob=4
