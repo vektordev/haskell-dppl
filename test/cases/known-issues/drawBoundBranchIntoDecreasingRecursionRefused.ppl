@@ -1,0 +1,2 @@
+walk xs = if isNull xs then True else (if Uniform < 0.5 then walk (tail xs) else False)
+main = draw r = Uniform < 0.5 in (if r then walk [1, 2] else False)
