@@ -792,9 +792,25 @@ iterate, so the loop-invariance analyses stop re-matching a constructor set).
 **An enumerated sum is built in this form and no other.**
 `SPLL.Semiring`'s `enumSumNode` emits `reduce op (map (\v -> body) domain)`,
 where `op` is `srReduceOp` — so a new reduction is a `ReduceOp` case, not a
-constructor. `enumSumP`'s branch-counting path emits **one** let-bound map
-reduced **twice**, once for the probability and once for the branch count,
-which is the loop-body sharing that needs no second traversal of the body.
+constructor. `enumSumP`'s branch-counting and topK paths, and the mixtures
+`enumMixP`/`enumMinDimP`, emit **one** let-bound map whose term is a tuple,
+each component reduced on its own axis (`enumReduceNode`), which is the
+loop-body sharing that needs no second traversal of the body. Every quantity
+they read is one reduction of that loop.
+
+**A wide product domain is reduced factor by factor.** A domain with more
+than `factoredDomainThreshold` (256) values that is a cross product (one
+constructor with fields, or a tuple) becomes one nested reduction per factor,
+the value rebuilt from the factors' loop variables in the innermost term:
+`reduce (map (\x0 -> reduce (map (\x1 -> let sc = Scene x0 x1 in body) d1)) d0)`.
+The emitted domain is the factors' values, O(sum of their sizes), where the
+literal cross product is O(product): a drawn 2-slot scene of 97-value CLEVR
+objects was a list of 9409 `Scene(..)` constants, 2.6 MB of Python. Sum,
+log-sum-exp and max are associative, so this is the same terms in the same
+order, grouped per factor. Narrower domains keep the literal, so the folds that
+recognise a reduction over a literal scalar domain are untouched. The
+constraint net's domain tables (`compileConstraintNet`) are still literal:
+they are indexed by position.
 
 There used to be three `IRExpr` constructors here — `IREnumSum`,
 `IRLogEnumSum`, `IREnumSumPaired` — plus a whole pipeline stage

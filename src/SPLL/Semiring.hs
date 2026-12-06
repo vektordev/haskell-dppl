@@ -63,6 +63,7 @@ import SPLL.CompilerConfig
 import SPLL.ReservedNames (sumProductGroupTag, maxProductGroupTag, countingGroupTag)
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (multiValueToValueList)
+import SPLL.IR.Value (multiValueCardinality)
 import Utils
 import Control.Monad.Writer.Lazy (WriterT, runWriterT, tell, lift)
 import Control.Monad.State (MonadState)
@@ -1114,16 +1115,13 @@ enumSumP sr withBranchCount trackPruned wrap v vals packed
       n <- mkVariable "enum_axis"
       body <- mkVariable "enum_body"
       let r = unpackResult body
-          fields = [("_p", unP (rProb r))]
-                   ++ [("_b", rBranches r) | withBranchCount]
-                   ++ [("_pr", IRIf (isPrunedDim (rDim r)) const1 const0) | trackPruned]
+          fields = [unP (rProb r)]
+                   ++ [rBranches r | withBranchCount]
+                   ++ [IRIf (isPrunedDim (rDim r)) const1 const0 | trackPruned]
           k = length fields
-          mapped = IRBuiltin BMap [IRLambda v (IRLetIn body packed (packMany (map snd fields))), tensorDomainSR vals]
-          axis i = let x = n ++ fst (fields !! i)
-                   in IRBuiltin BMap [IRLambda x (projMany i k (IRVar x)), IRVar n]
-          reduced = [ IRBuiltin (BReduce (if i == 0 then srReduceOp sr else ROpAdd) 0) [axis i] | i <- [0 .. k - 1] ]
+          ops = srReduceOp sr : replicate (k - 1) ROpAdd
       paired <- mkVariable "enum_paired"
-      setVariables [(paired, wrap (IRLetIn n mapped (packMany reduced)))]
+      setVariables [(paired, wrap (enumReduceNode n ops v vals (IRLetIn body packed (packMany fields))))]
       let out i = projMany i k (IRVar paired)
           bc = if withBranchCount then out 1 else const0
           anyPruned = if trackPruned then IROp OpGreaterThan (out (k - 1)) const0 else constFalseIR
@@ -1151,45 +1149,45 @@ enumSumP sr withBranchCount trackPruned wrap v vals packed
 -- derives impossibility from its value.
 --
 -- Like 'enumSumP' it takes the per-iteration result packed ('packResult')
--- and binds it once inside the loop; the mapped axis is let-bound and read by
--- up to four reductions (atom count, possible count, probability, branch
--- count), so the body is evaluated once per value, not once per reduction.
+-- and binds it once inside the loop, and every quantity is one reduction of
+-- that loop ('enumReduceNode': atom mass, possible mass, atom count, possible
+-- count, branch count), so the body is evaluated once per value, and a wide
+-- product domain is reduced factor by factor like any other.
 enumMixP :: Semiring -> Bool -> Bool -> (IRExpr -> IRExpr) -> IRExpr -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
 enumMixP sr withBranchCount trackPruned wrap densityDim v vals packed = do
-  n <- mkVariable "mix_axis"
+  axis <- mkVariable "mix_axis"
   body <- mkVariable "mix_body"
-  t <- mkVariable "mix_term"
+  red <- mkVariable "mix_red"
   hasAtom <- mkVariable "mix_has_atom"
   paired <- mkVariable "mix_paired"
   let r = unpackResult body
-      mapped = IRBuiltin BMap [ IRLambda v (IRLetIn body packed
-                                  (packMany [unP (rProb r), rDim r, rImposs r, rBranches r]))
-                              , tensorDomainSR vals ]
-      field k = projMany k 4 (IRVar t)
-      possible = termPossible trackPruned (field 1) (field 2)
-      atom = andIR possible (IROp OpEq (field 1) dim0)
-      overTerms f = IRBuiltin BMap [IRLambda t f, IRVar n]
-      countWhere cond = IRBuiltin (BReduce ROpAdd 0) [overTerms (IRIf cond const1 const0)]
-      -- A possible term counts when it has the winning dimension: an atom if
-      -- any atom is possible, otherwise any possible (density) term.
-      counted = IRIf possible
-                  (IRIf (IRVar hasAtom)
-                     (IRIf (IROp OpEq (field 1) dim0) (field 0) (srZero sr))
-                     (field 0))
-                  (srZero sr)
-      probSum = IRBuiltin (BReduce (srReduceOp sr) 0) [overTerms counted]
-      bcSum   = if withBranchCount
-                  then IRBuiltin (BReduce ROpAdd 0) [overTerms (field 3)]
-                  else const0
-  setVariables [(paired, wrap (IRLetIn n mapped
-                                (IRLetIn hasAtom (IROp OpGreaterThan (countWhere atom) const0)
-                                  (packMany ([ probSum, IRVar hasAtom
-                                             , IROp OpEq (countWhere possible) const0, bcSum ]
-                                             ++ [ prunedCount countWhere (field 1) | trackPruned ])))))]
+      possible = termPossible trackPruned (rDim r) (rImposs r)
+      atom = andIR possible (IROp OpEq (rDim r) dim0)
+      indicator c = IRIf c const1 const0
+      massWhere c = IRIf c (unP (rProb r)) (srZero sr)
+      -- One pass over the terms. A possible term counts when it has the
+      -- winning dimension: an atom if any atom is possible, otherwise any
+      -- possible (density) term. Both candidate sums are reduced, and the
+      -- atom count picks one; each is the same terms in the same order as a
+      -- second pass conditioned on the count would sum.
+      fields = [ (massWhere atom, srReduceOp sr), (massWhere possible, srReduceOp sr)
+               , (indicator atom, ROpAdd), (indicator possible, ROpAdd) ]
+               ++ [ (rBranches r, ROpAdd) | withBranchCount ]
+               ++ [ (indicator (isPrunedDim (rDim r)), ROpAdd) | trackPruned ]
+      nf = length fields
+      field k = projMany k nf (IRVar red)
+      bcSum = if withBranchCount then field 4 else const0
+      prunedSum = field (nf - 1)
+      reduced = enumReduceNode axis (map snd fields) v vals (IRLetIn body packed (packMany (map fst fields)))
+  setVariables [(paired, wrap (IRLetIn red reduced
+                                (IRLetIn hasAtom (IROp OpGreaterThan (field 2) const0)
+                                  (packMany ([ IRIf (IRVar hasAtom) (field 0) (field 1), IRVar hasAtom
+                                             , IROp OpEq (field 3) const0, bcSum ]
+                                             ++ [ IROp OpGreaterThan prunedSum const0 | trackPruned ])))))]
   let nOut = if trackPruned then 5 else 4
       out k = projMany k nOut (IRVar paired)
       atomWon = out 1
-      anyPruned = if trackPruned then IROp OpGreaterThan (out 4) const0 else constFalseIR
+      anyPruned = if trackPruned then out 4 else constFalseIR
   return (emptyUnlessPruned sr (orIR (out 2) (andIR atomWon (IROp OpEq (out 0) (srZero sr)))) anyPruned
             (PResult (P (out 0)) (IRIf atomWon dim0 densityDim) (out 3) constFalseIR))
 
@@ -1213,40 +1211,51 @@ enumMixP sr withBranchCount trackPruned wrap densityDim v vals packed = do
 -- The flag is structural: impossible when no term is possible, and, for a
 -- winning dim of 0 (a discrete MASS), also when that mass is exactly zero,
 -- sound there for the reason 'opaqueMass' gives. Like 'enumMixP' the body is
--- bound once per value and the mapped axis is let-bound and read by every
--- reduction.
+-- bound once per value and every quantity is one reduction of that loop
+-- ('enumReduceNode').
 enumMinDimP :: Semiring -> Bool -> Bool -> (IRExpr -> IRExpr) -> Int -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
 enumMinDimP sr withBranchCount trackPruned wrap maxDim v vals packed = do
-  n <- mkVariable "mixd_axis"
+  axis <- mkVariable "mixd_axis"
   body <- mkVariable "mixd_body"
-  t <- mkVariable "mixd_term"
+  red <- mkVariable "mixd_red"
   win <- mkVariable "mixd_dim"
   paired <- mkVariable "mixd_paired"
   let r = unpackResult body
-      mapped = IRBuiltin BMap [ IRLambda v (IRLetIn body packed
-                                  (packMany [unP (rProb r), rDim r, rImposs r, rBranches r]))
-                              , tensorDomainSR vals ]
-      field k = projMany k 4 (IRVar t)
-      possible = termPossible trackPruned (field 1) (field 2)
-      overTerms f = IRBuiltin BMap [IRLambda t f, IRVar n]
-      countWhere cond = IRBuiltin (BReduce ROpAdd 0) [overTerms (IRIf cond const1 const0)]
-      atDim k = andIR possible (IROp OpEq (field 1) (IRConst (VInt k)))
-      ladder = foldr (\k rest -> IRIf (IROp OpGreaterThan (countWhere (atDim k)) const0)
+      possible = termPossible trackPruned (rDim r) (rImposs r)
+      atDim k = andIR possible (IROp OpEq (rDim r) (IRConst (VInt k)))
+      indicator c = IRIf c const1 const0
+      -- One pass over the terms: per dim @k@ the sum of the possible terms at
+      -- @k@ (fields @0 .. maxDim@) and, below @maxDim@, their count (fields
+      -- @maxDim + 1 .. 2 * maxDim@), then the count of possible terms, the
+      -- branch count and the pruned count. The lowest dim with a possible
+      -- term picks its sum: the same terms in the same order a second pass
+      -- conditioned on that dim would sum.
+      sumAt k = k
+      countAt k = maxDim + 1 + k
+      iPossible = 2 * maxDim + 1
+      iBranches = iPossible + 1
+      fields = [ (IRIf (atDim k) (unP (rProb r)) (srZero sr), srReduceOp sr) | k <- [0 .. maxDim] ]
+               ++ [ (indicator (atDim k), ROpAdd) | k <- [0 .. maxDim - 1] ]
+               ++ [ (indicator possible, ROpAdd) ]
+               ++ [ (rBranches r, ROpAdd) | withBranchCount ]
+               ++ [ (indicator (isPrunedDim (rDim r)), ROpAdd) | trackPruned ]
+      nf = length fields
+      field k = projMany k nf (IRVar red)
+      ladder = foldr (\k rest -> IRIf (IROp OpGreaterThan (field (countAt k)) const0)
                                       (IRConst (VInt k)) rest)
                      (IRConst (VInt maxDim)) [0 .. maxDim - 1]
-      counted = IRIf (andIR possible (IROp OpEq (field 1) (IRVar win))) (field 0) (srZero sr)
-      probSum = IRBuiltin (BReduce (srReduceOp sr) 0) [overTerms counted]
-      bcSum   = if withBranchCount
-                  then IRBuiltin (BReduce ROpAdd 0) [overTerms (field 3)]
-                  else const0
-  setVariables [(paired, wrap (IRLetIn n mapped
+      probSum = foldr (\k rest -> IRIf (IROp OpEq (IRVar win) (IRConst (VInt k))) (field (sumAt k)) rest)
+                      (field (sumAt maxDim)) [0 .. maxDim - 1]
+      bcSum = if withBranchCount then field iBranches else const0
+      reduced = enumReduceNode axis (map snd fields) v vals (IRLetIn body packed (packMany (map fst fields)))
+  setVariables [(paired, wrap (IRLetIn red reduced
                                 (IRLetIn win ladder
                                   (packMany ([ probSum, IRVar win
-                                             , IROp OpEq (countWhere possible) const0, bcSum ]
-                                             ++ [ prunedCount countWhere (field 1) | trackPruned ])))))]
+                                             , IROp OpEq (field iPossible) const0, bcSum ]
+                                             ++ [ IROp OpGreaterThan (field (nf - 1)) const0 | trackPruned ])))))]
   let nOut = if trackPruned then 5 else 4
       out k = projMany k nOut (IRVar paired)
-      anyPruned = if trackPruned then IROp OpGreaterThan (out 4) const0 else constFalseIR
+      anyPruned = if trackPruned then out 4 else constFalseIR
   return (emptyUnlessPruned sr (orIR (out 2) (andIR (IROp OpEq (out 1) dim0) (IROp OpEq (out 0) (srZero sr)))) anyPruned
             (PResult (P (out 0)) (out 1) (out 3) constFalseIR))
 
@@ -1259,10 +1268,6 @@ termPossible :: Bool -> IRExpr -> IRExpr -> IRExpr
 termPossible trackPruned dim imposs
   | trackPruned = andIR (notIR imposs) (notIR (isPrunedDim dim))
   | otherwise   = notIR imposs
-
--- | The number of pruned terms of an enumerated mixture, by their dims.
-prunedCount :: (IRExpr -> IRExpr) -> IRExpr -> IRExpr
-prunedCount countWhere dim = countWhere (isPrunedDim dim)
 
 -- | The IR node an enumerated sum/max of probabilities is built from: a
 -- 'BMap' of the body over the domain, reduced along that one axis with the
@@ -1280,8 +1285,69 @@ prunedCount countWhere dim = countWhere (isPrunedDim dim)
 -- IRCompiler.hs's 'toIRInference' that build an enumerated reduction directly
 -- rather than through 'enumSumP'.
 enumSumNode :: Semiring -> Varname -> MultiValue -> IRExpr -> IRExpr
-enumSumNode sr v vals body =
-  IRBuiltin (BReduce (srReduceOp sr) 0) [IRBuiltin BMap [IRLambda v body, tensorDomainSR vals]]
+enumSumNode sr v = enumReduceNode ("l_" ++ v) [srReduceOp sr] v
+
+-- | Reduce a per-value term over an enumerated domain: @term@, reading @v@, is
+-- a 'packMany' of @length ops@ components, and the result is the 'packMany'
+-- of their reductions over the domain, component @i@ reduced with @ops !! i@.
+-- With one operator this is a reduction of one 'BMap' ('enumSumNode'); with
+-- several, the mapped vector is let-bound once and each component reduced on
+-- its own axis, so the term is evaluated once per value.
+--
+-- A domain that is a cross product ('productFactors': one constructor, or a
+-- tuple) wider than 'factoredDomainThreshold' is reduced factor by factor
+-- instead: one nested reduction per factor, the value rebuilt from the
+-- factors' loop variables in the innermost term
+-- (@let v = Scene x0 x1 in term@). The emitted domain is then the factors'
+-- values, O(sum of the factor sizes), where the literal cross product
+-- ('tensorDomainSR') is O(product): a drawn 2-slot CLEVR scene was 9409
+-- @Scene(..)@ constants, 2.6 MB of Python (task
+-- product-domain-enumerated-as-literal-cross-product). Every operator here
+-- (sum, log-sum-exp, max) is associative, so reducing the factors' reductions
+-- is the reduction over the product: the same terms in the same
+-- (lexicographic) order, only grouped per factor, which can move a float sum
+-- in its last bits.
+--
+-- @base@ is a name prefix no other binder in scope uses; the loop variables
+-- and axes this introduces are named from it.
+enumReduceNode :: Varname -> [ReduceOp] -> Varname -> MultiValue -> IRExpr -> IRExpr
+enumReduceNode base ops v vals term = case productFactors vals of
+  Just (mk, factors) ->
+    let xs = [ base ++ "_f" ++ show i | i <- [0 .. length factors - 1] ]
+        inner = IRLetIn v (mk (map IRVar xs)) term
+    in foldr (\(x, dom) acc -> enumReduceNode x ops x dom acc) inner (zip xs factors)
+  Nothing -> case ops of
+    [op] -> IRBuiltin (BReduce op 0) [mapped]
+    _ -> IRLetIn n mapped (packMany [ IRBuiltin (BReduce op 0) [axis i] | (i, op) <- zip [0 ..] ops ])
+  where
+    k = length ops
+    n = base ++ "_axis"
+    mapped = IRBuiltin BMap [IRLambda v term, tensorDomainSR vals]
+    axis i = let x = n ++ "_" ++ show i
+             in IRBuiltin BMap [IRLambda x (projMany i k (IRVar x)), IRVar n]
+
+-- | Above this many values, a product domain is reduced factor by factor
+-- ('enumReduceNode'). Well above any scalar enumeration, so the folds that
+-- recognise a reduction over a literal scalar domain (contiguous Int ranges,
+-- constant enum lists) are not disturbed, and well below the dense budget,
+-- under which the literal cross product reaches megabytes.
+factoredDomainThreshold :: Integer
+factoredDomainThreshold = 256
+
+-- | A domain wider than 'factoredDomainThreshold' that is the cross product
+-- of its factors (a single-constructor ADT with fields, or a tuple), with the
+-- function rebuilding one value from one value per factor. The factors are
+-- in the order 'multiValueToValueList' varies them, outermost first.
+productFactors :: MultiValue -> Maybe ([IRExpr] -> IRExpr, [MultiValue])
+productFactors vals = case multiValueCardinality vals of
+  Just c | c > factoredDomainThreshold -> case vals of
+    MultiADT [(cn, fields@(_:_))] -> Just (foldl IRApply (IRVar cn), fields)
+    MultiTuple a b -> Just (pair, [a, b])
+    _ -> Nothing
+  _ -> Nothing
+  where
+    pair [x, y] = IRConstruct TgTuple [x, y]
+    pair _ = error "productFactors: a tuple has two factors"
 
 -- | The enumerated domain as a rank-1 tensor of constants, in the order the
 -- enumeration loops over it.

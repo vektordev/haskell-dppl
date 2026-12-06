@@ -3354,6 +3354,47 @@ test_sceneCountComposedHelperEditPolynomial = testCase "sceneCountComposedHelper
               ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
     (s7 < 3 * s4)
 
+-- | A drawn 2-slot scene of CLEVR objects, @1 + 12c@ values each (c colours),
+-- under the cross-slot conditional edit of
+-- @neural/crossSlotConditionalSceneEditExceedsParserNesting@. The dense path
+-- summed over the scene domain as one literal list of its @(1 + 12c)^2@
+-- constants, once per enumerating variant: 276 / 783 / 2760 KB of Python at
+-- 25 / 49 / 97 values per object (slopes 1.6, 1.8 in the object width), 93% of
+-- it the literal (task product-domain-enumerated-as-literal-cross-product, was
+-- known-issues/sceneProductDomainEmittedAsLiteral). 'SPLL.Semiring.enumReduceNode'
+-- now sums a wide product domain factor by factor, so the domain text is
+-- O(|object|), not O(|object|^2). The bound admits linear growth in the object
+-- width and fails on the quadratic literal.
+test_sceneProductDomainCodeSizeLinear :: TestTree
+test_sceneProductDomainCodeSizeLinear = testCase "sceneProductDomainCodeSizeLinear" $ do
+  verdict <- climb 1.25 [25, 49, 97] point
+  case verdict of
+    WithinBound _ -> return ()
+    Exceeds why -> assertFailure ("the emitted Python of a drawn 2-slot scene grows faster than linearly in \
+                                  \the object width: the scene domain is emitted as its literal cross \
+                                  \product again (task product-domain-enumerated-as-literal-cross-product): " ++ why)
+    Unmeasurable why -> assertFailure why
+  where
+    point values = do
+      let colours = (values - 1) `div` 12
+      prog <- either (\e -> assertFailure ("parse error: " ++ show e) >> error "unreachable") return
+                (tryParseProgram "sceneProductDomain" (src colours))
+      env <- either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+               (compile defaultCompilerConfig prog)
+      size <- evaluate (length (concat (SPLL.CodeGenPyTorch.generateFunctions True env)))
+      return (Measured (fromIntegral size))
+    src c = unlines
+      [ "data Shape = Cube | Sphere | Cylinder"
+      , "data Size = Small | Large"
+      , "data Color = " ++ intercalate " | " [ "C" ++ show i | i <- [1 .. c :: Int] ]
+      , "data Material = Rubber | Metal"
+      , "data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
+      , "data Scene = Scene ob1::Object, ob2::Object"
+      , "neural extractCLEVR :: (Symbol -> Scene)"
+      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (if isObj (ob1 sc) then (if isMetal (material (ob1 sc)) \
+        \then (if isObj (ob2 sc) then Obj (shape (ob2 sc)) (size (ob2 sc)) (color (ob2 sc)) Rubber else (ob2 sc)) \
+        \else (ob2 sc)) else (ob2 sc)))" ]
+
 -- | 'test_sceneCountConditionalEditPolynomial' with the count threaded
 -- through a saturating accumulator, @bump (bump 0 (o1 sc)) (o2 sc) .. > 1@
 -- (task saturating-count-conditional-edit-exponential). There are no separate
@@ -7438,6 +7479,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_sceneCountConditionalEditPolynomial
   , test_sceneSaturatingCountEditPolynomial
   , test_sceneCountComposedHelperEditPolynomial
+  , test_sceneProductDomainCodeSizeLinear
   , test_countFoldFieldTestedInTwoBranchesPolynomial
   , test_planSceneFloatPassthroughPolynomial
   , test_planEnumAccumulatorFoldPolynomial
