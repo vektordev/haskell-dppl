@@ -1544,20 +1544,28 @@ toIRInference meta False (Expr TypeInfo {rType=rt} (InjF (Named name) [left, rig
     -- 'possible'. Its pure loop-invariant bindings (a network call) are
     -- released into the writer first, as pRight's are below, so hoisting
     -- still lifts them out of the loop.
-    (pLeft, leftNames, possible) <- case topKThreshold (compilerConfig meta) of
+    --
+    -- Under topK pLeft is bound together with whether the operand's own
+    -- inference was pruned to it ('isPrunedDim'), read by the term's pruned
+    -- flag below.
+    (pLeft, leftPruned, leftNames, possible) <- case topKThreshold (compilerConfig meta) of
       Nothing -> do
         oL <- scoped (operandProb meta mTblL left (IRVar x2))
         pL <- inline oL
-        return (pL, openNames oL, possibleExpr)
+        return (pL, constFalseIR, openNames oL, possibleExpr)
       Just _ -> do
-        oL <- scoped (operandProb meta mTblL left (IRVar x2))
+        oL <- scoped (operandResult meta mTblL left (IRVar x2))
         let (lFree, lGuarded) = splitOpen (splitHoistable [x2, x3]) oL
         inline lFree
         possibleV <- mkVariable "possible"
+        pLeftPairV <- mkVariable "pLeft_pruned"
         pLeftV <- mkVariable "pLeft"
         setVariables [ (possibleV, possibleExpr)
-                     , (pLeftV, IRIf (IRVar possibleV) (closeExpr lGuarded id) (srZero sr)) ]
-        return (IRVar pLeftV, openNames lGuarded ++ [possibleV, pLeftV], IRVar possibleV)
+                     , (pLeftPairV, IRIf (IRVar possibleV)
+                                      (closeExpr lGuarded (\r -> IRConstruct TgTuple [unP (rProb r), isPrunedDim (rDim r)]))
+                                      (IRConstruct TgTuple [srZero sr, constFalseIR]))
+                     , (pLeftV, IRDestruct AcFst (IRVar pLeftPairV)) ]
+        return (IRVar pLeftV, IRDestruct AcSnd (IRVar pLeftPairV), openNames lGuarded ++ [possibleV, pLeftPairV, pLeftV], IRVar possibleV)
     -- pRight is computed in a nested writer so its bindings can be guarded by the topK check,
     -- avoiding the inner right-side inference work whenever acc_prob * pLeft is already below cutoff.
     -- The right-hand key is the INVERTED value, an expression rather than an
@@ -1567,7 +1575,7 @@ toIRInference meta False (Expr TypeInfo {rType=rt} (InjF (Named name) [left, rig
           Just tbl -> do
             keyName <- mkVariable "mat_key"
             setVariables [(keyName, invExpr)]
-            return (mass (lookupMarginal meta tbl (IRVar keyName)))
+            lookupMarginalResult meta tbl (IRVar keyName)
           Nothing -> toIRInference meta False right invExpr
     -- The guard below keeps pRight's per-cell work out of cells that fail it,
     -- but it also used to trap pRight's loop-invariant bindings -- a neural
@@ -1592,16 +1600,32 @@ toIRInference meta False (Expr TypeInfo {rType=rt} (InjF (Named name) [left, rig
                        (IROp OpGreaterThan
                           (srTimes sr (accProb meta) pLeft)
                           (IRVar topKCutoffParamName))
-    let returnExpr   = IRIf cutoffOk (closeExpr rGuarded (srTimes sr pLeft . unP . rProb)) (srZero sr)
     let branchesExpr = IRIf cutoffOk (IRConst (VFloat 1)) (IRConst (VFloat 0))
-    return (mkPResult (sealP returnExpr) dim0 branchesExpr (notIR cutoffOk))
+    -- Every cell is a mass; under topK it can also be a pruned zero
+    -- ('prunedIfP'), so the sum below tells a pruned-to-nothing answer from an
+    -- impossible one (task topk-pruned-enum-term-flagged-impossible). A cell
+    -- that fails the cutoff is pruned when it was possible and pLeft was not
+    -- an impossible zero: some mass, or a zero its own inference pruned. A
+    -- cell that passes is pruned when pRight's inference pruned it to nothing.
+    case topKThreshold (compilerConfig meta) of
+      Nothing -> do
+        let returnExpr = IRIf cutoffOk (closeExpr rGuarded (srTimes sr pLeft . unP . rProb)) (srZero sr)
+        return (mkPResult (sealP returnExpr) dim0 branchesExpr (notIR cutoffOk))
+      Just _ -> do
+        termV <- mkVariable "cell_pruned"
+        setVariables [(termV, IRIf cutoffOk
+                                (closeExpr rGuarded (\r -> IRConstruct TgTuple [srTimes sr pLeft (unP (rProb r)), isPrunedDim (rDim r)]))
+                                (IRConstruct TgTuple [srZero sr, andIR possible (orIR leftPruned (notIR (IROp OpEq pLeft (srZero sr))))]))]
+        let z = prunedIfP sr (IRDestruct AcSnd (IRVar termV))
+        return (mkPResult (sealP (IRDestruct AcFst (IRVar termV))) (rDim z) branchesExpr
+                          (andIR (notIR cutoffOk) (rImposs z)))
     ) <&> generateLetInBlock meta
   uniquePrefix <- mkVariable ""
   let applyUnique = irMap (uniqueify [x2, x3] uniquePrefix)
   let (outerBinds, innerTuple) = hoistInvariantBindings x2 irTuple
   let renameHoisted (n, v) = (if n `elem` [x2, x3] then uniquePrefix ++ n else n, applyUnique v)
   setVariables (map renameHoisted outerBinds)
-  summed <- enumSumP (semiringOf meta) (countBranches (compilerConfig meta)) applyUnique x2 enumListL innerTuple
+  summed <- enumSumP (semiringOf meta) (countBranches (compilerConfig meta)) (prunes meta) applyUnique x2 enumListL innerTuple
   -- mult(0, y) = 0 for every y: the applicability guard above correctly drops
   -- that enumerated cell (a=0 is not point-invertible -- its fiber is the
   -- whole right-hand domain, not a point), but dropping it silently
@@ -1810,8 +1834,8 @@ toIRInference meta cumulative (Expr TypeInfo {rType=rt} (InjF (Named name) [left
     -- exactly the result it did before. Cumulative mode is a CDF, dim 0,
     -- whatever the terms are.
     if cumulative
-      then enumSumP sr (countBranches (compilerConfig meta)) applyUnique xEnum enumList innerTuple
-      else enumMixP sr (countBranches (compilerConfig meta)) applyUnique (anyGuardedDim sample) xEnum enumList innerTuple
+      then enumSumP sr (countBranches (compilerConfig meta)) (prunes meta) applyUnique xEnum enumList innerTuple
+      else enumMixP sr (countBranches (compilerConfig meta)) (prunes meta) applyUnique (anyGuardedDim sample) xEnum enumList innerTuple
   -- mult(0, y) = 0 for every y (task mult-inversion-unguarded-at-zero, symptom
   -- 3): 'appTest' above already keeps the guarded scaling from dividing by
   -- e=0, but that just drops the term -- the true contribution of that

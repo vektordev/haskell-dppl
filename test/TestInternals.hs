@@ -32,7 +32,7 @@ import qualified SPLL.AutoNeural
 import MockNN (flattenMockInput, mockInputFor, shapedMockLogits, planAwareMockLogits)
 import SPLL.IntermediateRepresentation
 import SPLL.CompilerConfig
-import SPLL.Semiring (semiringSuffix)
+import SPLL.Semiring (semiringSuffix, prunedDim)
 import SPLL.IRGatherPass (gatherPassExpr)
 import IRInterpreter (valueConformsTo)
 import SPLL.IRLeafTablePass (leafTablePassExpr)
@@ -5715,6 +5715,48 @@ ifArmTopKTests = testGroup "topK: an if tests each arm and evaluates only the ar
       Right v@(VProbDim p d) | Just imp <- resultImpossible v -> return (p, d, imp)
       other -> assertFailure ("expected a probability tuple, got: " ++ show other)
 
+-- | Task topk-pruned-enum-term-flagged-impossible: the other prune sites
+-- follow the if arm's rule (task topk-if-guard-evaluates-both-arms). An
+-- enumerated term, an enumerable-InjF cell and a materialized table cell
+-- that topK drops are pruned zeros, so an answer every term of which was
+-- pruned is a zero at a pruned dim, not flagged impossible; a structurally
+-- impossible answer (a value outside the support, a zero-mass value) still is.
+prunedEnumTermTopKTests :: TestTree
+prunedEnumTermTopKTests = testGroup "topK: a pruned enumerated term is a pruned zero, not an impossible one"
+  [ testCase "an enumerated draw" $
+      pruned "main = draw t = Uniform < 0.1 in (if t then 1 else 2)" 0.2 (VInt 1) 0.1
+  , testCase "an enumerated draw over a density body" $
+      pruned "main = draw t = Uniform < 0.1 in (if t then Normal else 3.0)" 0.2 (VFloat 0) 0.039894228040143274
+  , testCase "an enumerable InjF" $
+      pruned "main = (if Uniform < 0.1 then 1 else 2) + (if Uniform < 0.5 then 0 else 1)" 0.2 (VInt 1) 0.05
+  , testCase "a materialized marginal" $
+      pruned "main = ((if Uniform < 0.1 then 1 else 2) + (if Uniform < 0.5 then 0 else 1)) + ((if Uniform < 0.5 then 0 else 1) + (if Uniform < 0.5 then 0 else 1))"
+             0.2 (VInt 1) 0.0125
+  , testCase "an impossible answer stays impossible" $ do
+      -- 9 is outside the sum's support; t = False has no mass.
+      impossible "main = (if Uniform < 0.1 then 1 else 2) + (if Uniform < 0.5 then 0 else 1)" 0.2 (VInt 9)
+      impossible "main = ((if Uniform < 0.1 then 1 else 2) + (if Uniform < 0.5 then 0 else 1)) + ((if Uniform < 0.5 then 0 else 1) + (if Uniform < 0.5 then 0 else 1))" 0.2 (VInt 9)
+      impossible "main = draw t = Uniform < 1.0 in (if t then 1 else 2)" 0.1 (VInt 2)
+  ]
+  where
+    topK t = defaultCompilerConfig { topKThreshold = Just t }
+    resultUnder conf prog q = case runProb conf prog [] q of
+      Right v@(VProbDim p d) | Just imp <- resultImpossible v -> return (p, d, imp)
+      other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+    pruned src t q exact = do
+      prog <- parseOrFail src
+      (pE, _, impE) <- resultUnder (topK 0) prog q
+      assertBool ("exact p(" ++ show q ++ ") = " ++ show exact ++ ", got " ++ show pE)
+                 (abs (pE - exact) < 1e-9 && not impE)
+      (p, d, imp) <- resultUnder (topK t) prog q
+      assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " = 0, got " ++ show p) (p == 0)
+      assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " flagged impossible") (not imp)
+      assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " at a pruned dim, got " ++ show d) (d >= fromIntegral prunedDim)
+    impossible src t q = do
+      prog <- parseOrFail src
+      (p, _, imp) <- resultUnder (topK t) prog q
+      assertBool ("p(" ++ show q ++ ") under cutoff " ++ show t ++ " is impossible, got " ++ show (p, imp)) (p == 0 && imp)
+
 -- | The consumer-grade decomposability walk. Unlike 'injFLatentVerdicts' it
 -- binds bare lambda parameters -- see 'materializationVerdicts'.
 materializationVerdictTests :: TestTree
@@ -7419,6 +7461,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , conditionPairTopKTests
   , enumeratedReadTopKTests
   , ifArmTopKTests
+  , prunedEnumTermTopKTests
   , semiringSatisfiabilityTests
   , materializationVerdictTests
   , planEnumStructuralADTTests

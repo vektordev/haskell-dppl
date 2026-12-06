@@ -10,7 +10,7 @@ module SPLL.IRCompiler.Monad (
   toIRInferenceSave,
   toIRGenerate,
   semiringOf,
-  unpruned,
+  unpruned, prunes,
   inferenceCall,
   covOperandMeta,
   pointInverseCoV,
@@ -261,6 +261,16 @@ semiringOf meta = mkSemiring (semiringFamily meta) (logSpace (compilerConfig met
 -- CDF differences, comparison flips) keep this wrapper.
 unpruned :: CompilerMetadata -> CompilerMetadata
 unpruned meta = meta { accProb = IRConst (VFloat (1 / 0)) }
+
+-- | Whether @topK@ is on, so a result may be pruned ('SPLL.Semiring.prunedP')
+-- and the enumerated sums have to tell a pruned zero from an impossible one
+-- (task topk-pruned-enum-term-flagged-impossible). Not inside a materialized
+-- table's leaf ('inTabulatedLeaf'): its terms are not pruned there (see
+-- 'SPLL.IRCompiler.Enumerate.prunedEnumTerm'), and the bookkeeping would
+-- grow every copy of the leaf toward 'maxTabulatedLeafNodes'. The leaf's
+-- cell still reads its own result's dim.
+prunes :: CompilerMetadata -> Bool
+prunes meta = isJust (topKThreshold (compilerConfig meta)) && not (inTabulatedLeaf meta)
 
 -- | A call into another definition's compiled inference function. Under
 -- 'topKThreshold' a @_prob@ function takes the caller's accumulated path

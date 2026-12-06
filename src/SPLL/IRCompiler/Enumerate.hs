@@ -99,8 +99,8 @@ enumerateBinding meta l v preTable compileBody = do
       | otherwise -> drawMeasureTable meta v
   irTuple <- scoped (do
     pBranch <- case table of
-      Just tbl -> return (lookupMarginal meta tbl (IRVar boundVar))
-      Nothing  -> (unP . rProb) <$> toIRInference meta False (drawMeasured meta v) (IRVar boundVar)
+      Just tbl -> lookupMarginalResult meta tbl (IRVar boundVar)
+      Nothing  -> toIRInference meta False (drawMeasured meta v) (IRVar boundVar)
     -- Inside the loop the bound variable holds one fixed domain value, so it is
     -- recorded as recovered, exactly as 'residueFactor' records a variable fixed
     -- at its witness. Only a body that leaves the enumeration for 'toIRInference'
@@ -598,8 +598,8 @@ latentCellSum meta cumulative densityDim e k
             bc = countBranches (compilerConfig meta)
         setVariables outerBinds
         if cumulative
-          then enumSumP sr bc id boundVar dom innerTuple
-          else enumMixP sr bc id densityDim boundVar dom innerTuple
+          then enumSumP sr bc (prunes meta) id boundVar dom innerTuple
+          else enumMixP sr bc (prunes meta) id densityDim boundVar dom innerTuple
   | Expr ti (InjF (Named name) ops) <- e = do
       let go acc [] = do
             FPair fwd _ <- instantiate mkVariable (adtDecls meta) (resolveInjF (rType ti) name)
@@ -682,7 +682,7 @@ enumerateCurriedArgument meta cumulative mkBody v sample = do
       bodyMeta = recoverVars [boundVar] meta { typeEnv = (boundVar, (rType vTi, False)) : typeEnv meta
                       , dimAwareEnum = keepsDims }
   irTuple <- scoped (do
-    pBranch <- (unP . rProb) <$> toIRInference meta False (reinferRecovered meta (recoveredVars meta) v) (IRVar boundVar)
+    pBranch <- toIRInference meta False (reinferRecovered meta (recoveredVars meta) v) (IRVar boundVar)
     prunedEnumTerm bodyMeta pBranch (\m -> toIREnumerate m cumulative loopBody sample))
   let discreteVVals = head [x | DiscreteValues x <- tags vTi]
   enumSumTerms meta dimBound boundVar discreteVVals irTuple
@@ -706,20 +706,41 @@ enumerateCurriedArgument meta cumulative mkBody v sample = do
 -- would grow every copy past 'maxTabulatedLeafNodes', so the leaf would no
 -- longer be tabulated, and would tie the cells to the loop variable they are
 -- hoisted away from. A cell pruned less is still a lower bound.
-prunedEnumTerm :: CompilerMetadata -> IRExpr -> (CompilerMetadata -> CompilerMonad PResult)
-               -> CompilerMonad (IRExpr, PResult)
-prunedEnumTerm bodyMeta pBranch compileBody = case topKThreshold (compilerConfig bodyMeta) of
-  Just _ | not (inTabulatedLeaf bodyMeta) -> do
-    let sr = semiringOf bodyMeta
-    w <- mkVariable "enum_w"
-    acc <- mkVariable "enum_acc"
-    setVariables [(w, pBranch), (acc, srTimes sr (accProb bodyMeta) (IRVar w))]
-    bodyO <- scoped ((: []) <$> compileBody bodyMeta { accProb = IRVar acc })
-    closed <- closeResults sr "enum_term" [notIR (IROp OpLessThan (IRVar acc) (IRVar topKCutoffParamName))] bodyO
-    case closed of
-      [r] -> return (IRVar w, r)
-      _ -> error "prunedEnumTerm: closeResults returned other than one result"
-  _ -> (,) pBranch <$> compileBody bodyMeta
+--
+-- The mass arrives as a result, of which only the probability and the dim
+-- are read: a dim at or above 'prunedDim' says the measure's own inference
+-- pruned it, so a zero there is a pruned weight, not an impossible one. The
+-- weight is handed back as a 'PResult' for 'enumSumTerms' to read the same.
+prunedEnumTerm :: CompilerMetadata -> PResult -> (CompilerMetadata -> CompilerMonad PResult)
+               -> CompilerMonad (PResult, PResult)
+prunedEnumTerm bodyMeta pBranch compileBody = do
+  let sr = semiringOf bodyMeta
+      -- Without topK nothing is pruned, and the weight reads as before.
+      wPruned = if prunes bodyMeta then isPrunedDim (rDim pBranch) else constFalseIR
+      weight w = (mass w) { rDim = rDim (prunedIfP sr wPruned) }
+  case topKThreshold (compilerConfig bodyMeta) of
+    Just _ | not (inTabulatedLeaf bodyMeta) -> do
+      w <- mkVariable "enum_w"
+      acc <- mkVariable "enum_acc"
+      setVariables [(w, unP (rProb pBranch)), (acc, srTimes sr (accProb bodyMeta) (IRVar w))]
+      bodyO <- scoped ((: []) <$> compileBody bodyMeta { accProb = IRVar acc })
+      -- A value with no mass is impossible, not pruned: its zero is
+      -- structural -- unless the measure itself was pruned to it. A value
+      -- below the cutoff is pruned ('prunedP'), which the enumerated sums tell
+      -- from an impossible zero, so a sum whose every term was pruned is
+      -- pruned too (task topk-pruned-enum-term-flagged-impossible).
+      closed <- closeResultsWith "enum_term"
+                  [ (notIR (IROp OpEq (IRVar w) (srZero sr)), prunedIfP sr wPruned)
+                  , (notIR (IROp OpLessThan (IRVar acc) (IRVar topKCutoffParamName)), prunedP sr) ] bodyO
+      case closed of
+        [r] -> return (weight (IRVar w), r)
+        _ -> error "prunedEnumTerm: closeResults returned other than one result"
+    _ | wPruned == constFalseIR -> (,) (weight (unP (rProb pBranch))) <$> compileBody bodyMeta
+      | otherwise -> do
+          -- Read twice below ('enumSumTerms'), so bound.
+          w <- mkVariable "enum_w"
+          setVariables [(w, unP (rProb pBranch))]
+          (,) (weight (IRVar w)) <$> compileBody bodyMeta
 
 -- | How an enumerated sum whose body measures a value of type @rt@ combines
 -- its terms (task enumerated-sum-over-density-body). The first component is
@@ -751,11 +772,21 @@ enumSumDims meta rt = case floatLeafBound (adtDecls meta) (resultOf rt) of
 -- impossible term rather than a possible zero: the lowest possible dim
 -- decides the sum's dim, and a zero-weight atom must not outvote a real
 -- density (the tag over-approximates the support).
-enumSumTerms :: CompilerMetadata -> Maybe Int -> Varname -> MultiValue -> Open (IRExpr, PResult) -> CompilerMonad PResult
+--
+-- A weight that is a pruned zero ('prunedEnumTerm') makes its term a pruned
+-- zero, so the sum tells a pruned-to-nothing answer from an impossible one.
+enumSumTerms :: CompilerMetadata -> Maybe Int -> Varname -> MultiValue -> Open (PResult, PResult) -> CompilerMonad PResult
 enumSumTerms meta dimBound boundVar vals o = do
   let sr = semiringOf meta
       bc = countBranches (compilerConfig meta)
-      weighted (pBranch, r) = onProb (\p -> srTimes sr p pBranch) r
+      wPruned w = if prunes meta then isPrunedDim (rDim w) else constFalseIR
+      plainWeighted (pBranch, r) = onProb (\p -> srTimes sr p (unP (rProb pBranch))) r
+      weighted (pBranch, r)
+        | wPruned pBranch == constFalseIR = plainWeighted (pBranch, r)
+        | otherwise = let r' = plainWeighted (pBranch, r)
+                          z = prunedP sr
+                      in r' { rDim = IRIf (andIR (IROp OpEq (unP (rProb pBranch)) (srZero sr)) (wPruned pBranch))
+                                          (rDim z) (rDim r') }
       sumWith f o' = do
         let irTuple = generateLetInBlock meta o'
             (outerBinds, innerTuple) = hoistInvariantBindings boundVar irTuple
@@ -766,10 +797,11 @@ enumSumTerms meta dimBound boundVar vals o = do
       o' <- scoped (do
         (pBranch, r) <- inline o
         w <- mkVariable "enum_weight"
-        setVariables [(w, pBranch)]
-        return (impossibleWhen (IROp OpEq (IRVar w) (srZero sr)) (weighted (IRVar w, r))))
-      sumWith (enumMinDimP sr bc id d) o'
-    _ -> sumWith (enumSumP sr bc id) (weighted <$> o)
+        setVariables [(w, unP (rProb pBranch))]
+        return (emptyUnlessPruned sr (IROp OpEq (IRVar w) (srZero sr)) (wPruned pBranch)
+                  (plainWeighted (onProb (const (IRVar w)) pBranch, r))))
+      sumWith (enumMinDimP sr bc (prunes meta) id d) o'
+    _ -> sumWith (enumSumP sr bc (prunes meta) id) (weighted <$> o)
 
 -- | The dim of a packed result ('packResult' under its let block) when it is
 -- a compile-time constant: read through the block's bindings, tuple

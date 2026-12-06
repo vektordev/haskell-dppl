@@ -7,9 +7,12 @@ module SPLL.IRCompiler.Materialize (
   enumerationWithinMaterializationBudget,
   enumeratedCount,
   MarginalTable,
+  MarginalCell(..),
   materializeOperandTable,
   pointQueryTable,
   lookupMarginal,
+  lookupMarginalResult,
+  operandResult,
   operandProb,
   isForwardOnly,
   binaryInputVars
@@ -210,10 +213,21 @@ enumeratedCount mv = case mv of
 -- that function's own comment argues. A cell is one term of exactly such a sum,
 -- so per-cell flags would have no consumer; giving them one is a change to what
 -- the enumeration paths report, not to materialization.
+--
+-- PRUNED. The one flag a cell does carry ('cellPruned'), under topK only:
+-- whether a term of it was pruned, a leaf's by its inference's dim
+-- ('isPrunedDim'), a convolution pair's by the guard below. A zero cell is
+-- then a pruned zero rather than proof that no value matched, which is what
+-- a sum reading it needs to tell its own pruned zero from an impossible one
+-- (task topk-pruned-enum-term-flagged-impossible).
 
 -- | A materialized marginal: for each value of a node's finite domain, an
 -- 'IRExpr' reading the let-bound cell holding p(node = value).
-type MarginalTable = [(Value, IRExpr)]
+type MarginalTable = [(Value, MarginalCell)]
+
+-- | One cell of a 'MarginalTable': its probability, and whether a term of it
+-- was pruned (a Bool, 'constFalseIR' without topK; see the PRUNED note).
+data MarginalCell = MarginalCell { cellProb :: IRExpr, cellPruned :: IRExpr }
 
 -- | An orderable key for a domain value, so grid pairs can be grouped by the
 -- output they produce in one pass. 'Value' has no 'Ord' instance and giving it
@@ -312,7 +326,7 @@ materializeConvolution meta e dom = case node e of
         bucket = Map.map reverse . Map.fromListWith (++) . map (fmap (: []))
 
 -- | Emit one let-bound cell per domain value out of the compile-time grid.
-convolveTables :: CompilerMetadata -> [Value] -> Map.Map String [(IRExpr, IRExpr)] -> CompilerMonad MarginalTable
+convolveTables :: CompilerMetadata -> [Value] -> Map.Map String [(MarginalCell, MarginalCell)] -> CompilerMonad MarginalTable
 convolveTables meta dom buckets = do
   cells <- mapM cellFor dom
   return (zip dom cells)
@@ -339,11 +353,11 @@ convolveTables meta dom buckets = do
       let bucket = Map.findWithDefault [] (valueKey v) buckets
       cellExpr <- case bucket of
         []         -> return (srZero sr)
-        [(lc, rc)] -> return (term lc rc)
+        [(lc, rc)] -> return (term (cellProb lc) (cellProb rc))
         _          -> do
           pairVar <- mkVariable "mat_pair"
           let gridTensor = IRBuiltin (BTensor [EFixed (length bucket)])
-                             [IRConstruct TgTuple [lc, rc] | (lc, rc) <- bucket]
+                             [IRConstruct TgTuple [cellProb lc, cellProb rc] | (lc, rc) <- bucket]
               mapBody  = term (IRDestruct AcFst (IRVar pairVar)) (IRDestruct AcSnd (IRVar pairVar))
               mapped   = IRBuiltin BMap [IRLambda pairVar mapBody, gridTensor]
               -- Task semiring-parametric-marginals: was hardcoded to
@@ -361,7 +375,26 @@ convolveTables meta dom buckets = do
           return (IRBuiltin (BReduce reduceOp 0) [mapped])
       cellName <- mkVariable "mat_cell"
       setVariables [(cellName, cellExpr)]
-      return (IRVar cellName)
+      prunedExpr <- case topKThreshold (compilerConfig meta) of
+        Nothing -> return constFalseIR
+        Just _  -> case bucket of
+          []         -> return constFalseIR
+          [(lc, rc)] -> return (pairPruned lc rc)
+          _          -> do
+            -- As the probability, a map over the bucket and one reduction,
+            -- here counting the pruned pairs (floats: a count, which every
+            -- backend reduces).
+            pairVar <- mkVariable "mat_pruned_pair"
+            let asF b = IRIf b const1 const0
+                fromF x = IROp OpGreaterThan x const0
+                gridTensor = IRBuiltin (BTensor [EFixed (length bucket)])
+                               [ packMany [cellProb lc, asF (cellPruned lc), cellProb rc, asF (cellPruned rc)]
+                               | (lc, rc) <- bucket ]
+                at k = projMany k 4 (IRVar pairVar)
+                prBody = asF (pairPruned (MarginalCell (at 0) (fromF (at 1))) (MarginalCell (at 2) (fromF (at 3))))
+            return (fromF (IRBuiltin (BReduce ROpAdd 0) [IRBuiltin BMap [IRLambda pairVar prBody, gridTensor]]))
+      prunedCell <- bindFlag "mat_pruned_cell" prunedExpr
+      return (MarginalCell (IRVar cellName) prunedCell)
     -- The topK guard, in the same shape and on the same accProb the in-loop
     -- cutoff uses (see the TOPK note above). No membership test is needed: the
     -- grid only holds pairs that are in both operands' domains by construction,
@@ -371,9 +404,18 @@ convolveTables meta dom buckets = do
     -- written once per cell rather than once per pair.
     term lc rc = case topKThreshold (compilerConfig meta) of
       Nothing -> srTimes sr lc rc
-      Just _  -> IRIf (IROp OpGreaterThan (srTimes sr (accProb meta) lc) (IRVar topKCutoffParamName))
+      Just _  -> IRIf (keeps lc)
                       (srTimes sr lc rc)
                       (srZero sr)
+    keeps lc = IROp OpGreaterThan (srTimes sr (accProb meta) lc) (IRVar topKCutoffParamName)
+    -- A pair contributes a pruned zero when the guard keeps it and an operand
+    -- cell is one, or when the guard drops it and neither operand cell is an
+    -- impossible zero (each has mass, or was pruned).
+    pairPruned lc rc =
+      let live c = orIR (cellPruned c) (notIR (IROp OpEq (cellProb c) (srZero sr)))
+      in IRIf (keeps (cellProb lc))
+              (orIR (cellPruned lc) (cellPruned rc))
+              (andIR (live lc) (live rc))
 
 -- | The base case: one let-bound cell per domain value, each the ordinary
 -- point-query inference of @e@ at that (compile-time constant) value. This is
@@ -414,8 +456,8 @@ pointQueryTable meta e dom@(v0 : vs) = do
   if withinTotal && compiledSize irLogicNodeCount probe <= maxTabulatedLeafNodes
     then do
       probeRes <- inline probe
-      cell0 <- bindCell (unP (rProb probeRes))
-      cells <- forM vs (\v -> inferAt v >>= bindCell . unP . rProb)
+      cell0 <- bindCell probeRes
+      cells <- forM vs (\v -> inferAt v >>= bindCell)
       return (Just (zip dom (cell0 : cells)))
     else if not withinTotal
       then return Nothing
@@ -442,7 +484,7 @@ pointQueryTable meta e dom@(v0 : vs) = do
         let copies = probe : rest
         if all ((<= maxTabulatedLeafNodes) . foldedSize) copies
           then do
-            cells <- forM copies (\o -> inline o >>= bindCell . unP . rProb)
+            cells <- forM copies (\o -> inline o >>= bindCell)
             return (Just (zip dom cells))
           else return Nothing
   where
@@ -451,10 +493,21 @@ pointQueryTable meta e dom@(v0 : vs) = do
     inferAt v = toIRInference meta{inTabulatedLeaf = True} False e (IRConst (valueToIR v))
     compiledSize count o = count (unP (rProb (openValue o))) + openBlockSize count o
     foldedSize o = irLogicNodeCount (postProcess (optimizerConfig (compilerConfig meta)) (closeExpr o (unP . rProb)))
-    bindCell p = do
+    bindCell r = do
       cellName <- mkVariable "mat_leaf"
-      setVariables [(cellName, p)]
-      return (IRVar cellName)
+      setVariables [(cellName, unP (rProb r))]
+      pr <- bindFlag "mat_pruned_leaf" (if prunes meta then isPrunedDim (rDim r) else constFalseIR)
+      return (MarginalCell (IRVar cellName) pr)
+
+-- | Bind a cell's pruned flag, unless it is a constant (no topK, or a leaf
+-- whose dim is statically real), which stays visible to constant folding.
+bindFlag :: String -> IRExpr -> CompilerMonad IRExpr
+bindFlag tag f
+  | f == constFalseIR || f == constTrueIR = return f
+  | otherwise = do
+      v <- mkVariable tag
+      setVariables [(v, f)]
+      return (IRVar v)
 
 -- | How large a leaf's compiled inference may be and still be worth copying
 -- once per domain value. Not a second cardinality budget -- a statement about
@@ -503,20 +556,55 @@ lookupMarginal meta tbl key
   where
     sr = semiringOf meta
     ifChainLookup =
-      foldr (\(v, cell) rest -> IRIf (IROp OpEq key (IRConst (valueToIR v))) cell rest) (srZero sr) tbl
+      foldr (\(v, cell) rest -> IRIf (IROp OpEq key (IRConst (valueToIR v))) (cellProb cell) rest) (srZero sr) tbl
     indexLookup =
-      IRBuiltin (BIndex 0) [IRBuiltin (BTensor [EFixed (length tbl)]) (map snd tbl), idxExpr]
-    idxExpr =
-      foldr (\(i, (v, _)) rest -> IRIf (IROp OpEq key (IRConst (valueToIR v))) (IRConst (VInt i)) rest)
-            (IRConst (VInt 0)) (zip [0 :: Int ..] tbl)
+      IRBuiltin (BIndex 0) [IRBuiltin (BTensor [EFixed (length tbl)]) (map (cellProb . snd) tbl), tableIndex tbl key]
+
+-- | The position of @key@ in a table, for the batched lookups: an if-chain
+-- over integer positions, 0 for a key matching nothing (see 'lookupMarginal').
+tableIndex :: MarginalTable -> IRExpr -> IRExpr
+tableIndex tbl key =
+  foldr (\(i, (v, _)) rest -> IRIf (IROp OpEq key (IRConst (valueToIR v))) (IRConst (VInt i)) rest)
+        (IRConst (VInt 0)) (zip [0 :: Int ..] tbl)
+
+-- | Whether the cell at @key@ had a term pruned ('cellPruned'):
+-- 'constFalseIR' when no cell can have, so a table built without topK reads
+-- exactly as before. Read as 'lookupMarginal' reads the probability; batched,
+-- through a float tensor of the flags.
+lookupPruned :: CompilerMetadata -> MarginalTable -> IRExpr -> IRExpr
+lookupPruned meta tbl key
+  | all ((== constFalseIR) . cellPruned . snd) tbl = constFalseIR
+  | batched (compilerConfig meta) =
+      IROp OpGreaterThan
+        (IRBuiltin (BIndex 0) [ IRBuiltin (BTensor [EFixed (length tbl)])
+                                  [IRIf (cellPruned c) const1 const0 | (_, c) <- tbl]
+                              , tableIndex tbl key ])
+        const0
+  | otherwise =
+      foldr (\(v, cell) rest -> IRIf (IROp OpEq key (IRConst (valueToIR v))) (cellPruned cell) rest) constFalseIR tbl
+
+-- | A table read as a result: the cell's mass, a pruned zero where the cell
+-- is zero and had a term pruned ('massPrunedWhenZero').
+lookupMarginalResult :: CompilerMetadata -> MarginalTable -> IRExpr -> CompilerMonad PResult
+lookupMarginalResult meta tbl key = case lookupPruned meta tbl key of
+  pr | pr == constFalseIR -> return (mass (lookupMarginal meta tbl key))
+     | otherwise -> do
+         p <- mkVariable "mat_read"
+         setVariables [(p, lookupMarginal meta tbl key)]
+         return (massPrunedWhenZero (semiringOf meta) (IRVar p) pr)
 
 -- | @p(operand = key)@ for one of the enumerable-InjF loop bodies: a
 -- materialized-table read when the operand was tabulated, today's re-descent
 -- otherwise. Only the probability is taken either way -- see the rIMPOSS note
 -- above for why that is not a loss.
 operandProb :: CompilerMetadata -> Maybe MarginalTable -> Expr -> IRExpr -> CompilerMonad IRExpr
-operandProb meta (Just tbl) _ key = return (lookupMarginal meta tbl key)
-operandProb meta Nothing    e key = (unP . rProb) <$> toIRInference meta False e key
+operandProb meta mTbl e key = (unP . rProb) <$> operandResult meta mTbl e key
+
+-- | 'operandProb' as a whole result, for a caller that also reads whether
+-- the operand was pruned (its dim); a table read, by its cell's flag.
+operandResult :: CompilerMetadata -> Maybe MarginalTable -> Expr -> IRExpr -> CompilerMonad PResult
+operandResult meta (Just tbl) _ key = lookupMarginalResult meta tbl key
+operandResult meta Nothing    e key = toIRInference meta False e key
 
 
 -- | True if the named InjF is forward-only (no inverse declarations), e.g. and/or.

@@ -1134,9 +1134,9 @@ buildPlan c plan = case runCompilerMonad (go plan) of
       PShare guards a -> do
         o <- nested a
         closeResult sr "share" guards o
-      PEnumSum bc v dom a -> packedOf a >>= enumSumP sr bc id v dom
-      PEnumMix bc dd v dom a -> packedOf a >>= enumMixP sr bc id dd v dom
-      PEnumMinDim bc d v dom a -> packedOf a >>= enumMinDimP sr bc id d v dom
+      PEnumSum bc v dom a -> packedOf a >>= enumSumP sr bc False id v dom
+      PEnumMix bc dd v dom a -> packedOf a >>= enumMixP sr bc False id dd v dom
+      PEnumMinDim bc d v dom a -> packedOf a >>= enumMinDimP sr bc False id d v dom
     -- The caller's branch count, as an 'IfThenElse' passes it: both arms'.
     mix f a b = do
       ra <- go a

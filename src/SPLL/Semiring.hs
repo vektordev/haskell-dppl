@@ -46,10 +46,10 @@ module SPLL.Semiring (
   const0, const1, dim0, dim1, constTrueIR, constFalseIR, notIR, orIR, andIR,
   outsideUnitInterval, anyGuardedDim,
   -- * PResult combinators
-  density, mass, detP, impossibleP, prunedP, prunedDim, isPrunedDim, prunedOrImpossibleP, indicatorP, impossibleWhen,
+  density, mass, detP, impossibleP, prunedP, prunedIfP, prunedDim, isPrunedDim, prunedOrImpossibleP, weightP, massPrunedWhenZero, indicatorP, impossibleWhen,
   prodP, onProb, onDim, onBranches, underLambdas, substResult, errorWhen, constantResult, guardP, zipResult, zip3Result,
-  scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, closeResult, closeResults, closeResultWith, closeResultsWith, guardedResult, shareUnlessLeaf,
-  packResult, unpackResult, packedProb, mixP, mixSubP, mixWith,
+  scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, opaqueMassPruned, emptyUnlessPruned, closeResult, closeResults, closeResultWith, closeResultsWith, guardedResult, shareUnlessLeaf,
+  packResult, unpackResult, packedProb, packMany, projMany, mixP, mixSubP, mixWith,
   -- * Compiler monad plumbing (generic; not Semiring-specific, but shared by
   -- combinators that bind fresh variables)
   CompilerMonad, CompilerM, refuse, runCompilerMonad, mkVariable, setVariables, generateLetInExpr,
@@ -680,7 +680,16 @@ impossibleP sr = PResult (P (srZero sr)) dim0 const0 constTrueIR
 -- add dims ('isPrunedDim'), so a fully pruned answer reads as "zero, at a
 -- dimension above every real one" rather than as a mass or density of 0.
 prunedP :: Semiring -> PResult
-prunedP sr = PResult (P (srZero sr)) (IRConst (VInt prunedDim)) const0 constFalseIR
+prunedP sr = prunedIfP sr constTrueIR
+
+-- | The one place a pruned zero is made: a zero result that is pruned
+-- ('prunedP') where @pr@ holds and impossible ('impossibleP') where it does
+-- not. A constant @pr@ folds to the one it names.
+prunedIfP :: Semiring -> IRExpr -> PResult
+prunedIfP sr pr
+  | pr == constFalseIR = impossibleP sr
+  | pr == constTrueIR  = PResult (P (srZero sr)) (IRConst (VInt prunedDim)) const0 constFalseIR
+  | otherwise          = PResult (P (srZero sr)) (IRIf pr (IRConst (VInt prunedDim)) dim0) const0 (notIR pr)
 
 -- | The dim a pruned result reports: far above the real leaf count of any
 -- program, and far below an overflow of the dims added to it.
@@ -689,7 +698,22 @@ prunedDim = 2 ^ (30 :: Int)
 
 -- | Whether a dim is a pruned result's ('prunedP').
 isPrunedDim :: IRExpr -> IRExpr
+isPrunedDim (IRConst (VInt d)) = if d >= prunedDim then constTrueIR else constFalseIR
 isPrunedDim d = IROp OpGreaterThan d (IRConst (VInt (prunedDim - 1)))
+
+-- | A weight @p@ read off a result whose pruned flag is @pr@ (its
+-- 'isPrunedDim'), as a mass: an exact zero is impossible -- sound for the
+-- reason 'opaqueMass' gives -- unless @pr@ holds, when it is a pruned zero
+-- (task topk-pruned-enum-term-flagged-impossible).
+weightP :: Semiring -> IRExpr -> IRExpr -> PResult
+weightP sr p pr = emptyUnlessPruned sr (IROp OpEq p (srZero sr)) pr (mass p)
+
+-- | A weight @p@ as a plain mass (a possible zero stays possible), whose
+-- zero is a pruned one where @pr@ holds: the dim 'isPrunedDim' reads back.
+massPrunedWhenZero :: Semiring -> IRExpr -> IRExpr -> PResult
+massPrunedWhenZero sr p pr
+  | pr == constFalseIR = mass p
+  | otherwise = (mass p) { rDim = IRIf (andIR (IROp OpEq p (srZero sr)) pr) (rDim (prunedP sr)) dim0 }
 
 -- | The fallback for an arm whose condition weight @w@ is zero: impossible,
 -- unless the weight itself was pruned to zero ('isPrunedDim' on its dim),
@@ -698,8 +722,7 @@ isPrunedDim d = IROp OpGreaterThan d (IRConst (VInt (prunedDim - 1)))
 prunedOrImpossibleP :: Semiring -> IRExpr -> PResult
 prunedOrImpossibleP sr wDim = case wDim of
   IRConst (VInt d) | d < prunedDim -> impossibleP sr
-  _ -> PResult (P (srZero sr)) (IRIf pr (IRConst (VInt prunedDim)) dim0) const0 (notIR pr)
-  where pr = isPrunedDim wDim
+  _ -> prunedIfP sr (isPrunedDim wDim)
 
 -- | An indicator leaf: mass 1 (semiring one) where @cond@ holds, and a flagged
 -- impossibility where it does not. The flag is the structural fact the
@@ -1069,32 +1092,42 @@ projMany k n t = projMany (k - 1) (n - 1) (IRDestruct AcSnd t)
 -- domain is reduced twice, so a @(probability, branchCount)@ body is evaluated
 -- in one pass, the probability component exactly as 'enumSumNode' would. Either way this module needs no
 -- knowledge of CompilerMetadata -- @countBranches@ arrives as a plain Bool.
-enumSumP :: Semiring -> Bool -> (IRExpr -> IRExpr) -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
-enumSumP sr withBranchCount wrap v vals packed
+enumSumP :: Semiring -> Bool -> Bool -> (IRExpr -> IRExpr) -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
+enumSumP sr withBranchCount trackPruned wrap v vals packed
   -- Only the probability is read, so the packed body is projected directly --
   -- one copy, no binding to clean up afterwards.
-  | not withBranchCount =
+  | not withBranchCount && not trackPruned =
       opaqueMass sr (wrap (enumSumNode sr v vals (unP (packedProb packed)))) const0
-  -- ONE let-bound map over the domain, its two projections ('rProb' and
-  -- 'rBranches') each reduced on their own axis: the probability with the
-  -- semiring's own operator, the branch count always with plain 'ROpAdd'
-  -- (a count is a count whichever semiring is active). Let-binding the mapped
-  -- axis is what lets the two components reduce independently while the body
-  -- is evaluated once -- the sharing the retired @IREnumSumPaired@ node
-  -- existed to fake before the IR could name a vector of per-iteration
-  -- results (task retire-irenumsum).
+  -- ONE let-bound map over the domain, its projections ('rProb', and
+  -- 'rBranches' and a pruned-term indicator where asked for) each reduced on
+  -- their own axis: the probability with the semiring's own operator, the
+  -- others always with plain 'ROpAdd' (a count is a count whichever semiring
+  -- is active). Let-binding the mapped axis is what lets the components
+  -- reduce independently while the body is evaluated once -- the sharing the
+  -- retired @IREnumSumPaired@ node existed to fake before the IR could name a
+  -- vector of per-iteration results (task retire-irenumsum).
+  --
+  -- @trackPruned@ (under @topK@): a term whose dim is a pruned one
+  -- ('isPrunedDim') is counted, so an exactly-zero sum with a pruned term is
+  -- a pruned zero, not an impossible one ('opaqueMassPruned').
   | otherwise = do
       n <- mkVariable "enum_axis"
       body <- mkVariable "enum_body"
       let r = unpackResult body
-          mapped = IRBuiltin BMap [IRLambda v (IRLetIn body packed (IRConstruct TgTuple [unP (rProb r), rBranches r])), tensorDomainSR vals]
-          probs  = IRBuiltin BMap [IRLambda (n ++ "_p") (IRDestruct AcFst (IRVar (n ++ "_p"))), IRVar n]
-          bcs    = IRBuiltin BMap [IRLambda (n ++ "_b") (IRDestruct AcSnd (IRVar (n ++ "_b"))), IRVar n]
+          fields = [("_p", unP (rProb r))]
+                   ++ [("_b", rBranches r) | withBranchCount]
+                   ++ [("_pr", IRIf (isPrunedDim (rDim r)) const1 const0) | trackPruned]
+          k = length fields
+          mapped = IRBuiltin BMap [IRLambda v (IRLetIn body packed (packMany (map snd fields))), tensorDomainSR vals]
+          axis i = let x = n ++ fst (fields !! i)
+                   in IRBuiltin BMap [IRLambda x (projMany i k (IRVar x)), IRVar n]
+          reduced = [ IRBuiltin (BReduce (if i == 0 then srReduceOp sr else ROpAdd) 0) [axis i] | i <- [0 .. k - 1] ]
       paired <- mkVariable "enum_paired"
-      setVariables [(paired, wrap (IRLetIn n mapped
-                                     (IRConstruct TgTuple [ IRBuiltin (BReduce (srReduceOp sr) 0) [probs]
-                                                          , IRBuiltin (BReduce ROpAdd 0) [bcs] ])))]
-      opaqueMass sr (IRDestruct AcFst (IRVar paired)) (IRDestruct AcSnd (IRVar paired))
+      setVariables [(paired, wrap (IRLetIn n mapped (packMany reduced)))]
+      let out i = projMany i k (IRVar paired)
+          bc = if withBranchCount then out 1 else const0
+          anyPruned = if trackPruned then IROp OpGreaterThan (out (k - 1)) const0 else constFalseIR
+      opaqueMassPruned sr (out 0) bc anyPruned
 
 -- | 'enumSumP' for an enumerated MIXTURE of a scalar real value whose terms
 -- need not share a dimension: each term keeps its own dim and impossibility
@@ -1121,8 +1154,8 @@ enumSumP sr withBranchCount wrap v vals packed
 -- and binds it once inside the loop; the mapped axis is let-bound and read by
 -- up to four reductions (atom count, possible count, probability, branch
 -- count), so the body is evaluated once per value, not once per reduction.
-enumMixP :: Semiring -> Bool -> (IRExpr -> IRExpr) -> IRExpr -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
-enumMixP sr withBranchCount wrap densityDim v vals packed = do
+enumMixP :: Semiring -> Bool -> Bool -> (IRExpr -> IRExpr) -> IRExpr -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
+enumMixP sr withBranchCount trackPruned wrap densityDim v vals packed = do
   n <- mkVariable "mix_axis"
   body <- mkVariable "mix_body"
   t <- mkVariable "mix_term"
@@ -1133,7 +1166,7 @@ enumMixP sr withBranchCount wrap densityDim v vals packed = do
                                   (packMany [unP (rProb r), rDim r, rImposs r, rBranches r]))
                               , tensorDomainSR vals ]
       field k = projMany k 4 (IRVar t)
-      possible = notIR (field 2)
+      possible = termPossible trackPruned (field 1) (field 2)
       atom = andIR possible (IROp OpEq (field 1) dim0)
       overTerms f = IRBuiltin BMap [IRLambda t f, IRVar n]
       countWhere cond = IRBuiltin (BReduce ROpAdd 0) [overTerms (IRIf cond const1 const0)]
@@ -1150,14 +1183,15 @@ enumMixP sr withBranchCount wrap densityDim v vals packed = do
                   else const0
   setVariables [(paired, wrap (IRLetIn n mapped
                                 (IRLetIn hasAtom (IROp OpGreaterThan (countWhere atom) const0)
-                                  (packMany [ probSum, IRVar hasAtom
-                                            , IROp OpEq (countWhere possible) const0, bcSum ]))))]
-  let out k = projMany k 4 (IRVar paired)
+                                  (packMany ([ probSum, IRVar hasAtom
+                                             , IROp OpEq (countWhere possible) const0, bcSum ]
+                                             ++ [ prunedCount countWhere (field 1) | trackPruned ])))))]
+  let nOut = if trackPruned then 5 else 4
+      out k = projMany k nOut (IRVar paired)
       atomWon = out 1
-  return (PResult (P (out 0))
-                  (IRIf atomWon dim0 densityDim)
-                  (out 3)
-                  (orIR (out 2) (andIR atomWon (IROp OpEq (out 0) (srZero sr)))))
+      anyPruned = if trackPruned then IROp OpGreaterThan (out 4) const0 else constFalseIR
+  return (emptyUnlessPruned sr (orIR (out 2) (andIR atomWon (IROp OpEq (out 0) (srZero sr)))) anyPruned
+            (PResult (P (out 0)) (IRIf atomWon dim0 densityDim) (out 3) constFalseIR))
 
 -- | 'enumSumP' for an enumerated MIXTURE whose terms may be densities of any
 -- dimension up to @maxDim@ (task enumerated-sum-over-density-body): the
@@ -1181,8 +1215,8 @@ enumMixP sr withBranchCount wrap densityDim v vals packed = do
 -- sound there for the reason 'opaqueMass' gives. Like 'enumMixP' the body is
 -- bound once per value and the mapped axis is let-bound and read by every
 -- reduction.
-enumMinDimP :: Semiring -> Bool -> (IRExpr -> IRExpr) -> Int -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
-enumMinDimP sr withBranchCount wrap maxDim v vals packed = do
+enumMinDimP :: Semiring -> Bool -> Bool -> (IRExpr -> IRExpr) -> Int -> Varname -> MultiValue -> IRExpr -> CompilerMonad PResult
+enumMinDimP sr withBranchCount trackPruned wrap maxDim v vals packed = do
   n <- mkVariable "mixd_axis"
   body <- mkVariable "mixd_body"
   t <- mkVariable "mixd_term"
@@ -1193,7 +1227,7 @@ enumMinDimP sr withBranchCount wrap maxDim v vals packed = do
                                   (packMany [unP (rProb r), rDim r, rImposs r, rBranches r]))
                               , tensorDomainSR vals ]
       field k = projMany k 4 (IRVar t)
-      possible = notIR (field 2)
+      possible = termPossible trackPruned (field 1) (field 2)
       overTerms f = IRBuiltin BMap [IRLambda t f, IRVar n]
       countWhere cond = IRBuiltin (BReduce ROpAdd 0) [overTerms (IRIf cond const1 const0)]
       atDim k = andIR possible (IROp OpEq (field 1) (IRConst (VInt k)))
@@ -1207,13 +1241,28 @@ enumMinDimP sr withBranchCount wrap maxDim v vals packed = do
                   else const0
   setVariables [(paired, wrap (IRLetIn n mapped
                                 (IRLetIn win ladder
-                                  (packMany [ probSum, IRVar win
-                                            , IROp OpEq (countWhere possible) const0, bcSum ]))))]
-  let out k = projMany k 4 (IRVar paired)
-  return (PResult (P (out 0))
-                  (out 1)
-                  (out 3)
-                  (orIR (out 2) (andIR (IROp OpEq (out 1) dim0) (IROp OpEq (out 0) (srZero sr)))))
+                                  (packMany ([ probSum, IRVar win
+                                             , IROp OpEq (countWhere possible) const0, bcSum ]
+                                             ++ [ prunedCount countWhere (field 1) | trackPruned ])))))]
+  let nOut = if trackPruned then 5 else 4
+      out k = projMany k nOut (IRVar paired)
+      anyPruned = if trackPruned then IROp OpGreaterThan (out 4) const0 else constFalseIR
+  return (emptyUnlessPruned sr (orIR (out 2) (andIR (IROp OpEq (out 1) dim0) (IROp OpEq (out 0) (srZero sr)))) anyPruned
+            (PResult (P (out 0)) (out 1) (out 3) constFalseIR))
+
+-- | Whether a term of an enumerated mixture ('enumMixP', 'enumMinDimP') takes
+-- part in it: not impossible, and, under @topK@ (@trackPruned@), not pruned
+-- ('isPrunedDim' on its dim). A pruned term is a zero that is not
+-- impossible; counted as possible it would outvote the real terms by its
+-- dim, or, alone, make the sum a possible zero density.
+termPossible :: Bool -> IRExpr -> IRExpr -> IRExpr
+termPossible trackPruned dim imposs
+  | trackPruned = andIR (notIR imposs) (notIR (isPrunedDim dim))
+  | otherwise   = notIR imposs
+
+-- | The number of pruned terms of an enumerated mixture, by their dims.
+prunedCount :: (IRExpr -> IRExpr) -> IRExpr -> IRExpr
+prunedCount countWhere dim = countWhere (isPrunedDim dim)
 
 -- | The IR node an enumerated sum/max of probabilities is built from: a
 -- 'BMap' of the body over the domain, reduced along that one axis with the
@@ -1252,10 +1301,29 @@ tensorDomainSR mv = IRBuiltin (BTensor [EFixed (length vals)]) (map (IRConst . v
 -- possible, never derives its flag this way. The sum is let-bound so the test
 -- reads the value instead of duplicating the whole enumeration.
 opaqueMass :: Semiring -> IRExpr -> IRExpr -> CompilerMonad PResult
-opaqueMass sr p bc = do
+opaqueMass sr p bc = opaqueMassPruned sr p bc constFalseIR
+
+-- | 'opaqueMass' for a sum some of whose terms @topK@ may have pruned: where
+-- @anyPruned@ holds, an exact zero no longer shows that no value matched
+-- (the pruned term may have), so the sum is a pruned zero ('prunedIfP'),
+-- not an impossible one (task topk-pruned-enum-term-flagged-impossible). A
+-- non-zero sum is a mass whether or not a term was pruned.
+opaqueMassPruned :: Semiring -> IRExpr -> IRExpr -> IRExpr -> CompilerMonad PResult
+opaqueMassPruned sr p bc anyPruned = do
   s <- mkVariable "enum_mass"
   setVariables [(s, p)]
-  return (PResult (P (IRVar s)) dim0 bc (IROp OpEq (IRVar s) (srZero sr)))
+  let isZero = IROp OpEq (IRVar s) (srZero sr)
+  return (emptyUnlessPruned sr isZero anyPruned (PResult (P (IRVar s)) dim0 bc constFalseIR))
+
+-- | A sum's result, replaced by a zero where @isEmpty@ holds (no term
+-- contributed): pruned where @anyPruned@ (some term was pruned), impossible
+-- otherwise. The probability is kept, a zero anyway where @isEmpty@ holds.
+emptyUnlessPruned :: Semiring -> IRExpr -> IRExpr -> PResult -> PResult
+emptyUnlessPruned sr isEmpty anyPruned r
+  | anyPruned == constFalseIR = r { rImposs = orIR (rImposs r) isEmpty }
+  | otherwise = r { rDim = IRIf (andIR isEmpty anyPruned) (rDim z) (rDim r)
+                  , rImposs = orIR (rImposs r) (andIR isEmpty (rImposs z)) }
+  where z = prunedIfP sr anyPruned
 
 -- | Close a scope back into a result: bind its let-in block ONCE, under
 -- @guards@, and hand back projections off that single binding. The single

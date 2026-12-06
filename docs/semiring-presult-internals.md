@@ -319,11 +319,27 @@ arm and evaluates only the arms it keeps" (task
 `accProb * p_left`. An enumerated binding (`draw t = e in body` summed over
 `e`'s domain, a neural read included) is a branch point too: each value's term
 compiles its body with `accProb * p(e = t)` as the body's `accProb`, and a term
-below the cutoff is an impossible zero whose body is not evaluated
+below the cutoff is a pruned zero whose body is not evaluated
 (`Enumerate.prunedEnumTerm`; `Internals` group "topK: an enumerated read's
 weight enters acc_prob"). Before, the weight multiplied the body's result after
 every test inside it, so a program whose only uncertainty was neural reads was
 never pruned (task `topk-ignores-neural-read-weight`).
+
+Every prune site makes the same pruned zero (`prunedIfP`, of which `prunedP`
+is the constant case): the `if` arm, the enumerated term, the
+enumerable-`InjF` cell, and a materialized table's cell, which carries its
+own pruned flag (`MarginalCell.cellPruned`) beside its probability. A
+weight read off a sub-inference (an enumerated draw's measure, an `InjF`
+operand) is a pruned zero when that inference's dim is (`isPrunedDim`). The
+enumerated sums (`enumSumP`, `enumMixP`, `enumMinDimP`, with `trackPruned`
+under topK) count their pruned terms: an exactly-zero sum with a pruned term
+is a pruned zero (`opaqueMassPruned`, `emptyUnlessPruned`), not an
+impossible one, and a pruned term never counts as a possible one in a
+mixture. A value with no mass of its own stays an impossible term. `Internals`
+group "topK: a pruned enumerated term is a pruned zero, not an impossible
+one" (task `topk-pruned-enum-term-flagged-impossible`). Sites that read only a
+sub-inference's probability elsewhere (`opaqueMass` over a hand-built
+`enumSumNode`) still read a pruned zero there as an impossible one.
 
 The cutoff is a **runtime parameter**, not a compile-time constant: under
 topK every `_prob` function takes `(sample, acc_prob, top_k_cutoff, ...)` and
