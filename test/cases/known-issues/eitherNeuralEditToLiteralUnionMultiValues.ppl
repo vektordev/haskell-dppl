@@ -1,0 +1,2 @@
+neural see :: (Symbol -> Either Int Bool) of ([0, 1] | [True, False])
+main sym = draw e = see sym in (if isLeft e then Right True else e)
