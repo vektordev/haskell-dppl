@@ -1,0 +1,11 @@
+-- The plan engine's per-value split (planRefValues/planCtorConst, 1af0b00)
+-- emits one unrolled world per value of a split object per slot: this 3-slot,
+-- 25-value-object count-conditional scene edit (the template of
+-- neural/countConditionalComposedHelperSceneEdit with two colours) is 306 KB
+-- scalar / 569 KB batched at e2f0f91, most of main.forward being per-value
+-- `if (Obj(...) == q_i): _t = <product of the slot's logits>` blocks. The
+-- answer needs one loop over the object's values per slot, and one slot
+-- function shared by all slots (a hand-written equivalent of the 4-slot,
+-- 97-value program is 1.9 KB). Docs: investigation scene-program-module-size,
+-- task plan-value-split-unrolled-per-value-and-slot.
+expect-failure: code-size above 150 KB

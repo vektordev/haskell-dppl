@@ -1,0 +1,15 @@
+data Shape = Cube | Sphere | Cylinder
+data Size = Small | Large
+data Color = Red | Blue
+data Material = Rubber | Metal
+data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material
+data Scene = Scene ob1::Object, ob2::Object, ob3::Object
+neural extractCLEVR :: (Symbol -> Scene)
+withSize s o = Obj (shape o) s (color o) (material o)
+withMaterial m o = Obj (shape o) (size o) (color o) m
+isMetalObj o = if isObj o then isMetal (material o) else False
+metalCount o = if isMetalObj o then 1 else 0
+soften o = if isMetalObj o then (if isLarge (size o) then withMaterial Rubber o else o) else o
+shrink o = if isObj o then (if isSphere (shape o) then (if isLarge (size o) then withSize Small o else o) else o) else o
+step o = shrink (soften o)
+main sym = draw sc = extractCLEVR sym in if ((metalCount (ob1 sc)) + (metalCount (ob2 sc)) + (metalCount (ob3 sc))) > 1 then (Scene (step (ob1 sc)) (step (ob2 sc)) (step (ob3 sc))) else sc
