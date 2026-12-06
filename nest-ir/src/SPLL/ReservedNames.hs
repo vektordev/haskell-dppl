@@ -377,7 +377,7 @@ pythonRuntimeClassNames :: [String]
 pythonRuntimeClassNames =
   [ "Module", "Iterable", "T", "Left", "Right", "InferenceList"
   , "EmptyInferenceList", "AnyInferenceList", "ConsInferenceList", "EnumBatch"
-  , "MixedSplit", "MixedAnyUnsupported", "ADTValue" ]
+  , "MixedSplit", "MixedAnyUnsupported", "ADTValue", "nest_ctor" ]
 
 -- | The non-class values the emitted Python module has in scope before any of
 -- its own definitions: everything @from pythonLib import *@ and
@@ -401,7 +401,7 @@ pythonRuntimeValueNames :: [String]
 pythonRuntimeValueNames =
   [ "DENSE_MIN_BATCH", "DTYPE", "acos", "acosh", "any_cond", "any_merge", "asin", "asinh", "asmask"
   , "astensor", "atan", "atan2", "atanh", "bucket_count", "bucketed"
-  , "categorical_index", "cbrt", "ceil", "check_result", "comb", "copysign"
+  , "categorical_index", "cbrt", "ceil", "check_result", "comb", "conforms_spec", "copysign"
   , "cos", "cosh", "cumulative_normal", "cumulative_uniform", "degrees"
   , "dense_positions", "dense_query", "density_normal", "density_uniform"
   , "denskey", "dist", "e", "elem_max", "eq", "erf", "erfc", "exp", "exp2", "expm1"
@@ -412,7 +412,7 @@ pythonRuntimeValueNames =
   , "itertools", "lcm", "ldexp", "lgamma", "listConcat", "listProd", "log", "log10"
   , "log1p", "log2", "log_cumulative_normal", "log_cumulative_uniform"
   , "log_density_normal", "log_density_uniform", "logical_not", "logsumexp", "mapList", "mix_signature"
-  , "math", "modf", "nan", "nest_memo", "nest_memo_scope", "nextafter", "nn_gather", "perm", "pi", "poison"
+  , "math", "modf", "nan", "nest_build", "nest_memo", "nest_memo_scope", "nextafter", "nn_gather", "perm", "pi", "poison"
   , "pow", "prod", "radians", "rand", "randn", "random", "remainder"
   , "safe_div", "safe_exp", "safe_intdiv", "safe_log", "safe_mod", "sign", "signature", "sin", "sinh"
   , "split_branch", "split_retry", "split_uniform"

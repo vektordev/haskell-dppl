@@ -871,6 +871,27 @@ class ConsInferenceList(InferenceList):
     self.value = value
     self.next = tail
 
+# A constant value too deeply nested to spell inline (a wide right-nested
+# tuple, a deep recursive ADT value): the emitter writes it in postfix, a flat
+# list of leaves and nest_ctor(cls, k) markers, and this rebuilds it, so the
+# emitted line nests no deeper than the list (SPLL.PythonNesting.valueNesting,
+# task python-nesting-limits-stress-test).
+class nest_ctor:
+  def __init__(self, cls, k):
+    self.cls = cls
+    self.k = k
+
+def nest_build(ops):
+  stack = []
+  for op in ops:
+    if isinstance(op, nest_ctor):
+      args = stack[len(stack) - op.k:] if op.k else []
+      del stack[len(stack) - op.k:]
+      stack.append(op.cls(*args))
+    else:
+      stack.append(op)
+  return stack[0]
+
 def toList(xs):
   back = EmptyInferenceList()
   for x in reversed(list(xs)):

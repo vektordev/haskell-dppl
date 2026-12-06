@@ -73,7 +73,7 @@ import Control.Monad (foldM)
 import Control.Monad.State (State, evalState, get, put)
 import qualified Data.Set as Set
 import SPLL.IROptimizer (deterministicGens, allNamesIR)
-import SPLL.PythonNesting (tooDeepForPython, spillDeep, adtCallees, renameFree, bindIterable)
+import SPLL.PythonNesting (tooDeepForPython, spillDeep, adtCallees, renameFree, bindIterable, spillDeepAll, pythonMaxBlocks, valueTooDeep, valuePostfix, valueLeaves, pythonMaxIndent, blockIndent)
 import Utils (Supply, demandUniqueNumber, evalSupply)
 
 -- | Entry point mirroring 'SPLL.CodeGenPyTorch.generateFunctions', but for the
@@ -431,6 +431,7 @@ denseDomainCap = 65536
 -- 'batchedVal', which answers a different question -- what may appear as a
 -- constant *inside* a kernel body -- and must not silently gain cases here.
 domainVal :: GenericValue IRExpr -> Maybe String
+domainVal v | valueTooDeep v = postfixVal domainVal v
 domainVal (VFloat f) = Just (pyDouble f)
 domainVal (VInt i)   = Just (show i)
 domainVal (VBool b)  = Just (if b then "True" else "False")
@@ -439,6 +440,14 @@ domainVal (VEither (Left v))  = (\x -> "Left("  ++ x ++ ")") <$> domainVal v
 domainVal (VEither (Right v)) = (\x -> "Right(" ++ x ++ ")") <$> domainVal v
 domainVal (VADT cn fs) = (\xs -> pyMangle cn ++ "(" ++ intercalate ", " xs ++ ")") <$> mapM domainVal fs
 domainVal _ = Nothing
+
+-- | A constant too deeply nested to spell inline, in postfix for the
+-- runtime's @nest_build@ ('SPLL.PythonNesting.valuePostfix'), when every leaf
+-- has a spelling under the given renderer.
+postfixVal :: (GenericValue IRExpr -> Maybe String) -> GenericValue IRExpr -> Maybe String
+postfixVal render v = do
+  _ <- mapM render (valueLeaves v)
+  return (valuePostfix (fromMaybe (error "postfixVal: every leaf was rendered above") . render) pyMangle v)
 
 -- | @\<method\>_dense@ / @\<method\>_at@ for one inference method, when its
 -- signature admits the domain as a batch: the parameters must be exactly the
@@ -487,13 +496,77 @@ generateMethod env lut methodName groupNameStr (expr0, doc) = do
   () <- batchedGuardBlamed env groupNameStr methodName body
   let l1 = "def " ++ methodName ++ "(self" ++ concatMap (", " ++) args ++ "):"
       docLines = map ("# " ++) (lines doc)
-      block = batchedBlock (Just (groupNameStr ++ "." ++ methodName)) env body
+      ctx = Just (groupNameStr ++ "." ++ methodName)
+      -- class, def, and the split kernel's def
+      bodyIndent = if usesSplit body then 3 else 2
+      plain = batchedBlock ctx env body
+      (hoisted, block)
+        | bodyIndent + blockIndent plain <= pythonMaxIndent = ([], plain)
+        | otherwise = extractHoisted (batchedBlock ctx env { sHoistDeeperThan = Just hoistIndentThresholdB } body)
       -- A body with a per-structure split point runs as a local kernel under
       -- the runtime's retry wrapper ('splitStructureSelects').
       split = [ "def " ++ splitKernelName ++ "(" ++ intercalate ", " args ++ "):" ]
               ++ indentOnce block
               ++ [ "return " ++ splitRetryName ++ "(" ++ intercalate ", " (splitKernelName : args) ++ ")" ]
-  return $ docLines ++ [l1] ++ indentOnce (if usesSplit body then split else block)
+  return $ docLines ++ [l1] ++ indentOnce (hoisted ++ if usesSplit body then split else block)
+
+-- ---------------------------------------------------------------------------
+-- Hoisting deeply nested blocks (task python-nesting-limits-stress-test), the
+-- batched counterpart of 'SPLL.CodeGenPyTorch.generateMethodBody': CPython
+-- refuses a line indented 100 levels deep, and the batched emitter indents
+-- once per structural @if@ arm, per ANY-test arm ('anyIfAssign', two levels)
+-- and per spilled loop -- a query on a 100-wide tuple nests an ANY test per
+-- component and did not load. A method is rendered as before and measured;
+-- only past 'pythonMaxIndent' is it regenerated with 'sHoistDeeperThan' set,
+-- so every module that loaded before is byte-identical. While hoisting, a
+-- block deeper than 'hoistIndentThresholdB' becomes a closure-converted local
+-- function (its free IR variables are its parameters), and the block one call,
+-- @name = _hN(a, b)@ or @return _hN(a, b)@, run exactly where the block ran.
+--
+-- The functions must be flat, at the top of the method, since a @def@ body is
+-- an indentation level of its own. This emitter threads no state but the
+-- name supply, so a hoisted function's lines travel up inside the statement
+-- lists, each prefixed with 'hoistMark' (outer blocks only indent them, and
+-- the next hoist passes them on unchanged), and 'generateMethod' moves them
+-- to the method's top ('extractHoisted').
+-- ---------------------------------------------------------------------------
+
+-- | How deep (in indentation levels) a block may be before 'hoistBlockB' cuts
+-- it out while hoisting is on, as the scalar backend's threshold.
+hoistIndentThresholdB :: Int
+hoistIndentThresholdB = 32
+
+-- | The prefix of a hoisted function's lines while they travel up to the
+-- method's top. Never part of emitted Python.
+hoistMark :: Char
+hoistMark = '\1'
+
+isHoisted :: String -> Bool
+isHoisted l = take 1 (dropWhile (== ' ') l) == [hoistMark]
+
+-- | Split a method body into its hoisted functions' lines (unmarked, at
+-- their own relative indentation) and the rest.
+extractHoisted :: [String] -> ([String], [String])
+extractHoisted ls =
+  let (hs, rest) = partition isHoisted ls
+  in (map (drop 1 . dropWhile (== ' ')) hs, rest)
+
+-- | Hoist one emitted block, the rendering of the IR @src@, into a local
+-- function if hoisting is on and the block is deeper than allowed. @target@
+-- is the variable the block assigns, or 'Nothing' for a block that returns.
+hoistBlockB :: SEnv -> IRExpr -> Maybe String -> [String] -> Supply [String]
+hoistBlockB env src target stmts = case sHoistDeeperThan env of
+  Just limit | blockIndent rest > limit -> do
+    n <- demandUniqueNumber
+    let fn = "_h" ++ show n
+        params = [ v | v <- irFreeVars src, '.' `notElem` v
+                     , v `notElem` (sNullaryCtors env ++ sNullaryCalls env) ]
+        call = fn ++ "(" ++ intercalate ", " params ++ ")"
+        def = ("def " ++ call ++ ":") : indentOnce (rest ++ maybe [] (\t -> ["return " ++ t]) target)
+    return (inner ++ map (hoistMark :) def
+            ++ [maybe ("return " ++ call) (\t -> t ++ " = " ++ call) target])
+  _ -> return stmts
+  where (inner, rest) = partition isHoisted stmts
 
 -- | A per-mask variant's method that 'retireUnrenderableVariants' replaced by
 -- a bare refusal: it raises that refusal's own message (the same text the
@@ -1334,6 +1407,15 @@ data SEnv = SEnv
     -- | The ADT constructors, tests and accessors, which a spill may move
     -- ('SPLL.PythonNesting.adtCallees').
   , sAdtCalls     :: [String]
+    -- | How many loop blocks (a spilled @for@, an inlined comprehension)
+    -- enclose the code being emitted in its code object
+    -- ('comprehensionBlockB', task python-nesting-limits-stress-test).
+  , sBlockDepth   :: Int
+    -- | When set, a statement block nested deeper than this many indentation
+    -- levels is hoisted into a local function ('hoistBlockB'). Set only while
+    -- regenerating a method whose plain rendering is indented deeper than
+    -- CPython accepts ('generateMethod').
+  , sHoistDeeperThan :: Maybe Int
   }
 
 -- | The environment for one program: nothing bound yet, and the three name sets
@@ -1372,6 +1454,8 @@ adtEnvWith enums decls = SEnv
                                  , (_, fields) <- irConstructors d, (f, _) <- fields ]
   , sPartialCalls = []
   , sAdtCalls     = adtCallees pyMangle decls
+  , sBlockDepth   = 0
+  , sHoistDeeperThan = Nothing
   }
 
 -- | The collapsed enumerations whose @is\<Ctor\>@ tests this expression reads,
@@ -2113,6 +2197,9 @@ emittable e = case e of
 -- predicate per call site. The module does not import @pyVal@ at all, so the
 -- compiler enforces that.
 batchedVal :: IRValue -> Maybe String
+-- A constant nested past 'SPLL.PythonNesting.valueTooDeep' is spelled flat,
+-- for the runtime's @nest_build@ (task python-nesting-limits-stress-test).
+batchedVal v | valueTooDeep v = postfixVal batchedVal v
 batchedVal (VFloat f) = Just (pyDouble f)
 batchedVal (VInt i)   = Just (show i)
 batchedVal (VBool b)  = Just (if b then "True" else "False")
@@ -2271,9 +2358,10 @@ blockM ctx env e@(IRIf c _ _) | Just _ <- anyTest c = do
   ss <- batchedAssign env r e
   return (ss ++ [returnStmt ctx r])
 blockM ctx env (IRIf c t f) | structural env c = do
-  ts <- blockM ctx env t
-  fs <- blockM ctx env f
-  return (["if " ++ structuralCond env c ++ ":"] ++ indentOnce ts ++ ["else:"] ++ indentOnce fs)
+  (cs, cond) <- structuralLine env c
+  ts <- blockM ctx env t >>= hoistBlockB env t Nothing
+  fs <- blockM ctx env f >>= hoistBlockB env f Nothing
+  return (cs ++ ["if " ++ cond ++ ":"] ++ indentOnce ts ++ ["else:"] ++ indentOnce fs)
 blockM ctx env (IRConstruct TgTuple [f, s]) = do
   r0 <- batchedAssign env "_r0" f
   r1 <- batchedAssign env "_r1" s
@@ -2298,9 +2386,10 @@ batchedAssign env name (IRLetIn innerName innerVal body) =
 batchedAssign env name (IRIf c t f)
   | Just (e, pos) <- anyTest c = if pos then anyIfAssign env name e t f else anyIfAssign env name e f t
 batchedAssign env name (IRIf c t f) | structural env c = do
-  ts <- batchedAssign env name t
-  fs <- batchedAssign env name f
-  return (["if " ++ structuralCond env c ++ ":"] ++ indentOnce ts ++ ["else:"] ++ indentOnce fs)
+  (cs, cond) <- structuralLine env c
+  ts <- batchedAssign env name t >>= hoistBlockB env t (Just name)
+  fs <- batchedAssign env name f >>= hoistBlockB env f (Just name)
+  return (cs ++ ["if " ++ cond ++ ":"] ++ indentOnce ts ++ ["else:"] ++ indentOnce fs)
 batchedAssign env name (IRConstruct TgTuple [f, s]) = do
   a <- batchedAssign env (name ++ "_0") f
   b <- batchedAssign env (name ++ "_1") s
@@ -2337,9 +2426,10 @@ anyIfAssign env name e t f = do
   n <- demandUniqueNumber
   let m = "_am" ++ show n
       saved = "_at" ++ show n
-  ts <- batchedAssign env name t
-  fs <- batchedAssign env name f
-  return ([m ++ " = isAny(" ++ batchedExpr env e ++ ")", "if " ++ m ++ " is not False:"] ++ indentOnce ts
+  (es, test) <- batchedLine env (IRUnaryOp OpIsAny e)
+  ts <- batchedAssign env name t >>= hoistBlockB env t (Just name)
+  fs <- batchedAssign env name f >>= hoistBlockB env f (Just name)
+  return (es ++ [m ++ " = " ++ test, "if " ++ m ++ " is not False:"] ++ indentOnce ts
           ++ ["if " ++ m ++ " is not True:"]
           ++ indentOnce ([ "if " ++ m ++ " is not False:" ] ++ indentOnce [saved ++ " = " ++ name]
                          ++ fs
@@ -2376,18 +2466,75 @@ batchedLine :: SEnv -> IRExpr -> Supply ([String], String)
 batchedLine env e
   | not (tooDeepForPython rendered) = return ([], rendered)
   | otherwise = do
-      (binds, e') <- spillDeep (sNullaryCtors env ++ sNullaryCalls env ++ sGenNames env) (sAdtCalls env) e
-      if null binds
-        -- Nothing strict and pure to cut out; emit as before.
-        then return ([], rendered)
-        else do
+      spilled <- spillWith =<< spillDeep (sNullaryCtors env ++ sNullaryCalls env ++ sGenNames env) (sAdtCalls env) e
+      case spilled of
+        Just out -> return out
+        -- The pure strict spill cannot get the line under the limit: bind in
+        -- evaluation order whatever it takes ('SPLL.PythonNesting.spillDeepAll'),
+        -- with every conditional this emitter renders as a @torch.where@
+        -- spelled as the 'IRSelect' it is ('selectify'), so its arms count as
+        -- evaluated. Failing that too, emit as before rather than loop.
+        Nothing -> fromMaybe ([], rendered) <$> (spillWith =<< spillDeepAll True (selectify env e))
+  where
+    rendered = batchedExpr env e
+    -- 'Nothing' when there is nothing to bind or the residual line is still
+    -- too deep.
+    spillWith (binds, e')
+      | null binds = return Nothing
+      | otherwise = do
           let step (acc, en) (n, v) = do
                 ss <- batchedSpillStatement en n v
                 return (acc ++ ss, bindS en n v)
           (stmts, env') <- foldM step ([], env) binds
           (stmts', x) <- batchedLine env' e'
-          return (stmts ++ stmts', x)
-  where rendered = batchedExpr env e
+          return (if tooDeepForPython x then Nothing else Just (stmts ++ stmts', x))
+
+-- | Render a structural @if@ statement's condition, as 'batchedLine' renders a
+-- line (task python-nesting-limits-stress-test): as before, unless it nests
+-- deeper than CPython accepts (a deep accessor chain of the sample, a shape
+-- probe of a long list), then with its deep strict, pure subterms bound
+-- first, and failing that with every deep strict subterm bound in order
+-- ('SPLL.PythonNesting.spillDeepAll', reading @and@/@or@ as the lazy Python
+-- operators 'structuralCond' emits). The condition stays 'structuralCond''s.
+structuralLine :: SEnv -> IRExpr -> Supply ([String], String)
+structuralLine env c
+  | not (tooDeepForPython rendered) = return ([], rendered)
+  | otherwise = do
+      spilled <- spillWith =<< spillDeep (sNullaryCtors env ++ sNullaryCalls env ++ sGenNames env) (sAdtCalls env) c
+      case spilled of
+        Just out -> return out
+        Nothing -> fromMaybe ([], rendered) <$> (spillWith =<< spillDeepAll False c)
+  where
+    rendered = structuralCond env c
+    spillWith (binds, c')
+      | null binds = return Nothing
+      | otherwise = do
+          let step (acc, en) (n, v) = do
+                ss <- batchedSpillStatement en n v
+                return (acc ++ ss, bindS en n v)
+          (stmts, env') <- foldM step ([], env) binds
+          (stmts', x) <- structuralLine env' c'
+          return (if tooDeepForPython x then Nothing else Just (stmts ++ stmts', x))
+
+-- | Spell every conditional 'batchedExpr' renders as a @torch.where@ -- one
+-- that is neither an ANY test nor structural -- as the 'IRSelect' it is, so
+-- the spill sees both arms as evaluated (task python-nesting-limits-stress-test).
+-- The rendering is the same ('torchWhere' either way). The environment is
+-- threaded as 'batchedExpr' threads it, so a condition is judged structural
+-- exactly where the emitter judges it so.
+selectify :: SEnv -> IRExpr -> IRExpr
+selectify env e = case e of
+  IRIf c t f
+    | Nothing <- anyTest c, not (structural env c) -> IRSelect (go c) (go t) (go f)
+  IRLetIn n v b -> IRLetIn n (go v) (selectify (bindS env n v) b)
+  IRBuiltin BMap [IRLambda n b, t] -> IRBuiltin BMap [IRLambda n (selectify (bindMap env n t) b), go t]
+  IRBuiltin BMapList [IRLambda n b, t] -> IRBuiltin BMapList [IRLambda n (selectify (bindMap env n t) b), go t]
+  IRLambda _ _ ->
+    let (names, rest) = unwrapLambdaNames e
+        env' = env { sBound = filter (`notElem` names) (sBound env) }
+    in foldr IRLambda (selectify env' rest) names
+  _ -> irDescend go e
+  where go = selectify env
 
 -- | Emit one spill binding. A comprehension -- an enumeration's list of @[B]@
 -- tensors, one per domain element -- becomes the loop
@@ -2407,15 +2554,49 @@ batchedLine env e
 -- @for@ target, unlike a comprehension's, lands in the function's scope.
 -- Anything else is an ordinary assignment.
 batchedSpillStatement :: SEnv -> String -> IRExpr -> Supply [String]
+batchedSpillStatement env name e@(IRBuiltin BMap [IRLambda _ _, _])
+  | sBlockDepth env + 1 > pythonMaxBlocks = do
+      -- One loop block too many for this code object: the loop goes into a
+      -- local function of its own, defined and called in place, whose blocks
+      -- start over (as 'SPLL.CodeGenPyTorch.generateSpillStatement' does).
+      n <- demandUniqueNumber
+      let fn = "_b" ++ show n
+          params = [ x | x <- irFreeVars e, '.' `notElem` x, x `notElem` (sNullaryCtors env ++ sNullaryCalls env) ]
+          call = fn ++ "(" ++ intercalate ", " params ++ ")"
+      loop <- batchedSpillStatement env { sBlockDepth = 0 } name e
+      return (("def " ++ call ++ ":") : indentOnce (loop ++ ["return " ++ name]) ++ [name ++ " = " ++ call])
 batchedSpillStatement env name (IRBuiltin BMap [IRLambda v body, t]) = do
   (tStmts, tt) <- batchedLine env t
   n <- demandUniqueNumber
   let loopVar = "_v" ++ show n
       elemVar = "_e" ++ show n
-  bodyStmts <- batchedAssign (bindMap env loopVar t) elemVar (renameFree v loopVar body)
+  let body' = renameFree v loopVar body
+      bodyEnv = bindMap env { sBlockDepth = sBlockDepth env + 1 } loopVar t
+  bodyStmts <- batchedAssign bodyEnv elemVar body' >>= hoistBlockB bodyEnv body' (Just elemVar)
   return (tStmts ++ [name ++ " = []", "for " ++ loopVar ++ " in " ++ tt ++ ":"]
           ++ indentOnce (bodyStmts ++ [name ++ ".append(" ++ elemVar ++ ")"]))
+-- A lambda, which only the order-preserving fallback binds
+-- ('SPLL.PythonNesting.spillDeepAll'), becomes a local function whose body is
+-- statements, as the scalar backend's let-bound lambdas do; its parameters
+-- are per-element, as 'batchedExpr''s lambda case binds them.
+batchedSpillStatement env name e@(IRLambda _ _) = do
+  let (names, rest) = unwrapLambdaNames e
+      env' = env { sBound = filter (`notElem` names) (sBound env), sBlockDepth = 0 }
+  body <- blockM Nothing env' rest
+  return (("def " ++ name ++ "(" ++ intercalate ", " names ++ "):") : indentOnce body)
 batchedSpillStatement env name e = batchedAssign env name e
+
+-- | Render a comprehension, one loop block, with the environment its body
+-- sees: in place, or, past 'pythonMaxBlocks' ("too many statically nested
+-- blocks"; comprehensions are inlined into their function since CPython
+-- 3.12), as a lambda of its own called on the spot, a fresh code object whose
+-- blocks start over (task python-nesting-limits-stress-test). Below the limit
+-- the text is unchanged.
+comprehensionBlockB :: SEnv -> (SEnv -> String) -> String
+comprehensionBlockB env render
+  | d + 1 > pythonMaxBlocks = "(lambda: " ++ render env { sBlockDepth = 1 } ++ ")()"
+  | otherwise = render env { sBlockDepth = d + 1 }
+  where d = sBlockDepth env
 
 -- | Emit a /structural/ condition ('structural') as a plain Python bool
 -- expression, rather than the tensor form 'batchedExpr' would give it. The
@@ -2573,18 +2754,18 @@ batchedExpr env (IRBuiltin (BTensor sh) elems)
 batchedExpr _ (IRBuiltin (BIota sh) [])
   | shapeRank sh == 1 = "list(range(" ++ show (shapeNumel sh) ++ "))"
   | otherwise = error (batchedRankUnsupported "BIota" (shapeRank sh))
-batchedExpr env (IRBuiltin BMap [IRLambda name body, t]) =
+batchedExpr env (IRBuiltin BMap [IRLambda name body, t]) = comprehensionBlockB env $ \inner ->
   bindIterable ("_it_" ++ name) (batchedExpr env t)
-    (\it -> "[" ++ batchedExpr (bindMap env name t) body ++ " for " ++ name ++ " in " ++ it ++ "]")
+    (\it -> "[" ++ batchedExpr (bindMap inner name t) body ++ " for " ++ name ++ " in " ++ it ++ "]")
 -- List map over a bucketed cons spine: the runtime's 'mapList' with the lambda
 -- rendered as a Python @lambda@. The binder is per-element ('bindMap' on a
 -- non-literal), so a structural test on it is not mistaken for shape.
 batchedExpr env e@(IRLambda _ _) =
   let (names, rest) = unwrapLambdaNames e
       env' = env { sBound = filter (`notElem` names) (sBound env) }
-  in "(lambda " ++ intercalate ", " names ++ ": " ++ batchedExpr env' rest ++ ")"
+  in "(lambda " ++ intercalate ", " names ++ ": " ++ batchedExpr env' { sBlockDepth = 0 } rest ++ ")"
 batchedExpr env (IRBuiltin BMapList [IRLambda name body, t]) =
-  "mapList(lambda " ++ name ++ ": " ++ batchedExpr (bindMap env name t) body
+  "mapList(lambda " ++ name ++ ": " ++ batchedExpr (bindMap env { sBlockDepth = 0 } name t) body
     ++ ", " ++ batchedExpr env t ++ ")"
 batchedExpr env (IRBuiltin BMapList [f, t]) =
   "mapList(" ++ batchedExpr env f ++ ", " ++ batchedExpr env t ++ ")"
@@ -2610,7 +2791,7 @@ batchedExpr env (IRBuiltin (BIndex 0) [t, k]) =
 -- picking the raw operator here would reintroduce exactly the NaN-gradient
 -- bug those exist to prevent.
 batchedExpr env (IRBuiltin (BZip op) [a, b])
-  | op `elem` [OpPlus, OpMult, OpSub] =
+  | op `elem` [OpPlus, OpMult, OpSub] = comprehensionBlockB env $ \_ ->
       bindIterable "_itz" ("zip(" ++ batchedExpr env a ++ ", " ++ batchedExpr env b ++ ")")
         (\it -> "[(_za " ++ batchedOp op ++ " _zb) for _za, _zb in " ++ it ++ "]")
   | otherwise = error ("batched PyTorch codegen: BZip " ++ show op ++ " is not supported; "

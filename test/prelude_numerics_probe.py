@@ -81,7 +81,7 @@ NOT_FLOAT_PATH = {
   "rand", "randn", "categorical_index", "isAny", "isFloat", "eq", "isclose", "throw",
   "fromLeft", "fromRight", "toList", "mapList", "indexOf", "listProd",
   "listConcat",
-  "isPossible", "nest_memo", "nest_memo_scope", "vec_is_torch",
+  "isPossible", "nest_memo", "nest_memo_scope", "vec_is_torch", "conforms_spec", "nest_build",
 }
 
 def public_functions(mod):

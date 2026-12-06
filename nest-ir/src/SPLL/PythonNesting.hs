@@ -1,6 +1,8 @@
 {-# LANGUAGE FlexibleContexts #-}
--- | CPython's two per-line limits, the spill that keeps an emitted line
--- inside the bracket one, and the binding that keeps an assignment
+-- | CPython's static limits on a module's shape -- bracket nesting per line,
+-- indentation, statically nested blocks -- the spill that keeps an emitted
+-- line inside the bracket one ('spillDeep', and 'spillDeepAll' where that
+-- cannot), the flat spelling of deep constants ('valuePostfix'), and the binding that keeps an assignment
 -- expression out of a comprehension's iterable ('bindIterable') -- shared by
 -- the scalar ('SPLL.CodeGenPyTorch') and batched
 -- ('SPLL.CodeGenPyTorchBatched') Python backends
@@ -8,6 +10,7 @@
 -- backend batched-enum-comprehension-exceeds-parser-nesting).
 module SPLL.PythonNesting
   ( pythonMaxNesting
+  , pythonNestingBudget
   , pythonNestingDepth
   , tooDeepForPython
   , spillable
@@ -18,11 +21,19 @@ module SPLL.PythonNesting
   , blockIndent
   , bindIterable
   , hasAssignmentExpr
+  , pythonMaxBlocks
+  , irFreeVars
+  , spillDeepAll
+  , desugarAndOr
+  , valueTooDeep
+  , valuePostfix
+  , valueLeaves
   ) where
 
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Type (IRADTDecl(..))
-import Data.List (isSuffixOf)
+import SPLL.IR.Value (GenericValue(..), GenericList(..))
+import Data.List (isSuffixOf, nub, intercalate, tails)
 import Utils (Supply, demandUniqueNumber)
 
 -- CPython's tokenizer refuses to open a 201st bracket level in one logical
@@ -35,7 +46,7 @@ import Utils (Supply, demandUniqueNumber)
 --
 -- The fix is local to the two Python backends, because the limit is: each
 -- emitted line is rendered as before and measured ('pythonNestingDepth'); only
--- a line past 'pythonMaxNesting' ('tooDeepForPython') is regenerated with its
+-- a line past 'pythonNestingBudget' ('tooDeepForPython') is regenerated with its
 -- deep subterms let-bound into temporaries first ('spillDeep'). Every module
 -- that parsed before is therefore byte-identical. The walk and its admission
 -- rules live here; each backend drives them from its own line renderer
@@ -67,6 +78,13 @@ import Utils (Supply, demandUniqueNumber)
 --
 -- The Julia backend is a separate emitter and is not covered by this; it has
 -- not been checked against a deep line.
+--
+-- The pure strict spill cannot reach a deep subterm in a lazy position (a
+-- conditional's arm, the right operand of @and@/@or@), under a binder (a
+-- lambda's body) or beside an impure sibling. 'spillDeepAll' is the fallback
+-- for such a line: it binds whatever it takes, in evaluation order, so a lazy
+-- construct becomes a statement holding its deep parts on lines of their own
+-- (task python-nesting-limits-stress-test).
 
 -- | CPython's @MAXLEVEL@: the deepest bracket nesting one line may reach.
 pythonMaxNesting :: Int
@@ -123,9 +141,22 @@ skipPyString q (c : cs)
   | c == q    = cs
   | otherwise = skipPyString q cs
 
--- | Whether a rendered line opens more brackets than CPython accepts.
+-- | Whether a rendered line opens more brackets than the backends allow
+-- themselves ('pythonNestingBudget').
 tooDeepForPython :: String -> Bool
-tooDeepForPython line = pythonNestingDepth line > pythonMaxNesting
+tooDeepForPython line = pythonNestingDepth line > pythonNestingBudget
+
+-- | The deepest bracket nesting the backends emit on one line, short of
+-- CPython's 'pythonMaxNesting'. The tokenizer's 200 is not the only bound:
+-- the parser has a fixed stack (@MAXSTACK@, "Parser stack overflowed - Python
+-- source too complex to parse"), and some shapes spend it faster per bracket
+-- than others, more so under deep statement nesting. Measured on CPython 3.14
+-- (task python-nesting-limits-stress-test): a chain of @(a == ..)@ parses to
+-- 192 levels at the top of a function and 175 under 90 nested @if@s, the
+-- walrus-tuple let chain the backends emit to 198 and 180, and a topK
+-- enumeration line of exactly 200 brackets, 47 levels deep, did not load.
+pythonNestingBudget :: Int
+pythonNestingBudget = 160
 
 -- | The deepest bracket nesting (@(@, @[@, @{@) of a rendered Python line,
 -- ignoring brackets inside string literals.
@@ -267,8 +298,10 @@ strictChildren expr = case expr of
   IRConstruct t xs -> Just (xs, IRConstruct t)
   IRConformsTo t x -> Just ([x], IRConformsTo t . one)
   IRIsPossible mv x -> Just ([x], IRIsPossible mv . one)
-  -- A lambda argument (a 'BMap' body) is a leaf to the walk and never
-  -- spillable, so only the builtin's value operands can move.
+  -- A 'BMap''s lambda is its comprehension's body: it stays with the
+  -- comprehension (which may move whole), and only the mapped operand is a
+  -- child; 'lazyChildren' counts the body's depth.
+  IRBuiltin BMap [l@(IRLambda _ _), t] -> Just ([t], \cs -> IRBuiltin BMap [l, one cs])
   IRBuiltin b xs -> Just (xs, IRBuiltin b)
   -- Python evaluates the callee and every argument before the call. The spine
   -- is taken whole, since this backend uncurries it into one call.
@@ -296,28 +329,84 @@ nestingEstimate e = case getIRSubExprs e of
 -- 'spillNestingThreshold', every compound, 'spillable' strict child is
 -- replaced by a fresh variable, so the node's depth starts over from one.
 spillDeep :: [String] -> [String] -> IRExpr -> Supply ([(String, IRExpr)], IRExpr)
-spillDeep callables pureCalls e0 = do
-  (binds, e', _) <- go e0
+spillDeep callables pureCalls = spillWalk (spillable callables pureCalls) False False
+
+-- | The fallback when 'spillDeep' leaves a line too deep (task
+-- python-nesting-limits-stress-test): the depth sits where 'spillable' never
+-- reaches -- under an impure sibling (@randn() + ..@), in a lambda's body, in
+-- the lazy right operand of @and@/@or@, in a conditional's arm. Here /every/
+-- compound strict child of a deep node is bound, pure or not, so a lambda
+-- becomes a @def@, a conditional an @if@ statement, a comprehension a loop,
+-- each of which puts its deep parts on lines of their own. What keeps that
+-- sound is order: a subterm is only ever bound together with every strict
+-- sibling Python evaluates before it ('spillWalk''s @ordered@), so the
+-- bindings run the line's own evaluations in the line's own order, and a
+-- binding still never leaves a lazy position. A root that is itself a
+-- conditional, a lambda or a comprehension is bound whole, which is what
+-- turns its lazy parts into statements.
+--
+-- The caller first rewrites what its backend evaluates differently from the
+-- IR's own reading: the scalar backend's @and@/@or@ into conditionals
+-- ('desugarAndOr'), the batched backend's @torch.where@ conditionals into
+-- 'IRSelect's. @eagerBool@ says @and@/@or@ are the batched backend's eager
+-- @&@/@|@ (lazy only inside a structural condition, which renders them as
+-- Python's own).
+spillDeepAll :: Bool -> IRExpr -> Supply ([(String, IRExpr)], IRExpr)
+spillDeepAll eagerBool e0 = do
+  (binds, e') <- spillWalk (const True) True eagerBool e0
+  if nestingEstimate e' > spillNestingThreshold && bindableRoot e'
+    then do
+      n <- demandUniqueNumber
+      let tmp = "_s" ++ show n
+      return (binds ++ [(tmp, e')], IRVar tmp)
+    else return (binds, e')
+  where
+    bindableRoot e = case e of
+      IRIf _ _ _ -> True
+      IRLambda _ _ -> True
+      IRBuiltin BMap [IRLambda _ _, _] -> True
+      _ -> False
+
+-- | @a and b@ as @b if a else False@, @a or b@ as @True if a else b@: the same
+-- values and the same laziness for the IR's booleans, in a form whose lazy
+-- operand a statement-level @if@ can hold ('spillDeepAll').
+desugarAndOr :: IRExpr -> IRExpr
+desugarAndOr e = case e of
+  IROp OpAnd l r -> IRIf (desugarAndOr l) (desugarAndOr r) (IRConst (VBool False))
+  IROp OpOr l r -> IRIf (desugarAndOr l) (IRConst (VBool True)) (desugarAndOr r)
+  _ -> irDescend desugarAndOr e
+
+-- | The walk behind 'spillDeep' and 'spillDeepAll': @admit@ says which
+-- compound strict children may be bound, @ordered@ binds every compound
+-- strict child evaluated before one that produced bindings (so no binding
+-- overtakes an evaluation it followed), @eagerBool@ reads @and@/@or@ as the
+-- batched backend's eager operators.
+spillWalk :: (IRExpr -> Bool) -> Bool -> Bool -> IRExpr -> Supply ([(String, IRExpr)], IRExpr)
+spillWalk admit ordered eagerBool e0 = do
+  (binds, e', _) <- go False e0
   return (binds, e')
   where
-    go (IRLetIn n v b) = do
-      (bb, b', d) <- go b
+    go inCond (IRLetIn n v b) = do
+      (bb, b', d) <- go inCond b
       return ((n, v) : bb, b', d)
-    go expr = case strictChildren expr of
+    go inCond expr = case walkChildren eagerBool inCond expr of
       Nothing -> return ([], expr, nestingEstimate expr)
       Just (kids, rebuild) -> do
-        results <- mapM go kids
-        let lazyDepth = maximum (0 : map nestingEstimate (lazyChildren expr))
+        results <- mapM (uncurry go) kids
+        let lazyDepth = maximum (0 : map nestingEstimate (lazyChildren eagerBool inCond expr))
             depth = 1 + maximum (lazyDepth : [d | (_, _, d) <- results])
-        if depth <= spillNestingThreshold
+            -- A kid evaluated before a kid that produced bindings.
+            overtaken = [ ordered && any (\(b, _, _) -> not (null b)) later
+                        | later <- drop 1 (tails results) ]
+        if depth <= spillNestingThreshold && not (or overtaken)
           then return (concat [b | (b, _, _) <- results], rebuild [k | (_, k, _) <- results], depth)
           else do
-            cut <- mapM spillOne results
+            cut <- sequence [ spillOne (depth > spillNestingThreshold || o) r | (o, r) <- zip overtaken results ]
             let binds = concat [b | (b, _, _) <- cut]
                 kids' = [k | (_, k, _) <- cut]
             return (binds, rebuild kids', 1 + maximum (lazyDepth : [d | (_, _, d) <- cut]))
-    spillOne (b, k, d)
-      | compound k && spillable callables pureCalls k = do
+    spillOne wanted (b, k, d)
+      | wanted && compound k && admit k = do
           n <- demandUniqueNumber
           let tmp = "_s" ++ show n
           return (b ++ [(tmp, k)], IRVar tmp, 0)
@@ -333,18 +422,41 @@ spillDeep callables pureCalls e0 = do
     compound _ = True
     isConst (IRConst _) = True
     isConst _ = False
-    -- The children 'strictChildren' leaves in place: they still count towards
-    -- the node's depth.
-    lazyChildren expr = case expr of
-      IRIf _ l r -> [l, r]
-      IROp OpAnd _ r -> [r]
-      IROp OpOr _ r -> [r]
-      _ -> []
+
+-- | 'strictChildren' with the mode each child is walked in. The batched
+-- backend's @and@/@or@ are eager @&@/@|@, strict in both operands, except in
+-- a structural condition (an 'IRIf' left after its @torch.where@s became
+-- 'IRSelect's), which renders them as Python's lazy @and@/@or@; that reading
+-- carries through @not@ and nested @and@/@or@ only.
+walkChildren :: Bool -> Bool -> IRExpr -> Maybe ([(Bool, IRExpr)], [IRExpr] -> IRExpr)
+walkChildren True inCond expr = case expr of
+  IROp op l r | op `elem` [OpAnd, OpOr], not inCond ->
+    Just ([(False, l), (False, r)], \cs -> case cs of
+                                             [l', r'] -> IROp op l' r'
+                                             _ -> error "walkChildren: arity")
+  IROp op l r | op `elem` [OpAnd, OpOr] -> Just ([(True, l)], \cs -> IROp op (single cs) r)
+  IRUnaryOp OpNot x -> Just ([(inCond, x)], IRUnaryOp OpNot . single)
+  IRIf c l r -> Just ([(True, c)], \cs -> IRIf (single cs) l r)
+  _ -> fmap (\(ks, rb) -> (map ((,) False) ks, rb)) (strictChildren expr)
+walkChildren False _ expr = fmap (\(ks, rb) -> (map ((,) False) ks, rb)) (strictChildren expr)
+
+single :: [IRExpr] -> IRExpr
+single [x] = x
+single _ = error "walkChildren: rebuilt with the wrong number of children"
+
+-- | The children 'walkChildren' leaves in place: they still count towards the
+-- node's depth.
+lazyChildren :: Bool -> Bool -> IRExpr -> [IRExpr]
+lazyChildren eagerBool inCond expr = case expr of
+  IRIf _ l r -> [l, r]
+  IROp op _ r | op `elem` [OpAnd, OpOr], not eagerBool || inCond -> [r]
+  IRBuiltin BMap [l@(IRLambda _ _), _] -> [l]
+  _ -> []
 
 -- ---------------------------------------------------------------------------
--- Indentation. The scalar backend hoists a method's deep blocks into local
--- functions past this ('SPLL.CodeGenPyTorch.generateMethodBody'); the batched
--- one has no statement nesting that deep.
+-- Indentation. Both backends hoist a method's deep blocks into local
+-- functions past this ('SPLL.CodeGenPyTorch.generateMethodBody',
+-- 'SPLL.CodeGenPyTorchBatched.generateMethod').
 -- ---------------------------------------------------------------------------
 
 -- | CPython's @MAXINDENT@ less one: the deepest indentation level a line may
@@ -355,3 +467,79 @@ pythonMaxIndent = 99
 -- | The deepest indentation level among some emitted lines, relative to them.
 blockIndent :: [String] -> Int
 blockIndent ls = maximum (0 : map ((`div` 4) . length . takeWhile (== ' ')) ls)
+
+-- | CPython's limit on statically nested blocks in one code object
+-- (@CO_MAXBLOCKS@, "too many statically nested blocks"): a @for@, @while@,
+-- @with@ or @try@ statement, and since 3.12 an inlined list comprehension,
+-- each open one. Measured on 3.14: 21 nested loops compile, 22 do not; this
+-- keeps the documented 20.
+pythonMaxBlocks :: Int
+pythonMaxBlocks = 20
+
+-- | The free variables of an IR expression, in order of first occurrence:
+-- the parameters a block cut out into a function of its own is passed
+-- (closure conversion, both Python backends).
+irFreeVars :: IRExpr -> [String]
+irFreeVars = nub . go []
+  where
+    go bound e = case e of
+      IRVar v -> [v | v `notElem` bound]
+      IRLetIn n v b -> go bound v ++ go (n : bound) b
+      IRLambda n b -> go (n : bound) b
+      _ -> concatMap (go bound) (getIRSubExprs e)
+
+-- ---------------------------------------------------------------------------
+-- Deep constant values (task python-nesting-limits-stress-test). A constant
+-- is one leaf to the spill, and its spelling opens a bracket per constructor
+-- level: a 210-wide right-nested tuple as a batched DOMAIN entry was a
+-- 211-bracket line, and a recursive ADT value nests as deep as it is long.
+-- Past 'valueNestingLimit' levels a value is spelled in postfix instead, a
+-- flat list the runtime's @nest_build@ rebuilds with a stack:
+-- @nest_build([1, 2, nest_ctor(T, 2)])@ is @T(1, 2)@.
+-- ---------------------------------------------------------------------------
+
+-- | The deepest constructor nesting a constant is spelled inline with.
+valueNestingLimit :: Int
+valueNestingLimit = 48
+
+-- | Whether a constant's constructors (tuples, @Either@ arms, ADT
+-- constructors, list cells) nest deeper than 'valueNestingLimit'.
+valueTooDeep :: GenericValue a -> Bool
+valueTooDeep = deeperThan valueNestingLimit
+  where
+    deeperThan k v
+      | k < 0 = True
+      | otherwise = any (deeperThan (k - 1)) (valueChildren v)
+
+-- | The constructor children 'valuePostfix' walks into; anything else is a
+-- leaf.
+valueChildren :: GenericValue a -> [GenericValue a]
+valueChildren v = case v of
+  VTuple a b -> [a, b]
+  VEither (Left a) -> [a]
+  VEither (Right a) -> [a]
+  VADT _ fs -> fs
+  VList (ListCont x xs) -> [x, VList xs]
+  _ -> []
+
+-- | A constant in postfix, @nest_build([..])@: each leaf rendered by @leaf@
+-- (which is never handed a constructor), then each constructor as a
+-- @nest_ctor(cls, arity)@ marker after its children, the ADT class spelled by
+-- @ctorRef@.
+valuePostfix :: (GenericValue a -> String) -> (String -> String) -> GenericValue a -> String
+valuePostfix leaf ctorRef v0 = "nest_build([" ++ intercalate ", " (go v0 []) ++ "])"
+  where
+    go v acc = case v of
+      VTuple a b -> go a (go b (ctor "T" 2 : acc))
+      VEither (Left a) -> go a (ctor "Left" 1 : acc)
+      VEither (Right a) -> go a (ctor "Right" 1 : acc)
+      VADT c fs -> foldr go (ctor (ctorRef c) (length fs) : acc) fs
+      VList (ListCont x xs) -> go x (go (VList xs) (ctor "ConsInferenceList" 2 : acc))
+      _ -> leaf v : acc
+    ctor c k = "nest_ctor(" ++ c ++ ", " ++ show (k :: Int) ++ ")"
+
+-- | The leaves 'valuePostfix' hands its leaf renderer, in order.
+valueLeaves :: GenericValue a -> [GenericValue a]
+valueLeaves v = case valueChildren v of
+  [] -> [v]
+  cs -> concatMap valueLeaves cs

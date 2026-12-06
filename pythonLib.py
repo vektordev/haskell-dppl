@@ -293,6 +293,101 @@ def isFloat(x):
   t = _torch_for(x)
   return t is not None and x.dim() == 0 and x.is_floating_point()
 
+# A constant value too deeply nested to spell inline (a wide right-nested
+# tuple, a deep recursive ADT value): the emitter writes it in postfix, a flat
+# list of leaves and nest_ctor(cls, k) markers, and this rebuilds it, so the
+# emitted line nests no deeper than the list (SPLL.PythonNesting.valueNesting,
+# task python-nesting-limits-stress-test).
+class nest_ctor:
+  def __init__(self, cls, k):
+    self.cls = cls
+    self.k = k
+
+def nest_build(ops):
+  stack = []
+  for op in ops:
+    if isinstance(op, nest_ctor):
+      args = stack[len(stack) - op.k:] if op.k else []
+      del stack[len(stack) - op.k:]
+      stack.append(op.cls(*args))
+    else:
+      stack.append(op)
+  return stack[0]
+
+# The query-type guard's check for a type too deeply nested to spell inline
+# (SPLL.CodeGenPyTorch.pyConformsSpec, task python-nesting-limits-stress-test):
+# the same full-depth test as the inline spelling, driven by the type's prefix
+# encoding, a flat string ('F' float, 'B' bool, 'I' int, 'U' unit, 'H' theta
+# tree, 'A' any ADT value, '?' anything, 'T a b' tuple, 'E a b' either,
+# 'L a' list, 'V<n> a' rank-1 tensor of n), walked with an explicit stack, so
+# neither the emitted line nor the check's own frames nest with the type.
+_conforms_specs = {}
+
+def _conforms_parse(spec):
+  toks = spec.split()
+  arity = {'T': 2, 'E': 2, 'L': 1}
+  nxt = [0] * (len(toks) + 1)
+  nxt[len(toks)] = len(toks)
+  for i in range(len(toks) - 1, -1, -1):
+    t = toks[i]
+    k = arity.get(t, 1 if t[0] == 'V' else 0)
+    j = i + 1
+    for _ in range(k):
+      j = nxt[j]
+    nxt[i] = j
+  return toks, nxt
+
+def conforms_spec(x, spec):
+  parsed = _conforms_specs.get(spec)
+  if parsed is None:
+    parsed = _conforms_specs[spec] = _conforms_parse(spec)
+  toks, nxt = parsed
+  work = [(x, 0)]
+  while work:
+    v, i = work.pop()
+    if isAny(v):
+      continue
+    t = toks[i]
+    if t == 'T':
+      if not isinstance(v, T):
+        return False
+      work.append((v.t2, nxt[i + 1]))
+      work.append((v.t1, i + 1))
+    elif t == 'E':
+      if isinstance(v, Left):
+        work.append((v.val, i + 1))
+      elif isinstance(v, Right):
+        work.append((v.val, nxt[i + 1]))
+      else:
+        return False
+    elif t == 'L':
+      if not isinstance(v, InferenceList):
+        return False
+      work.extend((e, i + 1) for e in v)
+    elif t[0] == 'V':
+      if not (isinstance(v, list) and len(v) == int(t[1:])):
+        return False
+      work.extend((e, i + 1) for e in v)
+    elif t == 'F':
+      if not isFloat(v):
+        return False
+    elif t == 'B':
+      if not isinstance(v, bool):
+        return False
+    elif t == 'I':
+      if not (isinstance(v, int) and not isinstance(v, bool)):
+        return False
+    elif t == 'U':
+      if v is not None:
+        return False
+    elif t == 'H':
+      if not isinstance(v, tuple):
+        return False
+    elif t == 'A':
+      if not isinstance(v, ADTValue):
+        return False
+  return True
+
 def eq(o1, o2):
   if isAny(o1) or isAny(o2):
     return True
