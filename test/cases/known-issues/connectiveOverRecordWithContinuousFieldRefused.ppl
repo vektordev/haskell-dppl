@@ -1,0 +1,3 @@
+data P = P a::Bool, b::Bool, x::Float
+main = draw h = P (Uniform < 0.3) (Uniform < 0.5) Normal in both h
+both h = (a h) && (b h)

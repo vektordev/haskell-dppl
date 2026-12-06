@@ -1,0 +1,6 @@
+data Color = Red | Green
+data Object = Nil | Object color::Color, x::Float
+data Scene = List hd::Object, tl::Scene | Empty depth {{N}}
+neural extractCLEVR :: (Symbol -> Scene)
+main symbol = draw scene = extractCLEVR symbol in idw scene
+idw old = if isEmpty (tl old) then List (hd old) Empty else List (hd old) (idw (tl old))
