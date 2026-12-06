@@ -846,13 +846,17 @@ compareValueExprA ds sr (TADT n) v sample
             IRIf (isC c v)
               (IRIf (isC c sample) (fieldsLeq fields [ acc f v | (f, _) <- fields ]) (srZero sr))
               rest) (srZero sr) (constructors d')
-    recursiveADT d' = any (mentions (dataName d') . snd) (concatMap snd (constructors d'))
-    mentions m t = case t of
-      TADT m' -> m' == m
-      ListOf t' -> mentions m t'
-      Tuple a b -> mentions m a || mentions m b
-      TEither a b -> mentions m a || mentions m b
-      _ -> False
+    -- reaches itself through any chain of field types (mutual recursion too)
+    recursiveADT d' = dataName d' `elem` reach [] (fieldTys d')
+    fieldTys d' = map snd (concatMap snd (constructors d'))
+    reach seen ts = concat [ go seen t | t <- ts ]
+    go seen t = case t of
+      TADT m | m `elem` seen -> [m]
+             | otherwise -> m : maybe [] (reach (m : seen) . fieldTys) (find' ((== m) . dataName) ds)
+      ListOf t' -> go seen t'
+      Tuple a b -> go seen a ++ go seen b
+      TEither a b -> go seen a ++ go seen b
+      _ -> []
     find' p = listToMaybe . filter p
 compareValueExprA ds sr (Tuple ft st) v sample = anyBoundsNothing sr sample $ srTimes sr (compareValueExprA ds sr ft (IRDestruct AcFst v) (IRDestruct AcFst sample)) (compareValueExprA ds sr st (IRDestruct AcSnd v) (IRDestruct AcSnd sample))
 compareValueExprA ds sr (TEither lr rr) v sample = anyBoundsNothing sr sample $
