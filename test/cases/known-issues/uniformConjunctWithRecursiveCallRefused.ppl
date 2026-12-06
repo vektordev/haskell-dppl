@@ -1,0 +1,2 @@
+cf n k = if n < 0 then False else if k == 0 then n == 0 else if Uniform < 0.3 then cf (n + 1) (k - 1) else cf (n - 1) (k - 1)
+main cut n k = (Uniform < cut) && (cf n k)

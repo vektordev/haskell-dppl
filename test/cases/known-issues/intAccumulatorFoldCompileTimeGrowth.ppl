@@ -1,0 +1,6 @@
+data Size = Small | Large
+data Object = Nil | Object size::Size
+data Scene = List hd::Object, tl::Scene | Empty depth {{N}}
+neural extractCLEVR :: (Symbol -> Scene)
+main symbol = draw scene = extractCLEVR symbol in numLarge 0 scene
+numLarge n scene = if isEmpty scene then n > 2 else (if isNil (hd scene) then numLarge n (tl scene) else (if isLarge (size (hd scene)) then numLarge (n + 1) (tl scene) else numLarge n (tl scene)))
