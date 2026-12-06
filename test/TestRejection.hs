@@ -24,7 +24,7 @@ import Control.Monad.Random (evalRand, mkStdGen)
 import SPLL.Examples
 import SPLL.Validator (validateProgram)
 import SPLL.Prelude (compile, letIn, var, frontEnd, typedStages, runProb, runInteg, runGen, uniform, constB, constF, (#+#), (#<#))
-import SPLL.IntermediateRepresentation (firstAnyExceptIR, anyExceptCodegenRefusal, IRValue, pattern VProbDim, genFun, lookupIREnv, IREnv(..), IRFunGroup(..), IRExpr(..), Distribution(..))
+import SPLL.IntermediateRepresentation (VariantRefusal(..), firstAnyExceptIR, anyExceptCodegenRefusal, IRValue, pattern VProbDim, genFun, lookupIREnv, IREnv(..), IRFunGroup(..), IRExpr(..), Distribution(..))
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IRCompiler (requireNoGenerateBacked, envToIRUnoptimized, symbolCdfMessage)
 import SPLL.Typing.Typing (setPType)
@@ -702,12 +702,24 @@ adtCumulativeTests :: TestTree
 adtCumulativeTests = testGroup "AdtCumulative"
   [ testCase "cdf() refuses an ADT-valued program with a diagnostic" $
       withParsed adtValuedProgSrc $ \prog -> do
-        res <- forced (runInteg defaultCompilerConfig prog [] (VADT "Leaf" []))
+        res <- refusal (runInteg defaultCompilerConfig prog [] (VADT "Leaf" []))
         case res of
-          Left e  -> assertBool ("expected the ADT-cdf refusal, got: " ++ show e)
-                                (adtCdfMessage "DTree" `isInfixOf` show e)
-          Right _ -> assertFailure
+          Just e  -> assertBool ("expected the ADT-cdf refusal, got: " ++ e)
+                                (adtCdfMessage "DTree" `isInfixOf` e)
+          Nothing -> assertFailure
             "cdf() on an ADT-valued program produced a number; an ADT has no order to integrate along"
+  , testCase "an ADT-valued program has no integrate variant, with the cdf reason recorded" $
+      withParsed adtValuedProgSrc $ \prog ->
+        case compile defaultCompilerConfig prog of
+          Left err -> assertFailure ("compile failed: " ++ show err)
+          Right (CheckedEnv (IREnv groups _ _)) -> case filter ((== "main") . groupName) groups of
+            (g : _) -> do
+              assertBool "integrate variant was compiled" (isNothing (integFun g))
+              assertBool "refusal reason not recorded"
+                (any (\(l, r) -> l == "integ" && adtCdfMessage "DTree" `isInfixOf` refusalReason r)
+                     (refusedVariants g))
+              assertBool "probability variant lost" (isJust (probFun g))
+            [] -> assertFailure "no main group"
   , testCase "the refusal names the ADT, not a generic placeholder" $
       assertBool "adtCdfMessage does not mention the type it was given"
                  ("DTree" `isInfixOf` adtCdfMessage "DTree")

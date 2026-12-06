@@ -25,6 +25,7 @@ import SPLL.IROptimizer
 import PrettyPrint (pPrintValue)
 import SPLL.Analysis (latentDependencies, sharesEnumeratedLatent, isCandidateBinaryEnumInjF, injFLatentVerdicts, materializationVerdicts, materializationScopes, getValuesFromExpr, enumerableDomain)
 import SPLL.Typing.PType
+import SPLL.Typing.RType (RType(TADT))
 import Data.Maybe
 import Data.List (isPrefixOf, isSuffixOf, stripPrefix, nub, intercalate)
 import SPLL.AutoNeural hiding (planReadOf, planProjectedReadOf)
@@ -312,8 +313,18 @@ envToIRUnoptimized' conf@CompilerConfig{noIntegrate=noInteg, noProbability=noPro
         integE =
           if not noInteg && admittedPT pt then
             Just (appendDoc guardNote . toIntegDecl name . IRLambda queryParamName . cutoffLambda . guardQuery "cdf"
-                    <$> runCompile (meta progTypeEnv) (toIRInferenceSave (meta progTypeEnv) True binding (IRVar queryParamName)))
+                    <$> runCompile (meta progTypeEnv) integBody)
           else Nothing
+        -- A cumulative distribution over an ADT-valued result is refused by
+        -- the result type alone (the 'adtCdfMessage' reason), so the variant
+        -- is absent before any engine builds it: planting the error at each
+        -- comparison site compiled the whole enumeration just to throw. An
+        -- ADT inside a tuple or Either result is not caught here; there
+        -- cdf() with that slot ANY is meaningful, and the planted IRError
+        -- stays.
+        integBody = case returnRType of
+          TADT adtName -> refuse "" (adtCdfMessage adtName)
+          _ -> toIRInferenceSave (meta progTypeEnv) True binding (IRVar queryParamName)
         probE =
             if not noProb && admittedPT pt then
               let metaBase = meta progTypeEnv
