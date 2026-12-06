@@ -63,6 +63,9 @@ import SPLL.CompilerConfig
 import SPLL.ReservedNames (sumProductGroupTag, maxProductGroupTag, countingGroupTag)
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (multiValueToValueList)
+import SPLL.IR.Value (multiValueCardinality)
+import System.IO.Unsafe (unsafePerformIO)
+import System.Environment (lookupEnv)
 import Utils
 import Control.Monad.Writer.Lazy (WriterT, runWriterT, tell, lift)
 import Control.Monad.State (MonadState)
@@ -1231,8 +1234,34 @@ enumMinDimP sr withBranchCount wrap maxDim v vals packed = do
 -- IRCompiler.hs's 'toIRInference' that build an enumerated reduction directly
 -- rather than through 'enumSumP'.
 enumSumNode :: Semiring -> Varname -> MultiValue -> IRExpr -> IRExpr
-enumSumNode sr v vals body =
-  IRBuiltin (BReduce (srReduceOp sr) 0) [IRBuiltin BMap [IRLambda v body, tensorDomainSR vals]]
+enumSumNode sr v vals body
+  -- PROTOTYPE (investigation scene-program-module-size): a wide product
+  -- domain (one constructor, or a tuple) is summed as nested sums over its
+  -- factors, the value rebuilt inside the innermost body, instead of one sum
+  -- over the literal cross product. Text O(sum of factor sizes), not
+  -- O(product).
+  | Just c <- multiValueCardinality vals, c > factoredDomainThreshold
+  , Just (mk, factors) <- productFactors vals =
+      let xs = [ v ++ "_f" ++ show i | i <- [0 .. length factors - 1] ]
+          inner = IRLetIn v (mk (map IRVar xs)) body
+      in foldr (\(x, dom) acc -> enumSumNode sr x dom acc) inner (zip xs factors)
+  | otherwise =
+      IRBuiltin (BReduce (srReduceOp sr) 0) [IRBuiltin BMap [IRLambda v body, tensorDomainSR vals]]
+
+-- | PROTOTYPE: above this many values a single-constructor ADT or tuple domain
+-- is summed factor by factor ('enumSumNode').
+factoredDomainThreshold :: Integer
+factoredDomainThreshold = unsafePerformIO $ do
+  e <- lookupEnv "NEST_PROTO_FACTOR_THRESHOLD"
+  return (maybe 256 read e)
+{-# NOINLINE factoredDomainThreshold #-}
+
+-- | A domain that is the cross product of its factors, with the function
+-- rebuilding one value from one value per factor.
+productFactors :: MultiValue -> Maybe ([IRExpr] -> IRExpr, [MultiValue])
+productFactors (MultiADT [(cn, fields@(_:_))]) = Just (foldl IRApply (IRVar cn), fields)
+productFactors (MultiTuple a b) = Just (\xs -> case xs of { [x, y] -> IRConstruct TgTuple [x, y]; _ -> error "productFactors: tuple" }, [a, b])
+productFactors _ = Nothing
 
 -- | The enumerated domain as a rank-1 tensor of constants, in the order the
 -- enumeration loops over it.
