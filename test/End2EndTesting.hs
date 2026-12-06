@@ -2413,6 +2413,16 @@ pythonLimitsTests = testGroup "python limits (python-nesting-limits-stress-test)
   , testProperty "25 nested comprehensions import and evaluate (static blocks)" $ once $
       runs "nested_comprehensions" (envWith (nestedMaps 25)) "(lambda: ["
         [("3.0", "3.0"), ("-0.5", "-0.5")]
+  , testProperty "25 nested comprehensions compile in the batched backend (static blocks)" $ once $ ioProperty $
+      case generateFunctionsBatched True (envWith (nestedMaps 25)) of
+        Left r -> return (counterexample ("the batched backend refused the fixture: " ++ show r) False)
+        Right ls -> do
+          let src = unlines ls
+          (code, out, err) <- runPythonChecks "nested_comprehensions_batched.py" ""
+            [ "src = " ++ show src, "compile(src, 'batched', 'exec')" ]
+          return $ counterexample ("the batched module does not compile:\n" ++ out ++ err) (code == ExitSuccess)
+              .&&. counterexample ("no comprehension moved into a lambda:\n" ++ take 4000 src)
+                     ("(lambda: [" `isInfixOf` src)
   , testProperty "an applied lambda with a 300-deep body imports and evaluates" $ once $
       runs "lambda_body" (envWith (IRApply (IRLambda "q" (arith 300 (IRVar "q"))) x)) "def _s"
         [("1.0", "301.0"), ("-300.0", "0.0")]

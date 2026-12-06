@@ -339,7 +339,8 @@ nested blocks, or comes within half of the parser-stack or AST-depth limits.
 Its last test prints the corpus's maxima against each limit. Pinned besides
 by `End2End`'s `python limits` group (hand-built IR for each mechanism, with a
 laziness canary) and the corpus folder `python-limits/` (the families' own
-programs, rows run on Python since the deep-line census routes them there).
+programs, rows run on Python since the deep-line census routes them there; the
+22-draw chain is `slow`, its interpreter rows enumerating 2^22 worlds).
 
 ## A walrus never sits in a comprehension's iterable
 
