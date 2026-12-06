@@ -55,6 +55,7 @@ ctorTestOverTransformedDraw main.integ=9 main.prob=9
 ctorTestOverTransformedField main.integ=8 main.prob=8
 curriedHelperEnumArg match.integ=3 match.prob=3
 decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
+deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
 diffusionToy1D main.prob=9 step.prob=18
 discreteFloatStrictAtAtomLetFree main.integ=8 main.prob=8
@@ -112,6 +113,7 @@ intMultKnownFactor main.integ=48 main.prob=4
 intTimesNegativeInlineCdf main.integ=48 main.prob=4
 isNullFalse main.prob=4
 isNullTrue main.prob=4
+lambdaBodyIfChainExceedsParserNesting main.prob=4
 letInProbChainedMults main.integ=11 main.prob=8
 letThreadEnumerable contrib.prob=3
 letTwoUniformIndirect main.prob=20 main__m01.prob=4
@@ -120,6 +122,7 @@ letWitnessedEitherFpUlp main.prob=12 main__m001.prob=11 main__m010.prob=7 main__
 letWitnessedTupleFpUlp main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
 listOfFieldReads main.integ=17 main.prob=4
 listSignatureEmptyArmFirst main.integ=4 main.prob=4
+longListConstant main.integ=504 main.prob=16
 map main.prob=3
 mapEither main.integ=3 main.prob=12
 mapMultList main.prob=3
@@ -251,6 +254,7 @@ twiceApplicationTop main.integ=8 main.prob=5
 twoIsLeftSplitsInOneBatch main.integ=8 main.prob=10
 uniformIf main.integ=4 main.prob=4
 uniformNeg main.prob=3
+wideTupleTypeCheck main.integ=218 main.prob=1090
 witnessThroughDetIfElse main.prob=10 main__m01.prob=10 main__m11.prob=8
 witnessThroughDetIfNamed f.integ=3 f.prob=6 main.prob=12
 witnessThroughDetIfNamedLast f.integ=3 f.prob=6 main.prob=12

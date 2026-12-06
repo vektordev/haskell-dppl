@@ -48,9 +48,11 @@ import MockNN (evaluateMockNN, programMockOracle, mockInputFor, MockSlot(..), pl
 import ImpactManifest
 import CorpusSweep
 import TestDuplicationCensus (duplicationCensusSweep)
+import TestPythonLimits (pythonLimitsSweep)
 import CertifiedCensus (programCensus, pythonProgramCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
 import qualified Data.Map as Map
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
+import SPLL.IR.Type (IRType(..))
 
 -- | M1 differential test (design pytorch-tensorizer): the IR select pass is a
 -- behavioural no-op under scalar lowering, since the interpreter and scalar
@@ -2395,6 +2397,81 @@ comprehensionIterableLetTests = testGroup "let in a comprehension iterable (back
   ]
   where name = "intProductLetInComprehensionIterable"
 
+-- | Hand-built IR at each of CPython's static limits that the pure strict
+-- spill and the indentation hoist did not reach (task
+-- python-nesting-limits-stress-test), through the scalar backend: the module
+-- must import and answer, and the mechanism that kept it inside the limit
+-- must be the one that fired.
+pythonLimitsTests :: TestTree
+pythonLimitsTests = testGroup "python limits (python-nesting-limits-stress-test)"
+  [ testProperty "a 300-comparison and-chain imports, evaluates and stays lazy" $ once $
+      runs "and_chain" (envWith (asFloat (andChain 300 Nothing))) "_s"
+        [("500.0", "1.0"), ("100.5", "0.0")]
+  , testProperty "an and-chain ending in a raising conjunct never reaches it below the threshold" $ once $
+      runs "and_chain_canary" (envWith (asFloat (andChain 300 (Just (IRError "canary: evaluated a lazy conjunct"))))) "_s"
+        [("100.5", "0.0"), ("-1.0", "0.0")]
+  , testProperty "25 nested comprehensions import and evaluate (static blocks)" $ once $
+      runs "nested_comprehensions" (envWith (nestedMaps 25)) "(lambda: ["
+        [("3.0", "3.0"), ("-0.5", "-0.5")]
+  , testProperty "an applied lambda with a 300-deep body imports and evaluates" $ once $
+      runs "lambda_body" (envWith (IRApply (IRLambda "q" (arith 300 (IRVar "q"))) x)) "def _s"
+        [("1.0", "301.0"), ("-300.0", "0.0")]
+  , testProperty "a 250-wide constant tuple is spelled flat and compares" $ once $
+      runs "deep_constant" (envWith (asFloat (IROp OpEq x (IRConst (wideTuple 250))))) "nest_build("
+        [("tup(250)", "1.0"), ("tup(249)", "0.0")]
+  , testProperty "a 150-wide tuple type check goes through the runtime and agrees" $ once $
+      runs "deep_conformance" (envWith (asFloat (IRConformsTo (wideType 150) x))) "conforms_spec("
+        [("tup(150)", "1.0"), ("tupAny(150, 70)", "1.0"), ("tup(149)", "0.0"), ("T(1.5, tup(149))", "0.0")]
+  ]
+  where
+    x = IRVar "x"
+    lit = IRConst . VFloat
+    asFloat b = IRIf b (lit 1.0) (lit 0.0)
+    andChain :: Int -> Maybe IRExpr -> IRExpr
+    andChain n canary = foldr1 (IROp OpAnd)
+      ([ IROp OpGreaterThan x (lit (fromIntegral i)) | i <- [0 .. n - 1] ] ++ maybe [] (: []) canary)
+    -- level k sums v * level (k-1) over v in [1.0]: x, 25 comprehensions deep
+    nestedMaps :: Int -> IRExpr
+    nestedMaps 0 = x
+    nestedMaps k = let v = "v" ++ show k
+                   in IRBuiltin (BReduce ROpAdd 0)
+                        [IRBuiltin BMap [ IRLambda v (IROp OpMult (IRVar v) (nestedMaps (k - 1)))
+                                        , IRBuiltin (BTensor [EFixed 1]) [lit 1.0] ]]
+    arith :: Int -> IRExpr -> IRExpr
+    arith 0 e = e
+    arith k e = IROp OpPlus (arith (k - 1) e) (lit 1.0)
+    -- (1, (2, .. (n, True)))
+    wideTuple :: Int -> IRValue
+    wideTuple n = foldr (\i acc -> VTuple (VInt i) acc) (VBool True) [1 .. n]
+    wideType :: Int -> IRType
+    wideType n = iterate (ITTuple ITInt) ITBool !! n
+    envWith body = mustCheck $ IREnv [IRFunGroup { groupName = "main", refusedVariants = [], genFun = Nothing
+                                , probFun = Just (IRLambda "x" body, "")
+                                , integFun = Nothing, writeLogitsFun = Nothing
+                                , normalFun = Nothing, groupDoc = "", sampleDomain = Nothing, maskVariantOf = Nothing }] [] []
+    runs name env marker queries = ioProperty $ do
+      let src = torchFreePythonModule env
+      (code, out, err) <- runPythonChecks (name ++ ".py") src $
+        [ "def tup(n):"
+        , "    v = True"
+        , "    for i in range(n, 0, -1):"
+        , "        v = T(i, v)"
+        , "    return v"
+        , "def tupAny(n, k):"
+        , "    v = True"
+        , "    for i in range(n, 0, -1):"
+        , "        v = T('ANY' if i == k else i, v)"
+        , "    return v"
+        ] ++ concat
+        [ [ "got = main.forward(" ++ q ++ ")"
+          , "if got != " ++ want ++ ":"
+          , "    raise ValueError('forward(" ++ q ++ ") = %r, expected " ++ want ++ "' % (got,))" ]
+        | (q, want) <- queries ]
+      return $ counterexample ("the emitted module failed:\n" ++ out ++ err)
+                 (code == ExitSuccess)
+          .&&. counterexample ("the mechanism (" ++ marker ++ ") did not fire:\n" ++ take 4000 src)
+                 (marker `isInfixOf` src)
+
 -- ===========================================================================
 -- Deeply indented blocks are hoisted
 -- (task python-nested-conditionals-exceed-indentation-limit)
@@ -4639,8 +4716,11 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
     ]
   -- The duplication census reads the same -O0 compiles (design ir-duplication-census).
   census <- if ownsWholeCorpus then (: []) <$> duplicationCensusSweep corpus path unopt else return []
+  -- Every scalar module against CPython's static limits, over the same
+  -- compiles (task python-nesting-limits-stress-test).
+  pyLimits <- if ownsWholeCorpus then (: []) <$> pythonLimitsSweep corpus path opt unopt else return []
   let headers = [ headerBackendsTests entries | ownsWholeCorpus ]
-  return $ testGroup treeName ([interp, interpUnopt] ++ headers ++ backends ++ census)
+  return $ testGroup treeName ([interp, interpUnopt] ++ headers ++ backends ++ census ++ pyLimits)
   where
     -- The manifest slot prefix: the sweep's full group name.
     check grp = treeName ++ "." ++ grp

@@ -137,7 +137,7 @@ right-nested world sum over ~190 plan worlds (`isbn_checksum` at depth 6, the
 `planOverBudget*` programs at up to 3296 levels) compiled to a module that
 could not be imported. `CodeGenPyTorch.liftedLine` renders each line as
 before, measures it (`pythonNestingDepth`, string-literal aware), and only
-past `pythonMaxNesting` regenerates it with its deep subterms let-bound into
+past `pythonNestingBudget` (160, see "The parser's stack" below) regenerates it with its deep subterms let-bound into
 `_sN` temporaries first (`spillDeep`, cutting at an estimated depth of 64).
 Every module that parsed before is byte-identical (checked across the whole
 corpus when this landed).
@@ -247,6 +247,99 @@ and `stCallables` stay globals. Pinned by `End2End`'s `deep indentation hoist`
 group (hand-built 150-deep chains in return, let and loop-body position, a
 60-deep chain that must not hoist, and the 100-if program through the
 pipeline). Docs-repo task `python-nested-conditionals-exceed-indentation-limit`.
+
+The batched emitter indents too: once per structural `if` arm, twice per
+ANY test (`anyIfAssign`), once per spilled loop. A query on a 100-wide tuple
+nests an ANY test per component, 104 levels, and did not load. It hoists the
+same way (`CodeGenPyTorchBatched.generateMethod`, `hoistBlockB`, the same
+threshold 32, regenerating only past 99). Its emitter threads no state but the
+name supply, so a hoisted function's lines travel up inside the statement
+lists, each marked (`hoistMark`), and `extractHoisted` moves them to the
+method's top. Docs-repo task `python-nesting-limits-stress-test`.
+
+## The rest of CPython's static limits
+
+Docs-repo task `python-nesting-limits-stress-test` stressed every limit
+CPython 3.14 puts on a module's shape (measured there: 200 brackets per line,
+99 indentation levels, 21 nested loop blocks, an `elif` chain of 5953, an AST
+about 27000 deep on an 8 MB stack) with templated program families over both
+backends. Besides the batched indentation above, it found and closed these.
+
+**Statically nested blocks.** A code object may nest at most 20 loop blocks
+(`CO_MAXBLOCKS`, "too many statically nested blocks"; 3.14 accepts 21), and
+since 3.12 a list comprehension is inlined into its function and counts as a
+loop, so comprehensions and spilled loops add up. 22 enumerated draws, each
+conditioned on the one before, did not load. Both emitters count the loops
+around what they emit (`stBlockDepth`, `sBlockDepth`; a `def` or `lambda`
+starts over at zero). A comprehension that would be the 21st is wrapped in a
+lambda called on the spot, `(lambda: [..])()`, and a spilled loop in a local
+function defined and called in place (`def _bN(..)`), a fresh code object
+each, evaluated where the original was (`comprehensionBlock`,
+`comprehensionBlockB`). `PythonNesting.pythonMaxBlocks`.
+
+**Depth the pure spill cannot reach.** `spillDeep` moves only pure subterms
+from strict positions, so a deep subterm in a lazy position (a conditional's
+arm, the right operand of `and`/`or`), in a lambda's body, or beside an impure
+sibling (`randn() + ..`) stayed on its line: a 250-term conjunction over a
+parameter beside a random conjunct, a `map` whose lambda body is 250 nested
+ifs, and in the batched backend 250 nested ifs over a parameter (emitted as
+`torch.where`s, whose arms the spill read as lazy) all failed with "too many
+nested parentheses". When `spillDeep` leaves a line too deep,
+`PythonNesting.spillDeepAll` binds instead **every** compound strict child of
+a deep node, pure or not, but only together with every strict sibling Python
+evaluates before it, so the bindings run the line's evaluations in the line's
+order. A bound conditional becomes an `if` statement, a lambda a `def`, a
+comprehension a loop, each holding its deep parts on lines of their own; a
+root that is one of these is bound whole. The scalar backend first spells
+`a and b` as `b if a else False` and `a or b` as `True if a else b`
+(`desugarAndOr`), which a statement can hold; the batched one spells every
+conditional it renders as a `torch.where` as the `IRSelect` it is
+(`selectify`, threading the structural environment as `batchedExpr` does),
+and reads its `and`/`or` as the eager `&`/`|` they are, except inside a
+structural condition. The batched backend's structural `if` conditions and
+ANY tests, which were rendered without measuring, go through the same line
+renderer (`structuralLine`). A line that passed before is byte-identical.
+
+**Deep constants.** A constant is one leaf to the spill, and its spelling
+opens a bracket per constructor level. A recursive ADT value 210 deep, a
+250-element list in the batched backend (which, unlike the scalar one, had no
+flat list spelling) and a 210-wide tuple in a batched `DOMAIN` did not load.
+Past 48 levels (`valueTooDeep`) both backends spell a constant in postfix, a
+flat list for the runtime's `nest_build`:
+`nest_build([1, 2, nest_ctor(T, 2)])` is `T(1, 2)` (`valuePostfix`).
+
+**Deep type checks.** The query-type guard spelled a tuple's check inline, two
+to three brackets per level with nothing to cut: a 100-wide tuple's guard was a
+203-bracket, 89 KB line. Past 48 levels the scalar backend calls the runtime's
+`conforms_spec(x, "T I T I .. B")`, the same check driven by the type's flat
+prefix encoding with an explicit stack (`pyConforms`, `conformsSpec`). The
+batched backend checks only `Float` there.
+
+**The parser's stack.** The tokenizer's 200 brackets is not the only bound
+on a line: the parser has a fixed stack (`MAXSTACK`, "Parser stack
+overflowed - Python source too complex to parse"), which some shapes spend
+faster per bracket, more so under deep statement nesting. On 3.14 a chain of
+`(a == ..)` parses to 192 levels at a function's top and 175 under 90 nested
+`if`s, the walrus-tuple let chain to 198 and 180, and the topK compile of the
+22-draw chain had a 200-bracket line 47 levels deep that did not load. Lines
+are therefore spilled past `pythonNestingBudget`, 160, not 200; one corpus
+module (batched `listOfFieldReads`, 171) moved.
+
+**Not reached.** An `elif` chain past ~5950 overflows the parser's stack, and
+an expression whose AST is ~27000 deep the compiler's C stack (postfix chains
+such as `a[0][0]..` reach that without brackets). Nothing emits either: a
+6000-value neural domain compiles to a table lookup, not a chain. The corpus
+guard below holds a margin of half on both.
+
+**The guard.** `End2End.PythonLimits` (`test/TestPythonLimits.hs`) compiles,
+without running, every corpus program's scalar module at -O2 and -O0 in
+`python3` (`test/python_limits_probe.py`), and fails a program whose
+module does not compile, passes the 160-bracket budget, 99 indentation levels or 20
+nested blocks, or comes within half of the parser-stack or AST-depth limits.
+Its last test prints the corpus's maxima against each limit. Pinned besides
+by `End2End`'s `python limits` group (hand-built IR for each mechanism, with a
+laziness canary) and the corpus folder `python-limits/` (the families' own
+programs, rows run on Python since the deep-line census routes them there).
 
 ## A walrus never sits in a comprehension's iterable
 

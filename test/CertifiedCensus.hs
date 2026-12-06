@@ -50,7 +50,7 @@ module CertifiedCensus
   ) where
 
 import Data.Char (isDigit, isSpace)
-import Data.List (isPrefixOf, nub, sort, (\\))
+import Data.List (isPrefixOf, isInfixOf, nub, sort, (\\))
 
 import SPLL.IntermediateRepresentation
 import SPLL.IRGatherPass (usesOneHotGather)
@@ -208,12 +208,28 @@ pythonProgramCensus envs =
   sort (nub (programCensus envs ++ [ pythonDeepLineLabel | any deep [ c | Right c <- envs ] ]))
   where
     deep c = any deepLine (concatMap lines (Scalar.generateFunctionsWith False True c))
-    deepLine l = isSpillLine l || isHoistLine l || tooDeepForPython l
+    deepLine l = atPythonLimit l || tooDeepForPython l
                    || length (takeWhile (== ' ') l) `div` 4 > pythonMaxIndent
 
 -- | The scalar census label of a module at CPython's per-line limits.
 pythonDeepLineLabel :: String
 pythonDeepLineLabel = "Python:deep line"
+
+-- | A line one of the Python backends emitted to stay inside CPython's
+-- limits ('SPLL.PythonNesting'): a spill binding, a block hoisted for the
+-- indentation limit, a loop or comprehension moved into a code object of its
+-- own for the static-block limit, a constant spelled flat, a deep type check
+-- through the runtime (task python-nesting-limits-stress-test).
+atPythonLimit :: String -> Bool
+atPythonLimit l = isSpillLine l || isHoistLine l || isBlockLine l
+  || "nest_build(" `isInfixOf` l || "conforms_spec(" `isInfixOf` l
+
+-- | A loop moved into a function or a comprehension into a lambda of its own
+-- for the static-block limit: @def _bN(@, @(lambda: [@.
+isBlockLine :: String -> Bool
+isBlockLine l = "(lambda: [" `isInfixOf` l || case dropWhile isSpace l of
+  'd' : 'e' : 'f' : ' ' : '_' : 'b' : rest@(c : _) | isDigit c -> "(" `isPrefixOf` dropWhile isDigit rest
+  _ -> False
 
 -- | A statement binding a spilled subterm, @_sN = ...@ (both Python backends).
 isSpillLine :: String -> Bool
@@ -334,7 +350,8 @@ batchedReachedNotCompared =
 -- batched-prob-path-calls-recursive-helper-gen).
 --
 -- Likewise 'lineSpillLabel' when the emitted module spilled a line too deep for
--- CPython into statements (@_sN = ...@, 'SPLL.PythonNesting'). Whether a line
+-- CPython into statements (@_sN = ...@, 'SPLL.PythonNesting'), or reached
+-- another of CPython's limits ('atPythonLimit'). Whether a line
 -- is that deep depends on the program's scale (a 250-value domain, 24 nested
 -- ifs), which no IR construct names and the fuzz arms' small programs never
 -- reach, so a census of constructs alone would certify a module that does not
@@ -354,8 +371,12 @@ batchedProgramCensus = either (const []) census
                                 ++ [ pureCalleeLabel | usesPureCallees env ]
                                 ++ [ lineSpillLabel | spillsALine checked ]
                                 ++ [ oneHotGatherLabel | usesOneHotGather env ]))
-        spillsALine chk = either (const False) (any isSpillLine . concatMap lines)
+        spillsALine chk = either (const False) (any limitLine . concatMap lines)
                                  (generateFunctionsBatched True chk)
+        -- A line still past the limits too: a module that does not import
+        -- must not be certified.
+        limitLine l = atPythonLimit l || tooDeepForPython l
+                        || length (takeWhile (== ' ') l) `div` 4 > pythonMaxIndent
 
 -- | The batched census label of a per-structure split (task
 -- batched-value-dependent-structure-select).

@@ -133,6 +133,7 @@ tests:
     - CertifiedCensus
     - Rewrites
     - TestDuplicationCensus
+    - TestPythonLimits
     ghc-options:
     - -threaded
     - -rtsopts
