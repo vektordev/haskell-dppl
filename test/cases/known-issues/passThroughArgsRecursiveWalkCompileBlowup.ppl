@@ -1,0 +1,10 @@
+data F = Num n::Int | Add a::F, b::F | Mul c::F, d::F
+data Fr = Top | Paren ss::F, sp::F, up::Fr
+data Cells = End | More img::Symbol, blank::Bool, tl::Cells
+data St = St side::Int, lhs::F, s::F, p::F, fr::Fr, mode::Int, v::F
+neural glyph :: (Symbol -> Int) of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+neural prior :: (Symbol -> Int) of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+ev f = if isNum f then n f else (if isAdd f then ev (a f) + ev (b f) else ev (c f) * ev (d f))
+close st = Add (s st) (Mul (p st) (v st))
+go xs k j st = if isEnd xs then (if mode st == 0 then False else (if side st == 1 then (if isTop (fr st) then ev (lhs st) == ev (close st) else False) else False)) else (draw t = (if blank xs then prior (img xs) else glyph (img xs)) in (if mode st == 0 then (if t < 10 then go (tl xs) k j (St (side st) (lhs st) (s st) (p st) (fr st) 1 (Num t)) else (if t == 13 then go (tl xs) k j (St (side st) (lhs st) (Num 0) (Num 1) (Paren (s st) (p st) (fr st)) 0 (Num 0)) else False)) else (if t < 10 then (if mode st == 1 then go (tl xs) k j (St (side st) (lhs st) (s st) (p st) (fr st) 1 (Num (n (v st) * 10 + t))) else False) else (if t == 10 then go (tl xs) k j (St (side st) (lhs st) (close st) (Num 1) (fr st) 0 (Num 0)) else (if t == 11 then go (tl xs) k j (St (side st) (lhs st) (s st) (Mul (p st) (v st)) (fr st) 0 (Num 0)) else (if t == 14 then (if isParen (fr st) then go (tl xs) k j (St (side st) (lhs st) (ss (fr st)) (sp (fr st)) (up (fr st)) 2 (close st)) else False) else (if t == 12 then (if side st == 0 then (if isTop (fr st) then go (tl xs) k j (St 1 (close st) (Num 0) (Num 1) Top 0 (Num 0)) else False) else False) else False)))))))
+main x0 x1 x2 = go (More x0 False (More x1 False (More x2 False End))) 7 8 (St 0 (Num 0) (Num 0) (Num 1) Top 0 (Num 0))
