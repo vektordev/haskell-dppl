@@ -535,6 +535,26 @@ whose CSE is what hides these copies at `-O2`.
   (worst bodies first, their most-copied subtrees). Start a new wall's
   investigation there rather than with a bisect.
 
+### Python limits: every corpus module inside CPython's static limits
+
+`End2End.PythonLimits` (default tier, `test/TestPythonLimits.hs`; docs-repo
+task `python-nesting-limits-stress-test`). One test per corpus program, `slow`
+ones included bar `slowForCompileCost`, on the -O2 and -O0 compiles End2End
+already holds. Every scalar module is written out and compiled, not run, by
+`python3` (`test/python_limits_probe.py`, one process per program), which
+measures bracket nesting, indentation, nested loop blocks
+(comprehensions included), the longest `elif` chain and the AST depth. A
+program fails when its module does not compile, or passes the limit the
+backends keep on the first three (each has a mechanism in `SPLL.PythonNesting`
+that should have kept it inside; for brackets that is the backends' budget of
+160, under CPython's 200 and its parser stack), or half of the parser-stack or compiler-recursion limit on
+the last two (nothing guards those; they fail at a margin, before a module
+stops loading). The last test, `corpus maxima against each limit` (run after the others),
+prints how close the corpus runs to each limit, with the program that does. Batched
+modules are not in it: the batched census routes any module at a limit to
+`batched-vs-expected` instead (`docs/backends.md`, "The rest of CPython's
+static limits").
+
 ## Rewrite invariance
 
 `test/Rewrites.hs` holds semantics-preserving source rewrites. Four come from

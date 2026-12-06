@@ -1,0 +1,7 @@
+-- A 60-element list constant, past 48 constructor levels: the batched
+-- backend, which spelled any list as nested cons cells (a 250-element one
+-- did not load), spells it flat for nest_build; the scalar one already
+-- spells a long list flat, toList([..]) (task
+-- python-nesting-limits-stress-test; the end-to-end check, at a size whose
+-- optimizer compile is cheap).
+main = if Uniform < 0.5 then [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59] else []

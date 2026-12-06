@@ -472,7 +472,7 @@ unaryFs = [
   ]
 
 pValue :: MonadParser m => m Value
-pValue = choice [pBool, try pFloat, pIntVal, try pUnitVal, try pTupleVal, pEither, pAny, pTensorVal, pList <&> constructVList, pThetaTree <&> VThetaTree, pADTVal]
+pValue = choice [pBool, try pFloat, pIntVal, try (pParenVal False), pEither, pAny, pTensorVal, pList <&> constructVList, pThetaTree <&> VThetaTree, pADTVal]
 
 -- | An ADT value: a constructor name applied to its field values, written by
 -- juxtaposition as in the expression syntax -- @Leaf@, @Node Leaf Leaf@,
@@ -504,13 +504,29 @@ pConstructorName = lexeme $ try $ do
 pValueAtom :: MonadParser m => m Value
 pValueAtom = choice
   [ pBool, try pFloat, pIntVal
-  , try pUnitVal, try pTupleVal, parens pValue
+  , pParenVal True
   , pAny
   , pTensorVal
   , pList <&> constructVList
   , pThetaTree <&> VThetaTree
   , VADT <$> pConstructorName <*> pure []
   ]
+
+-- | A value opening with a parenthesis: @()@, a tuple @(a, b)@, or, where
+-- @grouped@ allows it (a constructor field), a parenthesised value @(v)@. The
+-- opening parenthesis and the first component are parsed once. Trying the
+-- tuple first and re-parsing the component as a parenthesised value when no
+-- comma followed doubled the work per level, so a 210-deep @S (S (.. Z))@ in a
+-- .tst row never finished parsing (task python-nesting-limits-stress-test).
+pParenVal :: MonadParser m => Bool -> m Value
+pParenVal grouped = do
+  _ <- symbol "("
+  choice
+    [ VUnit <$ symbol ")"
+    , do v <- pValue
+         choice ([ VTuple v <$> (symbol "," *> pValue <* symbol ")") ]
+                 ++ [ v <$ symbol ")" | grouped ])
+    ]
 
 pUnitVal :: MonadParser m => m Value
 pUnitVal = do

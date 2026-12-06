@@ -24,11 +24,11 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.ReservedNames (pythonKeywords, pythonReservedIdentifiers, pythonNeedsEscape, componentNormalName)
 import SPLL.IRSelectPass (desugarSelectEnv)
 import SPLL.IRReadoutGather (gatherReadoutsEnv, gatherSlice)
-import SPLL.PythonNesting (tooDeepForPython, spillDeep, adtCallees, renameFree, pythonMaxIndent, blockIndent, bindIterable, hasAssignmentExpr)
+import SPLL.PythonNesting (valueTooDeep, valuePostfix, spillDeepAll, desugarAndOr, tooDeepForPython, pythonNestingDepth, pythonMaxBlocks, irFreeVars, spillDeep, adtCallees, renameFree, pythonMaxIndent, blockIndent, bindIterable, hasAssignmentExpr)
 import SPLL.IR.Value
 import SPLL.IR.Type (IRType(..), IRADTDecl(..), IRADTConstructorDecl)
 import SPLL.IR.ADT (anyCtorTestMessage, accessorMismatchMessage, fieldAccessorOwners)
-import Data.List (intercalate, intersperse, isPrefixOf, dropWhileEnd, nub)
+import Data.List (intercalate, intersperse, isPrefixOf, dropWhileEnd)
 import Data.Char (toUpper, isDigit, isAlphaNum)
 import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Map.Strict as Map
@@ -61,6 +61,9 @@ data CodegenState = CodegenState
     -- method whose plain rendering is indented deeper than Python accepts.
   , stHoisted :: [[String]]
     -- ^ the current method's hoisted functions, most recent first
+  , stBlockDepth :: Int
+    -- ^ how many loop blocks (a spilled @for@, an inlined comprehension)
+    -- enclose the code being generated in its code object ('openBlock')
   }
 
 type GlobalStorage = StateT CodegenState
@@ -134,6 +137,14 @@ pyDouble f
   | otherwise    = show f
 
 pyVal :: IRValue -> String
+-- A constant nested past 'SPLL.PythonNesting.valueTooDeep' is spelled flat,
+-- for the runtime's @nest_build@ (task python-nesting-limits-stress-test).
+-- A long list is already flat (below), so it is left to that spelling.
+pyVal v | valueTooDeep v, not (flatList v) = valuePostfix pyVal pyCtorRef v
+  where flatList (VList l) = listLength l > pyFlatListThreshold
+        flatList _ = False
+        listLength (ListCont _ xs) = 1 + listLength xs
+        listLength _ = 0 :: Int
 pyVal (VList EmptyList) = "EmptyInferenceList()"
 pyVal (VList AnyList) = "AnyInferenceList()"
 -- The cons spine is rendered as a difference string: @rest ++ ")"@ at every
@@ -439,7 +450,7 @@ generateClass clsName lut callableNames adtCalls decorators (IRFunGroup name gen
     g' <- funcStringFromMaybe "generate" gen
     e' <- funcStringFromMaybe "writeLogits" writeLogits
     n' <- funcStringFromMaybe "normal_params" normal
-    return (i', p', g', e', n')) (CodegenState [] callableNames adtCalls Nothing [])
+    return (i', p', g', e', n')) (CodegenState [] callableNames adtCalls Nothing [] 0)
   commentLines = map ("# " ++) (lines doc)
   initLine = "class " ++ clsName name ++ "(Module):"
   globalVarDecls = map (\(mv, varName)-> varName ++ " = " ++ pyMultiVal mv) globalVars
@@ -519,10 +530,65 @@ generateFunction classFunction (name, (expr, doc)) = do
   let (args, reducedExpr) = unwrapLambdas expr
   let args' = if classFunction then "self":args else args
   let l1 = "def " ++ name ++ "(" ++ intercalate ", " args' ++ "):"
-  block <- if classFunction then generateMethodBody reducedExpr
-                             else generateStatementBlock reducedExpr
+  block <- newCodeObject $
+             if classFunction then generateMethodBody reducedExpr
+                              else generateStatementBlock reducedExpr
   let docLines = map ("# " ++) (lines doc)
   return $ docLines ++ [l1] ++ indentOnce block
+
+-- ---------------------------------------------------------------------------
+-- Statically nested blocks (task python-nesting-limits-stress-test)
+-- ---------------------------------------------------------------------------
+--
+-- CPython refuses a code object whose loops nest more than 'pythonMaxBlocks'
+-- deep ("too many statically nested blocks"), a third constant beside the
+-- bracket and indentation limits. Since 3.12 a list comprehension is inlined
+-- into its function and counts as a loop like a @for@ statement, so the two
+-- add up: an enumeration nested in an enumeration is one block each, whether
+-- its line stayed a comprehension or was spilled as a loop ('liftedLine'). 22
+-- enumerated draws whose conditions read the previous one did not load.
+--
+-- The generator counts the loops around the code it emits ('stBlockDepth').
+-- A comprehension that would be one too many is wrapped in a lambda called on
+-- the spot, @(lambda: [..])()@, and a spilled loop in a local function defined
+-- and called in place: each is a fresh code object, whose blocks start over,
+-- evaluated exactly where and when the original was. Below the limit nothing
+-- changes, so every module that loaded before is byte-identical.
+
+-- | Generate code one loop block deeper.
+openBlock :: GlobalVariableSupply a -> GlobalVariableSupply a
+openBlock gen = do
+  d <- gets stBlockDepth
+  setBlockDepth (d + 1)
+  x <- gen
+  setBlockDepth d
+  return x
+
+-- | Generate the body of a new code object (a @def@ or a @lambda@), whose
+-- blocks count from zero.
+newCodeObject :: GlobalVariableSupply a -> GlobalVariableSupply a
+newCodeObject gen = do
+  d <- gets stBlockDepth
+  setBlockDepth 0
+  x <- gen
+  setBlockDepth d
+  return x
+
+setBlockDepth :: Int -> GlobalVariableSupply ()
+setBlockDepth d = modify (\st -> st { stBlockDepth = d })
+
+-- | Render a comprehension, which is one loop block: in place, or, past
+-- 'pythonMaxBlocks', as a lambda of its own called on the spot. The iterable
+-- is counted inside the block too, which only makes the cut one level early
+-- for a comprehension nested in another's iterable.
+comprehensionBlock :: GlobalVariableSupply String -> GlobalVariableSupply String
+comprehensionBlock gen = do
+  d <- gets stBlockDepth
+  if d + 1 > pythonMaxBlocks
+    then do
+      s <- newCodeObject (openBlock gen)
+      return ("(lambda: " ++ s ++ ")()")
+    else openBlock gen
 
 -- ---------------------------------------------------------------------------
 -- Hoisting deeply nested blocks (task
@@ -599,16 +665,6 @@ hoistDeepBlock src target stmts = do
       put st { stHoisted = def : stHoisted st }
       return [maybe ("return " ++ call) (\t -> t ++ " = " ++ call) target]
     _ -> return stmts
-
--- | The free variables of an IR expression, in order of first occurrence.
-irFreeVars :: IRExpr -> [String]
-irFreeVars = nub . go []
-  where
-    go bound e = case e of
-      IRVar v -> [v | v `notElem` bound]
-      IRLetIn n v b -> go bound v ++ go (n : bound) b
-      IRLambda n b -> go (n : bound) b
-      _ -> concatMap (go bound) (getIRSubExprs e)
 
 unwrapLambdas :: IRExpr -> ([String], IRExpr)
 unwrapLambdas (IRLambda name rest) = (name:otherNames, plainTree)
@@ -915,6 +971,7 @@ generateLetInStatement name x = do
 -- rendered expression.
 liftedLine :: IRExpr -> GlobalVariableSupply ([String], String)
 liftedLine e = do
+  st0 <- get
   (stmts, se) <- generateExpressionLifted e
   let rendered = renderLifted se
   if not (tooDeepForPython rendered)
@@ -922,16 +979,35 @@ liftedLine e = do
     else do
       callables <- gets stCallables
       adtCalls <- gets stAdtCalls
-      (binds, e') <- lift (spillDeep callables adtCalls e)
+      spilled <- spillWith (lift (spillDeep callables adtCalls e))
+      case spilled of
+        Just out -> return out
+        -- The pure strict spill cannot get the line under the limit: bind
+        -- in evaluation order whatever it takes ('spillDeepAll'), starting
+        -- over from the plain line.
+        Nothing -> do
+          put st0
+          fallback <- spillWith (lift (spillDeepAll False (desugarAndOr e)))
+          case fallback of
+            Just out -> return out
+            -- Nothing left to cut either; emit as before rather than loop.
+            Nothing -> do
+              put st0
+              (stmts0, se0) <- generateExpressionLifted e
+              return (stmts0, renderLifted se0)
+  where
+    -- Each binding is a strictly smaller subterm, and goes through
+    -- 'generateLetInStatement' (hence through here) on its own. 'Nothing'
+    -- when there is nothing to bind or the residual line is still too deep.
+    spillWith walk = do
+      (binds, e') <- walk
       if null binds
-        -- Nothing strict and pure to cut out; emit as before rather than loop.
-        then return (stmts, rendered)
+        then return Nothing
         else do
-          -- Each binding is a strictly smaller subterm, and goes through
-          -- 'generateLetInStatement' (hence through here) on its own.
           bindStmts <- concat <$> mapM (uncurry generateSpillStatement) binds
           (stmts', se') <- generateExpressionLifted e'
-          return (bindStmts ++ stmts', renderLifted se')
+          let rendered' = renderLifted se'
+          return (if tooDeepForPython rendered' then Nothing else Just (bindStmts ++ stmts', rendered'))
 
 -- | Emit one spill binding. A comprehension ('spillable' admits pure ones)
 -- becomes
@@ -956,15 +1032,30 @@ liftedLine e = do
 -- Anything else is an ordinary let-binding.
 generateSpillStatement :: String -> IRExpr -> GlobalVariableSupply [String]
 generateSpillStatement name e | isJust (gatherSlice e) = generateLetInStatement name e
-generateSpillStatement name (IRBuiltin BMap [IRLambda v body, t]) = do
-  (tStmts, tt) <- liftedLine t
-  n <- lift demandUniqueNumber
-  let loopVar = "_v" ++ show n
-      elemVar = "_e" ++ show n
-  let body' = renameFree v loopVar body
-  bodyStmts <- generateLetInStatement elemVar body' >>= hoistDeepBlock body' (Just elemVar)
-  return (tStmts ++ [name ++ " = []", "for " ++ loopVar ++ " in " ++ tt ++ ":"]
-          ++ indentOnce (bodyStmts ++ [name ++ ".append(" ++ elemVar ++ ")"]))
+generateSpillStatement name e@(IRBuiltin BMap [IRLambda v body, t]) = do
+  d <- gets stBlockDepth
+  if d + 1 > pythonMaxBlocks
+    then do
+      -- One block too many for this code object: the loop goes into a local
+      -- function of its own, defined and called in place ('openBlock').
+      n <- lift demandUniqueNumber
+      callables <- gets stCallables
+      let fn = "_b" ++ show n
+          params = [ x | x <- irFreeVars e, '.' `notElem` x, x `notElem` callables ]
+          call = fn ++ "(" ++ intercalate ", " params ++ ")"
+      setBlockDepth 0
+      loop <- generateSpillStatement name e
+      setBlockDepth d
+      return (("def " ++ call ++ ":") : indentOnce (loop ++ ["return " ++ name]) ++ [name ++ " = " ++ call])
+    else do
+      (tStmts, tt) <- liftedLine t
+      n <- lift demandUniqueNumber
+      let loopVar = "_v" ++ show n
+          elemVar = "_e" ++ show n
+      let body' = renameFree v loopVar body
+      bodyStmts <- openBlock (generateLetInStatement elemVar body' >>= hoistDeepBlock body' (Just elemVar))
+      return (tStmts ++ [name ++ " = []", "for " ++ loopVar ++ " in " ++ tt ++ ":"]
+              ++ indentOnce (bodyStmts ++ [name ++ ".append(" ++ elemVar ++ ")"]))
 generateSpillStatement name e = generateLetInStatement name e
 
 generateExpression :: IRExpr -> GlobalVariableSupply String
@@ -1118,11 +1209,11 @@ generateExpression e@(IRBuiltin BMap _) | Just (x, lo, hi) <- gatherSlice e =
 -- torch tensor -- the body's operators broadcast -- and is the comprehension on
 -- a list, which answers exactly as before.
 generateExpression (IRBuiltin BMap [IRLambda v body, IRVar src])
-  | elementwise v body = do
+  | elementwise v body = comprehensionBlock $ do
       b <- generateExpression body
       bt <- generateExpression (renameFree v src body)
       return ("(" ++ bt ++ " if vec_is_torch(" ++ src ++ ") else [" ++ b ++ " for " ++ v ++ " in " ++ src ++ "])")
-generateExpression (IRBuiltin BMap [IRLambda v body, t]) = do
+generateExpression (IRBuiltin BMap [IRLambda v body, t]) = comprehensionBlock $ do
   b <- generateExpression body
   tt <- generateExpression t
   boundIterable tt (\it -> "[" ++ b ++ " for " ++ v ++ " in " ++ it ++ "]")
@@ -1159,7 +1250,7 @@ generateExpression (IRBuiltin (BZip op) [a, b]) | Just helper <- pyZipOp op = do
   aa <- generateExpression a
   bb <- generateExpression b
   return (helper ++ "(" ++ aa ++ ", " ++ bb ++ ")")
-generateExpression (IRBuiltin (BZip op) [a, b]) = do
+generateExpression (IRBuiltin (BZip op) [a, b]) = comprehensionBlock $ do
   aa <- generateExpression a
   bb <- generateExpression b
   n <- lift demandUniqueNumber
@@ -1211,8 +1302,46 @@ escapeStr = concatMap esc
 -- (type variables, arrows). The marginal-query wildcard (isAny) is accepted at every level, matching
 -- VAny, and short-circuits before any component accessor is evaluated. The Int arg is
 -- a nesting depth used to name list-comprehension binders uniquely.
+--
+-- The inline spelling nests two or three brackets per level of the type (a
+-- tuple is @(isAny(e) or (isinstance(e, T) and .. and ..))@), with nothing in
+-- it a spill can cut, and repeats the component path at every level, so a
+-- 100-wide right-nested tuple's guard was a 203-bracket, 89 KB line and the
+-- module did not load (task python-nesting-limits-stress-test). A type whose
+-- inline check would nest past 'conformsInlineNesting' is checked by the
+-- runtime's @conforms_spec@ instead, against the type's flat prefix encoding
+-- ('conformsSpec'): the same test, one call deep.
 pyConforms :: IRType -> String -> String
-pyConforms = pyConformsAt 0
+pyConforms t e
+  | pythonNestingDepth inline > conformsInlineNesting = "conforms_spec(" ++ e ++ ", \"" ++ conformsSpec t ++ "\")"
+  | otherwise = inline
+  where inline = pyConformsAt 0 t e
+
+-- | The deepest inline conformance check 'pyConforms' emits. Far below
+-- CPython's 200, since the check sits inside a guard's line.
+conformsInlineNesting :: Int
+conformsInlineNesting = 48
+
+-- | A type's prefix encoding for the runtime's @conforms_spec@, one
+-- space-separated token per node: @F@ float, @B@ bool, @I@ int, @U@ unit,
+-- @H@ theta tree, @A@ any ADT value, @T a b@ tuple, @E a b@ either, @L a@
+-- list, @V\<n\> a@ rank-1 tensor of n elements, and @?@ for what the inline
+-- spelling accepts unchecked ('pyConformsShape''s @True@).
+conformsSpec :: IRType -> String
+conformsSpec = unwords . go
+  where
+    go t = case t of
+      ITFloat -> ["F"]
+      ITBool -> ["B"]
+      ITInt -> ["I"]
+      ITUnit -> ["U"]
+      ITThetaTree -> ["H"]
+      ITADT _ -> ["A"]
+      ITTuple a b -> "T" : go a ++ go b
+      ITEither a b -> "E" : go a ++ go b
+      ITList a -> "L" : go a
+      ITTensor sh a | shapeRank sh == 1 -> ("V" ++ show (shapeNumel sh)) : go a
+      _ -> ["?"]
 
 pyConformsAt :: Int -> IRType -> String -> String
 pyConformsAt d t e = "(isAny(" ++ e ++ ") or " ++ pyConformsShape d t e ++ ")"
@@ -1275,7 +1404,7 @@ boundIterable it comp
 generateLambdaExpression :: IRExpr -> GlobalVariableSupply String
 generateLambdaExpression expr = do
   let (names, rest) = getLambdaNames expr
-  body <- generateExpression rest
+  body <- newCodeObject (generateExpression rest)
   return ("(lambda " ++ intercalate ", " names ++ ": " ++ body ++ ")")
 
 getLambdaNames :: IRExpr -> ([String], IRExpr)
