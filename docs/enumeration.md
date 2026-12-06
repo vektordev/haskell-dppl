@@ -221,8 +221,16 @@ In each enumerated world `f` is then a point, and the `InjF` probability
 clause compares the forward `map` against the query when every operand is
 deterministic. Elementwise inversion through `f`'s inverse remains for a
 deterministic `f` over a random list; a random `f` there, or an `f` forward
-chaining cannot invert, is a refusal (`createHOInverse`), not a crash. The
-spellings are checked against each other in
+chaining cannot invert, is a refusal (`createHOInverse`), not a crash. A
+deterministic `f` is a point where `map` is inverted, so every local its body
+reads without binding it (a captured parameter or enumerated draw, a partial
+application's bound argument) seeds forward chaining as known
+(`toInvExprMaybeKnowing`) and is bound to its value at the call
+(`materializeKnown`, as an anchor is). A partial application's body has no
+per-call copy of its clauses, so it is read as written, its seeds resolved
+under the call's tag. Forward chaining itself carries only a higher-order
+`InjF`'s forward clause: its inverse reads `f^-1`, which only
+`createHOInverse` builds. The spellings are checked against each other in
 `RewriteInvariance.MapFunctionSpellings`.
 
 ## Stacked draws are sunk into their operands

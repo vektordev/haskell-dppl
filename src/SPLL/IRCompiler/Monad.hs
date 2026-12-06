@@ -37,6 +37,7 @@ module SPLL.IRCompiler.Monad (
   isTArrowType,
   failConversion,
   materializeAnchors,
+  materializeKnown,
   nodeChainNames,
   compareValueExpr,
   listSpine,
@@ -667,14 +668,23 @@ failConversion = error "Cannot convert VClosure"
 -- constants need no binding (they render as IRConst); only non-constant anchors
 -- show up free here (modality-split-forwardchaining, anchor wiring).
 materializeAnchors :: CompilerMetadata -> IRExpr -> CompilerMonad IRExpr
-materializeAnchors meta expr = foldM bindAnchor expr usedAnchors
+materializeAnchors meta = materializeKnown meta []
+
+-- | 'materializeAnchors', binding also the further known nodes an inverse
+-- was seeded with ('toInvExprMaybeKnowing'): each a free name of the inverse
+-- (a chain name, possibly tagged) paired with the invocation tag its value
+-- is resolved under ('anchorAtCall'), which is the anchor's own tag for an
+-- anchor.
+materializeKnown :: CompilerMetadata -> [(ChainName, String)] -> IRExpr -> CompilerMonad IRExpr
+materializeKnown meta known expr = foldM bindAnchor expr used
   where
-    usedAnchors = filter (`freeInIR` expr) (Set.toList (fcAnchors (fcData meta)))
+    anchors = [ (cn, getTag cn) | cn <- Set.toList (fcAnchors (fcData meta)), cn `notElem` map fst known ]
+    used = filter ((`freeInIR` expr) . fst) (known ++ anchors)
     fns = map snd (functions (compilingProgram meta))
-    -- The free var is a (possibly invocation-tagged) anchor chain name; the
-    -- source node to generate its value from is the untagged original.
-    bindAnchor irBody cn = do
-      anchorIR <- toIRGenerate meta (anchorAtCall meta (getTag cn) (findExprWithCN fns (untag cn)))
+    -- The free var is a (possibly invocation-tagged) chain name; the source
+    -- node to generate its value from is the untagged original.
+    bindAnchor irBody (cn, tag) = do
+      anchorIR <- toIRGenerate meta (anchorAtCall meta tag (findExprWithCN fns (untag cn)))
       return (IRLetIn cn anchorIR irBody)
 
 -- | An anchor node as its value is computed at this call site. An anchor in a

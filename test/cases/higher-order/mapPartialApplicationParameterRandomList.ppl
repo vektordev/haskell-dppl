@@ -1,0 +1,5 @@
+-- mapPartialApplicationRandomList with the bound argument a parameter of the
+-- caller: the known occurrence is resolved under the call's tag to the
+-- argument `c`. Task map-closure-over-local-random-list-refused.
+shift c x = x + c
+main c = map (shift c) [Uniform]

@@ -6,7 +6,7 @@ module SPLL.IRCompiler.Inference (
   knot
 ) where
 
-import SPLL.ReservedNames (topKCutoffParamName)
+import SPLL.ReservedNames (topKCutoffParamName, distributionPrimitiveNames)
 import SPLL.IntermediateRepresentation
 import SPLL.IRUtil
 import SPLL.CompilerConfig
@@ -19,6 +19,7 @@ import SPLL.Typing.PType
 import Data.Maybe
 import Data.List ((\\), find)
 import Data.Functor ((<&>))
+import Control.Applicative ((<|>))
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
 import Control.Monad (foldM, unless, when)
@@ -1872,19 +1873,42 @@ createHOInverse meta (fVar, f) = do
   -- through createHOInverse can still crash. Not hit by any current test case;
   -- tracked as follow-up alongside the other HO-inverse gaps.
   let fCN = chainName (getTypeInfo f)
-  -- A function forward chaining cannot invert in its parameter -- one reading
-  -- a local it does not bind (@\x -> x + c@ with @c@ a parameter, a partial
-  -- application @add c@), a many-to-one body -- or a function value that does
-  -- not resolve to a lambda at all, is a static refusal, not a crash.
-  InvChain{invValue = inverseF0, invCoV = inverseCoV0} <-
-    case findEquivalentExpression fcData' fCN of
-      Just (_, LambdaInfo _ _, _) | Just ch <- toInvExprMaybe fcData' localAdts fCN -> return ch
+  -- The function is deterministic here (the caller refuses a random one), so
+  -- every local its body reads without binding it -- a parameter or an
+  -- enumerated draw a lambda closes over (@\x -> x + c@), the bound argument
+  -- of a partial application (@add c@ with @add c x = x + c@) -- is a point
+  -- where the inverse is applied. Those occurrences seed forward chaining as
+  -- known, and each is bound to its value at this site ('materializeKnown'),
+  -- as an anchor is (task map-closure-over-local-random-list-refused). The
+  -- body is read under the invocation tag the function resolves under, or,
+  -- where that copy has no clauses (a partial application's body), as
+  -- written; the seeds are resolved under the invocation tag either way.
+  let fns = functions (compilingProgram meta)
+      notLocal = Set.fromList (map fst fns ++ distributionPrimitiveNames)
+      resolved = findEquivalentExpression fcData' fCN
+      freeOccs = case resolved of
+        Just (lamCN, LambdaInfo _ _, _) -> freeLocalOccurrences notLocal (findExprWithCN (map snd fns) lamCN)
+        _ -> []
+      knowing readTag = do
+        (_, LambdaInfo _ _, callTag) <- resolved
+        let known = [ (occ ++ readTag, callTag) | occ <- freeOccs ]
+        ch <- toInvExprMaybeKnowing readTag (map fst known) fcData' localAdts fCN
+        return (ch, known, readTag)
+  -- A function forward chaining cannot invert in its parameter even so -- a
+  -- many-to-one body -- or a function value that does not resolve to a lambda
+  -- at all, is a static refusal, not a crash.
+  (InvChain{invValue = inverseF0, invCoV = inverseCoV0}, known, readTag) <-
+    case resolved of
+      Just (_, LambdaInfo _ _, callTag)
+        | Just r <- ((\ch -> (ch, [], callTag)) <$> toInvExprMaybe fcData' localAdts fCN)
+                    <|> knowing callTag <|> knowing "" -> return r
       _ -> refuse fCN ("the function argument of a higher-order builtin ('map') has no inverse in its parameter:"
                        ++ " forward chaining finds no inversion path through it, so the builtin cannot be"
                        ++ " inverted elementwise")
-  inverseF   <- materializeAnchors meta inverseF0
-  inverseCoV <- materializeAnchors meta inverseCoV0
-  let (_, _, lBodyChainName, tag) = equivalentLambda "createHOInverse" fcData' (chainName $ getTypeInfo f)
+  inverseF   <- materializeKnown meta known inverseF0
+  inverseCoV <- materializeKnown meta known inverseCoV0
+  let (_, _, lBodyChainName, _) = equivalentLambda "createHOInverse" fcData' (chainName $ getTypeInfo f)
+      tag = readTag
   let inverseLambdaProb = IRLambda (lBodyChainName ++ tag) inverseF
   let inverseLambdaCoV = IRLambda (lBodyChainName ++ tag) inverseCoV
   -- Rename all occurances of f^-1 from the definition to f_prob
@@ -1892,6 +1916,19 @@ createHOInverse meta (fVar, f) = do
   let renDeriv = renameVar (fVar ++ "^-1'") (fVar ++ "_prob_deriv")
   setVariables [(fVar ++ "_prob", inverseLambdaProb), (fVar ++ "_prob_deriv", inverseLambdaCoV)]
   return (renVar . renDeriv)
+
+-- | The chain names of the 'Var' nodes of a lambda that read a name it does
+-- not bind (itself or inside its body), other than the names in @notLocal@
+-- (top-level functions, distribution primitives): the locals a closure
+-- captures.
+freeLocalOccurrences :: Set.Set String -> Expr -> [ChainName]
+freeLocalOccurrences notLocal = go Set.empty
+  where
+    go bound (Expr ti (Var n))
+      | not (n `Set.member` bound), not (n `Set.member` notLocal) = [chainName ti]
+      | otherwise = []
+    go bound (Expr _ (Lambda x b)) = go (Set.insert x bound) b
+    go bound e = concatMap (go bound) (getSubExprs e)
 
 countProbParams :: [Expr] -> Int
 countProbParams es = length probParams

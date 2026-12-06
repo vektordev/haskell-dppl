@@ -1,6 +1,10 @@
 -- `map` of a deterministic function reading a local (here an enumerated
--- draw h) over a random list: forward chaining finds no inverse through the
--- function's parameter, because it treats h as unknown, so probability is
--- refused. The closed lambda `map (\x -> x + 1.0) [Uniform]` answers. Task
--- map-closure-over-local-random-list-refused.
+-- draw h) over a random list. The inversion through the closure works now
+-- (task map-closure-over-local-random-list-refused): h's occurrence is taken
+-- as known in each enumerated world. What still fails is the enumerated sum
+-- over h's worlds: each term is a density over a list of reals, a type with
+-- no static dim bound, so the run-time guard of 'forwardOrInfer' raises
+-- ("an enumerated sum over density-valued terms of a type with no static dim
+-- bound (a list of reals) is not implemented"). Task
+-- enumerated-sum-over-list-of-reals-density-raises.
 main = draw h = (if Uniform < 0.3 then 1.0 else 2.0) in map (\x -> x + h) [Uniform]

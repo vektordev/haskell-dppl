@@ -1,0 +1,8 @@
+-- `map` of a partial application of a top-level function over a drawn random
+-- list. The partial application is a known anchor, so forward chaining used to
+-- chain through map's inverse clause, whose `f^-1` nothing binds: a hard IR
+-- type error ("unbound variable ast13^-1") killed every variant. A
+-- higher-order InjF now gives forward chaining its forward clause only. Task
+-- map-closure-over-local-random-list-refused.
+scale c x = x * c
+main = draw qs = [Uniform, Uniform] in map (scale 2.0) qs

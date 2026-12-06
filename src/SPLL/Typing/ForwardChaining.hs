@@ -11,6 +11,7 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybe
   , toInvExprMaybeWith
   , toInvExprMaybeVia
+  , toInvExprMaybeKnowing
   , PointInverses
   , pointInverseTable
   , lookupPointInverse
@@ -187,6 +188,12 @@ isExprHornClause _ = False
 inversionSetup :: FCData -> ChainName -> Maybe (String, [ChainName], HornClause)
 inversionSetup fcData lambdaCN = do
   (resolvedCN, info, tag) <- findEquivalentExpression fcData lambdaCN
+  inversionSetupAt fcData resolvedCN info tag
+
+-- | 'inversionSetup' for a resolved lambda, its body read under a given
+-- invocation tag.
+inversionSetupAt :: FCData -> ChainName -> ExprInfo -> String -> Maybe (String, [ChainName], HornClause)
+inversionSetupAt fcData resolvedCN info tag =
   case info of
     -- If the lambda is applied multiple times, @tag@ uniquely identifies our
     -- application; it suffixes both the occurrences and the observed body.
@@ -579,6 +586,30 @@ toInvExpr fcData adtsDecls lambdaCN = merged
 -- this instead of the hard error.
 toInvExprMaybe :: FCData -> [ADTDecl] -> ChainName -> Maybe InvChain
 toInvExprMaybe = toInvExprMaybeWith (const True) (const True)
+
+-- | 'toInvExprMaybe' with further nodes taken as known: each of @known@
+-- (chain names, invocation-tagged as the clauses are) seeds forward chaining
+-- as an anchor does, so a step reading one of them is invertible through.
+-- For a function value whose body reads a local it does not bind -- a
+-- lambda closing over a parameter or an enumerated draw, a partial
+-- application's bound argument -- whose value the caller knows where the
+-- inverse is applied, and binds there (task
+-- map-closure-over-local-random-list-refused). The caller vouches that
+-- every seed is a point at that site.
+--
+-- The body is read under the invocation tag given, which need not be the one
+-- the function value resolves under: a partial application (@add c@) relates
+-- its argument to a tagged copy of the parameter's occurrence, but the body
+-- it closes over has its clauses only untagged. The caller materializes each
+-- seed under the resolved tag either way.
+toInvExprMaybeKnowing :: String -> [ChainName] -> FCData -> [ADTDecl] -> ChainName -> Maybe InvChain
+toInvExprMaybeKnowing tag known fcData adtsDecls lambdaCN = do
+  (resolvedCN, info, _) <- findEquivalentExpression fcData lambdaCN
+  (toInvVarName, toInvCNs, paramClause) <- inversionSetupAt fcData resolvedCN info tag
+  let seeds = ParameterHornClause (conclusion paramClause) : map ParameterHornClause known
+  case informative (mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls) toInvCNs) of
+    [] -> Nothing
+    ves -> mfilter (not . hasAnyExceptExpr . invValue) (Just (mergeExpr toInvVarName lambdaCN toInvCNs ves))
 
 -- | 'toInvExprMaybe', which also inverts through an if-then-else whose
 -- condition is known at the binding (task
@@ -1715,6 +1746,16 @@ exprToHornClauses adtsDecls e = case e of
   Expr _ (InjF (Named name) params)
     | isFieldConstructor adtsDecls name ->
         map (: []) (tail (injFtoHornClause adtsDecls e)) ++ concatMap (exprToHornClauses adtsDecls) params
+  -- A higher-order InjF ('map') emits its forward clause only. Its inverse
+  -- reads the function argument's inverse (@f^-1@), which only the
+  -- higher-order clause of the IR compiler builds ('createHOInverse'); a
+  -- chain through it here left @f^-1@ unbound wherever the function argument
+  -- is a known anchor (a partial application @scale 2.0@ of a top-level
+  -- function), a hard IR type error (task
+  -- map-closure-over-local-random-list-refused).
+  Expr _ (InjF (Named name) params)
+    | isHigherOrder adtsDecls name ->
+        take 1 (injFtoHornClause adtsDecls e) : concatMap (exprToHornClauses adtsDecls) params
   Expr _ (InjF _ params) -> injFtoHornClause adtsDecls e: concatMap (exprToHornClauses adtsDecls) params
   -- Some expressions are not invertable and therefor do not produce Horn clauses
   _ -> concatMap (exprToHornClauses adtsDecls) (getSubExprs e)

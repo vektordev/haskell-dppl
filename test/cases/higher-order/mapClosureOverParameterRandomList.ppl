@@ -1,0 +1,5 @@
+-- `map` of a lambda closing over a parameter, over a random list: the
+-- closure's free `c` is a point where the map is inverted, so forward chaining
+-- takes its occurrence as known and inverts `x + c` elementwise. Task
+-- map-closure-over-local-random-list-refused.
+main c = map (\x -> x + c) [Uniform, Uniform]

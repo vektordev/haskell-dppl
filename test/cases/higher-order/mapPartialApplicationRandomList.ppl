@@ -1,0 +1,7 @@
+-- `map` of a partial application of a user function, over a random list:
+-- the body `x * c` closes over the bound argument (a literal here), which
+-- forward chaining takes as known where the map is inverted; the body is read
+-- as written, since a partial application's body has no per-call copy. Task
+-- map-closure-over-local-random-list-refused.
+scale c x = x * c
+main = map (scale 2.0) [Uniform, Uniform]
