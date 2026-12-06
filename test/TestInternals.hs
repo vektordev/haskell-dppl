@@ -42,7 +42,7 @@ import SPLL.IR.ADT (accessorMismatchMessage, implicitFunctionNames, implicitFunc
 import SPLL.IRCompiler (injFLatentVerdicts, materializationVerdicts, planFactorExternals, enumeratedCount)
 import SPLL.Typing.PType (PType(Integrate, Deterministic, Bottom))
 import Data.Foldable (toList)
-import Data.List (isInfixOf, intercalate, isPrefixOf, isSuffixOf, sort, nub)
+import Data.List (isInfixOf, intercalate, isPrefixOf, isSuffixOf, sort, nub, tails)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Control.Exception (AllocationLimitExceeded(..), try, evaluate, finally, ErrorCall(..))
 import System.Mem (disableAllocationLimit, enableAllocationLimit, getAllocationCounter, setAllocationCounter)
@@ -3387,6 +3387,39 @@ test_sceneProductDomainCodeSizeLinear = testCase "sceneProductDomainCodeSizeLine
       [ "data Shape = Cube | Sphere | Cylinder"
       , "data Size = Small | Large"
       , "data Color = " ++ intercalate " | " [ "C" ++ show i | i <- [1 .. c :: Int] ]
+      , "data Material = Rubber | Metal"
+      , "data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
+      , "data Scene = Scene ob1::Object, ob2::Object"
+      , "neural extractCLEVR :: (Symbol -> Scene)"
+      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (if isObj (ob1 sc) then (if isMetal (material (ob1 sc)) \
+        \then (if isObj (ob2 sc) then Obj (shape (ob2 sc)) (size (ob2 sc)) (color (ob2 sc)) Rubber else (ob2 sc)) \
+        \else (ob2 sc)) else (ob2 sc)))" ]
+
+-- | The same drawn 2-slot scene: the inner draw's measure, tabulated ahead of
+-- its loop inside the enumeration over the first object
+-- ('SPLL.IRCompiler.Enumerate.drawMeasureTable'), was one let-bound network
+-- readout per object value (97) and a 97-deep if-chain at the read, 158 KB
+-- of scalar Python. It is now one readout mapped over the domain and read by
+-- index ('SPLL.IRCompiler.Materialize.GatherTable'), 121 KB (task
+-- materialized-object-marginal-read-per-value). The readout calls are
+-- counted: 99 before, 3 after.
+test_objectMeasureTableReadByGather :: TestTree
+test_objectMeasureTableReadByGather = testCase "objectMeasureTableReadByGather" $ do
+  prog <- either (\e -> assertFailure ("parse error: " ++ show e) >> error "unreachable") return
+            (tryParseProgram "objectMeasureGather" src)
+  env <- either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+           (compile defaultCompilerConfig prog)
+  let py = concat (SPLL.CodeGenPyTorch.generateFunctions True env)
+      readouts = countOcc "extractCLEVR_auto.forward(" py
+  assertBool ("the drawn object's measure is read per value again: " ++ show readouts
+              ++ " network readouts in the emitted Python (3 when tabulated by gather)")
+    (readouts <= 10)
+  where
+    countOcc pat str = length (filter (isPrefixOf pat) (tails str))
+    src = unlines
+      [ "data Shape = Cube | Sphere | Cylinder"
+      , "data Size = Small | Large"
+      , "data Color = Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple"
       , "data Material = Rubber | Metal"
       , "data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
       , "data Scene = Scene ob1::Object, ob2::Object"
@@ -7480,6 +7513,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_sceneSaturatingCountEditPolynomial
   , test_sceneCountComposedHelperEditPolynomial
   , test_sceneProductDomainCodeSizeLinear
+  , test_objectMeasureTableReadByGather
   , test_countFoldFieldTestedInTwoBranchesPolynomial
   , test_planSceneFloatPassthroughPolynomial
   , test_planEnumAccumulatorFoldPolynomial

@@ -10,6 +10,10 @@ module SPLL.IRCompiler.Materialize (
   MarginalCell(..),
   materializeOperandTable,
   pointQueryTable,
+  MeasureTable(..),
+  pointQueryMeasureTable,
+  measureTableResult,
+  domainIndex,
   lookupMarginal,
   lookupMarginalResult,
   operandResult,
@@ -447,20 +451,45 @@ convolveTables meta dom buckets = do
 -- key has been folded in, when its raw size is over (see the fallback below),
 -- and in both cases with literal data counted as one node ('irLogicNodeCount').
 pointQueryTable :: CompilerMetadata -> Expr -> [Value] -> CompilerMonad (Maybe MarginalTable)
-pointQueryTable _ _ [] = return Nothing
-pointQueryTable meta e dom@(v0 : vs) = do
+pointQueryTable meta e dom = do
+  verdict <- pointQueryVerdict meta e dom
+  case (verdict, dom) of
+    (ProbeFits probe, _ : vs) -> do
+      cell0 <- inline probe >>= bindCell
+      cells <- forM vs (\v -> pointQueryAt meta e (IRConst (valueToIR v)) >>= bindCell)
+      return (Just (zip dom (cell0 : cells)))
+    (AllFit copies, _) -> do
+      cells <- forM copies (\o -> inline o >>= bindCell)
+      return (Just (zip dom cells))
+    _ -> return Nothing
+  where
+    bindCell r = do
+      cellName <- mkVariable "mat_leaf"
+      setVariables [(cellName, unP (rProb r))]
+      pr <- bindFlag "mat_pruned_leaf" (if prunes meta then isPrunedDim (rDim r) else constFalseIR)
+      return (MarginalCell (IRVar cellName) pr)
+
+-- | Whether 'pointQueryTable' tabulates a leaf, and the copies it compiled
+-- to find out (each in its own scope, so a decline leaks no bindings).
+data PointQueryVerdict
+  = DeclineTable
+  | ProbeFits (Open PResult)
+    -- ^ the first value's copy, small enough as emitted; the rest are not
+    -- compiled yet
+  | AllFit [Open PResult]
+    -- ^ every value's copy, each small enough once its constant key is folded
+
+pointQueryVerdict :: CompilerMetadata -> Expr -> [Value] -> CompilerMonad PointQueryVerdict
+pointQueryVerdict _ _ [] = return DeclineTable
+pointQueryVerdict meta e (v0 : vs) = do
   probe <- scoped (inferAt v0)
   let probeSize = compiledSize irNodeCount probe
       bound = materializationCardinality (compilerConfig meta)
-      withinTotal = withinMaterializationBudget bound (length dom * probeSize)
+      withinTotal = withinMaterializationBudget bound ((1 + length vs) * probeSize)
   if withinTotal && compiledSize irLogicNodeCount probe <= maxTabulatedLeafNodes
-    then do
-      probeRes <- inline probe
-      cell0 <- bindCell probeRes
-      cells <- forM vs (\v -> inferAt v >>= bindCell)
-      return (Just (zip dom (cell0 : cells)))
+    then return (ProbeFits probe)
     else if not withinTotal
-      then return Nothing
+      then return DeclineTable
       else do
         -- Over the per-copy bound as emitted, but maybe not as it will run:
         -- each copy is compiled at a CONSTANT key, and the key-dependent
@@ -482,22 +511,131 @@ pointQueryTable meta e dom@(v0 : vs) = do
         -- inside the cardinality budget.
         rest <- mapM (scoped . inferAt) vs
         let copies = probe : rest
-        if all ((<= maxTabulatedLeafNodes) . foldedSize) copies
-          then do
-            cells <- forM copies (\o -> inline o >>= bindCell)
-            return (Just (zip dom cells))
-          else return Nothing
+        return (if all ((<= maxTabulatedLeafNodes) . foldedSize) copies then AllFit copies else DeclineTable)
   where
-    -- 'inTabulatedLeaf': no nested draw tables in a cell, on any backend
-    -- (see 'SPLL.IRCompiler.Enumerate.nestedDrawTables').
-    inferAt v = toIRInference meta{inTabulatedLeaf = True} False e (IRConst (valueToIR v))
+    inferAt v = pointQueryAt meta e (IRConst (valueToIR v))
     compiledSize count o = count (unP (rProb (openValue o))) + openBlockSize count o
     foldedSize o = irLogicNodeCount (postProcess (optimizerConfig (compilerConfig meta)) (closeExpr o (unP . rProb)))
-    bindCell r = do
-      cellName <- mkVariable "mat_leaf"
-      setVariables [(cellName, unP (rProb r))]
-      pr <- bindFlag "mat_pruned_leaf" (if prunes meta then isPrunedDim (rDim r) else constFalseIR)
-      return (MarginalCell (IRVar cellName) pr)
+
+-- | A leaf's point query at one key. 'inTabulatedLeaf': no nested draw
+-- tables in a cell, on any backend (see
+-- 'SPLL.IRCompiler.Enumerate.nestedDrawTables').
+pointQueryAt :: CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult
+pointQueryAt meta e = toIRInference meta{inTabulatedLeaf = True} False e
+
+-- | A draw's measure tabulated ahead of its loop
+-- ('SPLL.IRCompiler.Enumerate.drawMeasureTable'), in one of two forms:
+--
+-- * 'CellTable': one let-bound cell per domain value, read by an if-chain on
+--   the key ('lookupMarginalResult'). Each cell is the point query compiled
+--   at its constant value.
+-- * 'GatherTable': the point query compiled ONCE, at a variable, mapped over
+--   the domain into one tensor ('BMap'), and read by 'BIndex' at the key's
+--   position in the domain ('domainIndex'). For a wide domain this is the
+--   difference between |domain| copies of the leaf plus a |domain|-deep
+--   chain at every read, and one copy plus an index computed from the key's
+--   fields: a drawn CLEVR object (97 values) was 97 let-bound network
+--   readouts and a 97-deep chain per query site (task
+--   materialized-object-marginal-read-per-value).
+--
+-- The key a 'GatherTable' is read at must lie in its domain: 'domainIndex'
+-- has no "matches nothing" answer. 'enumerateBinding' reads it at its own
+-- loop variable, which ranges over exactly that domain.
+data MeasureTable
+  = CellTable MarginalTable
+  | GatherTable IRExpr MultiValue
+
+-- | 'pointQueryTable' over a draw's domain, as a 'MeasureTable'. Tabulated
+-- or not is decided exactly as 'pointQueryTable' decides it (the same probe,
+-- the same budgets), so the gather form changes only how a table is emitted
+-- and read. It is taken for a domain wider than 'gatherTableThreshold' with a
+-- structural index, and not under topK, whose per-cell pruned flags the
+-- tensor does not carry.
+pointQueryMeasureTable :: CompilerMetadata -> Expr -> MultiValue -> CompilerMonad (Maybe MeasureTable)
+pointQueryMeasureTable meta e mv
+  | isNothing (topKThreshold (compilerConfig meta))
+  , length dom > gatherTableThreshold
+  , isJust (domainIndex (adtDecls meta) mv (IRVar "key")) = do
+      verdict <- pointQueryVerdict meta e dom
+      case verdict of
+        DeclineTable -> return Nothing
+        _ -> do
+          x <- mkVariable "mat_value"
+          o <- scoped (pointQueryAt meta e (IRVar x))
+          t <- mkVariable "mat_table"
+          setVariables [(t, IRBuiltin BMap [IRLambda x (closeExpr o (unP . rProb)), tensorDomainSR mv])]
+          return (Just (GatherTable (IRVar t) mv))
+  | otherwise = fmap CellTable <$> pointQueryTable meta e dom
+  where
+    dom = multiValueToValueList mv
+
+-- | Above this many values a draw's measure table is a 'GatherTable'. Below
+-- it the cells stay let-bound scalars read by a chain: a short chain costs
+-- less than a tensor and an index, and the optimizer's folds on literal
+-- scalar enumerations ('indexmagic', 'constEnumList') see through it.
+gatherTableThreshold :: Int
+gatherTableThreshold = 16
+
+-- | A table read as a result ('lookupMarginalResult' for a 'CellTable').
+measureTableResult :: CompilerMetadata -> MeasureTable -> IRExpr -> CompilerMonad PResult
+measureTableResult meta (CellTable tbl) key = lookupMarginalResult meta tbl key
+measureTableResult meta (GatherTable t mv) key = case domainIndex (adtDecls meta) mv key of
+  Just i  -> return (mass (IRBuiltin (BIndex 0) [t, i]))
+  Nothing -> error "measureTableResult: a gather table over a domain without a structural index"
+
+-- | The position of @key@ in 'multiValueToValueList' of a domain, computed
+-- from the key's structure rather than by comparing it with every value: a
+-- constructor's offset plus the mixed-radix number of its fields' positions
+-- (the list varies the last field fastest), a tuple's likewise. A list of
+-- literals is a chain over its positions, or @key - lo@ for a contiguous
+-- ascending Int range. The text
+-- is O(sum of the factor sizes) where an if-chain over the values is
+-- O(product). @key@ must lie in the domain (the last alternative is taken
+-- untested); it is read once per test, so callers pass a variable.
+-- 'Nothing' for an Either (no program reaches one yet, so it keeps the cell
+-- table), a domain with no finite structure, or a constructor whose
+-- declaration is not found.
+domainIndex :: [ADTDecl] -> MultiValue -> IRExpr -> Maybe IRExpr
+domainIndex decls mv0 key0 = go mv0 key0
+  where
+    go mv key = case mv of
+      MultiDiscretes vals@(_ : _)
+        | Just lo <- contiguousInts vals -> Just (iAdd key (IRConst (VInt (negate lo))))
+        | otherwise -> Just (chain [ (IROp OpEq key (IRConst (valueToIR v)), IRConst (VInt i)) | (i, v) <- zip [0 ..] vals ])
+      MultiTuple a b -> do
+        cb <- card b
+        ia <- go a (IRDestruct AcFst key)
+        ib <- go b (IRDestruct AcSnd key)
+        Just (iAdd (iMul ia (IRConst (VInt cb))) ib)
+      MultiADT cs -> do
+        alts <- mapM (\(cn, fs) -> do
+                        cs' <- mapM card fs
+                        names <- fieldNames cn (length fs)
+                        is <- sequence [ go f (IRApply (IRVar fn) key) | (f, fn) <- zip fs names ]
+                        Just (cn, product cs', foldl (\acc (i, c) -> iAdd (iMul acc (IRConst (VInt c))) i) (IRConst (VInt 0)) (zip is cs')))
+                     cs
+        let inhabited = [ a | a@(_, c, _) <- alts, c > 0 ]
+            offsets = scanl (+) 0 [ c | (_, c, _) <- inhabited ]
+        if null inhabited then Nothing else
+          Just (chain [ (IRApply (IRVar ("is" ++ cn)) key, iAdd (IRConst (VInt o)) i) | ((cn, _, i), o) <- zip inhabited offsets ])
+      _ -> Nothing
+    card m = fromInteger <$> multiValueCardinality m :: Maybe Int
+    fieldNames cn n = case [ map fst fs | d <- decls, (c, fs) <- constructors d, c == cn ] of
+      (names : _) | length names == n -> Just names
+      _ -> Nothing
+    contiguousInts vals = case [ i | VInt i <- vals ] of
+      is@(lo : _) | length is == length vals, is == [lo .. lo + length is - 1] -> Just lo
+      _ -> Nothing
+    -- The last alternative is taken untested: the key is in the domain.
+    chain alts = foldr (\(c, i) rest -> IRIf c i rest) (snd (last alts)) (init alts)
+    iAdd (IRConst (VInt 0)) b = b
+    iAdd a (IRConst (VInt 0)) = a
+    iAdd (IRConst (VInt a)) (IRConst (VInt b)) = IRConst (VInt (a + b))
+    iAdd a b = IROp OpPlus a b
+    iMul (IRConst (VInt 0)) _ = IRConst (VInt 0)
+    iMul a (IRConst (VInt 1)) = a
+    iMul (IRConst (VInt a)) (IRConst (VInt b)) = IRConst (VInt (a * b))
+    iMul a b = IROp OpMult a b
 
 -- | Bind a cell's pruned flag, unless it is a constant (no topK, or a leaf
 -- whose dim is statically real), which stays visible to constant folding.

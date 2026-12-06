@@ -1,0 +1,8 @@
+-- A cross-slot edit over a record of two 20-value Int fields: the second
+-- field's measure is tabulated ahead of its loop inside the enumeration over
+-- the first, as one tensor read by index ('Materialize.GatherTable'). The
+-- index of a contiguous Int range is the key minus its low end (task
+-- materialized-object-marginal-read-per-value; Materialize.domainIndex).
+data Pair = Pair u::Int, v::Int
+neural see :: (Symbol -> Pair) of {Pair [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}
+main sym = draw p = see sym in Pair (u p) (if u p > 9 then (if v p > 4 then 0 else v p) else v p)

@@ -55,7 +55,7 @@ enumerateAppliedLambda meta cumulative l v sample =
 -- 'factoredDrawStack' passes a body of its own, the operands of one
 -- independent component, and may pass the argument's measure already
 -- tabulated ('drawMeasureTable').
-enumerateBinding :: CompilerMetadata -> Expr -> Expr -> Maybe MarginalTable
+enumerateBinding :: CompilerMetadata -> Expr -> Expr -> Maybe MeasureTable
                  -> (CompilerMetadata -> Expr -> CompilerMonad PResult) -> CompilerMonad PResult
 enumerateBinding meta l v preTable compileBody = do
   let lCn = chainName (getTypeInfo l)
@@ -99,7 +99,7 @@ enumerateBinding meta l v preTable compileBody = do
       | otherwise -> drawMeasureTable meta v
   irTuple <- scoped (do
     pBranch <- case table of
-      Just tbl -> lookupMarginalResult meta tbl (IRVar boundVar)
+      Just tbl -> measureTableResult meta tbl (IRVar boundVar)
       Nothing  -> toIRInference meta False (drawMeasured meta v) (IRVar boundVar)
     -- Inside the loop the bound variable holds one fixed domain value, so it is
     -- recorded as recovered, exactly as 'residueFactor' records a variable fixed
@@ -149,13 +149,14 @@ nestedDrawTables :: CompilerMetadata -> Bool
 nestedDrawTables meta = not (Set.null (fixedLatents meta)) && not (batched (compilerConfig meta))
                         && not (inTabulatedLeaf meta)
 
--- | The measure of a draw's argument at each value of its domain, one
--- let-bound cell per value, bound in the current scope ('pointQueryTable',
--- which declines a domain or a measure too large to unroll).
-drawMeasureTable :: CompilerMetadata -> Expr -> CompilerMonad (Maybe MarginalTable)
+-- | The measure of a draw's argument at each value of its domain, bound in
+-- the current scope: one let-bound cell per value, or over a wide domain one
+-- tensor read by index ('pointQueryMeasureTable', which declines a domain or
+-- a measure too large to unroll).
+drawMeasureTable :: CompilerMetadata -> Expr -> CompilerMonad (Maybe MeasureTable)
 drawMeasureTable meta v =
-  pointQueryTable meta (drawMeasured meta v)
-    (multiValueToValueList (head [x | DiscreteValues x <- tags (getTypeInfo v)]))
+  pointQueryMeasureTable meta (drawMeasured meta v)
+    (head [x | DiscreteValues x <- tags (getTypeInfo v)])
 
 -- | A stack of enumerable @draw@s directly over a field constructor, with its
 -- operands split into the groups that share nothing random (task
