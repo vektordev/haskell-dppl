@@ -537,7 +537,7 @@ whose CSE is what hides these copies at `-O2`.
 
 ### Python limits: every corpus module inside CPython's static limits
 
-`End2End.PythonLimits` (default tier, `test/TestPythonLimits.hs`; docs-repo
+`End2End.PythonLimits` (slow tier, `NEST_SLOW_TESTS=1`: about 240 s of test time; `test/TestPythonLimits.hs`; docs-repo
 task `python-nesting-limits-stress-test`). One test per corpus program, `slow`
 ones included bar `slowForCompileCost`, on the -O2 and -O0 compiles End2End
 already holds. Every scalar module is written out and compiled, not run, by

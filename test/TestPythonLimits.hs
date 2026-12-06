@@ -75,7 +75,7 @@ pythonLimitsSweep :: Corpus -> String -> (CorpusEntry -> Either CompilerError Ch
                   -> (CorpusEntry -> Either CompilerError CheckedIR) -> IO TestTree
 pythonLimitsSweep corpus path opt unopt =
   corpusSweepAll corpus SweepSpec
-    { sweepName = path ++ ".PythonLimits", sweepTier = Default, sweepSlow = IgnoreSlow
+    { sweepName = path ++ ".PythonLimits", sweepTier = Slow, sweepSlow = IgnoreSlow
     , sweepSelect = notSlowForCompileCost
     , sweepNote = "each scalar Python module (-O2, -O0) compiles in python3 and stays inside CPython's static limits" } $ \es -> do
       seen <- newIORef []
