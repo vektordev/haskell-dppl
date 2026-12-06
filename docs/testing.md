@@ -555,6 +555,15 @@ modules are not in it: the batched census routes any module at a limit to
 `batched-vs-expected` instead (`docs/backends.md`, "The rest of CPython's
 static limits").
 
+The stress programs of `test/cases/python-limits/` (a 250-deep `if` or `&&`
+chain, a 101-wide tuple, 22 chained enumerated draws) are for this check,
+End2End and the duplication census, which compile each once. The sweeps that
+run a program many times over leave that folder out
+(`CorpusSweep.backendLimitStressor`): the rewrite sweeps (every family at
+every site, so about a thousand compiles of a 250-site chain, held at once)
+and `Slow.BatchedPython (slow)` (the draw chain enumerates 2^22 worlds per row
+in torch). Each of those programs alone drove its group past 8 GB.
+
 ## Rewrite invariance
 
 `test/Rewrites.hs` holds semantics-preserving source rewrites. Four come from
@@ -586,7 +595,7 @@ stronger thing, that removing a written clause or writing out a missing one
 (where the declaration round-trips) compiles to an identical `IREnv`.
 
 `TestRewrites` applies every family at every site of every interpreter-routed,
-non-neural, non-slow corpus program (one test per program; group
+non-neural corpus program outside `python-limits/` (one test per program; group
 `RewriteInvarianceCorpus`, which lives in the opt-in `Slow` group) and to the
 ten probe pairs (group `RewriteInvariance`, default suite) of
 law-carrying-modality's evidence table, judging each pair with the
@@ -1049,6 +1058,12 @@ What it found the first time, and the rules that follow:
   hashes each rendering as it is made (`hashKey [show env]`), rather than
   collecting the strings and hashing them together: a `String` costs about
   40 bytes a character, and a program with 140 variants held all of them.
+- **A program's size multiplies in a sweep that runs it many times.** The
+  rewrite sweeps compile every variant of a program before judging any
+  (`compileSweep`), so their memory grows with the number of rewrite sites.
+  A program whose point is its size (a 250-deep chain) goes in
+  `test/cases/python-limits/`, which those sweeps skip (above, "Python
+  limits").
 - **Tasty keeps the tree.** What a `TestTree` closure captures stays live
   until the run ends (the reason `Corpus` is its own binary, above). Build
   per-program data inside the test's action, not when the tree is built.

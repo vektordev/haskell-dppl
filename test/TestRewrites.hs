@@ -904,9 +904,12 @@ knownDivergencesSwept swept = testCase "knownDivergences programs are swept" $
                               ++ unwords (nub missing))
 
 -- | The programs the rewrite sweeps take: interpreter-routed, not neural,
--- with at least one probability row.
+-- with at least one probability row, and not a backend-limit stressor
+-- ('backendLimitStressor': a program with a few hundred sites has every
+-- variant compiled and held at once by 'compileSweep').
 rewritePool :: CorpusEntry -> Bool
 rewritePool e = Interpreter `elem` ceBackends e && null (neurals (ceProgram e)) && not (null (corpusQueries e))
+                && not (backendLimitStressor e)
 
 corpusQueries :: CorpusEntry -> [Query]
 corpusQueries e = [(s, params) | ProbTestCase _ s params _ _ <- ceCases e]

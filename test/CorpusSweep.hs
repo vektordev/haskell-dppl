@@ -27,6 +27,7 @@ module CorpusSweep
   , SlowHeader(..)
   , slowForCompileCost
   , notSlowForCompileCost
+  , backendLimitStressor
   , tierEnabled
   , SweepSpec(..)
   , CorpusEntry(..)
@@ -48,7 +49,7 @@ import Data.Maybe (fromJust, isJust)
 import Data.Tagged (Tagged, retag)
 import GHC.Clock (getMonotonicTime)
 import System.Environment (lookupEnv)
-import System.FilePath (stripExtension, takeBaseName)
+import System.FilePath (stripExtension, takeBaseName, takeDirectory, takeFileName)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Options (OptionDescription)
 import Test.Tasty.Providers (IsTest(..))
@@ -90,6 +91,24 @@ slowForCompileCost =
 
 notSlowForCompileCost :: CorpusEntry -> Bool
 notSlowForCompileCost e = ceName e `notElem` slowForCompileCost
+
+-- | The folder of programs that push the backends against CPython's static
+-- limits (docs-repo task python-nesting-limits-stress-test): a 250-deep @if@
+-- or @&&@ chain, a 101-wide tuple, 22 chained enumerated draws.
+backendLimitsFolder :: FilePath
+backendLimitsFolder = "python-limits"
+
+-- | A program of 'backendLimitsFolder'. Its size is the point, and the checks
+-- it exists for (End2End, @End2End.PythonLimits@, the duplication census)
+-- run it once per compile. The sweeps that run a program many times over
+-- leave it out ('rewritePool' in "TestRewrites": every rewrite family at
+-- every site, so a 250-site chain is about a thousand compiles, all held at
+-- once; @Slow.BatchedPython (slow)@: the 22-draw chain enumerates 2^22
+-- worlds per row in torch). Each of them alone drove its group past 8 GB
+-- (docs-repo task slow-tier-memcg-oom-2026-12-06-dispatch). 'loadCorpus'
+-- fails if the folder holds no program, so the rule cannot rot past a rename.
+backendLimitStressor :: CorpusEntry -> Bool
+backendLimitStressor e = takeFileName (takeDirectory (cePpl e)) == backendLimitsFolder
 
 data SweepSpec = SweepSpec
   { sweepName   :: String
@@ -163,6 +182,8 @@ loadCorpus = do
   let stale = [ n | n <- slowForCompileCost, n `notElem` [ ceName e | e <- entries, ceSlow e ] ]
   when (not (null stale)) $
     error ("CorpusSweep.slowForCompileCost names no slow corpus program: " ++ intercalate ", " stale)
+  when (not (any backendLimitStressor entries)) $
+    error ("CorpusSweep.backendLimitsFolder: no corpus program lives in a folder named " ++ backendLimitsFolder)
   -- Batched admission is universal (docs-repo task batched-admission-universal):
   -- every corpus program is asserted batched eligible, so a `batched` routing
   -- token on one says nothing. Only known-issues pins name that backend.

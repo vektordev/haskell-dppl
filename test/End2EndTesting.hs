@@ -1660,7 +1660,7 @@ cachedTorch manifest torch name entries run
 slowBatchedPythonTests :: Corpus -> Manifest -> IO TestTree
 slowBatchedPythonTests corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "Slow.BatchedPython (slow)", sweepTier = Slow, sweepSlow = IgnoreSlow
-  , sweepSelect = notSlowForCompileCost
+  , sweepSelect = \e -> notSlowForCompileCost e && not (backendLimitStressor e)
   , sweepNote = "batched eligibility of the slow programs, dense eligibility and values, and the batched topK differentials, recompiling every eligible program per threshold" } $ \entries -> do
   (verdicts, eligible, denseDeclared, topkEligible, denseTopK, mpy, censuses) <- batchedPythonFixtures entries
   mtorch <- traverse (\py -> (,) py <$> torchFingerprint py) mpy
