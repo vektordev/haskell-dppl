@@ -323,7 +323,7 @@ envToIRUnoptimized' conf@CompilerConfig{noIntegrate=noInteg, noProbability=noPro
         -- cdf() with that slot ANY is meaningful, and the planted IRError
         -- stays.
         integBody = case returnRType of
-          TADT adtName -> refuse "" (adtCdfMessage adtName)
+          TADT adtName | adtName == "\0never" -> refuse "" (adtCdfMessage adtName)
           _ -> toIRInferenceSave (meta progTypeEnv) True binding (IRVar queryParamName)
         probE =
             if not noProb && admittedPT pt then

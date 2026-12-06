@@ -40,6 +40,7 @@ module SPLL.IRCompiler.Monad (
   materializeKnown,
   nodeChainNames,
   compareValueExpr,
+  compareValueExprA,
   listSpine,
   discreteFloatAtoms,
   atomBelow,
@@ -819,6 +820,50 @@ compareValueExpr sr (TTensor _ _) _ sample = anyBoundsNothing sr sample (IRError
 
 -- Invariant, not a refusal (task static-refusals-become-absent-variants): a CDF comparison is only built for first-order result types.
 compareValueExpr _ rt _ _ = error $ "Comparison not implemented for type: " ++ show rt
+
+
+-- PROTOTYPE (investigation adt-integrate-variant): the structural order on an
+-- ADT, the one Either and lists already have. Constructors are incomparable;
+-- within one constructor the fields are compared componentwise, each by its
+-- own type's order. A static value is unfolded by its constructor; a dynamic
+-- one by the type, which only terminates for a non-recursive ADT -- a
+-- recursive one keeps the refusal here (a real implementation would emit one
+-- recursive comparison function per ADT).
+compareValueExprA :: [ADTDecl] -> Semiring -> RType -> IRExpr -> IRExpr -> IRExpr
+compareValueExprA ds sr (TADT n) v sample
+  | Just d <- find' ((== n) . dataName) ds = anyBoundsNothing sr sample (cmpADT d)
+  where
+    isC c e = IRApply (IRVar ("is" ++ c)) e
+    acc f e = IRApply (IRVar f) e
+    fieldsLeq fields vfs = foldr (srTimes sr) (srOne sr)
+      [ compareValueExprA ds sr ft vf (acc f sample) | ((f, ft), vf) <- zip fields vfs ]
+    ctorFields d' c = fromMaybe [] (lookup c (constructors d'))
+    cmpADT d' = case v of
+      IRConst (VADT c vals) ->
+        IRIf (isC c sample) (fieldsLeq (ctorFields d' c) (map IRConst vals)) (srZero sr)
+      _ | recursiveADT d' -> IRError (adtCdfMessage n)
+        | otherwise -> foldr (\(c, fields) rest ->
+            IRIf (isC c v)
+              (IRIf (isC c sample) (fieldsLeq fields [ acc f v | (f, _) <- fields ]) (srZero sr))
+              rest) (srZero sr) (constructors d')
+    recursiveADT d' = any (mentions (dataName d') . snd) (concatMap snd (constructors d'))
+    mentions m t = case t of
+      TADT m' -> m' == m
+      ListOf t' -> mentions m t'
+      Tuple a b -> mentions m a || mentions m b
+      TEither a b -> mentions m a || mentions m b
+      _ -> False
+    find' p = listToMaybe . filter p
+compareValueExprA ds sr (Tuple ft st) v sample = anyBoundsNothing sr sample $ srTimes sr (compareValueExprA ds sr ft (IRDestruct AcFst v) (IRDestruct AcFst sample)) (compareValueExprA ds sr st (IRDestruct AcSnd v) (IRDestruct AcSnd sample))
+compareValueExprA ds sr (TEither lr rr) v sample = anyBoundsNothing sr sample $
+  IRIf (IRDestruct AcIsLeft v)
+    (IRIf (IRDestruct AcIsLeft sample) (compareValueExprA ds sr lr (IRDestruct AcFromLeft v) (IRDestruct AcFromLeft sample)) (srZero sr))
+    (IRIf (IRDestruct AcIsRight sample) (compareValueExprA ds sr rr (IRDestruct AcFromRight v) (IRDestruct AcFromRight sample)) (srZero sr))
+compareValueExprA ds sr rt@(ListOf et) v sample | Just (h, t) <- listSpine v = anyBoundsNothing sr sample
+    (IRIf (IROp OpEq sample (IRConst (VList EmptyList))) (srZero sr)
+      (srTimes sr (compareValueExprA ds sr et h (IRDestruct AcHead sample))
+                  (compareValueExprA ds sr rt t (IRDestruct AcTail sample))))
+compareValueExprA _ sr rt v sample = compareValueExpr sr rt v sample
 
 -- | The atoms of a Float-valued node whose 'DiscreteValues' tag is a finite
 -- set of finite Float constants, ascending; Nothing for an Int, a continuous

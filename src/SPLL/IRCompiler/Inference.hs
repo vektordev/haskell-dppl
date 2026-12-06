@@ -310,7 +310,7 @@ toIRInference meta True expr sample | rType (getTypeInfo expr) == TBool = do
 toIRInference meta cumulative e@(Expr TypeInfo {rType=rt} _) sample
   | Just v <- lawPoint meta e =
       if cumulative
-        then return (mass (compareValueExpr (semiringOf meta) rt (IRConst (valueToIR v)) sample))
+        then return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt (IRConst (valueToIR v)) sample))
         else return (indicatorP (semiringOf meta) (equalityGuard rt (IRConst (valueToIR v)) sample))
 -- A conjunction of clauses over enumerable draws whose clauses share the draws
 -- in a cycle: variable elimination over the draws ('ConstraintNet'), instead
@@ -366,7 +366,7 @@ toIRInference _ _ (Expr _ (Constant (VError e))) _ = return (detP (IRError e))
 toIRInference meta False (Expr TypeInfo {rType=rt} (Constant value)) sample = do
   let comp = equalityGuard rt (IRConst (fmap failConversion value)) sample
   return (indicatorP (semiringOf meta) comp)
-toIRInference meta True (Expr TypeInfo {rType=rt} (Constant value)) sample = return (mass (compareValueExpr (semiringOf meta) rt (IRConst (valueToIR value)) sample))
+toIRInference meta True (Expr TypeInfo {rType=rt} (Constant value)) sample = return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt (IRConst (valueToIR value)) sample))
 toIRInference meta True (Expr _ (ThetaI a i)) sample = do
   a' <- toIRGenerate meta a
   return (mass (IRIf (IROp OpLessThan sample (IRDestruct (AcTheta i) a')) (srZero (semiringOf meta)) (srOne (semiringOf meta))))
@@ -729,7 +729,7 @@ toIRInference meta cumulative e@(Expr TypeInfo {rType=rt, chainName=cn} (InjF (N
       let sr = semiringOf meta
           zero = IRConst (valueToIR (zeroValueOf rt))
           isZero = IROp OpEq (IRVar v) zero
-          dirac | cumulative = mass (compareValueExpr sr rt zero sample)
+          dirac | cumulative = mass (compareValueExprA (adtDecls meta) sr rt zero sample)
                 | otherwise  = indicatorP sr (equalityGuard rt zero sample)
           meta' = meta { zeroGuardedProducts = Set.insert cn (zeroGuardedProducts meta) }
       rest <- guardedSubInference meta [notIR isZero] (toIRInference meta' cumulative e sample)
@@ -752,7 +752,7 @@ toIRInference meta True e@(Expr TypeInfo {rType=rt, tags=tgs, chainName=cn} (Rea
       v <- mkVariable "nn_cdf_value"
       summandO <- scoped $ do
         pV <- (unP . rProb) <$> toIRInference meta False e (IRVar v)
-        return (srTimes sr pV (compareValueExpr sr rt (IRVar v) sample))
+        return (srTimes sr pV (compareValueExprA (adtDecls meta) sr rt (IRVar v) sample))
       let (outerBinds, body') = hoistInvariantBindings v (closeExpr summandO id)
       setVariables outerBinds
       opaqueMass sr (enumSumNode sr v dom body') const0
@@ -803,7 +803,7 @@ toIRInference meta True (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (ge
   case rt of
     TArrow _ _ -> return (detP (IRApply lIR vIR))
     _ ->
-      return (mass (compareValueExpr (semiringOf meta) rt (IRApply lIR vIR) sample))
+      return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt (IRApply lIR vIR) sample))
 -- Enumerable conditional lambda applied to a probabilistic discrete argument:
 -- enumerate the argument's discrete support and weight each value by its probability,
 -- compiling the body via toIREnumerate. The body need not be deterministic given the
@@ -1255,7 +1255,7 @@ toIRInference meta True e@(Expr TypeInfo {tags=_, rType=rt} (InjF (Named _) para
   -- There is no probabilistic parameter
   -- Check whether the value of the function is less than the sample
   expr <- toIRGenerate meta e
-  return (mass (compareValueExpr (semiringOf meta) rt expr sample))
+  return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt expr sample))
 -- Exactly one probabilistic operand, as 'theProbIndex' presumes: a
 -- comparison of two random operands, or of a deterministic one against an
 -- unmeasurable (Bottom) one -- @False == (Uniform > Uniform)@ -- is left to
@@ -1394,7 +1394,7 @@ toIRInference meta cumulative (Expr _ (InjF (Named name) [a, b])) sample
   r <- toIRInference meta cumulative randE sample
   let absorbing = name == "or"
   let absorbed = if cumulative
-        then mass (compareValueExpr sr TBool (IRConst (VBool absorbing)) sample)
+        then mass (compareValueExprA (adtDecls meta) sr TBool (IRConst (VBool absorbing)) sample)
         else indicatorP sr (equalityGuard TBool (IRConst (VBool absorbing)) sample)
   -- The deterministic operand selects every field, so it is bound once rather
   -- than copied into each ('zipResult'); a literal stays inline and folds.
@@ -1710,7 +1710,7 @@ toIRInference meta cumulative (Expr TypeInfo {rType=rt} (Var n)) sample = do
     -- all: closures, lambdas, the TArrow arms above.
     Just (_, False) ->
       if cumulative then
-        return (mass (compareValueExpr (semiringOf meta) rt (IRVar n) sample))
+        return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt (IRVar n) sample))
       else
         return (indicatorP (semiringOf meta) (equalityGuard rt (IRVar n) sample))
     -- Invariant, not a refusal (task static-refusals-become-absent-variants): every bound name is in the type env (a miss is filed: fuzz-admission-oracle-bugs item 7).
@@ -1850,7 +1850,7 @@ toIRInference meta cumulative (Expr TypeInfo {rType=rt} (InjF (Named name) [left
     then do
       pEnumZero <- operandProb meta mTblEnum enumE (IRConst (VFloat 0))
       let zeroIndicator = if cumulative
-                            then mass (compareValueExpr sr rt (IRConst (VFloat 0)) sample)
+                            then mass (compareValueExprA (adtDecls meta) sr rt (IRConst (VFloat 0)) sample)
                             else indicatorP sr (equalityGuard rt sample (IRConst (VFloat 0)))
       let zeroAtom = prodP sr (mass pEnumZero) zeroIndicator
       mixP sr (IROp OpPlus (rBranches summedTyped) (rBranches zeroAtom)) zeroAtom summedTyped

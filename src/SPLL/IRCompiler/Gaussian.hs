@@ -834,7 +834,7 @@ degenerateScaleGuard meta cumulative rt point sigma sample build
       v <- mkVariable "sigma"
       setVariables [(v, sigma)]
       let sr = semiringOf meta
-          dirac | cumulative = mass (compareValueExpr sr rt point sample)
+          dirac | cumulative = mass (compareValueExprA (adtDecls meta) sr rt point sample)
                 | otherwise  = indicatorP sr (equalityGuard rt point sample)
           isZero = IROp OpEq (IRVar v) (IRConst (VFloat 0))
           safeScale = IRIf isZero (IRConst (VFloat 1)) (IRVar v)

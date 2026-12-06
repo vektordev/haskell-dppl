@@ -304,7 +304,7 @@ factoredDrawStack meta cumulative ds sample = do
       let rt = rType (getTypeInfo op)
       forwardOrInfer m cumulative op fs [("operand", op, opIR)] $ return $
         if cumulative
-          then mass (compareValueExpr sr rt opIR fs)
+          then mass (compareValueExprA (adtDecls meta) sr rt opIR fs)
           else indicatorP sr (leafEqIR rt fs opIR)
     operandTerm m op fs = toIREnumerate m cumulative op fs
     productOf = foldl1 (prodP sr)
@@ -1019,7 +1019,7 @@ enumerateAgreement meta cumulative ag sample = do
   let armMass e = do
         eIR <- toIRGenerate metaV e
         requireDeterministicUnderEnum metaV "agreement arm" e eIR
-        return (eIR, if cumulative then compareValueExpr sr rt eIR sample
+        return (eIR, if cumulative then compareValueExprA (adtDecls meta) sr rt eIR sample
                                    else maskSR sr (leafEqIR rt sample eIR))
       -- 'closeOver' for an arm, also handing back the arm's generated value so
       -- 'armSum' can recognise a constructor of the loop variable.
@@ -1329,8 +1329,8 @@ toIREnumerate meta cumulative whole@(Expr TypeInfo{rType=rt} (IfThenElse c t e))
     -- Due to eager evaluation, we must make sure, that the wrong branch is not executed
     let condSelector resultExpr = IRIf cIR resultExpr (srZero sr)
     let notCondSelector resultExpr = IRIf (IRUnaryOp OpNot cIR) resultExpr (srZero sr)
-    let thenSelector = if cumulative then compareValueExpr sr rt tIR sample else maskSR sr (leafEqIR rt sample tIR)
-    let elseSelector = if cumulative then compareValueExpr sr rt eIR sample else maskSR sr (leafEqIR rt sample eIR)
+    let thenSelector = if cumulative then compareValueExprA (adtDecls meta) sr rt tIR sample else maskSR sr (leafEqIR rt sample tIR)
+    let elseSelector = if cumulative then compareValueExprA (adtDecls meta) sr rt eIR sample else maskSR sr (leafEqIR rt sample eIR)
     let thenRes = condSelector thenSelector
     let elseRes = notCondSelector elseSelector
     -- The two selectors are mutually exclusive (exactly one is ever "live", the
@@ -1347,7 +1347,7 @@ toIREnumerate meta cumulative e sample = do
   forwardOrInfer meta cumulative e sample [("expression", e, eIR)] $ do
     let rt = rType (getTypeInfo e)
     if cumulative
-      then return (mass (compareValueExpr (semiringOf meta) rt eIR sample))
+      then return (mass (compareValueExprA (adtDecls meta) (semiringOf meta) rt eIR sample))
       else return (indicatorP (semiringOf meta) (leafEqIR rt sample eIR))
 
 -- | Whether a draw's argument holds one value per cell of the enclosing
