@@ -972,7 +972,8 @@ knownAdmissionCrashes =
 -- without a lattice-side fix per family.
 knownOverPromises :: [(String, String)]
 knownOverPromises =
-  [ ("set-valued witness construction failed for the binding of", "fuzz-admission-over-promises")
+  [ ("no cumulative distribution is defined over the ADT", "fuzz-admission-over-promises")
+  , ("set-valued witness construction failed for the binding of", "fuzz-admission-over-promises")
   , ("found no way to convert to IR", "fuzz-admission-over-promises")
   , ("which NeST refused to compile", "fuzz-admission-over-promises")
   , ("cannot extract Normal params", "fuzz-admission-over-promises")
@@ -3910,12 +3911,15 @@ admissionOracleTests = testGroup "Admission oracle"
       assertEqual "verdict" (Just Bottom) (verdictOf "main" rep)
       assertEqual "outcomes" [(ModeGenerate, "value")] (outcomesOf "main" rep)
   , testCase "an IRError raised by the interpreter is a refusal, not a crash" $ do
-      -- cdf over an ADT: the compiler emits an IRError on purpose, and the
-      -- interpreter raises it rather than answering Left.
+      -- cdf over an ADT-valued result: the integrate variant is absent with
+      -- the recorded adtCdfMessage reason (a lattice over-promise, filed as
+      -- a known family). The IRError the compiler plants for an ADT slot
+      -- inside a tuple is raised by the interpreter and bucketed a refusal.
       rep <- oracleOn "data Hue = Red | Green\nmain = if Uniform < 0.5 then Red else Green"
       assertNoViolation rep
-      assertEqual "integrate" [(ModeIntegrate, "refusal")]
+      assertEqual "integrate" [(ModeIntegrate, "promised-absent")]
         [ o | o@(m, _) <- outcomesOf "main" rep, m == ModeIntegrate ]
+      assertEqual "unfiled over-promises" [] (map renderViolation (snd (partitionKnownOverPromises (overPromises rep))))
   , testCase "a helper is evaluated at canonical arguments" $ do
       rep <- oracleOn "shift x = x + Normal\nmain = shift 1.0"
       assertNoViolation rep

@@ -1879,7 +1879,7 @@ batchedRefusalTable =
 adtCdfCoinSrc :: String
 adtCdfCoinSrc = unlines
   [ "data Coin = Heads | Tails"
-  , "main = if Uniform < 0.3 then Heads else Tails"
+  , "main = (if Uniform < 0.3 then Heads else Tails, Uniform)"
   ]
 
 -- | Compile 'adtCdfCoinSrc' for batched mode, or fail the property naming
@@ -1922,7 +1922,7 @@ batchedAdtCdfNaNGuardTests = testGroup "batched ADT-cdf NaN guard" $
                     script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                       ++ unlines
                          [ "try:"
-                         , "    r = main.integrate(Heads())"
+                         , "    r = main.integrate(T(Heads(), 0.5))"
                          , "    print('NO_EXCEPTION:' + repr(r))"
                          , "except Exception as e:"
                          , "    print('EXCEPTION:' + str(e))"

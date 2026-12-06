@@ -14,7 +14,7 @@
 # program  group.variant=M ...
 absNTopLevelSetWitness absN.prob=3
 adtCoin main.integ=6 main.prob=8
-adtConstructorNamedRuntimeTest main.integ=4 main.prob=4
+adtConstructorNamedRuntimeTest main.prob=4
 adtConstructorTestNamedRuntimeTest main.integ=6 main.prob=8
 adtNeuralCountingAccum addTerm.prob=3
 adtNeuralCountingFlat countRed.prob=4
@@ -39,7 +39,7 @@ cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
 clevrEqualLargeMetalSphereNatural main.integ=4 main.prob=4 total.prob=4
-clevrSceneEnumAttrs color.integ=4 color.prob=4 shape.integ=4 shape.prob=4
+clevrSceneEnumAttrs color.prob=4 shape.prob=4
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
@@ -65,12 +65,12 @@ drawBoundIntTimesNegative main.integ=20 main.prob=8
 drawBoundIntTimesPositiveCdf main.integ=20 main.prob=8
 drawBoundListElementGuardsEmptyTail main.prob=3
 drawBoundMixtureOverSharedContinuousCondition main__m10.prob=6
-drawBoundSceneIntermediate main.integ=3 main.prob=3 main.writeLogits=10
+drawBoundSceneIntermediate main.prob=3 main.writeLogits=10
 drawDestructuredAgreementHelperArm pair.integ=8 pair.prob=8
 drawDestructuredShared main.prob=7 main__m01.prob=3 main__m10.prob=3
-drawProductReadPerField main.integ=3 main.prob=3
-drawProductReadPerField20 main.integ=5 main.prob=5
-drawProductReadPerField4 main.integ=3 main.prob=3
+drawProductReadPerField main.prob=3
+drawProductReadPerField20 main.prob=5
+drawProductReadPerField4 main.prob=3
 drawProductReadUnderBinding main.integ=8 main.prob=4
 drawSingleReadInPlaceMap main.prob=3
 eitherIfDeconstructObserve main.prob=3
@@ -96,7 +96,7 @@ gaussianTrajectory8 main.prob=20
 guardSelectOverTupleResult main.integ=5 main.prob=5
 headCdfComponentwise main.integ=4 main.prob=8
 headCdfComponentwiseMixture main.integ=4 main.prob=8
-headOfArmDependentListLength main.integ=3 main.prob=3
+headOfArmDependentListLength main.prob=3
 headTail main.integ=8 main.prob=8
 helperParamNonzeroTimesUniform h.integ=3 h.prob=3
 helperParamShadowsEnumeratedDraw h.prob=3
@@ -197,8 +197,8 @@ planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
-recordSharedFieldGroups main__c1m010.integ=4 main__c1m010.prob=4 main__c1m011.integ=5 main__c1m110.integ=5 main__c2m01.integ=5 main__c2m10.integ=3 main__c2m10.prob=3
-recordSharedFieldGroupsNoisy main__c1m001.integ=3 main__c1m001.prob=3 main__c1m011.integ=3 main__c1m011.prob=3 main__c1m101.integ=3 main__c1m101.prob=3 main__c1m110.integ=3 main__c1m110.prob=3 main__c2m001.integ=3 main__c2m001.prob=3
+recordSharedFieldGroups main__c1m010.prob=4 main__c2m10.prob=3
+recordSharedFieldGroupsNoisy main__c1m001.prob=3 main__c1m011.prob=3 main__c1m101.prob=3 main__c1m110.prob=3 main__c2m001.prob=3
 rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
