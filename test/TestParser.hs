@@ -630,6 +630,19 @@ prop_parsesNestedConstructorValue =
   parseVal "Node (Node Leaf Leaf) 0.5"
     === Right (VADT "Node" [VADT "Node" [VADT "Leaf" [], VADT "Leaf" []], VFloat 0.5])
 
+-- A deep parenthesised value parses in linear time: each parenthesis is read
+-- once, not once as a tuple's opening and again as a grouping (task
+-- python-nesting-limits-stress-test; a 210-deep one never finished).
+prop_parsesDeepParenthesisedValue :: Property
+prop_parsesDeepParenthesisedValue = once $ within 10000000 $
+  let n = 300 :: Int
+      src = concat (replicate n "S (") ++ "Z" ++ replicate n ')'
+      want = iterate (\v -> VADT "S" [v]) (VADT "Z" []) !! n
+      tup = foldr (\i acc -> "(" ++ show i ++ ", " ++ acc ++ ")") "True" [1 .. n]
+      wantT = foldr (\i acc -> VTuple (VInt i) acc) (VBool True) [1 .. n]
+  in parseVal src === Right want .&&. parseVal tup === Right wantT
+       .&&. parseVal "(Node Leaf Leaf, ())" === Right (VTuple (VADT "Node" [VADT "Leaf" [], VADT "Leaf" []]) VUnit)
+
 -- The value keywords keep winning over the constructor rule.
 prop_constructorValueYieldsToKeywords :: Property
 prop_constructorValueYieldsToKeywords =
