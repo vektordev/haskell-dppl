@@ -1,0 +1,10 @@
+data Shape = Cube | Sphere | Cylinder
+data Size = Small | Large
+data Color = Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple
+data Material = Rubber | Metal
+data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material, p0::Int
+data Scene = Scene ob1::Object, ob2::Object
+
+neural extractCLEVR :: (Symbol -> Scene) of {Scene {Nil | Obj {Cube | Sphere | Cylinder} {Small | Large} {Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple} {Rubber | Metal} [0, 1]} {Nil | Obj {Cube | Sphere | Cylinder} {Small | Large} {Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple} {Rubber | Metal} [0, 1]}}
+
+main sym = draw sc = extractCLEVR sym in (Scene (if isObj (ob1 sc) then (if isObj (ob2 sc) then Obj (shape (ob1 sc)) (size (ob1 sc)) (color (ob1 sc)) (material (ob1 sc)) (p0 (ob2 sc)) else (ob1 sc)) else (ob1 sc)) (if isObj (ob1 sc) then (if isObj (ob2 sc) then Obj (shape (ob2 sc)) (size (ob2 sc)) (color (ob2 sc)) (material (ob2 sc)) (p0 (ob1 sc)) else (ob2 sc)) else (ob2 sc)))
