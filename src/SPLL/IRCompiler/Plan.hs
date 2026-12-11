@@ -293,12 +293,34 @@ data PlanState = PlanState
     -- | Set once 'planFieldProduct' has collapsed some field: a clashing run
     -- that never factored gains nothing from a rerun with factoring off.
   , psFactored :: Bool
+    -- | The slot count of every discrete region of the opened reads, by flat
+    -- offset ('planRegionSlots'): what 'planAnySplitM' needs to allow a whole
+    -- region under a wildcard.
+  , psRegionSlots :: Map.Map Int Int
   }
 
 -- | The state a traversal starts from: one read, bound at @nnRaw@, whose plan
--- occupies the first @size@ offsets.
-emptyPlanState :: Semiring -> String -> Int -> Bool -> Bool -> PlanState
-emptyPlanState sr nnRaw size merge factor = PlanState Map.empty Map.empty [] [(0, nnRaw)] size merge [] sr (merge && factor) False
+-- occupies the first offsets.
+emptyPlanState :: Semiring -> String -> PartitionPlan -> Bool -> Bool -> PlanState
+emptyPlanState sr nnRaw plan merge factor =
+  PlanState Map.empty Map.empty [] [(0, nnRaw)] (getSize plan) merge [] sr (merge && factor) False
+            (Map.fromList (planRegionSlots 0 plan))
+
+-- | The discrete regions of a plan placed at @off@, as (flat offset, slot
+-- count): an ADT's constructor flags (none for a lone constructor) and an
+-- enumerated leaf. An 'EitherPlan' flag is one logit, not a slot region.
+planRegionSlots :: Int -> PartitionPlan -> [(Int, Int)]
+planRegionSlots off p = case p of
+  Discretes _ (MultiDiscretes vals) -> [(off, length vals)]
+  Discretes _ _ -> []
+  TuplePlan a b -> planRegionSlots off a ++ planRegionSlots (off + getSize a) b
+  EitherPlan a b -> planRegionSlots (off + 1) a ++ planRegionSlots (off + 1 + getSize a) b
+  ADTPlan _ ctorPlans ->
+    [ (off, adtFlagSlots ctorPlans) | adtFlagSlots ctorPlans > 0 ]
+    ++ concat [ concat (zipWith planRegionSlots (scanl (+) cbase (map getSize fps)) fps)
+              | ((_, fps), cbase) <- zip ctorPlans (adtCtorBases off ctorPlans) ]
+  Continuous -> []
+  TensorPlan _ _ -> []
 
 -- ('CompilerM', the unapplied form: 'CompilerMonad' would be an unsaturated
 -- synonym application here.)
@@ -1047,7 +1069,7 @@ planInvertNode meta env planBody target = case planBody of
         PTPoint y -> case mapM (\(f, fty) -> planSafeField (adtDecls meta) nm f fty y) fields of
           Left why -> return (Left why)
           Right subTargets -> do
-            fieldsE <- zipWithM (\a s -> fmap (planAnySplit s) <$> planInvert meta env a (PTPoint s)) args subTargets
+            fieldsE <- zipWithM (\a s -> planInvert meta env a (PTPoint s) >>= traverse (planAnySplitM s)) args subTargets
             case sequence fieldsE of
               Left why -> return (Left why)
               Right wss -> Right . map (planAddGuard (planIsCtor nm y)) <$> planFieldProduct wss
@@ -1064,7 +1086,7 @@ planInvertNode meta env planBody target = case planBody of
     planInvertFields what guardY comps = case target of
       PTUpTo _ -> return (Left ("cumulative target on the constructed " ++ what ++ " value"))
       PTPoint y -> do
-        fieldsE <- mapM (\(e, sub) -> fmap (planAnySplit (sub y)) <$> planInvert meta env e (PTPoint (sub y))) comps
+        fieldsE <- mapM (\(e, sub) -> planInvert meta env e (PTPoint (sub y)) >>= traverse (planAnySplitM (sub y))) comps
         case sequence fieldsE of
           Left why -> return (Left why)
           Right wss -> do
@@ -1354,7 +1376,7 @@ planInvertConj meta env e target@(PTPoint y)
       case mapM (\(f, fty) -> planSafeField (adtDecls meta) nm f fty y) fields of
         Left why -> return (Left why)
         Right subTargets -> do
-          fieldsE <- zipWithM (\a s -> fmap (conjAnySplit s) <$> planInvertConj meta env a (PTPoint s)) args subTargets
+          fieldsE <- zipWithM (\a s -> planInvertConj meta env a (PTPoint s) >>= traverse (mapM (planAnySplitM s))) args subTargets
           return (conjAll . ([[planAddGuard (planIsCtor nm y) (pw1 [])]] :) <$> sequence fieldsE)
   | otherwise = fmap (: []) <$> planInvert meta env e target
 planInvertConj meta env e target = fmap (: []) <$> planInvert meta env e target
@@ -1657,6 +1679,33 @@ planAnySplit s ws =
   planAddGuard (IRUnaryOp OpIsAny s) (pw1 [])
     : map (planAddGuard (notIR (IRUnaryOp OpIsAny s))) ws
 
+-- | 'planAnySplit' for a constructed value's field, where every world of the
+-- field may pin the same discrete region: the constructor flag an accessor
+-- requires (@p0 (ob2 sc)@ pins @ob2@ to @Obj@). The wildcard world leaves
+-- that region free and the others pin it, so a collapse of the field
+-- ('planFieldProduct') would bake it, and an enclosing @if isObj (ob2 sc)@
+-- would then clash and rerun the whole traversal unfactored (task
+-- enumerated-scene-edit-cross-slot-int-field-compile-blowup). Instead every
+-- world, the wildcard one included, carries one constraint on the region:
+-- each slot the pin allows, or @s@ is a wildcard. Only such static pins (every
+-- allowed slot unguarded) are widened: a constraint the observation itself
+-- sets (@p0 (ob2 sc) == s@) is the field's own leaf, which a collapse bakes
+-- harmlessly. Under
+-- each world's own guard it is exactly what that world had (every slot under
+-- the wildcard, the pin otherwise), so the worlds mean what they did, and the
+-- shared constraint stays live through a collapse.
+planAnySplitM :: IRExpr -> [PlanWorld] -> PlanM [PlanWorld]
+planAnySplitM s ws = do
+  sizes <- gets psRegionSlots
+  let anyS = IRUnaryOp OpIsAny s
+      shared = [ (c, PLeafCon b [ (k, if isJust (lookup k slots) then constTrueIR else anyS) | k <- [0 .. n - 1] ])
+               | c@(PLeafCon b slots) <- planCommonDiscreteCons ws, all ((== constTrueIR) . snd) slots
+               , Just n <- [Map.lookup b sizes] ]
+      widen w = withLeafCons [ maybe c snd (find (planConEq c . fst) shared) | c <- leafCons w ] w
+  return $ if null shared
+    then planAnySplit s ws
+    else planAddGuard anyS (pw1 (map snd shared)) : map (planAddGuard (notIR anyS) . widen) ws
+
 -- | Arithmetic InjFs that value enumeration ('planEnumValuesRaw') combines
 -- pointwise, by name and arity: the IR of the forward function applied to
 -- the operands' enumerated values. Every entry is total, so no applicability
@@ -1802,7 +1851,8 @@ planOpenRead meta env a = case planProjectedReadOf meta a of
         raw <- lift (mkVariable "nn_raw")
         lift (setVariables [(raw, IRApply (IRVar nnName) sym)])
         off <- gets psNextOff
-        modify (\st -> st { psRaws = psRaws st ++ [(off, raw)], psNextOff = off + getSize plan })
+        modify (\st -> st { psRaws = psRaws st ++ [(off, raw)], psNextOff = off + getSize plan
+                          , psRegionSlots = Map.union (psRegionSlots st) (Map.fromList (planRegionSlots off plan)) })
         return (Just (Right (planProjectedSlice meta plan off readNode a)))
 
 -- | Share one plan-dependent value among the children of a node (task
@@ -2134,9 +2184,34 @@ planFieldProduct wss = do
   if not factor || multi < 2
     then return (foldl liveIntersects [pw1 []] wss)
     else do
-      collapsed <- mapM collapseField wss'
-      return (foldl liveIntersects [pw1 []] collapsed)
+      -- Collapse every field first. Where that clashes here, among these
+      -- fields alone (inputs that did not clash already), retry with only
+      -- the fields whose baked leaves no sibling field reads collapsed: two
+      -- output objects that read each other's leaves (a cross-slot swap,
+      -- task enumerated-scene-edit-cross-slot-int-field-compile-blowup) are
+      -- then crossed with each other, while the fields below them stay
+      -- collapsed. Without the retry the clash reran the whole traversal
+      -- with factoring off, crossing every field of every object.
+      let inputClash = any (any wClash) wss'
+      allCollapsed <- planAttempt $ do
+        collapsed <- mapM collapseField wss'
+        let ws = foldl liveIntersects [pw1 []] collapsed
+        return (ws, inputClash || not (any wClash ws))
+      case allCollapsed of
+        Just ws -> return ws
+        Nothing -> do
+          let indexed = zip [0 :: Int ..] wss'
+              readsOf i = nub (concat [ concatMap pwLeaves ws | (j, ws) <- indexed, j /= i ])
+              isolated i ws = not (any (`elem` readsOf i) (residualLeaves ws))
+          collapsed <- mapM (\(i, ws) -> if isolated i ws then collapseField ws else return ws) indexed
+          return (foldl liveIntersects [pw1 []] collapsed)
   where
+    -- A field's leaf constraints minus those all its worlds share
+    -- ('planCommonDiscreteCons'), which a collapse keeps live.
+    residuals ws = let common = planCommonDiscreteCons ws
+                   in (common, map (\w -> withLeafCons (filter (\c -> not (any (planConEq c) common)) (leafCons w)) w) ws)
+    -- The leaves a collapse of the field bakes.
+    residualLeaves ws = nub (concatMap pwLeaves (snd (residuals ws)))
     collapseField :: [PlanWorld] -> PlanM [PlanWorld]
     collapseField ws
       | length ws <= 1 || any (isJust . pwOverCoupled) ws = return ws
@@ -2144,10 +2219,8 @@ planFieldProduct wss = do
           sr <- gets psSemiring
           raws <- gets psRaws
           modify (\st -> st { psFactored = True })
-          let common = planCommonDiscreteCons ws
-              residual w = withLeafCons (filter (\c -> not (any (planConEq c) common)) (leafCons w)) w
-              rs = map residual ws
-              baked = nub (concatMap pwLeaves rs)
+          let (common, rs) = residuals ws
+              baked = residualLeaves ws
               clash = any wClash ws
           if all mergeable rs
             then do
@@ -2748,7 +2821,7 @@ planWitnessApply meta0 cumulative rt binding sample
       -- is: the second attempt is exactly the traversal that ran before field
       -- factoring existed. An attempt that never factored is not repeated.
       let runPlan merge factor = do
-            (ws, st) <- runStateT (planInvert meta env bodyExpr target) (emptyPlanState (semiringOf meta) nnRaw (getSize plan) merge factor)
+            (ws, st) <- runStateT (planInvert meta env bodyExpr target) (emptyPlanState (semiringOf meta) nnRaw plan merge factor)
             return ((filter (not . pwUnsat) . map (addSliceCons sliceCons) <$> ws, psRaws st), psFactored st)
           attempt merge factor = do
             supply <- get

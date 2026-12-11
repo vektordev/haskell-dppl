@@ -491,6 +491,22 @@ instead collapses every multi-world conjunct but the largest into one summed
 mass (the value grouping on a single value, so the clash rule still applies).
 Where at most one conjunct has several worlds nothing changes.
 
+Field collapse (`planFieldProduct`) is undone locally before it is undone
+globally: where collapsing every field of one node clashes among those fields
+alone, the node collapses only the fields whose baked leaves no sibling reads,
+and crosses the rest. The one-scene swap `Scene (Obj .. (p0 (ob2 sc)))
+(Obj .. (p0 (ob1 sc)))` is that shape: its two objects read each other's
+leaves. A constructed value's field splits on a wildcard with
+`planAnySplitM`, which gives the wildcard world the accessor's constructor
+pin too (every slot allowed under `isAny`), so the pin is common to the
+field's worlds and stays live through a collapse. Otherwise an enclosing
+`if isObj (ob2 sc)` met the baked flag, clashed, and the traversal reran
+unfactored (47 s and 17 MB for two CLEVR objects swapping a two-valued
+field; corpus `neural/crossSlotIntFieldSwapSceneEdit`, task
+`enumerated-scene-edit-cross-slot-int-field-compile-blowup`). A passed-through
+slice (`planRefWorlds`) still crosses its fields' wildcard splits, so a
+partial-`ANY` query over an object kept whole costs 2^fields worlds.
+
 An `if` whose condition is a comparison of a plan-dependent sum against a
 deterministic bound, and whose branch observation factors (`planConjShape`),
 goes through `planInvertIfConj` (task
