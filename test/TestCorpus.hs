@@ -6,27 +6,22 @@
 -- order under topK).
 --
 -- This lives in its own module -- and, via @haskell-dppl-test-corpus@ in
--- @package.yaml@, its own test-suite executable/OS process -- because
--- 'corpusTests' compiles the ENTIRE corpus (~300+ programs) once per
--- 'SPLL.IntermediateRepresentation.CompilerConfig', and needs six
--- different configs (default, topK, branch-counting, log-space,
--- topK+log-space, and unoptimized) to check its invariants against each
--- other. Each of those compiles is a full
--- @Map String (Either CompilerError IREnv)@ over the whole corpus, kept
--- alive for as long as any 'testProperty' built from it might still run.
+-- @package.yaml@, its own test-suite executable/OS process -- because its
+-- sweeps compile the ENTIRE corpus (~300+ programs) once per
+-- 'SPLL.CompilerConfig.CompilerConfig', six of them (default, topK,
+-- branch-counting, log-space, topK+log-space, and unoptimized), to check its
+-- invariants against each other.
 --
--- Measured (2026-09-19, +RTS -s): the Corpus group alone peaks at ~1.4GB
--- resident, nearly 4x the 1048-test End2End group's ~380MB. Because tasty's
--- 'Test.Tasty.defaultMain' holds the whole 'Test.Tasty.TestTree' -- including
--- every 'Test.Tasty.QuickCheck.Property' closure, which is where these maps
--- are captured -- alive until it prints the final summary, none of that
--- memory is ever released mid-run: it stacks on top of whatever every later
--- group in the same process allocates, which is what turned a full
--- @stack test@ into an OOM kill (no assertion failure, just SIGKILL/-9) on a
--- memory-constrained box. Splitting Corpus into its own test-suite means its
--- process exits -- and its whole heap is reclaimed by the OS -- before or
--- after the rest of the suite runs in a separate process, the same way
--- manually batching @stack test --ta '-p ...'@ runs did as a workaround.
+-- Those compiles used to be a lazy @Map String (Either CompilerError IREnv)@
+-- per config over the whole corpus, captured by the properties' closures.
+-- Tasty's 'Test.Tasty.defaultMain' holds the whole 'Test.Tasty.TestTree' until
+-- it prints the final summary, so every compile any property forced stayed
+-- resident to the end of the run: the reason for the separate process (an
+-- OOM kill of a combined @stack test@, 2026-09-19), and with
+-- @NEST_SLOW_TESTS=1@ a 2 GB maximum residency of this binary alone. A
+-- property now fetches a program's compiles from a 'CompileStore' when that
+-- program's rows run ('Stores', 'forAllNamedIn'), and the tree keeps none
+-- (docs-repo investigation slow-tier-memory-slimming).
 --
 -- (Until task runtime-parametric-topk-threshold there were eight: three topK
 -- thresholds were three full-corpus compiles. The topK cutoff is now a runtime
@@ -34,12 +29,12 @@
 -- one compile re-thresholded by 'withTopKCutoff'. topK+log-space keeps its
 -- own compile, because log space is a compile-time semiring choice.)
 --
--- Two of the six compiles serve only a Slow-tier property each, and since the
--- maps are lazy a default run never builds them: topK+log-space
--- (TopKLogSpaceMatchesLinear; the default "topK runtime cutoff" group already
--- checks the log-space cutoff conversion on purpose-built programs) and -O0
--- (UnoptimizedMatchesOptimized, a check on the optimizer and on IR the
--- optimizer must not be load-bearing for).
+-- Two of the six configs serve only a Slow-tier property each, so a default
+-- run never compiles them: topK+log-space (TopKLogSpaceMatchesLinear; the
+-- default "topK runtime cutoff" group already checks the log-space cutoff
+-- conversion on purpose-built programs) and -O0 (UnoptimizedMatchesOptimized,
+-- a check on the optimizer and on IR the optimizer must not be load-bearing
+-- for).
 module TestCorpus
   ( corpusTests
   , CorpusProbCase
@@ -53,7 +48,7 @@ import Test.Tasty.HUnit (testCaseInfo, assertFailure)
 import Control.Exception (SomeException, evaluate, try)
 import System.Timeout (timeout)
 import Data.Maybe (fromMaybe)
-import Data.List (nub, nubBy, isPrefixOf)
+import Data.List (groupBy, nub, isPrefixOf)
 import Data.Function (on)
 import Data.Foldable (toList)
 import Control.Monad.Random.Lazy (evalRandIO, replicateM)
@@ -74,6 +69,7 @@ import CorpusSweep
 import TestCaseParser (TestCase(..), Expectation(..), Backend(..))
 import TestTolerances (probTolerance, samplingTolerance)
 import TestSupport (topKConf, bcConf, reasonablyClose)
+import CompileStore (CompileStore, newCompileStore, fetchCompile)
 import ImpactManifest
 import End2EndTesting (programRuntimeFields, shapedCases)
 import Rewrites (commuteSites)
@@ -243,12 +239,29 @@ slowVariant :: Variant
 slowVariant = Variant "Slow.Corpus (slow)" "Corpus (slow)" Slow OnlySlow
   corpusPoolEntry
 
+-- | The compiles of each config the sweeps read ('CompileStore': a property
+-- fetches a program's compiles when that program's rows run, and the test
+-- tree keeps none of them).
+data Stores = Stores
+  { stDefault, stTopK005, stBC, stLog, stTopK005Log, stUnopt :: CompileStore }
+
+newStores :: IO Stores
+newStores = Stores <$> newCompileStore defaultCompilerConfig
+                   <*> newCompileStore (topKConf 0.05)
+                   <*> newCompileStore bcConf
+                   <*> newCompileStore defaultCompilerConfig {logSpace = True}
+                   <*> newCompileStore (topKConf 0.05) {logSpace = True}
+                   <*> newCompileStore defaultCompilerConfig {optimizerLevel = 0}
+
 corpusGroup :: Variant -> Corpus -> Manifest -> IO TestTree
-corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fmap (localOption (QuickCheckMaxRatio 20) . testGroup vGroup) $ sequence
+corpusGroup v corpus manifest = newStores >>= \st -> corpusGroupWith st v corpus manifest
+
+corpusGroupWith :: Stores -> Variant -> Corpus -> Manifest -> IO TestTree
+corpusGroupWith st Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fmap (localOption (QuickCheckMaxRatio 20) . testGroup vGroup) $ sequence
   [ corpusProperty SweepSpec
       { sweepName = vPath ++ ".ValidPrograms", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "every program the interpreter runs passes validateProgram" } $ \probPool _ ->
-      testProperty "ValidPrograms" (forAllNamedIn probPool (\_ tc -> checkValidPrograms tc))
+      testProperty "ValidPrograms" (forAllNamedIn probPool (\_ _ -> return (\_ tc -> checkValidPrograms tc)))
   -- dim 0 means the expectation refers to an atom, not a density: match drawn
   -- samples against it with a near-exact window (wide enough for float noise like
   -- 0.1+0.2, narrow enough to separate deliberately-close .tst atoms) instead of
@@ -265,10 +278,9 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
   , corpusSweepAll corpus SweepSpec
       { sweepName = vPath ++ ".SamplingMatchesPDF", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = samplerPoolEntry, sweepNote = "the empirical frequency of forward samples estimates the .tst density (rows marked no-sample excepted)" } $ \es -> return $
-      let envs = samplerEnvs es
-          name = vPath ++ ".SamplingMatchesPDF" in
+      let name = vPath ++ ".SamplingMatchesPDF" in
       testGroup "SamplingMatchesPDF"
-        [ testProperty n $ once $ cachedProperty manifest name n
+        [ testProperty n $ once $ ioProperty $ one (stDefault st) n p >>= \envs -> return $ cachedProperty manifest name n
             (samplerKey manifest samplingCheckVersion p (lookupCompiled envs n) (show groups))
             (case lookup n knownSamplerMismatches of
                Nothing -> ioProperty (conjoin . map rowProperty <$> runGroups envs n mayFail p groups)
@@ -290,10 +302,9 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
   , corpusSweepAll corpus SweepSpec
       { sweepName = vPath ++ ".SamplesInSupport", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = samplerPoolEntry, sweepNote = "every forward sample of a program with a dim >= 2 row has a finite, positive density" } $ \es -> return $
-      let envs = samplerEnvs es
-          name = vPath ++ ".SamplesInSupport" in
+      let name = vPath ++ ".SamplesInSupport" in
       testGroup "SamplesInSupport"
-        [ testProperty n $ once $ cachedProperty manifest name n
+        [ testProperty n $ once $ ioProperty $ one (stDefault st) n p >>= \envs -> return $ cachedProperty manifest name n
             (samplerKey manifest supportCheckVersion p (lookupCompiled envs n) (show paramLists))
             (conjoin [ counterexample ("at parameters " ++ show params)
                          (checkSamplesInSupport envs n (ceNoNormalization e) p params 200)
@@ -306,27 +317,27 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".TopKInterprets", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "a topK 0.05 compile still answers every p() row" } $ \probPool _ ->
-      testProperty "TopKInterprets" (forAllNamedIn probPool (checkTopKInterprets topK005Envs))
+      testProperty "TopKInterprets" (forAllNamedIn probPool (\n p -> checkTopKInterprets <$> one (stTopK005 st) n p))
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".ProbWithBranchCounting", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "branch counting leaves (prob, dim) unchanged" } $ \probPool _ ->
-      testProperty "ProbWithBranchCounting" (forAllNamedIn probPool (checkProbTestCasesWithBC bcEnvs))
+      testProperty "ProbWithBranchCounting" (forAllNamedIn probPool (\n p -> checkProbTestCasesWithBC <$> one (stBC st) n p))
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".MarginalAnyIsOne", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "P(ANY) = 1" } $ \probPool _ ->
-      testProperty "MarginalAnyIsOne" (forAllNamedIn probPool (checkProbAny defaultEnvs))
+      testProperty "MarginalAnyIsOne" (forAllNamedIn probPool (\n p -> checkProbAny <$> one (stDefault st) n p))
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".TopKZeroThreshMatchesExact", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "topK at threshold 0 is exact inference" } $ \probPool _ ->
-      testProperty "TopKZeroThreshMatchesExact" (forAllNamedIn probPool (checkTopKZeroMatchesExact topK0Envs defaultEnvs))
+      testProperty "TopKZeroThreshMatchesExact" (forAllNamedIn probPool (\n p -> checkTopKZeroMatchesExact <$> (rethreshold 0.0 <$> one (stTopK005 st) n p) <*> one (stDefault st) n p))
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".TopKNeverInflates", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "topK pruning never raises a p() row" } $ \probPool _ ->
-      testProperty "TopKNeverInflates" (forAllNamedIn probPool (checkTopKNeverInflates topK01Envs defaultEnvs))
+      testProperty "TopKNeverInflates" (forAllNamedIn probPool (\n p -> checkTopKNeverInflates <$> (rethreshold 0.1 <$> one (stTopK005 st) n p) <*> one (stDefault st) n p))
   , corpusProperty SweepSpec
       { sweepName = vPath ++ ".TopKNeverInflatesCdf", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "topK pruning never raises a cdf() row" } $ \_ cdfPool ->
-      testProperty "TopKNeverInflatesCdf" (forAllNamedIn cdfPool (checkTopKNeverInflatesCdf topK01Envs defaultEnvs))
+      testProperty "TopKNeverInflatesCdf" (forAllNamedIn cdfPool (\n p -> checkTopKNeverInflatesCdf <$> (rethreshold 0.1 <$> one (stTopK005 st) n p) <*> one (stDefault st) n p))
   -- task log-space-probability-computation: compiling with logSpace=True makes
   -- p()/cdf() return a log-probability instead of a linear one, so exp(actual)
   -- must reproduce the same corpus expectation as the linear compile. Over the
@@ -344,7 +355,7 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
       { sweepName = vPath ++ ".LogSpaceMatchesLinear", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "exp of the log-space answer is the .tst expectation" } $ \es ->
       return $ testGroup "LogSpaceMatchesLinear"
-        [ testProperty n $ once $ cachedProperty manifest (vPath ++ ".LogSpaceMatchesLinear") n
+        [ testProperty n $ once $ ioProperty $ one (stLog st) n p >>= \logEnvs -> return $ cachedProperty manifest (vPath ++ ".LogSpaceMatchesLinear") n
             (logSpaceKey manifest p (lookupCompiled logEnvs n) rows)
             (conjoin [ counterexample ("corpus case: " ++ n) (checkLogSpaceMatchesLinear logEnvs n tc) | tc <- rows ])
         | e <- es
@@ -365,7 +376,7 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
       { sweepName = vPath ++ ".TopKLogSpaceMatchesLinear", sweepTier = Slow, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "log-space topK agrees with linear topK" } $ \probPool _ ->
       testProperty "TopKLogSpaceMatchesLinear"
-      (forAllNamedIn probPool (checkTopKLogSpaceMatchesLinear topK005LogEnvs topK005Envs))
+      (forAllNamedIn probPool (\n p -> checkTopKLogSpaceMatchesLinear <$> one (stTopK005Log st) n p <*> one (stTopK005 st) n p))
   -- task multi-path-recovery-unmaterialized-crash: the IROptimizer must not be
   -- load-bearing for whether a compiled probability function is even runnable.
   -- That ticket's second witness (`let x = Uniform in (x, x+x)`) crashed with
@@ -381,7 +392,7 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
       { sweepName = vPath ++ ".UnoptimizedMatchesOptimized", sweepTier = Slow, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "-O0 answers exactly what -O2 answers" } $ \probPool _ ->
       testProperty "UnoptimizedMatchesOptimized"
-      (forAllNamedIn probPool (checkUnoptimizedMatchesOptimized unoptEnvs defaultEnvs))
+      (forAllNamedIn probPool (\n p -> checkUnoptimizedMatchesOptimized <$> one (stUnopt st) n p <*> one (stDefault st) n p))
   -- task transformation-differential-testing-m1-config-differencing: does
   -- topK pruning depend on the order of commutative operands? Every pool
   -- program is compiled once more per commutative call site, its operands
@@ -398,7 +409,7 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
       { sweepName = vPath ++ ".TopKOperandOrder", sweepTier = Slow, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "swapping a commutative call's operands changes nothing at threshold 0; logs what it changes at 0.1" } $ \es ->
       return $ testGroup "TopKOperandOrder"
-        [ testCaseInfo n (checkTopKOperandOrder (lookup n knownOperandOrderDependent) (lookupCompiled topK005Envs n) p rows)
+        [ testCaseInfo n (fetchCompile (stTopK005 st) n p >>= \c -> checkTopKOperandOrder (lookup n knownOperandOrderDependent) c p rows)
         | e <- es
         , let n = ceName e
         , let p = ceProgram e
@@ -411,32 +422,25 @@ corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fm
     -- slice's p() and cdf() rows.
     corpusProperty spec prop = corpusSweepAll corpus spec $ \es ->
       return (prop (probCasesOf es) (cdfCasesOf es))
-    -- The slice the sweeps above select ('SkipSlow', 'corpusPoolEntry').
-    poolEntries = [ e | e <- corpusEntries corpus, ceSlow e == (vHeader == OnlySlow), vSelect e ]
-    -- Compile each corpus program once per config, shared by every invariant and
-    -- every .tst line drawn from that program (compile depends only on the pair,
-    -- never on the queried sample/params).
-    progs = uniqueCorpusPrograms (probCasesOf poolEntries ++ cdfCasesOf poolEntries)
-    defaultEnvs = compileCorpusPrograms defaultCompilerConfig progs
+    -- One program's compile under a store's config, as the singleton map the
+    -- checks read.
+    one store n p = Map.singleton n <$> fetchCompile store n p
     -- One topK compile answers every threshold: the cutoff is a runtime
     -- parameter, so 'withTopKCutoff' re-thresholds the shared compile instead
-    -- of recompiling the corpus per threshold (task runtime-parametric-topk-threshold).
-    topK005Envs = compileCorpusPrograms (topKConf 0.05) progs
-    topK0Envs   = rethreshold 0.0 topK005Envs
-    topK01Envs  = rethreshold 0.1 topK005Envs
+    -- of recompiling per threshold (task runtime-parametric-topk-threshold).
     rethreshold t = Map.map (fmap (withTopKCutoff t))
-    bcEnvs      = compileCorpusPrograms bcConf progs
-    logEnvs     = compileCorpusPrograms (defaultCompilerConfig {logSpace = True}) progs
-    topK005LogEnvs = compileCorpusPrograms (topKConf 0.05) {logSpace = True} progs
-    unoptEnvs   = compileCorpusPrograms (defaultCompilerConfig {optimizerLevel = 0}) progs
     -- Enumerate the whole (filtered) pool deterministically so any failing corpus
     -- case surfaces on every run, rather than only when a random draw selects it.
-    forAllNamedIn pool f = once $ conjoin [counterexample ("corpus case: " ++ n) (f n tc) | (n, tc) <- pool]
-    -- The sampler sweeps also compile the neural programs the shared
-    -- 'defaultEnvs' leaves out ('corpusPoolEntry').
-    samplerEnvs es = Map.union defaultEnvs
-      (compileCorpusPrograms defaultCompilerConfig
-        [ (ceName e, ceProgram e) | e <- es, not (null (neurals (ceProgram e))) ])
+    --
+    -- A program's compiles are fetched when its first row runs and shared by
+    -- its consecutive rows ('one'); the next program's rows fetch their own,
+    -- and the tree keeps none ('Stores').
+    forAllNamedIn pool mk = once $ conjoin
+      [ ioProperty $ do
+          f <- mk n p
+          return (conjoin [ counterexample ("corpus case: " ++ n) (f n tc) | tc <- tcs ])
+      | grp@((n, (p, _, _, _)) : _) <- groupBy ((==) `on` fst) pool
+      , let tcs = map snd grp ]
 
 -- | Bump when 'checkLogSpaceMatchesLinear' changes.
 logSpaceCheckVersion :: String
@@ -608,18 +612,11 @@ checkProbAny envs n (p, _, params, _) = ioProperty $ do
     VProbDim a _ -> return $ VFloat a `reasonablyClose` VFloat 1
     _ -> return $ counterexample "Return type was no tuple" False
 
--- Corpus programs are compiled once per (name, config) and shared across every
--- test-case line drawn from that program: with N .tst lines per program and 5
--- corpus invariants each needing their own config, compiling per-line-per-invariant
--- (as irDensity does) redoes the same compile ~5N times over. compile only depends
--- on (config, program), never on the queried sample/params, so this is pure waste.
+-- A program's compile under one config, shared by every test-case line drawn
+-- from that program: with N .tst lines per program, compiling per line (as
+-- irDensity does) redoes the same compile N times over. The checks read it
+-- as a map from the program's name ('forAllNamedIn' hands them a singleton).
 type CompiledPrograms = Map.Map String (Either CompilerError CheckedIR)
-
-uniqueCorpusPrograms :: [CorpusProbCase] -> [(String, Program)]
-uniqueCorpusPrograms pool = nubBy ((==) `on` fst) [(n, p) | (n, (p, _, _, _)) <- pool]
-
-compileCorpusPrograms :: CompilerConfig -> [(String, Program)] -> CompiledPrograms
-compileCorpusPrograms conf progs = Map.fromList [(n, compile conf p) | (n, p) <- progs]
 
 lookupCompiled :: CompiledPrograms -> String -> Either CompilerError CheckedIR
 lookupCompiled envs n = fromMaybe (error ("no compiled entry for corpus program " ++ n)) (Map.lookup n envs)

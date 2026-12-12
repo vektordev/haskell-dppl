@@ -43,7 +43,7 @@ import Test.Tasty.QuickCheck (testProperty)
 import Control.Exception (try, evaluate, throwIO, SomeException, bracket_)
 import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.QSem (newQSem, waitQSem, signalQSem)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar, newMVar, readMVar, modifyMVar_)
 import IRInterpreter (generateRand, generateDet)
 import MockNN (evaluateMockNN, programMockOracle, mockInputFor, MockSlot(..), planAwareMockSlots, planHasTensor)
 import ImpactManifest
@@ -4640,6 +4640,7 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
   -- interpreter never saw it (it is dynamically typed and forgiving), so the
   -- pre-existing "Interpreter Unoptimized" group could not catch the class.
   unoptStore <- newCompileStore defaultCompilerConfig{optimizerLevel = 0}
+  censusMemo <- newMVar Map.empty
   let opt e = fetchCompile optStore (ceName e) (ceProgram e)
       unopt e = fetchCompile unoptStore (ceName e) (ceProgram e)
       withOpt e = withCompile optStore (ceName e) (ceProgram e)
@@ -4661,9 +4662,20 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
         let census = uncertifiedConstructs ((if b == Python then pythonProgramCensus else programCensus) [o, u])
         r <- try (evaluate (length (concat census) `seq` census))
         return (either (\ex -> ["(census raised: " ++ takeWhile (/= '\n') (show (ex :: SomeException)) ++ ")"]) id r)
+      -- A deferred tree's text sweeps each route every program at test time;
+      -- the verdict (a few construct names per backend) is kept, so a
+      -- program's census compiles run once, not once per sweep.
+      uncertifiedCached e = do
+        held <- Map.lookup (ceName e) <$> readMVar censusMemo
+        case held of
+          Just v -> return v
+          Nothing -> do
+            v <- programUncertified e
+            modifyMVar_ censusMemo (evaluate . Map.insert (ceName e) v)
+            return v
       routedNow b e
         | not deferred || headerRouted b e = return True
-        | otherwise = not . null <$> uncertifiedNow b e
+        | otherwise = not . null . ($ b) <$> uncertifiedCached e
       routedProperty b e prop
         | not deferred = prop
         | otherwise = ioProperty $ do
