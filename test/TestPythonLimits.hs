@@ -71,8 +71,8 @@ astDepthMargin = 5000
 -- | The per-program guard, one test per program, over the shared -O2 and -O0
 -- compiles (each test forces its own, so tasty runs them in parallel), and a
 -- last test printing the corpus's maxima once the others have run.
-pythonLimitsSweep :: Corpus -> String -> (CorpusEntry -> Either CompilerError CheckedIR)
-                  -> (CorpusEntry -> Either CompilerError CheckedIR) -> IO TestTree
+pythonLimitsSweep :: Corpus -> String -> (CorpusEntry -> IO (Either CompilerError CheckedIR))
+                  -> (CorpusEntry -> IO (Either CompilerError CheckedIR)) -> IO TestTree
 pythonLimitsSweep corpus path opt unopt =
   corpusSweepAll corpus SweepSpec
     { sweepName = path ++ ".PythonLimits", sweepTier = Slow, sweepSlow = IgnoreSlow
@@ -85,7 +85,9 @@ pythonLimitsSweep corpus path opt unopt =
                testCaseInfo "corpus maxima against each limit" (summary <$> readIORef seen) ]
   where
     checkProgram seen e = do
-      m <- measureAll [ (cfg, env) | (cfg, env) <- [("O2", opt e), ("O0", unopt e)] ]
+      o <- opt e
+      u <- unopt e
+      m <- measureAll [("O2", o), ("O0", u)]
       let found = Map.toList m
       atomicModifyIORef' seen (\acc -> ([ (ceName e ++ "@" ++ cfg, ms) | (cfg, ms) <- found ] ++ acc, ()))
       let failures = concat [ check cfg ms | (cfg, ms) <- found ]

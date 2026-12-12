@@ -134,6 +134,7 @@ tests:
     - Rewrites
     - TestDuplicationCensus
     - TestPythonLimits
+    - CompileStore
     ghc-options:
     - -threaded
     - -rtsopts

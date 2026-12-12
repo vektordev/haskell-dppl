@@ -162,7 +162,7 @@ bodyName c = fcGroup c ++ "." ++ fcVariant c
 -- subtree; a body below its pin fails too, so a pin goes down in the same
 -- commit as the fix that lowers it. A program that does not compile has
 -- nothing to count and passes.
-duplicationCensusSweep :: Corpus -> String -> (CorpusEntry -> Either CompilerError CheckedIR) -> IO TestTree
+duplicationCensusSweep :: Corpus -> String -> (CorpusEntry -> IO (Either CompilerError CheckedIR)) -> IO TestTree
 duplicationCensusSweep corpus path unopt = do
   pinsE <- parsePins <$> readFile duplicationPinsFile
   let pins = either (\e -> error (duplicationPinsFile ++ ": " ++ e)) id pinsE
@@ -177,7 +177,7 @@ duplicationCensusSweep corpus path unopt = do
   where
     minus xs ys = filter (`notElem` ys) xs
     checkProgram pinned e = do
-      r <- try (evaluate (forceCensus (either (const Nothing) (Just . censusEnv defaultMinSize . checkedEnv) (unopt e))))
+      r <- try (unopt e >>= evaluate . forceCensus . either (const Nothing) (Just . censusEnv defaultMinSize . checkedEnv))
       case r of
         Left (ex :: SomeException) -> return ("compile raised, nothing to count: " ++ takeWhile (/= '\n') (show ex))
         Right Nothing -> return "does not compile, nothing to count"

@@ -26,6 +26,7 @@ import Data.Char (isAlphaNum, isAlpha)
 import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
+import CompileStore (newCompileStore, fetchCompile, withCompile)
 import TestCaseParser
 import TestTolerances (probTolerance, writeLogitsSlotTolerance, normalizationTolerance, samplingTolerance)
 import SPLL.IntermediateRepresentation
@@ -4620,10 +4621,70 @@ unoptimizedCodegenSmoke =
 -- tree is @path@). The duplication census and the header check read the
 -- whole corpus, so only the 'SkipSlow' (default) tree builds them.
 --
--- Each program is compiled once at -O2 and, where needed, once at -O0; the
--- compiles are shared by every sweep below ('optEnvs', 'unoptEnvs').
+-- Each test fetches its program's -O2 or -O0 compile when it runs, from a
+-- 'CompileStore' that tests running at once share and the tree does not keep
+-- ('optStore', 'unoptStore').
 buildEnd2EndTree :: Corpus -> Manifest -> String -> String -> Tier -> SlowHeader -> IO TestTree
 buildEnd2EndTree corpus manifest path treeName tier slowH = do
+  optStore <- newCompileStore defaultCompilerConfig
+  -- The -O0 compile, for the "Unoptimized" sweeps.
+  --
+  -- The optimizer is meant to be a rewrite, not a correctness pass, and the
+  -- text backends are where that claim is testable: a value the optimizer
+  -- would have folded away survives to codegen at -O0 and is evaluated for
+  -- real. Investigation \'any-placeholder-reconstruction-fragility\' is the
+  -- worked example -- \'head\'/\'tail\'/\'fst\'/\'snd\' inference reconstructs a
+  -- container around a placeholder purely to tear it apart again, and while
+  -- the fold at oLvl >= 1 cancelled the round trip, at -O0 the placeholder
+  -- reached Julia and every such program died with a MethodError. The
+  -- interpreter never saw it (it is dynamically typed and forgiving), so the
+  -- pre-existing "Interpreter Unoptimized" group could not catch the class.
+  unoptStore <- newCompileStore defaultCompilerConfig{optimizerLevel = 0}
+  let opt e = fetchCompile optStore (ceName e) (ceProgram e)
+      unopt e = fetchCompile unoptStore (ceName e) (ceProgram e)
+      withOpt e = withCompile optStore (ceName e) (ceProgram e)
+      withUnopt e = withCompile unoptStore (ceName e) (ceProgram e)
+      -- The compiles the text backends run (-O2 and -O0); not one per config
+      -- (IR fuzz generator M5). A compile that raises leaves the program
+      -- uncertified: its text-backend checks then run, and report it.
+      --
+      -- Per text backend: scalar Python's census also names a module at
+      -- CPython's per-line limits ('pythonProgramCensus'), which says nothing
+      -- about Julia.
+      programUncertified e = do
+        julia <- uncertifiedNow Julia e
+        python <- uncertifiedNow Python e
+        return (\b -> if b == Python then python else julia)
+      uncertifiedNow b e = do
+        o <- opt e
+        u <- unopt e
+        let census = uncertifiedConstructs ((if b == Python then pythonProgramCensus else programCensus) [o, u])
+        r <- try (evaluate (length (concat census) `seq` census))
+        return (either (\ex -> ["(census raised: " ++ takeWhile (/= '\n') (show (ex :: SomeException)) ++ ")"]) id r)
+      routedNow b e
+        | not deferred || headerRouted b e = return True
+        | otherwise = not . null <$> uncertifiedNow b e
+      routedProperty b e prop
+        | not deferred = prop
+        | otherwise = ioProperty $ do
+            r <- routedNow b e
+            return (if r then prop else label "certified by the fuzzers: not run" (property True))
+      routedBatch b es k
+        | not deferred = k es
+        | otherwise = ioProperty $ do
+            routed <- filterM (routedNow b) es
+            return (if null routed then label "every program certified by the fuzzers: not run" (property True) else k routed)
+      routedQuery e = do
+        c <- opt e
+        let p = ceProgram e
+        return (ceName e, c, if null (neurals p) then queries e else map (resolveNeuralTestCase p) (queries e), networkMocks p)
+  -- Which programs the memo changes (a recursive probability or integrate
+  -- method), decided here over the programs the MemoRecursion sweep could
+  -- select, so that its selection holds a 'Bool' per program, not a compile.
+  memoChanging <- fmap (map ceName) $ flip filterM entries $ \e ->
+    if admitted e && textAffordable e && Python `elem` ceBackends e && hasQueries e
+      then either (const False) (not . null . memoMembers . memoPlan . checkedEnv) <$> opt e
+      else return False
   -- The M2 census of every program the text-backend sweeps may select (see
   -- 'textRouted'), over the shared -O2 and -O0 compiles. The default tree
   -- takes it while building, spread over the capabilities, so that a
@@ -4638,24 +4699,24 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
     { sweepName = path ++ ".Interpreter", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = interpreterRouted
     , sweepNote = "every .tst row against the interpreter, at -O2" } $ \e ->
-      let n = ceName e; p = ceProgram e; c = opt e; tcs = rows e
-      in testProperty n (once $ cachedProperty manifest (check "Interpreter") n (interpreterKey manifest p c tcs)
+      let n = ceName e; p = ceProgram e; tcs = rows e
+      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n (interpreterKey manifest p c tcs)
                                   (conjoin (map (testInterpreter p c) tcs)))
   -- Re-run every interpreter case at -O0 to confirm the optimizer changes no answer.
   interpUnopt <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter Unoptimized", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = \e -> interpreterRouted e && recompiledUnopt e
     , sweepNote = "every .tst row against the interpreter at -O0: the optimizer changes no answer" } $ \e ->
-      let n = ceName e; p = ceProgram e; c = unopt e; tcs = rows e
-      in testProperty n (once $ cachedProperty manifest (check "Interpreter Unoptimized") n (interpreterKey manifest p c tcs)
+      let n = ceName e; p = ceProgram e; tcs = rows e
+      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n (interpreterKey manifest p c tcs)
                                   (conjoin (map (testInterpreter p c) tcs)))
   backends <- sequence
     [ corpusSweep corpus SweepSpec
         { sweepName = path ++ ".Normalization", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = \e -> interpreterRouted e && neural e && not (ceNoNormalization e)
         , sweepNote = "a neural program's discrete probabilities sum to one at seeded inputs" } $ \e ->
-          let n = ceName e; p = ceProgram e; c = opt e
-          in testProperty n (once $ cachedProperty manifest (check "Normalization") n (normalizationKey manifest p c)
+          let n = ceName e; p = ceProgram e
+          in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Normalization") n (normalizationKey manifest p c)
                                       (discreteProbsNormalized p c))
     -- The Julia programs share a batch file (and a julia process) per
     -- shard to amortize startup. One shard for the whole corpus was a
@@ -4668,9 +4729,10 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
         , sweepNote = "every p()/cdf() row against the emitted Julia, in round-robin shards, of a program the fuzzers do not certify" } $ \es ->
           return $ testGroup "Julia"
             [ testProperty ("shard " ++ show (i + 1) ++ "/" ++ show juliaShards) $ once $ routedBatch Julia
-                [ e | (k, e) <- zip [0 :: Int ..] es, k `mod` juliaShards == i ] $ \routed ->
-                cachedBatch manifest (check "Julia")
-                  [ (n, juliaKey manifest c tcs nets, (c, tcs, nets)) | (n, c, tcs, nets) <- map routedQuery routed ]
+                [ e | (k, e) <- zip [0 :: Int ..] es, k `mod` juliaShards == i ] $ \routed -> ioProperty $ do
+                qs <- mapM routedQuery routed
+                return $ cachedBatch manifest (check "Julia")
+                  [ (n, juliaKey manifest c tcs nets, (c, tcs, nets)) | (n, c, tcs, nets) <- qs ]
                   testJuliaAll
             | i <- [0 .. juliaShards - 1] ]
     -- "Julia free names are escaped" is not here: it is
@@ -4679,9 +4741,9 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
         { sweepName = path ++ ".Python", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = \e -> textSelect censuses Python e && hasQueries e
         , sweepNote = "every p()/cdf() row against the emitted Python, of a program the fuzzers do not certify" } $ \e ->
-          let (n, c, tcs, nets) = routedQuery e
-          in testProperty n (once $ routedProperty Python e $ cachedProperty manifest (check "Python") n (pythonKey manifest nets c tcs)
-                                      (testPython nets c tcs))
+          testProperty (ceName e) (once $ routedProperty Python e $ ioProperty $ do
+            (n, c, tcs, nets) <- routedQuery e
+            return (cachedProperty manifest (check "Python") n (pythonKey manifest nets c tcs) (testPython nets c tcs)))
     -- The same rows under --memoRecursion (docs task
     -- recursive-prob-calls-not-shared-across-branches), for every program
     -- the memo changes: one with a recursive probability or integrate
@@ -4689,12 +4751,13 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
     -- the memo.
     , corpusSweep corpus SweepSpec
         { sweepName = path ++ ".Python MemoRecursion", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textAffordable e && Python `elem` ceBackends e && hasQueries e && memoChanges e
-                               && ceName e `notElem` map fst memoSweepExceptions
+        , sweepSelect = \e -> textAffordable e && Python `elem` ceBackends e && hasQueries e
+                               && ceName e `elem` memoChanging && ceName e `notElem` map fst memoSweepExceptions
         , sweepNote = "every p()/cdf() row of a recursive program against the emitted Python under --memoRecursion" } $ \e ->
-          let (n, c, tcs, nets) = routedQuery e
-          in testProperty n (once $ cachedProperty manifest (check "Python MemoRecursion") n (pythonKeyWith True manifest nets c tcs)
-                                      (testPythonWith True nets c tcs))
+          testProperty (ceName e) (once $ ioProperty $ do
+            (n, c, tcs, nets) <- routedQuery e
+            return (cachedProperty manifest (check "Python MemoRecursion") n (pythonKeyWith True manifest nets c tcs)
+                                   (testPythonWith True nets c tcs)))
     -- writeLogits rows used to run on the interpreter only, which is how
     -- every text-backend writeLogits but a flat discrete one shipped
     -- crashing (task writelogits-text-backends-broken).
@@ -4702,19 +4765,20 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
         { sweepName = path ++ ".Python WriteLogits", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = \e -> textSelect censuses Python e && hasWriteLogits e
         , sweepNote = "every writeLogits row against the emitted Python, of a program the fuzzers do not certify" } $ \e ->
-          let n = ceName e; nets = networkMocks (ceProgram e); c = opt e; wl = writeLogitsRows e
-          in testProperty n (once $ routedProperty Python e $ cachedProperty manifest (check "Python WriteLogits") n (pythonWriteLogitsKey manifest nets c wl)
+          let n = ceName e; nets = networkMocks (ceProgram e); wl = writeLogitsRows e
+          in testProperty n (once $ routedProperty Python e $ withOpt e $ \c -> cachedProperty manifest (check "Python WriteLogits") n (pythonWriteLogitsKey manifest nets c wl)
                                       (testPythonWriteLogits nets c wl))
     , corpusSweepAll corpus SweepSpec
         { sweepName = path ++ ".Julia WriteLogits", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = \e -> textSelect censuses Julia e && hasWriteLogits e
         , sweepNote = "every writeLogits row against the emitted Julia, in one batch, of a program the fuzzers do not certify" } $ \es ->
-          return $ testProperty "Julia WriteLogits" $ once $ routedBatch Julia es $ \routed ->
-            cachedBatch manifest (check "Julia WriteLogits")
+          return $ testProperty "Julia WriteLogits" $ once $ routedBatch Julia es $ \routed -> ioProperty $ do
+            cs <- mapM opt routed
+            return $ cachedBatch manifest (check "Julia WriteLogits")
               [ (ceName e, juliaWriteLogitsKey manifest c wl nets, (c, wl, nets))
-              | e <- routed, let c = opt e, let wl = writeLogitsRows e, let nets = networkMocks (ceProgram e) ]
+              | (e, c) <- zip routed cs, let wl = writeLogitsRows e, let nets = networkMocks (ceProgram e) ]
               testJuliaWriteLogitsAll
-    -- The same corpus through the text backends at -O0. See 'unoptEnvs' for
+    -- The same corpus through the text backends at -O0. See 'unoptStore' for
     -- why this is not merely a duplicate of the optimized groups. None of
     -- 'unoptimizedCodegenSmoke' is neural, so this stays on the plain
     -- (non-mock-resolved) test cases.
@@ -4722,17 +4786,18 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
         { sweepName = path ++ ".Julia Unoptimized", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = unoptSmoke
         , sweepNote = "the -O0 codegen smoke subset against the emitted Julia" } $ \es ->
-          return $ testProperty "Julia Unoptimized"
-            (once $ cachedBatch manifest (check "Julia Unoptimized")
-                      [ (ceName e, juliaKey manifest (unopt e) (queries e) [], (unopt e, queries e, [])) | e <- es ]
-                      testJuliaAll)
+          return $ testProperty "Julia Unoptimized" $ once $ ioProperty $ do
+            cs <- mapM unopt es
+            return $ cachedBatch manifest (check "Julia Unoptimized")
+                      [ (ceName e, juliaKey manifest c (queries e) [], (c, queries e, [])) | (e, c) <- zip es cs ]
+                      testJuliaAll
     , corpusSweep corpus SweepSpec
         { sweepName = path ++ ".Python Unoptimized", sweepTier = tier, sweepSlow = slowH
         , sweepSelect = unoptSmoke
         , sweepNote = "the -O0 codegen smoke subset against the emitted Python" } $ \e ->
           let n = ceName e
-          in testProperty n (once $ cachedProperty manifest (check "Python Unoptimized") n (pythonKey manifest [] (unopt e) (queries e))
-                                      (testPython [] (unopt e) (queries e)))
+          in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Python Unoptimized") n (pythonKey manifest [] c (queries e))
+                                      (testPython [] c (queries e)))
     ]
   -- The duplication census reads the same -O0 compiles (design ir-duplication-census).
   census <- if ownsWholeCorpus then (: []) <$> duplicationCensusSweep corpus path unopt else return []
@@ -4753,41 +4818,7 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
       IgnoreSlow -> True
     ownsWholeCorpus = slowH /= OnlySlow
     deferred = slowH == OnlySlow
-    -- Every corpus program compiled at -O2, shared by all the sweeps.
-    optEnvs = Map.fromList [ (ceName e, compile defaultCompilerConfig (ceProgram e)) | e <- entries ]
-    -- Every corpus program recompiled at -O0, shared by all the "Unoptimized"
-    -- sweeps so the extra compile is paid once.
-    --
-    -- The optimizer is meant to be a rewrite, not a correctness pass, and the
-    -- text backends are where that claim is testable: a value the optimizer
-    -- would have folded away survives to codegen at -O0 and is evaluated for
-    -- real. Investigation \'any-placeholder-reconstruction-fragility\' is the
-    -- worked example -- \'head\'/\'tail\'/\'fst\'/\'snd\' inference reconstructs a
-    -- container around a placeholder purely to tear it apart again, and while
-    -- the fold at oLvl >= 1 cancelled the round trip, at -O0 the placeholder
-    -- reached Julia and every such program died with a MethodError. The
-    -- interpreter never saw it (it is dynamically typed and forgiving), so the
-    -- pre-existing "Interpreter Unoptimized" group could not catch the class.
-    unoptEnvs = Map.fromList [ (ceName e, compile defaultCompilerConfig{optimizerLevel = 0} (ceProgram e)) | e <- entries ]
-    -- The compiles the text backends run (-O2 and -O0, shared with the
-    -- sweeps); not one per config (IR fuzz generator M5). A compile that raises
-    -- leaves the program uncertified: its text-backend checks then run, and
-    -- report it.
-    --
-    -- Per text backend: scalar Python's census also names a module at
-    -- CPython's per-line limits ('pythonProgramCensus'), which says nothing
-    -- about Julia.
-    programUncertified e = do
-      julia <- uncertifiedNow Julia e
-      python <- uncertifiedNow Python e
-      return (\b -> if b == Python then python else julia)
-    uncertifiedNow b e = do
-      let census = uncertifiedConstructs ((if b == Python then pythonProgramCensus else programCensus) [opt e, unopt e])
-      r <- try (evaluate (length (concat census) `seq` census))
-      return (either (\ex -> ["(census raised: " ++ takeWhile (/= '\n') (show (ex :: SomeException)) ++ ")"]) id r)
     shaped = Map.fromList [ (ceName e, shapedCases e) | e <- entries ]
-    opt e = optEnvs Map.! ceName e
-    unopt e = unoptEnvs Map.! ceName e
     rows e = shaped Map.! ceName e
     recompiledUnopt e = ceName e `notElem` unoptimizedRecompileExempt
     neural e = not (null (neurals (ceProgram e)))
@@ -4813,23 +4844,9 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
     -- minutes and 3 GB each (the planOverBudget* family), past the slow
     -- run's memory cap. Their rows still run on the interpreter.
     textAffordable e = not deferred || notSlowForCompileCost e
-    routedNow b e
-      | not deferred || headerRouted b e = return True
-      | otherwise = not . null <$> uncertifiedNow b e
-    routedProperty b e prop
-      | not deferred = prop
-      | otherwise = ioProperty $ do
-          r <- routedNow b e
-          return (if r then prop else label "certified by the fuzzers: not run" (property True))
-    routedBatch b es k
-      | not deferred = k es
-      | otherwise = ioProperty $ do
-          routed <- filterM (routedNow b) es
-          return (if null routed then label "every program certified by the fuzzers: not run" (property True) else k routed)
     isQuery x = isProbTestCase x || isCumulTestCase x
     queries e = filter isQuery (rows e)
     hasQueries e = any isQuery (ceCases e)
-    memoChanges e = either (const False) (not . null . memoMembers . memoPlan . checkedEnv) (opt e)
     wlRows e = filter (\x -> isWriteLogitsLengthTestCase x || isWriteLogitsSlotTestCase x) (rows e)
     hasWriteLogits e = any (\x -> isWriteLogitsLengthTestCase x || isWriteLogitsSlotTestCase x) (ceCases e)
     writeLogitsRows e = map (writeLogitsRow (ceProgram e)) (wlRows e)
@@ -4853,9 +4870,6 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
     -- 'unoptSmoke' below still filters neural out, and deliberately:
     -- it is scoped to 'unoptimizedCodegenSmoke', none of which is
     -- neural.
-    routedQuery e =
-      let p = ceProgram e
-      in (ceName e, opt e, if null (neurals p) then queries e else map (resolveNeuralTestCase p) (queries e), networkMocks p)
     -- Not gated on the census (M2): the class this smoke exists for, a
     -- placeholder of the wrong type reaching a backend at -O0, is a typing
     -- fact about the IR that a construct census cannot see. It stays on both
