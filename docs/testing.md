@@ -561,8 +561,10 @@ End2End and the duplication census, which compile each once. The sweeps that
 run a program many times over leave that folder out
 (`CorpusSweep.backendLimitStressor`): the rewrite sweeps (every family at
 every site, so about a thousand compiles of a 250-site chain, held at once)
-and `Slow.BatchedPython (slow)` (the draw chain enumerates 2^22 worlds per row
-in torch). Each of those programs alone drove its group past 8 GB.
+`Slow.BatchedPython (slow)` (the draw chain enumerates 2^22 worlds per row
+in torch) and `Slow.Corpus (slow)` (each program's rows once per config, ten
+interpreter runs of the draw chain at 200 to 400 s each). Each of those
+programs alone drove one of the first two groups past 8 GB.
 
 ## Rewrite invariance
 

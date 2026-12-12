@@ -239,9 +239,16 @@ ordinaryVariant = Variant "Corpus" "Corpus" Default SkipSlow corpusPoolEntry
 -- has one. No sweep leaves out 'slowForCompileCost': measured with those
 -- programs excluded and included, the twin ran the same 405 programs in the
 -- same time (about 62 s of tests), so the pool already drops them.
+--
+-- The backend-limit stressors ('backendLimitStressor') stay out, as in the
+-- other sweeps that run a program many times over: every sweep here runs
+-- each program's rows on the interpreter under its own config, and the one
+-- `slow` stressor, the 22-draw chain, enumerates 2^22 worlds per run (200 to
+-- 400 s each, ten sweeps). Its End2End interpreter checks, at -O2 and -O0,
+-- keep it (docs-repo investigation slow-tier-memory-slimming).
 slowVariant :: Variant
 slowVariant = Variant "Slow.Corpus (slow)" "Corpus (slow)" Slow OnlySlow
-  corpusPoolEntry
+  (\e -> corpusPoolEntry e && not (backendLimitStressor e))
 
 corpusGroup :: Variant -> Corpus -> Manifest -> IO TestTree
 corpusGroup Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fmap (localOption (QuickCheckMaxRatio 20) . testGroup vGroup) $ sequence
