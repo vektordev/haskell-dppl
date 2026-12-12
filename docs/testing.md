@@ -1021,6 +1021,8 @@ GHC's own `+RTS -t` figures (maximum residency, heap in use, allocation).
 NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1 scripts/test-memory/test_memory.py --cap 6G groups
 # which test inside a group: -j1, memory sampled and charged to the running test
 NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1 scripts/test-memory/test_memory.py --cap 7G trace -p '/RewriteInvarianceCorpus/'
+# the whole selection at its normal -j: what was running when memory peaked
+NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1 scripts/test-memory/test_memory.py --cap 7G timeline --window 60
 ```
 
 `groups` prints the units by peak with their outcome (`ok`, `failed`,
@@ -1032,8 +1034,29 @@ charges each sample to the test tasty is running (it prints a test's name
 when the test starts). It lists the tests by the rise they caused, and names
 the test running when the unit was OOM-killed (`KILLED`). Set
 `NEST_FULL_TESTS=1`, or impact analysis skips most of the work being
-measured. Both pass `NEST_*`/`TASTY_*` through, and run one unit at a time
-by default so the figures are not shared.
+measured. All modes pass `NEST_*`/`TASTY_*` through, and `groups` runs one
+unit at a time by default so the figures are not shared.
+
+`timeline` runs the selection in one capped unit at tasty's usual
+parallelism and sets `NEST_TEST_TIMELINE=<file>`, under which either binary
+logs every test's start and end (`CorpusSweep.timelineWholeRun`; off, the
+tree is unchanged). Tasty's console output is in tree order, so under `-j` it
+cannot say which tests ran together; the timeline can. It prints the memory
+curve with the groups running in each window and the tests running at each
+peak; `--from DIR` re-renders a saved run. Options for every mode:
+`--rts='...'` adds RTS flags (say `-hT -i15` for a heap census by closure
+type, written to the binary's name `.hp` in the package root), and
+`--binary PATH` runs a copy of the binary, so a rebuild during a long
+measurement does not swap it.
+
+For *what* holds memory without a profiling build, build a copy with info
+table provenance (`stack build --work-dir .stack-work-hi --test --no-run-tests
+--ghc-options="-finfo-table-map -fdistinct-constructor-tables"`) and run it
+with `--rts='-hi -l-agu -i5'`: the eventlog maps each band of the heap
+profile to the source location that allocated it, and `traceMarkerIO` lines
+between steps of the tree build show which builder adds what. A band without
+a location (ghc-prim's cons cell, typically) was allocated inside a library:
+a `String` built by `readFile`, `show`, `lines` or the like.
 
 **The bound.** A full `NEST_SLOW_TESTS=1` run of the main binary stays
 under 8 GB (8.09 GB peak measured under an 8 GB cap, 2026-11-02). Run it
@@ -1069,6 +1092,26 @@ What it found the first time, and the rules that follow:
 - **Tasty keeps the tree.** What a `TestTree` closure captures stays live
   until the run ends (the reason `Corpus` is its own binary, above). Build
   per-program data inside the test's action, not when the tree is built.
+  A compile several sweeps share comes from a `CompileStore`
+  (`test/CompileStore.hs`): fetched in the test's IO and held by weak
+  pointer, so tests running at once share it and the tree keeps none. A map
+  of compiles closed over by the tree kept every compile any test forced
+  until exit.
+- **Force what a long-lived value closes over.** A field or a partially
+  applied function that is still a thunk keeps alive everything it refers
+  to. `collapsedEnumCtors` over an emitted batched module held that module as
+  a `String` from every `BatchGroup` built with it, for every eligible program
+  and topK variant: about 330 MB of the slow tree's floor. Force the small
+  result (and the function value) where it is built.
+- **The interpreter's values are strict where they accumulate.** `VFloat`'s
+  field is strict: lazily, a 22-draw chain's enumeration built a 2^22-node
+  thunk tree of `Double` arithmetic (1 GB in one test, 3.4 GB in the
+  corpus binary's slow twin).
+- **The test binaries run with `-F1.5`** (`package.yaml`): GHC's heap
+  otherwise runs near three times the live data (copying collection of the
+  old generation). Measured against `-F1.2`, `-c`, `-M`, smaller `-A` and
+  the non-moving collector in docs-repo investigation
+  `slow-tier-memory-slimming`.
 
 ## Benchmarks
 
