@@ -1739,7 +1739,8 @@ batchedEligibilityCensusWith conf p tcs = do
       env <- compile conf prog
       srcLines <- generateFunctionsBatched True env
       groups <- maybe (Left "query samples are not structure-of-arrays batchable") Right
-                      (batchGroups (collapsedEnumCtors (adts prog) (intercalate "\n" srcLines)) (not (null netNames)) qtcs)
+                      (let ec = collapsedEnumCtors (adts prog) (intercalate "\n" srcLines)
+                       in ec `seq` batchGroups ec (not (null netNames)) qtcs)
       let census = batchedUncertifiedConstructs (batchedProgramCensus (Right env :: Either () CheckedIR))
       return ((T.pack (intercalate "\n" srcLines), groups, netNames), census)
 
@@ -3316,8 +3317,16 @@ containsAnyExceptV _              = False
 type EnumCtors = String -> Maybe String
 
 -- | 'EnumCtors' of a program's declarations and its emitted batched source.
+--
+-- The table is built when the function value is forced, and the function
+-- keeps only the table: a call site forces it before handing it to
+-- 'batchGroups' (@ec `seq`@). Lazily, every 'BatchGroup' field that consults
+-- it would hold the whole emitted source as a 'String' (24 bytes a character)
+-- for as long as the group lives, and the batched fixtures live as long as
+-- the test tree: that was about 330 MB of the slow tier's floor (docs-repo
+-- investigation slow-tier-memory-slimming).
 collapsedEnumCtors :: [ADTDecl] -> String -> EnumCtors
-collapsedEnumCtors decls src cn = lookup cn table
+collapsedEnumCtors decls src = length table `seq` (\cn -> lookup cn table)
   where
     collapsed = [ n | l <- lines src, Just q <- [stripPrefix "_enum = " (dropWhile (== ' ') l)]
                     , [(n, "")] <- [reads q :: [(String, String)]] ]
@@ -3797,7 +3806,8 @@ topKEntries entries = (map fst built, nub [n | ((n, _, _, _), True) <- built], d
       , let envK    = withTopKCutoff thresh envK0
       , let envKint = withTopKCutoff thresh envKint0
       , Right srcLines <- [generateFunctionsBatched True envK]
-      , Just groups  <- [batchGroups (collapsedEnumCtors (adts p) (intercalate "\n" srcLines)) (not (null netNames)) qtcs]
+      , let ec = collapsedEnumCtors (adts p) (intercalate "\n" srcLines)
+      , Just groups  <- [ec `seq` batchGroups ec (not (null netNames)) qtcs]
       , Just groups' <- [mapM (retarget p envKint) groups]
       , Just groups0 <- [mapM (retarget p env0) groups]
       , let src = T.pack (intercalate "\n" srcLines)
