@@ -124,7 +124,7 @@ class Run:
             cmd += ["-E", "%s=%s" % (k, v)]
         # systemd expands $VAR in a unit's command line; tasty patterns use $0.
         args = [x.replace("$", "$$") for x in args]
-        self.cmd = cmd + [a.binary] + args + ["+RTS", "-t" + self.rts, "--machine-readable", "-RTS"]
+        self.cmd = cmd + [a.binary] + args + ["+RTS", "-t" + self.rts, "--machine-readable"] + a.rts.split() + ["-RTS"]
         self.start = time.monotonic()
         self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.stderr = []
@@ -384,12 +384,137 @@ def cmd_trace(a):
     log("wrote %s and trace.log (%d tests)" % (path, len(tests)))
 
 
+# --------------------------------------------------------------------------
+# timeline
+
+
+def cmd_timeline(a):
+    """The selection at its normal parallelism, one capped process, with the
+    binary's per-test start/end log (NEST_TEST_TIMELINE) joined to memory
+    samples: what was running when memory peaked. ``--from DIR`` re-renders
+    the report from an earlier run's files."""
+    if a.source:
+        src = os.path.abspath(a.source)
+        samples = []
+        with open(os.path.join(src, "timeline-samples.csv")) as f:
+            for row in csv.DictReader(f):
+                an = row["anon_mb"]
+                samples.append((float(row["t"]), float(row["current_mb"]) * (1 << 20),
+                                float(an) * (1 << 20) if an else None))
+        head = open(os.path.join(src, "timeline-head.txt")).read() if os.path.exists(
+            os.path.join(src, "timeline-head.txt")) else ""
+        return timeline_report(a, os.path.join(src, "timeline.log"), samples, head)
+    tl = os.path.join(a.out, "timeline.log")
+    if os.path.exists(tl):
+        os.remove(tl)
+    args = (["-p", a.pattern] if a.pattern else []) + a.tasty
+    run = Run(a, args, "tl", {"NEST_TEST_TIMELINE": tl})
+    cg = run.cgroup()
+    samples = []        # (wall time, cgroup memory.current, anon)
+    while run.proc.poll() is None:
+        if cg:
+            try:
+                with open(os.path.join(cg, "memory.current")) as f:
+                    cur = int(f.read())
+                samples.append((time.time(), cur, anon_bytes(cg)))
+            except (OSError, ValueError):
+                pass
+        time.sleep(a.interval)
+    res = run.finish("".join(run.stdout[-200:]))
+    with open(os.path.join(a.out, "timeline-run.log"), "w") as f:
+        f.write("".join(run.stdout) + "".join(run.stderr))
+    with open(os.path.join(a.out, "timeline-samples.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["t", "current_mb", "anon_mb"])
+        for t, cur, an in samples:
+            w.writerow(["%.2f" % t, mb(cur), mb(an)])
+    head = "run: %s %s, cgroup peak %s MB, GHC max residency %s MB, heap %s MB, wall %s s\n" % (
+        res["outcome"], res["summary"], mb(res["peak"]), mb(res["max_bytes_used"]),
+        mb(res["max_mem_in_use_bytes"]), res["wall_s"])
+    with open(os.path.join(a.out, "timeline-head.txt"), "w") as f:
+        f.write(head)
+    timeline_report(a, tl, samples, head)
+    log("wrote timeline.log, timeline-samples.csv, timeline-run.log in " + a.out)
+
+
+def timeline_report(a, tl, samples, head):
+    events = []
+    built = None
+    if os.path.exists(tl):
+        for line in open(tl, encoding="utf-8", errors="replace"):
+            parts = line.rstrip("\n").split(" ", 2)
+            if len(parts) == 3:
+                if parts[0] == "T":
+                    built = float(parts[1])
+                else:
+                    events.append((float(parts[1]), 0 if parts[0] == "S" else 1, parts[2]))
+    # A start sorts before an end at the same (millisecond) time.
+    events.sort()
+    starts = [e for e in events if e[1] == 0]
+
+    def running_at(t):
+        live = {}
+        for et, kind, name in events:
+            if et > t:
+                break
+            if kind == 0:
+                live[name] = et
+            else:
+                live.pop(name, None)
+        return live
+
+    def short(g):
+        return g.split(".", 1)[-1]
+
+    t0 = samples[0][0] if samples else (events[0][0] if events else 0)
+    print(head, end="")
+    if built is not None and samples:
+        pre = [an for t, _, an in samples if t <= built and an is not None]
+        print("tree built at +%.0f s, anon %s MB" % (built - t0, mb(max(pre)) if pre else "?"))
+    # The curve, one row per window: the groups (depth --depth) with a test
+    # live at the window's end, then those that only started tests in it.
+    win = a.window
+    print("\n%8s %8s  %s" % ("+s", "anon MB", "groups live at window end [tests] ; + groups that ran tests in the window"))
+    if samples:
+        end = samples[-1][0]
+        w0 = t0
+        while w0 < end:
+            ws = [an for t, _, an in samples if w0 <= t < w0 + win and an is not None]
+            live = running_at(w0 + win)
+            lg = {}
+            for n in live:
+                g = ".".join(n.split(".")[:a.depth])
+                lg[g] = lg.get(g, 0) + 1
+            ran = sorted({".".join(n.split(".")[:a.depth]) for t, _, n in starts if w0 <= t < w0 + win} - set(lg))
+            text = ", ".join("%s[%d]" % (short(g), c) for g, c in sorted(lg.items(), key=lambda x: -x[1]))
+            if ran:
+                text += " ; + " + ", ".join(short(g) for g in ran)
+            print("%8.0f %8s  %s" % (w0 - t0, mb(max(ws)) if ws else "", text[:300]))
+            w0 += win
+    seen = []
+    print()
+    for t, cur, an in sorted(samples, key=lambda s: -(s[2] or 0)):
+        if any(abs(t - u) < 60 for u in seen):
+            continue
+        seen.append(t)
+        live = running_at(t)
+        print("peak +%.0f s: anon %s MB, current %s MB, %d tests running:" % (t - t0, mb(an), mb(cur), len(live)))
+        for n, st in sorted(live.items(), key=lambda x: x[1]):
+            print("    %6.0f s  %s" % (t - st, n[:150]))
+        if len(seen) >= a.top:
+            break
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=REPO)
     ap.add_argument("--suite", default=MAIN_SUITE, help="test binary (default %(default)s)")
     ap.add_argument("--out", default=None, help="output dir (default .stack-work/test-memory)")
     ap.add_argument("--cap", default="6G", help="MemoryMax per run (default %(default)s)")
+    ap.add_argument("--rts", default="", help="further RTS flags for the binary, e.g. '-F1.5 -A16m'")
+    ap.add_argument("--binary", default=None,
+                    help="a copy of the test binary to run instead of the one in .stack-work "
+                         "(so a rebuild during a long measurement does not change it)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("groups", help="one capped process per test group")
     g.add_argument("--depth", type=int, default=2,
@@ -403,17 +528,25 @@ def main():
     t.add_argument("-p", dest="pattern", required=True, help="tasty pattern selecting the tests")
     t.add_argument("--interval", type=float, default=0.2, help="sampling period in seconds")
     t.add_argument("--top", type=int, default=25, help="tests printed (default %(default)s)")
-    for sp in (g, t):
+    tl = sub.add_parser("timeline", help="one capped run at normal -j: what ran when memory peaked")
+    tl.add_argument("-p", dest="pattern", default=None, help="tasty pattern selecting the tests")
+    tl.add_argument("--interval", type=float, default=0.5, help="sampling period in seconds")
+    tl.add_argument("--window", type=float, default=30, help="curve window in seconds")
+    tl.add_argument("--depth", type=int, default=3, help="group depth named in the curve (default 3)")
+    tl.add_argument("--top", type=int, default=5, help="separate peaks printed (default %(default)s)")
+    tl.add_argument("--from", dest="source", default=None,
+                    help="re-render the report from an earlier run's output dir (nothing is run)")
+    for sp in (g, t, tl):
         sp.add_argument("tasty", nargs="*", help="further tasty arguments, after --")
     a = ap.parse_args()
     if a.cmd == "groups" and a.split is None:
         a.split = ["Slow"]
     a.repo = os.path.abspath(a.repo)
-    a.binary = binary(a.repo, a.suite)
+    a.binary = os.path.abspath(a.binary) if a.binary else binary(a.repo, a.suite)
     a.exe_dir = os.path.join(stack_path(a.repo, "--local-install-root"), "bin")
     a.out = os.path.abspath(a.out or os.path.join(a.repo, ".stack-work", "test-memory"))
     os.makedirs(a.out, exist_ok=True)
-    {"groups": cmd_groups, "trace": cmd_trace}[a.cmd](a)
+    {"groups": cmd_groups, "trace": cmd_trace, "timeline": cmd_timeline}[a.cmd](a)
 
 
 if __name__ == "__main__":

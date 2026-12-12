@@ -37,17 +37,21 @@ module CorpusSweep
   , corpusSweep
   , corpusSweepAll
   , timeWholeRun
+  , timelineWholeRun
   , reportSweeps
   , sweepLoaderNames
   ) where
 
+import Control.Concurrent.MVar (newMVar, withMVar)
 import Control.Exception (evaluate, finally)
 import Control.Monad (forM, when)
 import Data.IORef
 import Data.List (intercalate, sortOn)
 import Data.Maybe (fromJust, isJust)
 import Data.Tagged (Tagged, retag)
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import GHC.Clock (getMonotonicTime)
+import System.IO (BufferMode(LineBuffering), IOMode(WriteMode), hPutStrLn, hSetBuffering, openFile)
 import System.Environment (lookupEnv)
 import System.FilePath (stripExtension, takeBaseName, takeDirectory, takeFileName)
 import Test.Tasty (TestTree, testGroup)
@@ -276,6 +280,46 @@ timeTree clock = go
 -- share of the run the sweeps are.
 timeWholeRun :: Corpus -> TestTree -> TestTree
 timeWholeRun c = timeTree (corpusTotal c)
+
+-- | With @NEST_TEST_TIMELINE=<file>@, every test of the tree writes a line to
+-- the file when it starts (@S <posix seconds> <path>@) and when it ends
+-- (@E ...@), plus one @T@ line when the tree is built. Tasty's console output
+-- is in tree order, so under @-j@ it cannot say which tests ran at once;
+-- this can. @scripts/test-memory/test_memory.py timeline@ joins it with the
+-- cgroup's memory samples (docs/testing.md, "Test suite memory"). Off, the
+-- tree is unchanged.
+timelineWholeRun :: TestTree -> IO TestTree
+timelineWholeRun tree = do
+  target <- lookupEnv "NEST_TEST_TIMELINE"
+  case target of
+    Nothing -> return tree
+    Just path -> do
+      h <- openFile path WriteMode
+      hSetBuffering h LineBuffering
+      lock <- newMVar ()
+      let emit tag name = do
+            t <- getPOSIXTime
+            withMVar lock $ \_ ->
+              hPutStrLn h (tag ++ " " ++ printf "%.3f" (realToFrac t :: Double) ++ " "
+                           ++ map (\ch -> if ch == '\n' then ' ' else ch) name)
+          go p t = case t of
+            SingleTest n test   -> SingleTest n (Logged emit (p ++ n) test)
+            TestGroup n ts      -> TestGroup n (map (go (p ++ n ++ ".")) ts)
+            PlusTestOptions f u -> PlusTestOptions f (go p u)
+            WithResource r f    -> WithResource r (go p . f)
+            AskOptions f        -> AskOptions (go p . f)
+            After d e u         -> After d e (go p u)
+      emit "T" "tree-built"
+      return (go "" tree)
+
+-- | A test that reports its start and end ('timelineWholeRun').
+data Logged t = Logged (String -> String -> IO ()) String t
+
+instance IsTest t => IsTest (Logged t) where
+  run opts (Logged emit name t) progress = do
+    emit "S" name
+    run opts t progress `finally` emit "E" name
+  testOptions = retag (testOptions :: Tagged t [OptionDescription])
 
 -- | One line per sweep that ran a test, after the tree has run. Times are
 -- summed over a sweep's tests, which run in parallel, so they add up to more

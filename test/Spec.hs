@@ -57,7 +57,7 @@ import Control.Exception (finally)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested, manifestFile)
 import TestImpactManifest (impactManifestTests)
 import TestDuplicationCensus (duplicationCensusUnitTests, duplicationGrowthTests)
-import CorpusSweep (loadCorpus, timeWholeRun, reportSweeps)
+import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
 
 
 normalPDF :: Double -> Double
@@ -643,7 +643,7 @@ main = do
   -- (ImpactManifest); written once the tree has run, whatever its verdict
   -- (defaultMain exits by throwing ExitCode). The per-sweep cost table
   -- (CorpusSweep) is printed after it.
-  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain $ timeWholeRun corpus $ testGroup "Tests"
+  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
     [ specTests
     , combinationProbe
     , parserTests
@@ -710,4 +710,4 @@ main = do
     , slow
     , aspirational
     , superSlow
-    ]
+    ])

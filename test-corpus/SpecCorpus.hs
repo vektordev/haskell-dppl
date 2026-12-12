@@ -14,7 +14,7 @@ import System.Environment (lookupEnv, setEnv)
 import Data.Maybe (isNothing)
 import Control.Exception (finally)
 import TestCorpus (corpusTests)
-import CorpusSweep (loadCorpus, timeWholeRun, reportSweeps)
+import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested)
 
 main :: IO ()
@@ -29,7 +29,7 @@ main = do
   corpus <- loadCorpus
   tree <- corpusTests corpus manifest
   -- The per-sweep cost table (CorpusSweep), printed once the tree has run.
-  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain (timeWholeRun corpus tree)
+  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus tree)
 
 -- | Beside 'ImpactManifest.manifestFile', under @.stack-work@.
 corpusManifestFile :: FilePath
