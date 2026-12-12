@@ -85,8 +85,16 @@ tests:
     - -rtsopts
     # -A64m -n4m: a 64 MB allocation area (in 4 MB chunks) per capability.
     # The suite allocates heavily across 4+ parallel tests; the default
-    # nursery spent ~30 s of wall time in parallel GC (measured: 82 s -> 67 s).
-    - '"-with-rtsopts=-N -A64m -n4m"'
+    # nursery spent ~30 s of wall time in parallel GC (measured: 82 s -> 67 s;
+    # -A16m -n2m again cost 433 s -> 548 s on 4 capabilities, 2026-12-12).
+    # -F1.5: the old generation may grow to 1.5x (not 2x) the live data
+    # before the next major collection. Measured on the default tier
+    # (NEST_FULL_TESTS=1, 4 capabilities, 2026-12-12): cgroup peak
+    # 4096 -> 3482 MB, GHC heap 3001 -> 2465 MB, wall 433 -> 432 s. -F1.2
+    # saved 100 MB more for +3% wall; -c the same for +44%; -M5g nothing;
+    # --nonmoving-gc doubled the heap (docs-repo investigation
+    # slow-tier-memory-slimming).
+    - '"-with-rtsopts=-N -A64m -n4m -F1.5"'
     - -Wall
     - -Wcompat
     - -Wincomplete-record-updates
@@ -138,7 +146,8 @@ tests:
     ghc-options:
     - -threaded
     - -rtsopts
-    - '"-with-rtsopts=-N -A64m -n4m"'
+    # -F1.5: see haskell-dppl-test above.
+    - '"-with-rtsopts=-N -A64m -n4m -F1.5"'
     - -Wall
     - -Wcompat
     - -Wincomplete-record-updates
