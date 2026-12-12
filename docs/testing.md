@@ -1058,10 +1058,16 @@ between steps of the tree build show which builder adds what. A band without
 a location (ghc-prim's cons cell, typically) was allocated inside a library:
 a `String` built by `readFile`, `show`, `lines` or the like.
 
-**The bound.** A full `NEST_SLOW_TESTS=1` run of the main binary stays
-under 8 GB (8.09 GB peak measured under an 8 GB cap, 2026-11-02). Run it
-under `MemoryMax=9G` with no swap; a run that is OOM-killed under that cap
-is a regression of the suite, to be found with the tool above.
+**The bound.** A full `NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1` run of the
+main binary peaks at 4.1 GB (cgroup, children included; 1.6 GB maximum
+residency, 3.5 GB GHC heap, 2533 s) and of the corpus binary at 1.4 GB
+(527 s), measured on 4 capabilities on 2026-12-12 (docs-repo investigation
+`slow-tier-memory-slimming`; the main binary was 8.09 GB on 2026-11-02 and
+was OOM-killed under 6.5 GB on 2026-12-12 before the slimming). More
+capabilities run more tests at once and each takes a 64 MB nursery, so the
+peak grows with `-N`. Run the slow tier under `MemoryMax=7G` with no swap; a
+run that is OOM-killed under that cap is a regression of the suite, to be
+found with the tool above.
 
 What it found the first time, and the rules that follow:
 
