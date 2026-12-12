@@ -18,7 +18,7 @@ into is a judgment call -- put it next to the pair it's most similar to.
 `python-limits/` holds programs whose point is their size (a 250-deep
 chain, a 101-wide tuple), stressing the backends against CPython's static
 limits. The sweeps that run a program many times over (the rewrite sweeps,
-the slow batched differentials) skip that folder (`CorpusSweep.backendLimitStressor`),
+the slow batched differentials, the slow corpus twin) skip that folder (`CorpusSweep.backendLimitStressor`),
 so a large stress program belongs there and not in a topic folder.
 
 `known-issues/` is a sibling of the topic folders, not one of them, and is

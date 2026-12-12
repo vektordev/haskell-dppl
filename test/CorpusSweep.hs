@@ -108,8 +108,9 @@ backendLimitsFolder = "python-limits"
 -- leave it out ('rewritePool' in "TestRewrites": every rewrite family at
 -- every site, so a 250-site chain is about a thousand compiles, all held at
 -- once; @Slow.BatchedPython (slow)@: the 22-draw chain enumerates 2^22
--- worlds per row in torch). Each of them alone drove its group past 8 GB
--- (docs-repo task slow-tier-memcg-oom-2026-12-06-dispatch). 'loadCorpus'
+-- worlds per row in torch; @Slow.Corpus (slow)@, which runs each program's
+-- rows once per config). Each of the first two alone drove its group past
+-- 8 GB (docs-repo task slow-tier-memcg-oom-2026-12-06-dispatch). 'loadCorpus'
 -- fails if the folder holds no program, so the rule cannot rot past a rename.
 backendLimitStressor :: CorpusEntry -> Bool
 backendLimitStressor e = takeFileName (takeDirectory (cePpl e)) == backendLimitsFolder
