@@ -57,7 +57,12 @@ instance Traversable GenericList where
 data GenericValue a = VBool Bool
            | VInt Int
            | VSymbol String
-           | VFloat Double
+           -- Strict: the interpreter builds a float per arithmetic step
+           -- ('reduceStep', the 'IROp' cases), and a lazy field kept each as
+           -- an unevaluated thunk until the whole result was demanded. A
+           -- 22-draw enumeration then held a 2^22-node thunk tree, about
+           -- 1 GB (docs-repo investigation slow-tier-memory-slimming).
+           | VFloat !Double
            | VUnit
            | VList (GenericList (GenericValue a))
            | VTuple (GenericValue a) (GenericValue a)
