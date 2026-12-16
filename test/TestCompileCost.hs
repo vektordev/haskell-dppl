@@ -29,6 +29,7 @@ module TestCompileCost
   , compileCostSweep
   , finishCostRun
   , costLedgerFile
+  , sig2
   , checkPinLedger
   , EvalConfig(..)
   , EvalRun

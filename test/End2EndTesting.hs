@@ -27,7 +27,10 @@ import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
 import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, withCompile)
-import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest)
+import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest, sig2)
+import CompileCap (CapOutcome(..), underCap)
+import SPLL.IRUtil (irEnvNodeCount)
+import Test.Tasty.HUnit (testCaseInfo, assertFailure)
 import System.Mem (getAllocationCounter)
 import TestCaseParser
 import TestTolerances (probTolerance, writeLogitsSlotTolerance, normalizationTolerance, samplingTolerance)
@@ -4608,14 +4611,12 @@ headerBackendsTests es = testProperty "a .tst names backends only for a program 
 
 -- | Programs whose -O0 recompilation is disproportionately expensive relative
 -- to the regression class the "Interpreter Unoptimized" group exists to catch
--- (the optimizer changing an answer). 'recursiveAdtMultiCtor' pairs an
--- unbounded self-recursive ADT with several deep ANY-marginal queries; without
--- CSE (there is none at -O0) the interpreter re-walks the shared recursive
--- structure once per partial-match world, costing ~9s alone -- as much as the
--- other ~245 programs in the group combined. Its -O2 (default) Interpreter,
--- Julia and Python coverage is untouched; only the O0 differential is skipped
--- for it, and only here -- the same program still anchors the fast group's
--- recursive-ADT/ANY-marginal coverage.
+-- (the optimizer changing an answer). Each entry is a claim
+-- ('unoptimizedRecompileClaims'), which 'costClaimTests' holds to its cap.
+--
+-- 'recursiveAdtMultiCtor' was listed (an unbounded self-recursive ADT with
+-- deep ANY-marginal queries, ~9s at -O0) until the claim check measured its
+-- -O0 compile and rows at 7.3 MB (task cost-exemptions-checked-claims).
 --
 -- 'wideProductSceneCount' (task batched-compile-ooms-on-wide-product-scene)
 -- was listed here when one -O0 query grew about 5x per slot (6.5s at 5 slots,
@@ -4625,7 +4626,56 @@ headerBackendsTests es = testProperty "a .tst names backends only for a program 
 -- unoptimized-interpreter-exponential-in-scene-slots; Internals'
 -- wideProductSceneAccessorCompilesFast times the ten-slot rows at -O0 too).
 unoptimizedRecompileExempt :: [String]
-unoptimizedRecompileExempt = ["recursiveAdtMultiCtor"]
+unoptimizedRecompileExempt = map claimName unoptimizedRecompileClaims
+
+-- | The claims behind 'unoptimizedRecompileExempt' (task
+-- cost-exemptions-checked-claims; 'costClaimTests' holds each to its cap).
+unoptimizedRecompileClaims :: [CostClaim]
+unoptimizedRecompileClaims = []
+
+-- | @End2End.CostClaims@ (default tier): each cost exemption's claim
+-- ('slowForCompileCostClaims', 'unoptimizedRecompileClaims') run under its
+-- allocation as a cap, the way a @hang@ pin runs. The claim holds while the
+-- action still reaches the cap; once it finishes, the exemption is stale.
+costClaimTests :: Corpus -> TestTree
+costClaimTests corpus = testGroup "End2End.CostClaims"
+  [ testCaseInfo (claimName c ++ " " ++ show (claimAction c)) (checkClaim c)
+  | c <- slowForCompileCostClaims ++ unoptimizedRecompileClaims ]
+  where
+    byName = Map.fromList [ (ceName e, e) | e <- corpusEntries corpus ]
+    exemptionList c = case claimName c `elem` unoptimizedRecompileExempt of
+      True -> "End2EndTesting.unoptimizedRecompileExempt"
+      False -> "CorpusSweep.slowForCompileCost"
+    checkClaim c = case Map.lookup (claimName c) byName of
+      Nothing -> assertFailure (claimName c ++ ": no such corpus program") >> return ""
+      Just e -> do
+        _ <- evaluate (length (show (ceProgram e)))
+        r <- underCap (pointCapFor (claimBytes c)) (runAction (claimAction c) e)
+        case r of
+          CapHit -> return ("exceeds " ++ sig2 (claimBytes c))
+          CapDone a () -> assertFailure (unlines
+            [ claimName c ++ ": no longer costly: " ++ show (claimAction c) ++ " allocates " ++ sig2 a
+              ++ ", under the " ++ sig2 (claimBytes c) ++ " its exemption claims."
+            , "  Remove it from " ++ exemptionList c ++ ", and give it a ledger line"
+            , "  (NEST_UPDATE_COST_LEDGER=1; docs/testing.md, \"Compile-cost ledger\")." ]) >> return ""
+          CapBackstop -> assertFailure (claimName c ++ ": hit the wall-clock backstop without reaching the " ++ sig2 (claimBytes c) ++ " cap (it stopped allocating, or the machine is starved)") >> return ""
+          CapCrashed ex -> assertFailure (claimName c ++ ": the action threw: " ++ show ex) >> return ""
+    configOf cc = case cc of
+      ClaimO2 -> defaultCompilerConfig
+      ClaimO0 -> defaultCompilerConfig{optimizerLevel = 0}
+      ClaimB0 -> defaultCompilerConfig{materializationCardinality = 0}
+    runAction act e = case act of
+      Compile cc -> void (compileNodes (configOf cc) e)
+      Queries cc -> do
+        let c = compile (configOf cc) (ceProgram e)
+        _ <- either (const (return 0)) (evaluate . irEnvNodeCount) c
+        -- Not 'interpretRow', which catches every exception, the cap's
+        -- included: the p() and cdf() rows, forced here.
+        forM_ (shapedCases e) $ \row -> case row of
+          ProbTestCase _ sample params _ _ -> void (evaluate (length (show (c >>= \ce -> runProbC (ceProgram e) ce params sample))))
+          CumulTestCase _ sample params _ -> void (evaluate (length (show (c >>= \ce -> runIntegC (ceProgram e) ce params sample))))
+          _ -> return ()
+    compileNodes cfg e = either (const (return 0)) (evaluate . irEnvNodeCount) (compile cfg (ceProgram e))
 
 -- | Programs the -O0 *codegen* groups could not run, for a defect that was
 -- not the optimizer changing an answer but the optimizer being required to

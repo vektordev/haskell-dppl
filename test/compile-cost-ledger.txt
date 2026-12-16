@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=590K/35G b0=570K/36G
+# total O2=600K/34G b0=580K/36G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -618,6 +618,7 @@ planEnumRecCountOfLazy O2=3.1K/260M b0=3.1K/260M eval-O2=270K eval-O0=350K
 planEnumRecCountOfLazyNested O2=3.3K/180M b0=2.7K/230M eval-O2=300K eval-O0=380K
 planEnumRecCountOfLazyNestedReadsOuter O2=4.0K/210M b0=1.7K/58M eval-O2=370K eval-O0=430K
 planEnumRecDeepCount O2=5.7K/790M b0=5.7K/790M eval-O2=550K eval-O0=750K
+planEnumRecDeepOne O2=4.4K/210M b0=4.4K/210M eval-O2=200K eval-O0=240K
 planEnumRecDeepScan O2=3.4K/100M b0=3.4K/100M eval-O2=350K eval-O0=390K
 planEnumRecJointStateSeparate O2=3.6K/330M b0=6.7K/400M eval-O2=1.8G eval-O0=7.1G
 planEnumRecNilCtor O2=2.5K/120M b0=1.9K/82M eval-O2=1.1G eval-O0=4.6G
@@ -632,6 +633,7 @@ planFlatSumOfTenSlots O2=4.0K/300M b0=4.0K/300M eval-O2=290K eval-O0=500K
 planFreeStochasticCond O2=500/24M b0=500/24M eval-O2=79K eval-O0=100K
 planFreeStochasticCont O2=370/15M b0=370/14M eval-O2=92K eval-O0=110K
 planFreeStochasticMode O2=480/49M b0=480/49M eval-O2=72K eval-O0=150K
+planHelperReadsPlanParamTwice O2=3.4K/130M b0=3.4K/130M eval-O2=64K eval-O0=74K
 planMultiReaderInnerDraw O2=2.0K/96M b0=7.7K/290M eval-O2=70M eval-O0=460M
 planMultiReaderPlusIf O2=1.3K/47M b0=2.1K/210M eval-O2=77M eval-O0=470M
 planMultiReaderTuplePair O2=2.0K/110M b0=7.7K/270M eval-O2=120M eval-O0=900M
@@ -680,7 +682,7 @@ recordSharedFieldGroups O2=3.8K/160M b0=8.4K/510M eval-O2=4.5M eval-O0=8.0M
 recordSharedFieldGroupsNoisy O2=7.2K/340M b0=540/31M eval-O2=6.0M eval-O0=14M
 recursionDepthFromSample O2=740/26M b0=740/26M eval-O2=240K eval-O0=370K
 recursiveAdt O2=60/1.9M b0=60/1.9M eval-O2=28K eval-O0=29K
-recursiveAdtMultiCtor O2=350/11M b0=350/11M eval-O2=1.2M
+recursiveAdtMultiCtor O2=350/11M b0=350/11M eval-O2=1.2M eval-O0=4.6M
 recursiveCountComparison O2=770/31M b0=770/31M eval-O2=380K eval-O0=1.0M
 recursiveCountOfRecursiveBoolList O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=7.4M
 recursiveHelperOnlyWhereGuarded O2=560/19M b0=560/19M eval-O2=89K eval-O0=120K

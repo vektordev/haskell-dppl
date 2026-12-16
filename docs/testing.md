@@ -638,8 +638,8 @@ output.
   line, `drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G eval-O2=12M eval-O0=140M`,
   and is compared in the main binary (`TestCompileCost.checkEvalFigure`) with
   the same 2x band in either direction, floor 5 MB. Every program with a
-  ledger line has both (`recursiveAdtMultiCtor`, exempt from the -O0 sweep,
-  has only `eval-O2`); a figure on a program no interpreter sweep measures
+  ledger line has both.
+  A figure on a program no interpreter sweep measures
   fails `the ledger's eval figures name only programs the interpreter sweeps
   measure`. The figures are deterministic: a second run beside a compile
   matched the first for 653 of 654 default-tier figures (95 of the programs
@@ -872,7 +872,14 @@ programs' half of universal batched admission), `declared-dense-eligible` and
 default suite does not run them. They leave out the 13 programs that are
 `slow` for their own compile cost (`CorpusSweep.slowForCompileCost`; a name
 there that is no `slow` program fails the tree build), which cost minutes
-each in these sweeps.
+each in these sweeps. Each entry is a claim (`slowForCompileCostClaims`: an
+action and an allocation it exceeds), and `End2End.CostClaims` runs it under
+that allocation as a cap, as a `hang` pin runs; once the action finishes under
+the cap the check fails, naming the list to remove the program from and the
+ledger line it then needs. `End2EndTesting.unoptimizedRecompileExempt` (the
+-O0 sweep's exemptions, empty today) is checked the same way
+(`unoptimizedRecompileClaims`). The claims check is also the only coverage of
+the programs that have no ledger line.
 
 **`Aspirational` holds what we want to guarantee but cannot yet**: tests that
 fail or flake at HEAD. Today that is three `Fuzz` properties
