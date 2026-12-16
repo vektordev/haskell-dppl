@@ -100,13 +100,13 @@ import Test.Tasty.HUnit (testCase, testCaseInfo, assertEqual, assertFailure, ass
 import Text.Read (readMaybe)
 import Data.Text (pack, unpack, replace)
 
-import SPLL.Lang.Types
+import SPLL.IR.Value
+import SPLL.Lang.Types (MultiValue)
 import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (checkIREnv, checkIREnvWith, showIRType, showIRTypeError, CheckedIR, checkIR, checkedEnv, pattern CheckedEnv)
 import SPLL.IR.Type (IRType(..), IRADTDecl(..))
 import SPLL.Semiring
-import SPLL.IRCompiler (stripBranchCount)
-import SPLL.Typing.RType (shapeNumel)
+import SPLL.IR.PResult (stripBranchCount)
 import SPLL.IR.Neural (noNeurals)
 import IRInterpreter (generateDet, generateReplay)
 import qualified SPLL.CodeGenPyTorch as Py

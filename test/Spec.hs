@@ -1,3 +1,4 @@
+{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -15,6 +16,7 @@ import SPLL.Examples
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Validator
 import Control.Monad.Random.Lazy (evalRandIO)

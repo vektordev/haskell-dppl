@@ -46,8 +46,8 @@ import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IntermediateRepresentation
   ( IREnv(..), IRValue, lookupIREnv
   , IRFunGroup(..), showRefusal
-  , resultImpossible, pattern VProbDim
   )
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim)
 import SPLL.Prelude (compile, runProbC, runIntegC)
 import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorch (generateFunctions)

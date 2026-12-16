@@ -29,6 +29,7 @@ module SPLL.AutoNeural(
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (ResultLayout(..), ResultField(..), packFields)
 import SPLL.CompilerConfig
 import SPLL.Typing.RType
 import SPLL.IR.Type (IRType(..))
@@ -373,7 +374,7 @@ tensorElemVar = "l_x_neural_el"
 makeProb :: [ADTDecl] -> CompilerConfig -> PartitionPlan -> IRExpr
 makeProb adtDecls conf plan = IRLambda vector (IRLambda queryParamName
   (IRLetIn probVar m (IRLetIn dimVar dim
-    (IRConstruct TgTuple [IRVar probVar, IRConstruct TgTuple [IRVar dimVar, IRConstruct TgTuple [bc, imposs]]]))))
+    (packFields WithBranchCount resultField))))
   where
     -- Only the arithmetic domain matters here: the reader has no alternatives
     -- to maximize over (its constructor sum has one live term), so the
@@ -385,6 +386,11 @@ makeProb adtDecls conf plan = IRLambda vector (IRLambda queryParamName
     imposs  = IRIf (IROp OpEq (IRVar dimVar) (IRConst (VInt 0)))
                    (IROp OpEq (IRVar probVar) (srZero sr))
                    (IRConst (VBool False))
+    resultField f = case f of
+      FieldProb       -> IRVar probVar
+      FieldDim        -> IRVar dimVar
+      FieldBranches   -> bc
+      FieldImpossible -> imposs
 
 -- Takes a Tag from a Discretes type and a sample, and builds code that returns the index of the sample in the tag.
 -- step 1: turn the tag into a list of values.
