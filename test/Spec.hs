@@ -55,6 +55,7 @@ import qualified SPLL.CodeGenJulia
 import Data.List (isInfixOf)
 import Control.Exception (finally)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested, manifestFile)
+import CompileStore (newCompileRegistry)
 import TestImpactManifest (impactManifestTests)
 import TestDuplicationCensus (duplicationCensusUnitTests, duplicationGrowthTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
@@ -566,14 +567,17 @@ main = do
   -- The corpus, parsed once and shared by every whole-corpus sweep
   -- (CorpusSweep). Each sweep checks its own tier's environment variable.
   corpus <- loadCorpus
+  -- The compiles the corpus sweeps share, by configuration, and the digests
+  -- their impact keys hash (CompileStore.CompileRegistry).
+  compiles <- newCompileRegistry
   internals <- internalsTests corpus
   modalityInfer <- modalityInferTests corpus
-  e2e <- end2endTests corpus manifest
-  selectDiff <- selectPassDifferentialTests corpus manifest
-  planDiff <- planEngineDifferentialTests corpus manifest
-  budgetZeroDiff <- budgetZeroDifferentialTests corpus manifest
-  planLog <- planEngineLogSpaceTests corpus manifest
-  neuralLog <- neuralLogSpaceTests corpus manifest
+  e2e <- end2endTests compiles corpus manifest
+  selectDiff <- selectPassDifferentialTests compiles corpus manifest
+  planDiff <- planEngineDifferentialTests compiles corpus manifest
+  budgetZeroDiff <- budgetZeroDifferentialTests compiles corpus manifest
+  planLog <- planEngineLogSpaceTests compiles corpus manifest
+  neuralLog <- neuralLogSpaceTests compiles corpus manifest
   batchedPy <- batchedPythonTests corpus manifest
   batchedLogSpace <- batchedLogSpaceTests corpus manifest
   branchCountBackends <- branchCountBackendTests
@@ -591,12 +595,12 @@ main = do
   -- NEST_SLOW_TESTS is set, e.g. `NEST_SLOW_TESTS=1 stack test --ta '-p Slow'`.
   -- The corpus sweeps in it gate themselves on their Slow tier.
   let slowInternals = slowInternalsTests
-  slowE2e <- slowEnd2EndTests corpus manifest
+  slowE2e <- slowEnd2EndTests compiles corpus manifest
   slowBatchedPy <- slowBatchedPythonTests corpus manifest
   -- Checks that assert a floor on, or name members of, the corpus they read:
   -- they read the whole corpus, `slow` programs included, so they live here
   -- (docs-repo task demote-tick-redundant-corpus-programs-to-slow).
-  slowPlanDiff <- slowPlanEngineDifferentialTests corpus manifest
+  slowPlanDiff <- slowPlanEngineDifferentialTests compiles corpus manifest
   slowIrContract <- slowIrContractTests corpus
   slowVariants <- slowVariantCorpusTests corpus
   juliaFreeNames <- juliaFreeNamesTests corpus

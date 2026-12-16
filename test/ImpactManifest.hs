@@ -301,7 +301,7 @@ harnessFingerprint = mHarness
 
 computeHarness :: IO String
 computeHarness = do
-  hs <- mapM fileHash [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
+  hs <- mapM fileHash [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "CompileStore.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
   return (hashKey ("harness" : hs))
 
 -- | The source of further test modules a check's logic lives in, beyond the

@@ -797,7 +797,7 @@ Impact analysis -- End2End.Interpreter: 499 unchanged, 0 run; ...; End2End.Pytho
 **Covered sweeps and their keys.** Every key also contains the check's
 version constant (`End2EndTesting.*CheckVersion`) and the harness
 fingerprint, which is the source of `End2EndTesting.hs`, `CorpusSweep.hs`,
-`ImpactManifest.hs`, `TestCaseParser.hs` and `TestTolerances.hs`. Any edit to those files reruns
+`CompileStore.hs`, `ImpactManifest.hs`, `TestCaseParser.hs` and `TestTolerances.hs`. Any edit to those files reruns
 everything. A sweep defined in another module adds that module's source to
 its own key (`sourcesFingerprint`), so editing it reruns that sweep only.
 
@@ -810,7 +810,7 @@ its own key (`sourcesFingerprint`), so editing it reruns that sweep only.
 | `End2End.Python Unoptimized`, `End2End.Julia Unoptimized` | as `End2End.Python` and `End2End.Julia`, on the -O0 compile |
 | `End2End.Python WriteLogits` | the exact script `testPythonWriteLogits` runs (the emitted module, the mocks, the row checks), `pythonLib.py`, and `python3`'s path and version |
 | `End2End.Julia WriteLogits` (per program, inside the batch) | the program's module and row checks as `juliaWriteLogitsBody` renders them alone, `juliaLib.jl` and `julia --version` |
-| `SelectPassNoOp`, `PlanEngineMatchesDense`, `BudgetZeroMatchesDefault`, `PlanEngineLogSpaceMatchesLinear`, `NeuralLogSpaceMatchesLinear` | `show` of both compiles the differential compares (scalar and select-passed; budget 0 and dense; budget 0 and default; linear and log space at budget 0 or at the default budget), a refusal included, the program fields, the rows, the tolerance, and the interpreter fingerprint (`differentialKey`) |
+| `SelectPassNoOp`, `PlanEngineMatchesDense`, `BudgetZeroMatchesDefault`, `PlanEngineLogSpaceMatchesLinear`, `NeuralLogSpaceMatchesLinear` | the digest of `show` of both compiles the differential compares (scalar and select-passed; budget 0 and dense; budget 0 and default; linear and log space at budget 0 or at the default budget), a refusal included, the program fields, the rows, the tolerance, and the interpreter fingerprint (`differentialKey`). The digests come from the binary's `CompileRegistry` (`test/CompileStore.hs`), which keeps one per (configuration, program) for the run, so a pair two sweeps share (budget 0 and default appear in three each) is compiled once for its keys |
 | `BatchedPython.<differential>` (per program, inside each of the four torch batches, and `BatchedLogSpace`'s `batched-log-space-vs-expected`, keyed as `BatchedPython.batched-log-space-vs-expected`) | the program's name, batched source, query groups and network mocks as the driver renders them, and the torch fingerprint: `pythonLibBatched.py`, and the torch python's path, Python version and torch version. An all-unchanged differential starts no python |
 | `KnownIssues` (`broken` and `wrong-result` pins) | the `expect-failure` header, the backends checked, the `IREnv` with the program fields and rows, the interpreter fingerprint, and on Python each row's exact script and the Python runtime; `TestKnownIssues.hs` joins the harness |
 | `Corpus.LogSpaceMatchesLinear` (one test per program) | the program's log-space `IREnv`, its fields, its p() rows and the tolerance, and the interpreter fingerprint; `TestCorpus.hs` joins the harness |

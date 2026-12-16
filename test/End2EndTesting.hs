@@ -26,7 +26,7 @@ import Data.Char (isAlphaNum, isAlpha)
 import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
-import CompileStore (newCompileStore, fetchCompile, withCompile)
+import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, withCompile)
 import TestCaseParser
 import TestTolerances (probTolerance, writeLogitsSlotTolerance, normalizationTolerance, samplingTolerance)
 import SPLL.IntermediateRepresentation
@@ -69,18 +69,17 @@ import SPLL.IR.Type (IRType(..))
 -- corpus query rows against ~200 eligible programs, that was ~5x more compiles
 -- than the differential needs, and this group's own cost (~25s) came from
 -- exactly that.
-selectPassDifferentialTests :: Corpus -> Manifest -> IO TestTree
-selectPassDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
+selectPassDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+selectPassDifferentialTests reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = "SelectPassNoOp", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = interpreterRouted
   , sweepNote = "the IR select pass changes no interpreter answer at any query point" } $ \e ->
     let p = ceProgram e
         tcs = shapedCases e
-        scalarEnv  = compile defaultCompilerConfig p
-        batchedEnv = compile defaultCompilerConfig{batched = True} p
-    in testProperty (ceName e) (once $ cachedProperty manifest "SelectPassNoOp" (ceName e)
-                                  (differentialKey manifest selectPassCheckVersion p [scalarEnv, batchedEnv] tcs)
-                                  (conjoin (map (selectNoOp p scalarEnv batchedEnv) tcs)))
+    in testProperty (ceName e) (once $ cachedDifferential reg manifest "SelectPassNoOp" selectPassCheckVersion e
+                                  [defaultCompilerConfig, defaultCompilerConfig{batched = True}] tcs $ \envs -> case envs of
+                                    [scalarEnv, batchedEnv] -> conjoin (map (selectNoOp p scalarEnv batchedEnv) tcs)
+                                    _ -> error "SelectPassNoOp: two compiles")
 
 -- | Interpreter-routed in its @.tst@ header.
 interpreterRouted :: CorpusEntry -> Bool
@@ -113,12 +112,12 @@ shapedCases e = map (shapeNeuralTestCase (ceProgram e)) (ceCases e)
 -- (docs-repo task demote-tick-redundant-corpus-programs-to-slow). Their
 -- differentials, and the check that every 'planEngineCorpus' name is in the
 -- corpus at all, are 'slowPlanEngineDifferentialTests'.
-planEngineDifferentialTests :: Corpus -> Manifest -> IO TestTree
-planEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
+planEngineDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+planEngineDifferentialTests reg corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "PlanEngineMatchesDense", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = planEngineSelect
   , sweepNote = "budget 0 (the plan engine) agrees with dense enumeration wherever it answers" } $ \entries ->
-  return $ testGroup "PlanEngineMatchesDense" (map (planEngineDifferential manifest) entries)
+  return $ testGroup "PlanEngineMatchesDense" (map (planEngineDifferential reg manifest) entries)
 
 -- | The Slow twin of 'planEngineDifferentialTests': the same differential on
 -- the @slow@-headered programs, and the check that the programs that must
@@ -126,8 +125,8 @@ planEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
 -- ('IgnoreSlow') so that it holds whichever tier a program is in. The
 -- programs `slow` for their own compile cost stay out
 -- ('notSlowForCompileCost'), as before: at budget 0 they cost minutes each.
-slowPlanEngineDifferentialTests :: Corpus -> Manifest -> IO TestTree
-slowPlanEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
+slowPlanEngineDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+slowPlanEngineDifferentialTests reg corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "Slow.PlanEngineMatchesDense (slow)", sweepTier = Slow, sweepSlow = IgnoreSlow
   , sweepSelect = \e -> planEngineSelect e && notSlowForCompileCost e
   , sweepNote = "the plan-engine differential on the slow programs, and every planEngineCorpus name present" } $ \entries -> do
@@ -135,22 +134,21 @@ slowPlanEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpe
   return $ testGroup "PlanEngineMatchesDense (slow)" $
     [ testProperty "the programs that must reach the plan engine are in the corpus" $
         counterexample ("not found: " ++ show missing) (null missing) ]
-    ++ map (planEngineDifferential manifest) (filter ceSlow entries)
+    ++ map (planEngineDifferential reg manifest) (filter ceSlow entries)
 
 planEngineSelect :: CorpusEntry -> Bool
 planEngineSelect e = interpreterRouted e && not (null (neurals (ceProgram e)))
 
-planEngineDifferential :: Manifest -> CorpusEntry -> TestTree
-planEngineDifferential manifest e =
-  testProperty n (once $ cachedProperty manifest "PlanEngineMatchesDense" n
-                           (differentialKey manifest planEngineCheckVersion p [planEnv, denseEnv] tcs)
-                           (conjoin (map (planMatchesDense n p planEnv denseEnv) tcs)))
+planEngineDifferential :: CompileRegistry -> Manifest -> CorpusEntry -> TestTree
+planEngineDifferential reg manifest e =
+  testProperty n (once $ cachedDifferential reg manifest "PlanEngineMatchesDense" planEngineCheckVersion e
+                           [defaultCompilerConfig{materializationCardinality = 0}, defaultCompilerConfig] tcs $ \envs -> case envs of
+                             [planEnv, denseEnv] -> conjoin (map (planMatchesDense n p planEnv denseEnv) tcs)
+                             _ -> error "PlanEngineMatchesDense: two compiles")
   where
     n = ceName e
     p = ceProgram e
     tcs = shapedCases e
-    planEnv  = compile defaultCompilerConfig{materializationCardinality = 0} p
-    denseEnv = compile defaultCompilerConfig p
 
 -- | The non-neural sibling of 'planEngineDifferentialTests' (task
 -- materialization-budget-zero-observe-any-wrong): @--materializationBudget 0@
@@ -161,8 +159,8 @@ planEngineDifferential manifest e =
 -- does not answer is skipped, as there. 'budgetZeroKnownDivergent' lists the
 -- programs where the two disagree for a tracked reason, and
 -- 'budgetZeroKnownDivergentRows' the single query rows.
-budgetZeroDifferentialTests :: Corpus -> Manifest -> IO TestTree
-budgetZeroDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
+budgetZeroDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+budgetZeroDifferentialTests reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = "BudgetZeroMatchesDefault", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = \e -> interpreterRouted e && null (neurals (ceProgram e))
                        && ceName e `notElem` budgetZeroKnownDivergent
@@ -170,11 +168,10 @@ budgetZeroDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
     let n = ceName e
         p = ceProgram e
         tcs = filter (not . knownDivergentRow n) (shapedCases e)
-        zeroEnv = compile defaultCompilerConfig{materializationCardinality = 0} p
-        defEnv  = compile defaultCompilerConfig p
-    in testProperty n (once $ cachedProperty manifest "BudgetZeroMatchesDefault" n
-                                (differentialKey manifest budgetZeroCheckVersion p [zeroEnv, defEnv] tcs)
-                                (conjoin (map (planMatchesDense n p zeroEnv defEnv) tcs)))
+    in testProperty n (once $ cachedDifferential reg manifest "BudgetZeroMatchesDefault" budgetZeroCheckVersion e
+                                [defaultCompilerConfig{materializationCardinality = 0}, defaultCompilerConfig] tcs $ \envs -> case envs of
+                                  [zeroEnv, defEnv] -> conjoin (map (planMatchesDense n p zeroEnv defEnv) tcs)
+                                  _ -> error "BudgetZeroMatchesDefault: two compiles")
   where
     knownDivergentRow n tc = case tc of
       ProbTestCase _ sample _ _ _ -> (n, sample) `elem` budgetZeroKnownDivergentRows
@@ -220,7 +217,7 @@ budgetZeroKnownDivergentRows =
 --    budget 0 was the only budget a neural program could be compared at, and
 --    even there 18 programs whose measure still reached @_auto@ had to be
 --    listed out. The reader is built over the compile's semiring now.
-planEngineLogSpaceTests, neuralLogSpaceTests :: Corpus -> Manifest -> IO TestTree
+planEngineLogSpaceTests, neuralLogSpaceTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
 planEngineLogSpaceTests = neuralLogSpaceSweep "PlanEngineLogSpaceMatchesLinear" planLogSpaceCheckVersion
   "the plan engine's log-space answer is exp-equal to its linear one"
   defaultCompilerConfig{materializationCardinality = 0}
@@ -228,18 +225,17 @@ neuralLogSpaceTests = neuralLogSpaceSweep "NeuralLogSpaceMatchesLinear" neuralLo
   "a neural program's default-budget log-space answer is exp-equal to its linear one"
   defaultCompilerConfig
 
-neuralLogSpaceSweep :: String -> String -> String -> CompilerConfig -> Corpus -> Manifest -> IO TestTree
-neuralLogSpaceSweep name version note conf corpus manifest = corpusSweep corpus SweepSpec
+neuralLogSpaceSweep :: String -> String -> String -> CompilerConfig -> CompileRegistry -> Corpus -> Manifest -> IO TestTree
+neuralLogSpaceSweep name version note conf reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = name, sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = \e -> interpreterRouted e && not (null (neurals (ceProgram e)))
   , sweepNote = note } $ \e ->
     -- The rows are unshaped here, as they always were for this group.
     let p = ceProgram e
-        linEnv = compile conf p
-        logEnv = compile conf{logSpace = True} p
-    in testProperty (ceName e) (once $ cachedProperty manifest name (ceName e)
-                                  (differentialKey manifest version p [linEnv, logEnv] (ceCases e))
-                                  (conjoin (map (logMatchesLinear p linEnv logEnv) (ceCases e))))
+    in testProperty (ceName e) (once $ cachedDifferential reg manifest name version e
+                                  [conf, conf{logSpace = True}] (ceCases e) $ \envs -> case envs of
+                                    [linEnv, logEnv] -> conjoin (map (logMatchesLinear p linEnv logEnv) (ceCases e))
+                                    _ -> error (name ++ ": two compiles"))
   where
     logMatchesLinear p linEnv logEnv tc = case tc of
       ProbTestCase  n sample params _ _ -> cmp (n ++ " p" ++ show (sample, params)) (\c -> runProbC  p c params sample)
@@ -4412,18 +4408,40 @@ interpreterKey m p (Right env) tcs = do
     [ interpreterCheckVersion, h, i, show env, programRuntimeFields p, show tcs
     , concatMap (interpreterRowInputs p) tcs, show (probTolerance, writeLogitsSlotTolerance) ]
 
--- | Key of an interpreter differential over several compiles of one program
--- (SelectPassNoOp, the plan-engine and budget-0 differentials): every compile
--- as shown, a refusal included (it is the compiler's answer, and the
--- differentials skip or compare it), plus the program's runtime fields, the
--- rows, the tolerance and the interpreter. A compile that crashes while shown
--- has no key, so the check executes.
-differentialKey :: Manifest -> String -> Program -> [Either CompilerError CheckedIR] -> [TestCase] -> IO (Maybe String)
-differentialKey m version p envs tcs = do
+-- | An interpreter differential over several compiles of one program
+-- (SelectPassNoOp, the plan-engine, budget-0 and log-space differentials),
+-- one per configuration in @confs@, which the body receives in that order.
+--
+-- The key ('differentialKey') reads each compile's digest from the registry
+-- ('compileDigest'), so a (program, configuration) pair another sweep has
+-- already digested is not compiled again for a skipped check (docs-repo task
+-- impact-key-compiles-shared-across-sweeps). A check that executes fetches
+-- its compiles from the registry's stores inside its own action, so the tree
+-- keeps none of them.
+cachedDifferential :: CompileRegistry -> Manifest -> String -> String -> CorpusEntry -> [CompilerConfig] -> [TestCase]
+                   -> ([Either CompilerError CheckedIR] -> Property) -> Property
+cachedDifferential reg manifest check version e confs tcs body =
+  cachedProperty manifest check n
+    (mapM (\c -> compileDigest reg c n p) confs >>= differentialKey manifest version p tcs)
+    (ioProperty $ do
+       envs <- mapM (\c -> registryStore reg c >>= \st -> fetchCompile st n p) confs
+       return (body envs))
+  where
+    n = ceName e
+    p = ceProgram e
+
+-- | Key of an interpreter differential over several compiles of one program:
+-- the digest of every compile as shown ('compileDigest'), a refusal included
+-- (it is the compiler's answer, and the differentials skip or compare it),
+-- plus the program's runtime fields, the rows, the tolerance and the
+-- interpreter. A compile that crashes while shown has no key, so the check
+-- executes.
+differentialKey :: Manifest -> String -> Program -> [TestCase] -> [String] -> IO (Maybe String)
+differentialKey m version p tcs digests = do
   h <- harnessFingerprint m
   i <- interpreterFingerprint m
   return $ Just $ hashKey
-    ([version, h, i, programRuntimeFields p, show tcs, show probTolerance] ++ map show envs)
+    ([version, h, i, programRuntimeFields p, show tcs, show probTolerance] ++ digests)
 
 -- | Key of 'testPythonWriteLogits': the exact script it runs, plus the
 -- Python runtime.
@@ -4492,9 +4510,9 @@ juliaKey m (Right env) tcs nets = do
   return $ Just $ hashKey [juliaCheckVersion, h, jl, show juliaTestFlags, juliaBatchTestCode "" [(src, tcs, nets)]]
 
 -- | The corpus sweeps record their passes in @manifest@ ('ImpactManifest').
-end2endTests :: Corpus -> Manifest -> IO TestTree
-end2endTests corpus manifest =
-  buildEnd2EndTree corpus manifest "End2End" "End2End" Default SkipSlow
+end2endTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+end2endTests reg corpus manifest =
+  buildEnd2EndTree reg corpus manifest "End2End" "End2End" Default SkipSlow
 
 -- | The slow-only twin of end2endTests: the same sweeps, Normalization and
 -- the census-routed Julia/Python row checks included, restricted to
@@ -4503,9 +4521,9 @@ end2endTests corpus manifest =
 -- demoted for tick redundancy, not cost, and their rows would otherwise run
 -- on no text backend in any tier. The whole-corpus checks (the duplication
 -- census, the header check) stay in the default tree, which owns them.
-slowEnd2EndTests :: Corpus -> Manifest -> IO TestTree
-slowEnd2EndTests corpus manifest =
-  buildEnd2EndTree corpus manifest "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
+slowEnd2EndTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+slowEnd2EndTests reg corpus manifest =
+  buildEnd2EndTree reg corpus manifest "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
 
 -- | Corpus programs the interpreter cannot serve at the default -O, each with
 -- why (task impact-analysis-m2-drop-runtime-from-key). The interpreter is the
@@ -4624,9 +4642,9 @@ unoptimizedCodegenSmoke =
 -- Each test fetches its program's -O2 or -O0 compile when it runs, from a
 -- 'CompileStore' that tests running at once share and the tree does not keep
 -- ('optStore', 'unoptStore').
-buildEnd2EndTree :: Corpus -> Manifest -> String -> String -> Tier -> SlowHeader -> IO TestTree
-buildEnd2EndTree corpus manifest path treeName tier slowH = do
-  optStore <- newCompileStore defaultCompilerConfig
+buildEnd2EndTree :: CompileRegistry -> Corpus -> Manifest -> String -> String -> Tier -> SlowHeader -> IO TestTree
+buildEnd2EndTree reg corpus manifest path treeName tier slowH = do
+  optStore <- registryStore reg defaultCompilerConfig
   -- The -O0 compile, for the "Unoptimized" sweeps.
   --
   -- The optimizer is meant to be a rewrite, not a correctness pass, and the
@@ -4639,7 +4657,7 @@ buildEnd2EndTree corpus manifest path treeName tier slowH = do
   -- reached Julia and every such program died with a MethodError. The
   -- interpreter never saw it (it is dynamically typed and forgiving), so the
   -- pre-existing "Interpreter Unoptimized" group could not catch the class.
-  unoptStore <- newCompileStore defaultCompilerConfig{optimizerLevel = 0}
+  unoptStore <- registryStore reg defaultCompilerConfig{optimizerLevel = 0}
   censusMemo <- newMVar Map.empty
   let opt e = fetchCompile optStore (ceName e) (ceProgram e)
       unopt e = fetchCompile unoptStore (ceName e) (ceProgram e)
