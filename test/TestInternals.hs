@@ -2447,21 +2447,33 @@ test_wideConstructorPruneGuardLinear = testCase "wideConstructorPruneGuardLinear
 -- tighten the bound when that lands). Pinned as the -O0 IR growth from K=2 to
 -- K=4 -- not K=3 to K=6, which the old shape takes minutes to compile, so a
 -- regression would hang instead of failing: 64.7x before the fix, 10.6x
--- after (main's probability function alone); the bound of 20x fails on the
--- old shape.
+-- after (main's probability function alone), as measured when the fix landed.
+--
+-- Engine note (task witness-fold-pins-may-not-exercise-point-inversion, at
+-- 37c1e4a): the Normal chain compiles by joint affine marginalisation up to
+-- three slots, so at K=2 nothing is point-inverted and at K=4 only the
+-- outermost binding is (its ratio is 8.8x, and 8.2x with the open-body share
+-- reverted: this row no longer discriminates the fix). The Uniform row is
+-- point inversion throughout (14.0x; 15.4x with the share reverted); its
+-- bound of 20 guards the fold against growth, not the one fix. The corpus
+-- duplication-census pins are what fail on the revert (40 rows).
 test_witnessFoldOpenBodyShared :: TestTree
-test_witnessFoldOpenBodyShared = testCase "witnessFoldOpenBodyShared" $ do
-  small <- sizeOf 2
-  large <- sizeOf 4
-  let ratio = fromIntegral large / fromIntegral small :: Double
-  assertBool ("-O0 IR grew " ++ show ratio ++ "x from K=2 to K=4 ("
-              ++ show small ++ " -> " ++ show large ++ ")")
-    (ratio < 20)
+test_witnessFoldOpenBodyShared = testGroup "witnessFoldOpenBodyShared"
+  [ testCase "Normal (affine, then point inversion at K=4)" $ check "Normal"
+  , testCase "Uniform (point inversion throughout)" $ check "Uniform"
+  ]
   where
-    indep k = "main = " ++ concat [ "draw x" ++ show i ++ " = Normal in " | i <- [1 .. k] ]
+    check d = do
+      small <- sizeOf d 2
+      large <- sizeOf d 4
+      let ratio = fromIntegral large / fromIntegral small :: Double
+      assertBool ("-O0 IR grew " ++ show ratio ++ "x from K=2 to K=4 ("
+                  ++ show small ++ " -> " ++ show large ++ ")")
+        (ratio < 20)
+    indep d k = "main = " ++ concat [ "draw x" ++ show i ++ " = " ++ d ++ " in " | i <- [1 .. k] ]
               ++ foldr1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")") [ "x" ++ show i | i <- [1 .. k] ]
-    sizeOf :: Int -> IO Int
-    sizeOf k = case tryParseProgram "indepTuple" (indep k) of
+    sizeOf :: String -> Int -> IO Int
+    sizeOf d k = case tryParseProgram "indepTuple" (indep d k) of
       Left err -> assertFailure ("parse error: " ++ show err) >> return 0
       -- Main's own probability function only: the per-mask variant groups
       -- switch off past K = 4 and would confound a whole-module total.
