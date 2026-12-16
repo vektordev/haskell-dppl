@@ -232,8 +232,9 @@ output protocol, `probAgrees`), `SPLL.TestKit.Runner` (one backend process per
 batch, the torch worker, `findTorchPython`/`noTorch`, `findJulia`,
 `runtimeDir`), `SPLL.TestKit.Census` (the construct inventory and the
 fuzzers' reach), `SPLL.TestKit.Fixtures` (the fixture sweep, and `runFixtures`
-for the frontend's live agreement sweep) and `SPLL.TestKit.IRFuzz` (the IR fuzz
-generator). The runtimes, the numerics probes and the fixtures
+for the frontend's live agreement sweep), `SPLL.TestKit.IRFuzz` (the IR fuzz
+generator) and `SPLL.TestKit.FuzzBudget` (`NEST_FUZZ_SCALE` and the fuzz
+budgets, shared by `TestFuzz` and the IR suite's `prop_Fuzz_IRBackendsAgree`). The runtimes, the numerics probes and the fixtures
 (`nest-ir/test/fixtures/`, written by `scripts/export-ir-fixtures.sh`) live in
 `nest-ir/` too (`docs/testing.md`).
 

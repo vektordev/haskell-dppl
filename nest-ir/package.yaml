@@ -79,6 +79,8 @@ tests:
     - nest-ir:testkit
     - tasty
     - tasty-hunit
+    - QuickCheck
+    - tasty-quickcheck
     - process
     - directory
     - filepath

@@ -386,6 +386,10 @@ them found `nan-constant-hangs-enum-annotation-fixpoint`.
 
 ## The depth knob (`NEST_FUZZ_SCALE`)
 
+The knob and both budgets below live in `nest-ir:testkit`
+(`SPLL.TestKit.FuzzBudget`), so `nest-ir-test`'s `prop_Fuzz_IRBackendsAgree`
+runs under the same rules as `TestFuzz`.
+
 Structural size and case count are the two dials that decide how much program
 space a run visits, and they used to move independently: `fuzzSize` was a source
 constant (edit, rebuild) while the count was a flag (`stack test --ta
@@ -973,7 +977,11 @@ sample that decodes is still a disagreement.
 
 ## IR-level backend agreement (`prop_Fuzz_IRBackendsAgree`)
 
-Design `ir-fuzz-generator`, milestones M1 to M4 (`nest-ir/testkit/SPLL/TestKit/IRFuzz.hs`). Where
+Design `ir-fuzz-generator`, milestones M1 to M4 (`nest-ir/testkit/SPLL/TestKit/IRFuzz.hs`).
+The property itself is in the IR suite, `nest-ir/test/TestIRBackendsAgree.hs`
+(`nest-ir-test`, group `Slow.Fuzz`, under `NEST_SLOW_TESTS=1`), with the
+same budgets as `TestFuzz` (`SPLL.TestKit.FuzzBudget`). Select it with
+`NEST_SLOW_TESTS=1 stack test nest-ir:test:nest-ir-test --ta '-p /prop_Fuzz_IRBackendsAgree/'`. Where
 `prop_Fuzz_BackendsAgree` reaches the backends only through IR the compiler
 emits, this property draws `IREnv`s directly, within the IR type contract
 (`SPLL.IRTypeCheck`), so a construct is checked because it has a production.

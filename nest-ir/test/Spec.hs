@@ -11,6 +11,9 @@ import SPLL.TestKit.IRFuzz (irFuzzGeneratorTests)
 import TestGeneratorCensus (generatorCensusTests)
 import TestFixtures (fixtureTests)
 import TestPythonPrelude (pythonPreludeTests)
+import TestIRBackendsAgree (slowIRBackendsAgreeTests)
 
 main :: IO ()
-main = defaultMain (testGroup "nest-ir" [irTypeCheckTests, presultTests, serializeTests, testKitTests, runtimeNameTests, samplingPrimitiveTests, irFuzzGeneratorTests, generatorCensusTests, fixtureTests, pythonPreludeTests])
+main = do
+  slow <- slowIRBackendsAgreeTests
+  defaultMain (testGroup "nest-ir" [irTypeCheckTests, presultTests, serializeTests, testKitTests, runtimeNameTests, samplingPrimitiveTests, irFuzzGeneratorTests, generatorCensusTests, fixtureTests, pythonPreludeTests, slow])

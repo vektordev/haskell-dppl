@@ -47,7 +47,9 @@ The suite is split at the handover from the frontend to the IR (design
   `SamplingPrimitives`, `IR fuzz generator` and `IRGeneratorCensus`,
   `Fixtures` (the checked-in corpus IR, "IR fixtures" under "Impact analysis")
   and `PythonPrelude` (the runtimes' value, gradient and dtype probes, whose
-  programs are fixtures). It runs threaded (`-N -A64m -n4m`) like the others.
+  programs are fixtures). Under `NEST_SLOW_TESTS=1`, `Slow.Fuzz` holds
+  `prop_Fuzz_IRBackendsAgree`, the IR fuzz generator's agreement property
+  (`docs/fuzz-testing.md`). It runs threaded (`-N -A64m -n4m`) like the others.
 
 **Triage rule.** A wrong answer found end to end belongs to exactly one side.
 If the interpreter gives the wrong answer on the compiler's IR, the bug is in
@@ -74,7 +76,8 @@ its own namespace; the shared torch worker; `findTorchPython`/`noTorch`,
 construct lists and the program censuses), `SPLL.TestKit.Fixtures` (the
 fixture sweep and `runFixtures`, which the frontend's live sweep also calls) and
 `SPLL.TestKit.IRFuzz` (the IR fuzz generator and its agreement property's
-pieces). What is about SPLL programs (the typed agreement property's
+pieces), `SPLL.TestKit.FuzzBudget` (`NEST_FUZZ_SCALE`, the per-case and
+per-property budgets, shared by `TestFuzz` and `nest-ir-test`). What is about SPLL programs (the typed agreement property's
 `AgreementCase`, its `Query` and drivers, the support check of a generate
 sample) stays in `test/BackendAgreement.hs`. The runtimes (`pythonLib.py`,
 `pythonLibBatched.py`, `juliaLib.jl`), the numerics probes
@@ -152,7 +155,7 @@ current list for whichever binary you run):
 - `nest-ir/test/` — the IR suite's modules, one per group named above
   (`TestIRTypeCheck`, `TestPResult`, `TestSerialize`, `TestTestKit`,
   `TestRuntimeNames`, `TestGeneratorCensus`, `TestFixtures`,
-  `TestPythonPrelude`, `TestSamplingPrimitives`)
+  `TestPythonPrelude`, `TestSamplingPrimitives`, `TestIRBackendsAgree`)
 - `nest-ir/test/TestSamplingPrimitives.hs` — `SamplingPrimitives`: the scalar Python
   and Julia sampling primitives checked one at a time (see "Sampling
   primitives" below)
@@ -1031,8 +1034,8 @@ oracle (impact analysis M2, docs-repo task
 with S6 of design `ir-self-contained-test-suite`), so a change to
 `pythonLib.py`, `juliaLib.jl` or the `python3`/`julia` in use reruns no
 `End2End` program. A backend is checked against the interpreter by the IR
-suite (`nest-ir-test`: the fixtures, the IR fuzz generator's unit group, the
-runtime tests) and by the live agreement sweep, below. The census modules
+suite (`nest-ir-test`: the fixtures, the IR fuzz generator's unit group and
+its Slow agreement property, the runtime tests) and by the live agreement sweep, below. The census modules
 (`SPLL.TestKit.Census`) no longer gate any check. They measure what the
 agreement fuzzers reach: `Slow.BackendAgreementCoverage` and
 `Slow.IRGeneratorCoverage` hold `certifiedConstructs` and
