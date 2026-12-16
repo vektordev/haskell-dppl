@@ -1810,6 +1810,13 @@ knownDisagreements =
       (AsIf (const (irMap (batchedSign . batchedLog . batchedDivision))))
       (batchedRepro (IRIf (IROp OpEq (IRUnaryOp OpSign (IROp OpDiv (IRConst (VFloat 1)) (IRVar "a0"))) (IRConst (VFloat 0)))
                           (IRConst (VFloat 0.25)) (IRConst (VFloat 0.75))) (VFloat 0))
+  -- elem_max is torch.maximum on a tensor operand: a NaN wins from either
+  -- side, as in Julia, where the interpreter's (and Python's) max keeps a
+  -- number in front of it.
+  , KnownFamily "opmax-nan-and-signed-zero-differ-across-engines" ["julia", "batched"]
+      (AsIf (\b -> irMap (backendMax b)))
+      (batchedRepro (IRIf (IROp OpGreaterThan (IROp OpMax (IRVar "a0") (IRConst (VFloat (0 / 0)))) (IRConst (VFloat 0)))
+                          (IRConst (VFloat 0.25)) (IRConst (VFloat 0.75))) (VFloat 1))
   -- torch's logsumexp is +inf when a term is +inf, where the interpreter's
   -- pairwise fold makes it NaN next to a finite term.
   , KnownFamily "logsumexp-reduction-nan-and-infinity-differ-across-engines" ["batched"]
@@ -1858,12 +1865,19 @@ shortCircuit e = case e of
 -- @if x <= y then y else x@ (so a NaN wins only in front, and of two equal
 -- zeros the second is kept).
 --
+-- The batched runtime's @elem_max@ is Python's @max@ when neither operand
+-- is a tensor (two constants) and @torch.maximum@ otherwise, which lets a
+-- NaN win from either side, as Julia's does.
+--
 -- The same ticket covers the max /reduction/ ('BReduce' 'ROpMax', the
 -- max-product semiring's enumerated sum), 'backendMaxReduce'.
 backendMax :: String -> IRExpr -> IRExpr
 backendMax backend e = case e of
-  IROp OpMax a b -> IRLetIn "mx_a" a (IRLetIn "mx_b" b (maxPick backend (IRVar "mx_a") (IRVar "mx_b")))
+  IROp OpMax a b -> IRLetIn "mx_a" a (IRLetIn "mx_b" b (maxPick (rule a b) (IRVar "mx_a") (IRVar "mx_b")))
   _ -> e
+  where
+    rule (IRConst _) (IRConst _) | backend == "batched" = "python"
+    rule _ _ = backend
 
 -- | One step of each backend's @max@, on two cheap (let-bound) operands.
 maxPick :: String -> IRExpr -> IRExpr -> IRExpr
