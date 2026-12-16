@@ -372,17 +372,17 @@ in `TestKnownIssues.hs`, with the pure half (templates, the verdict) in
 ```
 expect-failure: growth above polynomial 2      -- or: growth above linear
 knob: N = 2, 4, 6, 8, 10                       -- required; >= 2 increasing positive values
-metric: code-size                              -- optional: code-size (default) | ir-size | alloc | wall-time
+metric: code-size                              -- optional: code-size (default) | ir-size | alloc | wall-time (deprecated)
                                                --   | eval-alloc | eval-time (these two need query:)
 query: p(True{{for i in 1..N}}, {{i}}{{end}})  -- the query an eval metric answers, a template like the .ppl
 flags: -O 0 --noIntegrate                      -- optional, CLI spelling
-cap: 10 s, 8000 MB                             -- optional per-compile cap (these are the defaults)
+cap: 8000 MB                                    -- optional per-compile allocation cap (the default; backstop 80 s)
 
 expect-failure: code-size above 60 KB          -- B, KB = 1000 B, MB = 10^6 B
 flags: --pruneAnyChecks                        -- optional, as above; cap: too
 
 expect-failure: hang                           -- flags: and cap: optional, as above
-cap: 2 s, 500 MB                               -- state a small one: the cap is the pin's cost on every run
+cap: 500 MB                                    -- allocation cap decides, wall backstop derived (5 s); state a small one: the cap is the pin's cost on every run
 ```
 
 The follow-on lines come straight after the `expect-failure:` line, in any
@@ -440,10 +440,23 @@ fails the pin as "may be fixed", and so does one that throws, because the bug
 has then changed shape. A non-terminating loop that allocates hits a small
 allocation cap in well under a second.
 
-**The cap.** Every compile runs under a `timeout` and a per-thread allocation
-limit (`enableAllocationLimit`), so a runaway compile is killed and recorded
-as "exceeded" instead of hanging the suite or exhausting memory. Bounding
-allocation also bounds what the compile can retain. A growth pin's family
+**The cap.** Every compile runs under a per-thread allocation limit
+(`enableAllocationLimit`) and a `timeout`, so a runaway compile is killed and
+recorded as "exceeded" instead of hanging the suite or exhausting memory.
+Bounding allocation also bounds what the compile can retain. **The allocation
+cap decides**: bytes allocated do not move with machine load, while compile
+wall time inflates 2-7x when another test process shares the machine (measured
+for compile-cost-ledger). The `timeout` is only a backstop, derived from the
+allocation cap at 100 MB/s (ten times below the slowest compile rate measured,
+1.06 GB/s): the default 8000 MB gives 80 s. A `cap:` line therefore states
+bytes (`cap: 2000 MB`). It may add seconds (`cap: 3 s, 2000 MB`) only for a pin
+whose compile does not allocate, a true non-allocating hang. A point that hits
+the backstop without reaching the allocation cap is reported as such ("did not
+allocate its way there"): it fails a growth or code-size pin, and is neither
+growth evidence nor "knob values too large". A hang pin passes on it and says
+"backstop". The `wall-time` and `eval-time` metrics are deprecated (the
+pin's info line says so): use `alloc` / `eval-alloc`. A hang pin's cap is its
+cost on every run, so keep it small. A growth pin's family
 point that is refused, crashes or fails to parse fails the pin, as does a
 code-size pin that hits its cap: these pins describe programs that compile,
 only too expensively. Positive-polarity guards ("stays polynomial") for walls

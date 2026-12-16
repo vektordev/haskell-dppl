@@ -25,6 +25,7 @@ import Control.Exception (AllocationLimitExceeded(..), SomeException, evaluate, 
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import GHC.Clock (getMonotonicTime)
 import System.Mem (disableAllocationLimit, enableAllocationLimit, getAllocationCounter, setAllocationCounter)
+import Control.Concurrent (threadDelay)
 import System.Timeout (timeout)
 import Text.Megaparsec (errorBundlePretty)
 import Control.Monad (filterM)
@@ -54,7 +55,7 @@ import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import TestCaseParser
   ( Backend(..), ExpectFailure(..), CodeVariant(..), codeVariantName, TestCase(..), Expectation(..), corpusRoot
   , GrowthSpec(..), GrowthMetric(..), PointCap(..), CompileFlag(..), applyCompileFlags, isEvalMetric
-  , defaultBackends, defaultPointCap
+  , defaultBackends, defaultPointCap, pointCapFor
   , parseProgram, parseTestCasesFromString
   )
 import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
@@ -494,6 +495,7 @@ checkCodeSizeAbove name prog (ExpectCodeSizeAbove bound flags cap) = do
       assertFailure (name ++ ": the compile ran into the per-compile cap (" ++ why
                      ++ "), so its size could not be measured; a code-size pin \
                         \should be cheap -- shrink the program or raise `cap:`")
+    PointBackstop why -> assertFailure (name ++ ": " ++ backstopMessage why)
     PointDone m -> do
       assertBool (name ++ ": emitted Python is " ++ show (mCodeBytes m) ++ " bytes, no longer above \
                          \the pinned " ++ show bound ++ " -- this known issue may be fixed; if so, \
@@ -512,11 +514,19 @@ checkHang name prog flags cap = do
   r <- measureCompile cap (applyCompileFlags flags defaultCompilerConfig) prog
   case r of
     PointCapped why -> return ("still runs into the cap (" ++ why ++ ")")
+    PointBackstop why -> return ("still unfinished at the wall-clock backstop (" ++ why ++ "); it does not allocate")
     PointDone _ -> assertFailure (name ++ ": the compile now finishes within the cap -- this known \
                                   \issue may be fixed; if so, move it out of known-issues and add \
                                   \a regression guard")
     PointFailed why -> assertFailure (name ++ ": expected the compile to hang, but it failed \
                                       \instead (the bug changed shape?): " ++ why)
+
+-- | Why a point that hit the backstop is neither growth evidence nor "knob
+-- values too large": it never allocated its way to the allocation cap.
+backstopMessage :: String -> String
+backstopMessage why = "the compile hit the wall-clock backstop (" ++ why ++ ") without reaching the \
+  \allocation cap: it did not allocate its way there, so this is neither growth nor a cap hit (a \
+  \heavily loaded machine, or a compile that stopped allocating)"
 
 -- | Everything one capped compile measured.
 data Measurement = Measurement
@@ -530,7 +540,8 @@ data Measurement = Measurement
 
 data PointResult
   = PointDone Measurement
-  | PointCapped String      -- ^ ran into the time or allocation cap
+  | PointCapped String      -- ^ ran into the allocation cap
+  | PointBackstop String    -- ^ ran into the wall-clock backstop without reaching the allocation cap
   | PointFailed String      -- ^ refused, crashed, or failed to parse
 
 -- | Compile and emit Python under a hard cap: a 'timeout' on wall time and
@@ -590,11 +601,26 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
     Left ex -> case fromException ex of
       Just AllocationLimitExceeded -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
       Nothing -> PointFailed ("crashed: " ++ show ex)
-    Right Nothing -> PointCapped (show (capSeconds cap) ++ " s")
+    Right Nothing -> PointBackstop (show (capSeconds cap) ++ " s")
     Right (Just (Left why)) -> PointFailed why
     Right (Just (Right m)) -> PointDone m
   where
     showBytes b = show (b `div` 1000000) ++ " MB"
+
+-- | An arbitrary action under a cap, for the harness's own tests: 'PointDone'
+-- with an empty measurement, or the cap or backstop that stopped it.
+measureCapped :: PointCap -> IO () -> IO PointResult
+measureCapped cap act = do
+  r <- try $ timeout (max 1 (round (capSeconds cap * 1e6))) $ flip finally disableAllocationLimit $ do
+    setAllocationCounter (fromInteger (capAllocBytes cap))
+    enableAllocationLimit
+    act
+  return $ case r of
+    Left ex -> case fromException ex of
+      Just AllocationLimitExceeded -> PointCapped "allocation cap"
+      Nothing -> PointFailed ("crashed: " ++ show ex)
+    Right Nothing -> PointBackstop (show (capSeconds cap) ++ " s")
+    Right (Just ()) -> PointDone (Measurement 0 0 0 0 0 0)
 
 -- | Bytes of the UTF-8 encoding (the emitted module is ASCII in practice, but
 -- this is what the CLI writes).
@@ -659,18 +685,24 @@ checkGrowthAbove name pplPath spec src = do
           case res of
             PointDone m -> return (Measured (metricValue metric m))
             PointCapped why -> return (Capped why)
+            PointBackstop why -> recordFail failures (label n ++ ": " ++ backstopMessage why)
             PointFailed why -> recordFail failures (label n ++ ": " ++ why)
   failed <- readIORef failures
   case (failed, verdict) of
     (f : _, _) -> assertFailure (name ++ ": a growth pin's family must compile at every point it \
                                         \measures; " ++ f)
-    (_, Exceeds evidence) -> return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence)
+    (_, Exceeds evidence) -> return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence ++ deprecation)
     (_, Unmeasurable why) -> assertFailure (name ++ ": " ++ why)
     (_, WithinBound table) ->
       assertFailure (name ++ ": " ++ metricName metric ++ " now grows within " ++ boundName ++ " over "
                      ++ growthKnob spec ++ " (" ++ table ++ ") -- this known issue may be fixed; \
                      \if so, move it out of known-issues and add a regression guard")
   where
+    deprecation
+      | growthMetric spec `elem` [MetricWallTime, MetricEvalTime] =
+          " [DEPRECATED metric " ++ metricName (growthMetric spec) ++ ": wall time moves with machine \
+          \load; use alloc / eval-alloc, docs/testing.md \"The cap\"]"
+      | otherwise = ""
     -- A failed point stops the climb (as a cap would) and is reported above.
     recordFail ref msg = modifyIORef ref (++ [msg]) >> return (Capped "failed")
     -- An eval metric's query row at one knob value: the template expanded and
@@ -695,16 +727,32 @@ performancePinHarnessTests :: TestTree
 performancePinHarnessTests = testGroup "KnownIssuesHarness"
   [ testCase "the allocation cap kills a runaway compile" $ do
       prog <- wideRecord bigRecordWidth
-      r <- measureCompile (PointCap 60 50000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
+      r <- measureCompile (pointCapFor 50000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
       case r of
         PointCapped why -> assertBool why ("allocated" `isInfixOf` why)
         _ -> assertFailure ("expected the 50 MB allocation cap to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
-  , testCase "the time cap kills a runaway compile" $ do
+  , testCase "the backstop stops a runaway compile, reported as a backstop, not a cap hit" $ do
       prog <- wideRecord bigRecordWidth
       r <- measureCompile (PointCap 0.05 100000000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
       case r of
-        PointCapped why -> assertBool why (" s" `isInfixOf` why)
-        _ -> assertFailure ("expected the 0.05 s cap to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
+        PointBackstop why -> assertBool why (" s" `isInfixOf` why)
+        _ -> assertFailure ("expected the 0.05 s backstop to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
+  , testCase "a slow but non-allocating action hits the backstop, and is reported as such" $ do
+      -- Sleeping allocates nothing: only the backstop can end it.
+      r <- measureCapped (PointCap 0.05 8000000000) (threadDelay 5000000 >> return ())
+      case r of
+        PointBackstop why -> do
+          assertBool why (" s" `isInfixOf` why)
+          assertBool "the message says it did not allocate its way there"
+            ("did not allocate its way there" `isInfixOf` backstopMessage why)
+        PointCapped why -> assertFailure ("reported as an allocation cap hit: " ++ why)
+        _ -> assertFailure "expected the backstop"
+  , testCase "a cap line's backstop derives from its allocation cap at 100 MB/s; stated seconds win" $ do
+      assertEqual "default cap" 80 (capSeconds defaultPointCap)
+      assertEqual "derived" (Right (defaultBackends, False, Just (ExpectHang [] (PointCap 20 2000000000)), 0))
+        (summary (parseTestCasesFromString "h.tst" "expect-failure: hang\ncap: 2000 MB\n"))
+      assertEqual "stated" (Right (defaultBackends, False, Just (ExpectHang [] (PointCap 3 2000000000)), 0))
+        (summary (parseTestCasesFromString "h.tst" "expect-failure: hang\ncap: 3 s, 2000 MB\n"))
   , testCase "a cheap compile is measured" $ do
       prog <- wideRecord 2
       r <- measureCompile defaultPointCap defaultCompilerConfig prog
@@ -803,11 +851,12 @@ batchedCompileBudgetTests = testGroup "BatchedCompileBudget"
             ]
       prog <- either (assertFailure . ("fixture failed to parse: " ++) . show) return (tryParseProgram "" src)
       let conf = defaultCompilerConfig { batched = True }
-      r <- measureCompileEmit (generateFunctionsBatched True) False Nothing (PointCap 60 4000000000) conf prog
+      r <- measureCompileEmit (generateFunctionsBatched True) False Nothing (pointCapFor 4000000000) conf prog
       case r of
         PointDone m -> assertBool ("batched module is " ++ show (mCodeBytes m)
                                    ++ " bytes; budget 300000 (88 KB when fixed, gigabytes when broken)")
                                   (mCodeBytes m < 300000)
         PointCapped why -> assertFailure ("batched compile ran into the cap (" ++ why ++ "): the ladder blowup is back")
+        PointBackstop why -> assertFailure ("batched compile: " ++ backstopMessage why)
         PointFailed why -> assertFailure ("batched compile failed: " ++ why)
   ]

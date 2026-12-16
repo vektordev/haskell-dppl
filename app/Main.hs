@@ -9,14 +9,15 @@ import SPLL.Parser
 import Data.Char (toLower)
 import Text.Megaparsec.Error (errorBundlePretty)
 import SPLL.Lang.Types (CompilerError, GenericValue (VError))
-import SPLL.Prelude (runProb, runInteg, runGen, batchedRefusal, CodeGenTarget(..), compile, emitCompiled, marginalReport, renderMarginalReport, programWarnings, compiledWarnings, renderCompileWarning, memoRecursionIgnored)
+import SPLL.Prelude (runProb, runInteg, runGen, batchedRefusal, refusedVariantsReport, CodeGenTarget(..), compile, emitCompiled, marginalReport, renderMarginalReport, programWarnings, compiledWarnings, renderCompileWarning, memoRecursionIgnored)
 import SPLL.Lang.Lang (adts)
 import Control.Monad.Random (evalRandIO)
 import Text.Megaparsec (runParser)
 import Control.Monad.State (runStateT)
 import Data.Maybe (fromMaybe)
 import System.Exit (exitFailure, exitWith, ExitCode (ExitFailure))
-import System.IO (hPutStrLn, stderr)
+import System.IO (hPutStr, hPutStrLn, stderr)
+import Control.Monad (when)
 import Control.Exception (SomeException, evaluate, try)
 import SPLL.DuplicationCensus (censusEnv, defaultMinSize, renderCensus)
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), defaultStageDiffOpts, stageDiff, renderStageReport)
@@ -298,6 +299,9 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
           mapM_ (hPutStrLn stderr . renderCompileWarning) (compiledWarnings conf prog compiled)
           mapM_ (hPutStrLn stderr) (memoRecursionIgnored lang conf)
           writeOutputFile outFile trans
+          -- Every variant the compile left out, and why (task
+          -- verbose-compile-omits-refused-variant-reasons).
+          when (verb >= 1) (hPutStr stderr (refusedVariantsReport conf prog compiled))
           -- After the real compile, not before: the advisory is a closing note
           -- on a compile that succeeded, and there is nothing to advise about
           -- batching a program that does not compile scalar in the first place.

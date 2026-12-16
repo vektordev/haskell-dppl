@@ -5,4 +5,4 @@
 -- witnessed input (`mu x`, neural/neuralTrajectoryScalar) or with an
 -- arithmetic next state (`x + mu 0.0`, distributions/ouChainRecursive) compiles.
 expect-failure: hang
-cap: 3s
+cap: 300 MB

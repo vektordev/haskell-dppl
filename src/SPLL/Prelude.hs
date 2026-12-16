@@ -69,6 +69,7 @@ module SPLL.Prelude
   , normalizeAndInfer
   , chainNamedProgram
   , batchedRefusal
+  , refusedVariantsReport
   , CodeGenTarget(..)
   , codeGenToLang
   , emitCompiled
@@ -705,6 +706,57 @@ batchedRefusal conf p =
     Right _  -> Nothing
   where
     quiet = conf{batched = True, verbose = 0, showIntermediates = False, optStats = False}
+
+-- | Under @-v@ (task verbose-compile-omits-refused-variant-reasons): every
+-- variant the compile left out, per function group, with the reason recorded
+-- for it. Read from the final groups -- after 'PerValue' install, which can add
+-- a @prob@ refusal -- so it lists exactly what a query would be told by
+-- 'missingVariant'.
+--
+-- Three kinds of absence are kept apart:
+--
+-- * a refusal recorded in 'refusedVariants' (an engine refused the shape, or
+--   modality inference typed the variant intractable and named where): its
+--   'showRefusal' text;
+-- * a variant switched off by @--noGenerate@/@--noProbability@/@--noIntegrate@:
+--   the flag, since there is no recorded reason;
+-- * a top-level function's @gen@/@prob@/@integ@ absent with neither: said so,
+--   rather than silently omitted.
+--
+-- Groups that are not one of the program's top-level names are labelled: a
+-- per-mask variant names the function it belongs to, anything else is marked
+-- internal (per-value helpers, extra-semiring groups, generated neural
+-- functions).
+refusedVariantsReport :: CompilerConfig -> Program -> CheckedIR -> String
+refusedVariantsReport conf prog compiled =
+  unlines ("=== Refused variants ===" : if null rows then ["  none: every variant was compiled"] else concat rows)
+  where
+    IREnv groups _ _ = checkedEnv compiled
+    userNames = map fst (functions prog)
+    rows = [ renderRow (groupLabel g) lbl why | g <- groups, (lbl, why) <- absences g ]
+    width = maximum (0 : [ length lbl | g <- groups, (lbl, _) <- absences g ])
+    renderRow name lbl why = case lines why of
+      (l : ls) -> ("  " ++ name ++ ": " ++ pad lbl ++ "  " ++ l)
+                  : [ replicate (length name + 6 + width) ' ' ++ l' | l' <- ls ]
+      [] -> ["  " ++ name ++ ": " ++ lbl]
+    pad lbl = lbl ++ replicate (width - length lbl) ' '
+    groupLabel g = case maskVariantOf g of
+      Just f -> groupName g ++ " (per-mask variant of " ++ f ++ ")"
+      Nothing | groupName g `elem` userNames -> groupName g
+              | otherwise -> groupName g ++ " (internal)"
+    absences g =
+      [ (lbl, showRefusal r) | (lbl, r) <- refusedVariants g ]
+      ++ [ (lbl, why)
+         | (lbl, present, flag, flagName) <-
+             [ ("gen", isJust (genFun g), noGenerate conf, "--noGenerate")
+             , ("prob", isJust (probFun g), noProbability conf, "--noProbability")
+             , ("integ", isJust (integFun g), noIntegrate conf, "--noIntegrate") ]
+         , not present, isNothing (lookup lbl (refusedVariants g))
+         , Just why <- [unrecorded g flag flagName] ]
+    unrecorded g flag flagName
+      | flag = Just ("suppressed by " ++ flagName ++ " (not an engine refusal)")
+      | groupName g `elem` userNames, isNothing (maskVariantOf g) = Just "absent, no reason recorded"
+      | otherwise = Nothing
 
 -- | The compile error for IR the checker rejected at the handover. A frontend
 -- bug, not a user error, so the text says so.

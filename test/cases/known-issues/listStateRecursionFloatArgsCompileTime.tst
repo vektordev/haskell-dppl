@@ -6,4 +6,4 @@
 -- 7.3 s / 45 s / > 4 min at 2a6a773). This is the three-argument spelling.
 -- Found by exp-llm-lookahead-constraints (composition spelling 1).
 expect-failure: hang
-cap: 10s
+cap: 2000 MB

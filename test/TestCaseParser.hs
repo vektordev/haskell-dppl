@@ -19,6 +19,8 @@ module TestCaseParser (
   PointCap(..),
   CompileFlag(..),
   defaultPointCap,
+  backstopSeconds,
+  pointCapFor,
   applyCompileFlags,
   isProbTestCase,
   isCumulTestCase,
@@ -486,15 +488,28 @@ data GrowthMetric
 isEvalMetric :: GrowthMetric -> Bool
 isEvalMetric m = m `elem` [MetricEvalAlloc, MetricEvalTime]
 
--- | The hard per-compile limit of a performance pin: a compile that runs past
--- either is killed and recorded as "exceeded" rather than waited for.
+-- | The hard per-compile limit of a performance pin. The allocation limit
+-- decides; 'capSeconds' is a wall-clock backstop for a compile that stops
+-- allocating ('backstopSeconds' unless the @cap:@ line states seconds).
 data PointCap = PointCap
   { capSeconds    :: Double
   , capAllocBytes :: Integer
   } deriving (Show, Eq)
 
+-- | The wall-clock backstop of an allocation cap: the allocation cap decides
+-- (bytes allocated do not move with machine load), and the timeout is only
+-- there for a compile that stops allocating. It is the time the cap would
+-- take at 100 MB/s, ten times below the slowest compile rate measured
+-- (1.06 GB/s): 8000 MB gives 80 s.
+backstopSeconds :: Integer -> Double
+backstopSeconds bytes = fromInteger bytes / 1e8
+
+-- | A cap from its allocation limit, with the derived backstop.
+pointCapFor :: Integer -> PointCap
+pointCapFor bytes = PointCap { capSeconds = backstopSeconds bytes, capAllocBytes = bytes }
+
 defaultPointCap :: PointCap
-defaultPointCap = PointCap { capSeconds = 10, capAllocBytes = 8000000000 }
+defaultPointCap = pointCapFor 8000000000
 
 -- | A growth pin: the @.ppl@ is a template over one integer knob (see
 -- "ScalingCheck"), compiled at each knob value in turn. The pin holds while
@@ -598,7 +613,7 @@ pCodeSizePin = do
 
 -- | @expect-failure: hang@, followed by optional @flags:@ and @cap:@ lines.
 -- The cap is the pin's whole cost on every run, so a hang pin should state a
--- small one rather than inherit 'defaultPointCap''s ten seconds.
+-- small allocation cap rather than inherit 'defaultPointCap''s 8000 MB.
 pHangPin :: MonadParser m => m ExpectFailure
 pHangPin = do
   symbol "hang"
@@ -672,8 +687,8 @@ pPerfLine = choice [pKnobLine, pMetricLine, pFlagsLine, pCapLine, pQueryLine] <*
       if length secs > 1 || length allocs > 1
         then fail "a `cap:` line names at most one time and one allocation limit"
         else return ()
-      return (PerfCap (PointCap (headOr (capSeconds defaultPointCap) secs)
-                                (headOr (capAllocBytes defaultPointCap) allocs)))
+      let bytes = headOr (capAllocBytes defaultPointCap) allocs
+      return (PerfCap (PointCap (headOr (backstopSeconds bytes) secs) bytes))
     pCapPart = try (Left <$> (pSeconds <* symbol "s"))
                <|> (Right <$> pByteSize)
     headOr d xs = case xs of { (x:_) -> x; [] -> d }
