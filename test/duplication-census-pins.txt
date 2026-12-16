@@ -166,6 +166,8 @@ ofRealLeafCountingReadsPosition match.integ=3 match.prob=3
 ofRealLeafCountingSharedPredicate match.integ=3 match.prob=3
 orWithDeterministicOperand main.integ=8 main.prob=16
 ouChainRecursive main.prob=9 step.prob=12
+ouChainRecursiveAliasedState main.prob=9 step.prob=12
+ouChainRecursiveAliasedTime main.prob=12 step.prob=12
 ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.prob=28 main__m101.prob=7 main__m110.prob=20
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
