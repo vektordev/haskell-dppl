@@ -2635,6 +2635,20 @@ wideProductSceneSrc n = wideScenePrelude ++ unlines
   , wideSceneIsR
   , "main sym = draw sc = extract sym in " ++ intercalate " ++ " [ "isR (o" ++ show i ++ " sc)" | i <- [1 .. n] ] ]
 
+-- | Run an action under an allocation cap of this many bytes, with a
+-- wall-clock backstop at 100 MB/s of it. 'Left' says which limit stopped it;
+-- a backstop trip is reported as not having allocated its way there.
+allocFirst :: Integer -> IO a -> IO (Either String a)
+allocFirst bytes act = do
+  r <- try $ timeout (fromInteger (bytes `div` 100)) $ flip finally disableAllocationLimit $ do
+    setAllocationCounter (fromInteger bytes)
+    enableAllocationLimit
+    act
+  return $ case r of
+    Left AllocationLimitExceeded -> Left ("exceeded its " ++ show (bytes `div` 1000000) ++ " MB allocation cap")
+    Right Nothing -> Left "hit the wall-clock backstop without reaching the allocation cap (did not allocate its way there)"
+    Right (Just x) -> Right x
+
 test_wideProductSceneAccessorCompilesFast :: TestTree
 test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCompilesFast" $ do
   let n = 10 :: Int
@@ -2662,9 +2676,13 @@ test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCo
           Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
           Right p  -> return p
         let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig { optimizerLevel = oLvl } prog)
-        result <- timeout (20 * 1000000) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
-        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
-                              ++ " did not finish within 20s -- the accessor-tag wall of task \
+        -- The allocation cap decides (task perf-pin-caps-allocation-first):
+        -- allocation does not move with machine load, wall time does. The
+        -- timeout is only a backstop (the cap at 100 MB/s). Measured: 1.7 GB
+        -- at -O2, 9.6 GB at -O0 (3.5 s for the three queries together).
+        result <- allocFirst (if oLvl == 0 then 20 * 10 ^ (9 :: Int) else 4 * 10 ^ (9 :: Int)) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
+        either (\why -> assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
+                              ++ " " ++ why ++ " -- the accessor-tag wall of task \
                               \enum-tag-accessor-walks-product-domain (or, at -O0, the interpreter wall of \
                               \task unoptimized-interpreter-exponential-in-scene-slots) is back") >> error "unreachable")
               return result

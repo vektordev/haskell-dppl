@@ -11,4 +11,4 @@
 -- complete. Idealized: compiles within a small factor of the 14 s
 -- no-argument walk, p(True) at the uniform rows is unchanged by the args.
 expect-failure: hang
-cap: 60s
+cap: 3000 MB

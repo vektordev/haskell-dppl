@@ -13,4 +13,4 @@
 expect-failure: growth above polynomial 2
 knob: N = 1, 2, 3
 metric: code-size
-cap: 30 s, 8000 MB
+cap: 8000 MB

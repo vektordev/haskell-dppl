@@ -105,8 +105,8 @@ flags: -O 0 --noIntegrate
 `{{N}}`, `{{N-1}}` and `{{i+2}}` are integers, and `{{for i in A..B sep "..."}}BODY{{end}}`
 repeats `BODY` (inclusive bounds, an optional separator, nestable). Metrics
 are `code-size` (the default, emitted Python bytes), `ir-size`, `alloc`
-(bytes allocated by the compile) and `wall-time`. Prefer the deterministic
-ones.
+(bytes allocated by the compile) and the deprecated `wall-time`. Prefer the
+deterministic ones.
 
 A program that compiles fast and small but whose emitted code is exponential
 to *run* takes `metric: eval-alloc` (or `eval-time`) and a `query:` line. Each
@@ -127,7 +127,9 @@ query: p(True{{for t in 1..6}}, (2, [{{for i in 1..D sep ", "}}1.0{{end}}]){{end
 `--materializationBudget N`. The harness climbs the knob values in order and
 stops at the first consecutive pair whose log-log slope exceeds the degree
 (plus a small margin), or at the first point that hits the per-compile cap
-(`cap: 10 s, 8000 MB` by default). So pick small values: the first one must
+(`cap: 8000 MB` by default; the allocation cap decides, and the wall-clock
+timeout is only a backstop derived from it at 100 MB/s, 80 s for the default.
+State bytes, not seconds, unless the compile does not allocate). So pick small values: the first one must
 compile well inside the cap, and a family growing within the bound must stay
 far below it at the last. When every pair stays within the bound, the pin
 fails with "may be fixed" and prints its table.

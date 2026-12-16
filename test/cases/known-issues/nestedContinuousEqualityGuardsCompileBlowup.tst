@@ -8,4 +8,4 @@
 -- setWitnessContinuousEqualsThenInterval, which OOM-killed the Slow
 -- RewriteInvarianceCorpus sweep.
 expect-failure: hang
-cap: 20s, 400 MB
+cap: 400 MB
