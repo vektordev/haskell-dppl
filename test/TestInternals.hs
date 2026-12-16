@@ -31,6 +31,7 @@ import SPLL.AutoNeural (PartitionPlan(..), makePartitionPlan, makeProb, InputSlo
 import qualified SPLL.AutoNeural
 import MockNN (flattenMockInput, mockInputFor, shapedMockLogits, planAwareMockLogits)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Semiring (semiringSuffix, prunedDim)
 import SPLL.IRGatherPass (gatherPassExpr)

@@ -17,6 +17,7 @@ module SPLL.IRCompiler.Enumerate (
 ) where
 
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (ResultLayout(..), ResultField(..), literalFields)
 import SPLL.IRUtil
 import SPLL.CompilerConfig
 import SPLL.Lang.Lang
@@ -935,7 +936,8 @@ enumSumTerms meta dimBound boundVar vals o = do
 -- projection of a call, a binding outside the block, an @ANY@ test).
 packedStaticDim :: IRExpr -> Maybe Int
 packedStaticDim e = case flattenLetIns e of
-  (binds, IRConstruct TgTuple [_, IRConstruct TgTuple [d, _]]) -> staticInt (Map.fromList binds) d
+  (binds, packed) | Just fields <- literalFields WithBranchCount packed
+                  , Just d <- lookup FieldDim fields -> staticInt (Map.fromList binds) d
   _ -> Nothing
   where
     staticInt env x = case resolve env x of

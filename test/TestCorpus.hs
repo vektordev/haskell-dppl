@@ -62,6 +62,7 @@ import qualified Data.Map as Map
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Validator
 import SPLL.Prelude

@@ -59,6 +59,7 @@ module SPLL.Semiring (
 ) where
 
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (ResultLayout(..), ResultField(..), packFields, fieldOf, prunedDim, isPrunedDim)
 import SPLL.CompilerConfig
 import SPLL.ReservedNames (sumProductGroupTag, maxProductGroupTag, countingGroupTag)
 import SPLL.Lang.Types
@@ -692,15 +693,8 @@ prunedIfP sr pr
   | pr == constTrueIR  = PResult (P (srZero sr)) (IRConst (VInt prunedDim)) const0 constFalseIR
   | otherwise          = PResult (P (srZero sr)) (IRIf pr (IRConst (VInt prunedDim)) dim0) const0 (notIR pr)
 
--- | The dim a pruned result reports: far above the real leaf count of any
--- program, and far below an overflow of the dims added to it.
-prunedDim :: Int
-prunedDim = 2 ^ (30 :: Int)
-
--- | Whether a dim is a pruned result's ('prunedP').
-isPrunedDim :: IRExpr -> IRExpr
-isPrunedDim (IRConst (VInt d)) = if d >= prunedDim then constTrueIR else constFalseIR
-isPrunedDim d = IROp OpGreaterThan d (IRConst (VInt (prunedDim - 1)))
+-- 'prunedDim' (the dim a pruned result reports) and 'isPrunedDim' are part of
+-- the result layout, in "SPLL.IR.PResult", and re-exported from here.
 
 -- | A weight @p@ read off a result whose pruned flag is @pr@ (its
 -- 'isPrunedDim'), as a mass: an exact zero is impossible -- sound for the
@@ -1444,10 +1438,10 @@ closeResultWith _ tag guards (Open r binds)
       setVariables [(v, foldr (\(g, fb) acc -> IRIf g acc (packResult fb)) block guards)]
       let proj prj e = if reads' e then prj (IRVar v) else guarded rDim e
       return (PResult
-        (P (IRDestruct AcFst (IRVar v)))
-        (proj (IRDestruct AcFst . IRDestruct AcSnd) (rDim r))
-        (if reads' (rBranches r) then IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar v))) else rBranches r)
-        (if reads' (rImposs r)   then IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar v)))
+        (P (packedField FieldProb (IRVar v)))
+        (proj (packedField FieldDim) (rDim r))
+        (if reads' (rBranches r) then packedField FieldBranches (IRVar v) else rBranches r)
+        (if reads' (rImposs r)   then packedField FieldImpossible (IRVar v)
                                  else guarded rImposs (rImposs r)))
   where
     reads' = mentionsAny (map fst binds)
@@ -1569,12 +1563,25 @@ mentionsAny names e = go e
 generateLetInExpr :: [(Varname, IRExpr)] -> IRExpr -> IRExpr
 generateLetInExpr binds e = foldr (\(var, val) expr -> IRLetIn var val expr) e binds
 
--- | The IR encoding of a result. 'packResult' and 'unpackResult' are the only
--- places that know it -- and, since the P newtype went in, the only places
--- that cross the P/IRExpr boundary for a whole result at once.
+-- | The IR encoding of a result, the 'WithBranchCount' layout of
+-- "SPLL.IR.PResult" (the compiler always emits it; 'stripBranchCount' drops
+-- the count afterwards). 'packResult' and 'unpackResult' are the places here
+-- that use it -- and, since the P newtype went in, the only places that cross
+-- the P/IRExpr boundary for a whole result at once.
 packResult :: PResult -> IRExpr
-packResult (PResult p d bc imp) =
-  IRConstruct TgTuple [unP p, IRConstruct TgTuple [d, IRConstruct TgTuple [bc, imp]]]
+packResult r = packFields WithBranchCount (resultField r)
+
+-- | A result's field, as the layout names it.
+resultField :: PResult -> ResultField -> IRExpr
+resultField r f = case f of
+  FieldProb       -> unP (rProb r)
+  FieldDim        -> rDim r
+  FieldBranches   -> rBranches r
+  FieldImpossible -> rImposs r
+
+-- | Read a field off a packed result (the 'WithBranchCount' layout).
+packedField :: ResultField -> IRExpr -> IRExpr
+packedField = fieldOf WithBranchCount
 
 -- | The fields of a packed result, read off the VARIABLE it is bound to.
 --
@@ -1589,15 +1596,14 @@ packResult (PResult p d bc imp) =
 -- which also places guards), then unpack the variable. A caller that needs
 -- only the probability of a packed expression reads it once with 'packedProb'.
 unpackResult :: Varname -> PResult
-unpackResult v = PResult (P (IRDestruct AcFst e)) (IRDestruct AcFst (IRDestruct AcSnd e))
-                         (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd e)))
-                         (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd e)))
+unpackResult v = PResult (P (packedField FieldProb e)) (packedField FieldDim e)
+                         (packedField FieldBranches e) (packedField FieldImpossible e)
   where e = IRVar v
 
 -- | The probability field of a packed result: a single read, so unlike
 -- 'unpackResult' it may take the packed expression itself.
 packedProb :: IRExpr -> P
-packedProb = P . IRDestruct AcFst
+packedProb = P . packedField FieldProb
 
 -- | Mixture of two alternatives (branch / disjunction): whichever side is
 -- non-zero wins, ties add, and the smaller dimension wins (a discrete mass and

@@ -1,6 +1,6 @@
 cabal-version: 1.12
 
--- This file has been generated from package.yaml by hpack version 0.39.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
@@ -19,6 +19,7 @@ library
       SPLL.IntermediateRepresentation
       SPLL.IR.ADT
       SPLL.IR.Neural
+      SPLL.IR.PResult
       SPLL.IR.Type
       SPLL.IR.Value
       SPLL.IRGatherPass
@@ -52,6 +53,7 @@ test-suite nest-ir-test
   main-is: Spec.hs
   other-modules:
       TestIRTypeCheck
+      TestPResult
       Paths_nest_ir
   hs-source-dirs:
       test
