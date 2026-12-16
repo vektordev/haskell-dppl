@@ -164,6 +164,9 @@ toIRNormalParams meta (Expr _ (Var name))
   | Just expr <- lookup name (functions (compilingProgram meta)) = toIRNormalParams meta expr
 toIRNormalParams meta e@(Expr _ (ReadNN _ _)) = readNNSlotNormal meta 0 e
 toIRNormalParams meta e | Just act <- normalParamsViaCall meta PNormal e = act
+-- A call or redex with constant arguments, entered ('viaConstantCall'):
+-- @exp (f 1.0)@ with @f m = draw y = m in Normal + y@.
+toIRNormalParams meta e | Just act <- viaConstantCall meta toIRNormalParams e = act
 toIRNormalParams _ e = refuse (chainName (getTypeInfo e)) $ "toIRNormalParams: cannot extract Normal params from " ++ show (pType (getTypeInfo e)) ++ " | expr: " ++ show e
 
 -- | The mean and standard deviation of a 'collapse' operand's law, over its
@@ -399,6 +402,42 @@ affineCallForm meta callCN pas calleeBody = do
   let argKeys = Set.unions [ Map.keysSet (afCoeffs fa) | (_, fa) <- forms ]
       key k = if k `Set.member` argKeys then k else k ++ "@" ++ callCN
   return form { afCoeffs = Map.mapKeys key (afCoeffs form) }
+
+-- | A scalar extractor ('toIRNormalParams', 'toIRLogNormalParams') on a call
+-- no normal function answers (a callee whose body is a @draw@ or a @let@,
+-- which 'isNormalExtractable' declines) or on a lambda redex (a @draw@, a
+-- @let@), every argument a constant: the call entered as the bindings it is
+-- ('enterConstantCall') and the extractor run on the body, as the affine
+-- algebra enters one ('affineCallForm'). @f s = draw s2 = s in exp (Normal *
+-- s2)@ called as @f 2.0@ (task
+-- alias-of-lognormal-scale-parameter-refuses-extract-params). Tried after
+-- 'normalParamsViaCall', so a callee with a normal function is still called.
+--
+-- A call (or lambda redex) whose arguments are all constants, entered: each
+-- argument let-bound under a fresh name, recorded as a recovered variable,
+-- and the body renamed to read it and re-inferred given it. Answers the
+-- metadata and the body to compile in that scope.
+viaConstantCall :: CompilerMetadata -> (CompilerMetadata -> Expr -> CompilerMonad a) -> Expr -> Maybe (CompilerMonad a)
+viaConstantCall meta extract e@(Expr _ nd) = do
+  (pas, calleeBody) <- case affineCall meta e of
+    Just c -> Just c
+    Nothing | Apply (Expr _ (Lambda p b)) a <- nd -> Just ([(p, a)], b)
+            | otherwise -> Nothing
+  if all (isAffineConstant meta . snd) pas
+    then Just (enterConstantCall meta pas calleeBody >>= uncurry extract)
+    else Nothing
+
+enterConstantCall :: CompilerMetadata -> [(String, Expr)] -> Expr -> CompilerMonad (CompilerMetadata, Expr)
+enterConstantCall meta pas calleeBody = do
+  renames <- forM pas $ \(p, a) -> do
+    fresh <- mkVariable p
+    aIR <- toIRGenerate meta a
+    setVariables [(fresh, aIR)]
+    return (p, fresh, rType (getTypeInfo a))
+  let freshNames = [ f | (_, f, _) <- renames ]
+      meta' = recoverVars freshNames meta { typeEnv = [ (f, (rty, False)) | (_, f, rty) <- renames ] ++ typeEnv meta }
+      body' = reinferRecovered meta' freshNames (foldr (\(p, f, _) -> renameFreeVar p f) calleeBody renames)
+  return (meta', body')
 
 -- | When the probabilistic Apply arm finds no point inversion for a let-bound
 -- variable, it marginalises the variable analytically if its certificate says
@@ -730,6 +769,8 @@ toIRLogNormalParams meta (Expr ti (InjF f@(Named n) [Expr _ (Var name)]))
 toIRLogNormalParams meta (Expr _ (Var name))
   | Just expr <- lookup name (functions (compilingProgram meta)) = toIRLogNormalParams meta expr
 toIRLogNormalParams meta e | Just act <- normalParamsViaCall meta PLogNormal e = act
+-- A call or redex with constant arguments, entered ('viaConstantCall').
+toIRLogNormalParams meta e | Just act <- viaConstantCall meta toIRLogNormalParams e = act
 toIRLogNormalParams _ e = refuse (chainName (getTypeInfo e)) $ "toIRLogNormalParams: cannot extract LogNormal params from " ++ show (pType (getTypeInfo e))
 
 -- | The Gaussian a @PNormal@ node's codegen law certifies it as, which the
