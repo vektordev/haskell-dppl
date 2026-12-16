@@ -548,6 +548,77 @@ whose CSE is what hides these copies at `-O2`.
   (worst bodies first, their most-copied subtrees). Start a new wall's
   investigation there rather than with a bisect.
 
+### Compile-cost ledger: IR size and compile allocation per program
+
+Correctness checks do not look at cost, and a wall-clock cap fires on load as
+readily as on a regression. The compile-cost ledger (design
+compile-cost-ledger, `test/TestCompileCost.hs`) records two deterministic
+figures per corpus program, at the default config (`O2`) and at
+`--materializationBudget 0` (`b0`):
+
+- **`ir`**: the node count of the IR the compiler hands to the backends
+  (`SPLL.IRUtil.irEnvNodeCount`, every variant body). It is backend-neutral;
+  over the corpus it tracks the scalar Python module's size with a log-log
+  correlation of 0.96-0.97 (slope 0.87, about 25 bytes per node). What it does
+  not see: a codegen-side blowup that leaves the IR unchanged, and the size of
+  a literal constant, which is one node however large its value (an enumerated
+  domain emitted as a list literal).
+- **`alloc`**: the bytes this Haskell thread allocates compiling the program
+  up to that handover (GHC's per-thread allocation counter). It stands in for
+  compile time and memory and, unlike wall time, does not move with machine
+  load: two runs, one beside the main test binary, give identical `ir` and
+  `alloc` within 0.5 MB.
+
+`Corpus.CompileCost` (default tier, corpus binary) compiles every program,
+`slow` ones included bar `slowForCompileCost`, at both configs under a 2 GB
+allocation cap (`CompileCap.underCap`, a 20 s wall-clock backstop), and
+compares against `test/compile-cost-ledger.txt`:
+
+```
+# ghc 9.6.7 x86_64-linux
+# total O2=580K/34G b0=570K/35G
+drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G
+splitReadFieldChain O2=1.1K/39M b0=capped@2.0G
+```
+
+Two significant digits. A figure more than 2x from its line, and further than
+the floor (400 nodes, 50 MB), fails **in either direction**; a `capped@` cell
+that now finishes fails ("record its cost"), as does a compile that becomes
+capped, refused or compiles where it was refused. A compile that throws or
+hits the backstop fails outright. A program without a line fails ("new
+program: add its line"), and a line naming no swept program fails. The
+`total` line sums each figure over the programs and fails only on a rise over
+1.25x (the `totals` test runs after every program). When the header's
+toolchain differs from the build's, `alloc` is not compared (the label says
+so) and `ir` still is; regenerate in a commit of its own.
+
+The failure names the config and the figure that moved, says it is not load,
+and prints the next commands and the replacement line. `b0` only means the
+budget-0 engines; `alloc` without `ir` means compile work grew with the same
+output.
+
+- **Updating.** `NEST_UPDATE_COST_LEDGER=1 stack test
+  haskell-dppl:test:haskell-dppl-test-corpus --ta '-p /CompileCost/'` rewrites
+  only the lines that left their band, new and removed lines, and the totals,
+  once, after the run, so the diff is the list of moves. A fall is recorded in
+  the commit that causes it (the test fails otherwise). A rise is recorded only
+  when intended, and the commit message names program, config, factor and
+  cause. Under an automatic approval an unexplained rise is a regression.
+- **Report.** After the run the corpus binary prints the ten most expensive
+  programs per config, so a new 2 GB program is visible in its own commit.
+- **Bisect.** `scripts/compile-cost/bisect.sh <program> <O2|b0> <ir|alloc>
+  <threshold>` is a `git bisect run` script: it builds, measures one program
+  with `scripts/compile-cost/Measure.hs` (the sweep's own measurement, within
+  5 MB of it) and exits 0 at or below the threshold, 1 above it or capped,
+  125 when the commit does not build or predates `irEnvNodeCount`.
+- **Raw figures.** `NEST_COST_LEDGER_RAW=<file>` writes the unrounded figures
+  of a run, for a determinism check or a correlation study.
+
+The sweep adds about 20 s of wall time to the corpus binary on 8 capabilities
+(about 110 s of CPU, a quarter of it the cells that run into the cap) and no
+peak memory (measured 1.04-1.09 GB with it, 1.08-1.28 GB without). It is not
+impact-skipped (below).
+
 ### Python limits: every corpus module inside CPython's static limits
 
 `End2End.PythonLimits` (slow tier, `NEST_SLOW_TESTS=1`: about 240 s of test time; `test/TestPythonLimits.hs`; docs-repo
@@ -955,7 +1026,10 @@ backstops a forgotten bump.
 **Not covered, deliberately.** Checks whose verdict is the compile itself have
 nothing to skip: the `KnownIssues` crash, diagnostic, refused, no-code,
 code-size, hang and growth pins, `BatchedPython`'s eligibility properties,
-and `Julia free names are escaped`. Their key could only be the compiler's
+`Julia free names are escaped`, and the compile-cost ledger
+(`Corpus.CompileCost`). The ledger also means impact analysis cannot hide a
+cost regression: a check it skips has unchanged IR, and the ledger compiles
+regardless. Their key could only be the compiler's
 source, which every compiler commit changes. The other `Corpus` properties
 are one property over the whole pool, so they have no per-program slot until
 each is split per program, as `Corpus.LogSpaceMatchesLinear` and the sampler

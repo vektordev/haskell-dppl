@@ -100,6 +100,11 @@ NEST_FULL_TESTS=1 stack test                              # execute every corpus
   `test/prelude_numerics_probe.py` (`docs/backends.md`).
 - **A new `RType` constructor means grepping for every match on `RType`.**
   Catch-alls such as `RInfer.matches _ _ = False` fail silently on it.
+- **A raised compile-cost ledger line is explained in the commit message**
+  (program, config, factor, cause); under an automatic approval an
+  unexplained rise is a regression. A fall is recorded in the commit that
+  causes it (`test/compile-cost-ledger.txt`; `docs/testing.md`,
+  "Compile-cost ledger").
 - **Benchmarks**: warm up once before timing, since the first run includes
   stack's rebuild.
 
@@ -220,7 +225,7 @@ stdlib), `Utils`.
 | `neural.md` | neural declarations, input types (`Tensor`), `of` annotations, the categorical sampler, sharing one network call per argument, readLogits/writeLogits |
 | `batched-mode-pytorch-tensorizer.md` | batched backend, dense mode, refusals |
 | `backends.md` | runtime libraries under torch, float literals, Python nesting spill and CPython's other static limits, safe unary math |
-| `testing.md` | suite layout, the sampler checks (generate against the density), corpus sweeps (the registry and its cost table), `.tst` format and expectations, the known-issues corpus and its performance pins (growth over a templated family, code size), the duplication census, the Python-limits guard, rewrite invariance, tiers, impact analysis (skipping unchanged checks), suite time, coverage-informed tiering, suite memory (per-group and per-test measurement, allocation caps), benchmarks |
+| `testing.md` | suite layout, the sampler checks (generate against the density), corpus sweeps (the registry and its cost table), `.tst` format and expectations, the known-issues corpus and its performance pins (growth over a templated family, code size), the duplication census, the compile-cost ledger, the Python-limits guard, rewrite invariance, tiers, impact analysis (skipping unchanged checks), suite time, coverage-informed tiering, suite memory (per-group and per-test measurement, allocation caps), benchmarks |
 | `fuzz-testing.md` | generators, shrinking, coverage, budgets, the admission-totality and backend-agreement properties |
 
 Design, task and investigation documents live in the separate

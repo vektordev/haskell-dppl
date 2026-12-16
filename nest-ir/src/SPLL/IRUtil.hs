@@ -4,6 +4,7 @@
 -- ircompiler-leaf-extractions).
 module SPLL.IRUtil
   ( irNodeCount
+  , irEnvNodeCount
   , irLogicNodeCount
   , pruneDeadLetIns
   , freeInIR
@@ -23,6 +24,15 @@ import SPLL.IR.Value
 -- | Node count of an IR expression, for the unrolling-size budget above.
 irNodeCount :: IRExpr -> Int
 irNodeCount e = 1 + sum (map irNodeCount (getIRSubExprs e))
+
+-- | 'irNodeCount' summed over every variant body of an environment (generate,
+-- probability, integrate, writeLogits, normal): the size of the IR a compile
+-- hands to the backends. The figure of the compile-cost ledger (haskell-dppl
+-- test/TestCompileCost.hs).
+irEnvNodeCount :: AsIREnv e => e -> Int
+irEnvNodeCount e = case asIREnv e of
+  IREnv groups _ _ -> sum [ irNodeCount body | g <- groups
+                          , Just (body, _) <- [genFun g, probFun g, integFun g, writeLogitsFun g, normalFun g] ]
 
 -- | 'irNodeCount' with every literal-data subtree counted as one node: the
 -- per-copy size 'pointQueryTable' gates a leaf on. A literal (constants,

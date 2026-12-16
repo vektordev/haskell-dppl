@@ -27,6 +27,8 @@ module CompileStore
   ( CompileStore
   , newCompileStore
   , fetchCompile
+  , offerCompile
+  , storeConfig
   , withCompile
   , CompileRegistry
   , newCompileRegistry
@@ -66,6 +68,20 @@ fetchCompile (CompileStore conf var) name prog = do
       modifyMVar_ var (evaluate . Map.insert name w)
       return c
 {-# NOINLINE fetchCompile #-}
+
+-- | Hand the store a compile made elsewhere under the store's configuration
+-- ('storeConfig'), held like one of its own. The compile-cost ledger
+-- (TestCompileCost) measures the allocation of a compile it makes itself, so
+-- it cannot read a shared one; it offers its compile here instead, and a test
+-- that wants the same program while it is still held does not compile again.
+offerCompile :: CompileStore -> String -> Either CompilerError CheckedIR -> IO ()
+offerCompile (CompileStore _ var) name c = do
+  w <- mkWeakPtr c Nothing
+  modifyMVar_ var (evaluate . Map.insert name w)
+
+-- | The configuration a store compiles under.
+storeConfig :: CompileStore -> CompilerConfig
+storeConfig (CompileStore conf _) = conf
 
 -- | A property over a program's compile, fetched when the property runs.
 withCompile :: CompileStore -> String -> Program -> (Either CompilerError CheckedIR -> Property) -> Property
