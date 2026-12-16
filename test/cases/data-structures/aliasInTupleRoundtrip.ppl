@@ -1,0 +1,2 @@
+f x = 1.0 + x
+main = draw t = (Uniform, Uniform + 1.0) in draw t2 = t in (f (fst t2), f (snd t2))

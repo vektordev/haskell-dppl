@@ -968,6 +968,7 @@ chartWarnedCorpus :: [String]
 chartWarnedCorpus =
   [ "aliasReadTwice"              -- (y, y + 1.0), y an alias of x
   , "degenerateSameLatentSum"     -- (x, x+x)
+  , "drawIntroSwapWrapper"        -- maskSwappedWrapper with f bound by draw z = f first
   , "letWitnessedEitherFpUlp"     -- left (x+y, (x, y)): two draws, three slots
   , "letWitnessedTupleFpUlp"      -- (x+y, (x, y))
   , "maskComplementSlot"          -- (x, 1.0 - x)
