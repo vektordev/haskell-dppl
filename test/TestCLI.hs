@@ -38,6 +38,23 @@ cliTests = testGroup "CLI"
               (ExitSuccess, Nothing) -> assertFailure "compile succeeded but wrote no output file"
               (ExitFailure _, _) -> assertFailure ("compile with a raised budget failed:\n" ++ err)
       ]
+  , testGroup "-v lists refused variants (task verbose-compile-omits-refused-variant-reasons)"
+      [ testCase "an engine refusal is listed with its reason, a --noX absence with its flag" $
+          -- An ADT-valued main: its CDF is refused by the result type alone
+          -- ('adtCdfMessage'), a refusal by design rather than a known issue.
+          withCompileSource adtProgram ["-v", "--noProbability"] $ \code err _ -> do
+            assertBool ("expected exit 0:\n" ++ err) (code == ExitSuccess)
+            mapM_ (\needle -> assertBool ("missing " ++ show needle ++ " in:\n" ++ err) (needle `isInfixOf` err))
+              [ "=== Refused variants ==="
+              , "main: integ  cdf(): no cumulative distribution is defined over the ADT 'C'"
+              , "main: prob   suppressed by --noProbability (not an engine refusal)" ]
+      , testCase "a program with every variant compiled says so" $
+          withCompileSource "main = Normal + 1.0" ["-v"] $ \_ err _ ->
+            assertBool err ("=== Refused variants ===\n  none: every variant was compiled" `isInfixOf` err)
+      , testCase "without -v the section is not printed" $
+          withCompileSource adtProgram [] $ \_ err _ ->
+            assertBool err (not ("Refused variants" `isInfixOf` err))
+      ]
   , testGroup "stagediff (task transformation-differential-testing-m4-isolation-automation)"
       [ testCase "an equivalent pair has no divergence and exits 0" $
           withStageDiff "main = 0.0 * Normal" "main = draw z = 0.0 in z * Normal" ["-x", "0.0"] $ \code out -> do
@@ -72,15 +89,25 @@ denseThreshold = 1000000
 -- | Compile 'overBudgetTuple' to Python with the given extra global flags and
 -- hand the exit code, stderr and emitted file size to the continuation.
 withCompile :: [String] -> (ExitCode -> String -> Maybe Integer -> IO ()) -> IO ()
-withCompile flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
+withCompile = withCompileSource overBudgetTuple
+
+-- | 'withCompile' on a given program.
+withCompileSource :: String -> [String] -> (ExitCode -> String -> Maybe Integer -> IO ()) -> IO ()
+withCompileSource program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
   let src = dir </> "prog.ppl"
       out = dir </> "prog.py"
-  writeFile src overBudgetTuple
+  writeFile src program
   (code, _, err) <- readProcessWithExitCode "haskell-dppl-exe"
     (["-i", src] ++ flags ++ ["compile", "-o", out, "-l", "python"]) ""
   exists <- doesFileExist out
   size <- if exists then Just <$> getFileSize out else return Nothing
   k code err size
+
+-- | A program whose integrate variant is refused by design: an ADT result.
+adtProgram :: String
+adtProgram = unlines
+  [ "data C = A | B"
+  , "main = if Uniform < 0.5 then A else B" ]
 
 -- | A repro of plan-path-coverage-for-over-budget-bodies: an @of@ enumeration
 -- of 21845 scene values (over the default budget of 10000) whose body builds a

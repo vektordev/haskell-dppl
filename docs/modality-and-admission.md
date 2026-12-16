@@ -392,7 +392,11 @@ the writer so a refusal passes through every `scoped` sub-scope. `runCompile` an
 kept in `IRFunGroup.refusedVariants` (keyed `gen`/`prob`/`integ`/`normal`/
 `writeLogits`) -- the same observable as a `Bottom` verdict, so `generate`
 survives a refused `probability`. `Prelude.missingVariant` prints the recorded
-reason. `propagateRefusals` then refuses, to a fixed point, every variant that
+reason when a query hits the absent variant, and `compile -v` lists every
+recorded reason up front (`Prelude.refusedVariantsReport`, read from the final
+groups after `PerValue` install): a `=== Refused variants ===` section, one
+line per group and label, with `--no{Generate,Probability,Integrate}`
+absences named by their flag and per-mask/internal groups labelled as such. `propagateRefusals` then refuses, to a fixed point, every variant that
 calls a refused one (`main_prob` calling a refused `f_prob`), naming the callee
 and its reason, so no backend emits a call to a function that was never
 written (`Rejection.RefusedVariant`).
