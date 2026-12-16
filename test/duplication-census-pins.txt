@@ -181,12 +181,14 @@ planEnumRecCountOfLazy main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecCountOfLazyNested main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecCountOfLazyNestedReadsOuter main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecDeepCount main.integ=8 main.prob=8 numRed.prob=4
+planEnumRecDeepOne goOne.integ=4 goOne.prob=4
 planEnumRecDeepScan existsRed.integ=4 existsRed.prob=4
 planEnumRecJointStateSeparate existsRed.integ=4 existsRed.prob=4 goL.integ=4 goL.prob=4
 planEnumRecNilCtor existsRed.integ=4 existsRed.prob=4
 planEnumRecNilCtorMaterialized existsRed.integ=4 existsRed.prob=4
 planEnumRecScan existsRed.integ=4 existsRed.prob=4
 planEnumRecThreaded goOne.integ=4 goOne.prob=4
+planHelperReadsPlanParamTwice main.integ=3 main.prob=3 numRed.prob=4
 planMultiReaderInnerDraw numRed.prob=4
 planMultiReaderPlusIf numRed.prob=4
 planMultiReaderTuplePair numRed.prob=4
