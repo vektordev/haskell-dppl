@@ -20,6 +20,8 @@ library
       SPLL.IR.ADT
       SPLL.IR.Neural
       SPLL.IR.PResult
+      SPLL.IR.Semiring
+      SPLL.IR.SemiringFamily
       SPLL.IR.Type
       SPLL.IR.Value
       SPLL.IRGatherPass

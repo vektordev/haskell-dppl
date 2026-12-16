@@ -159,10 +159,10 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `IRCompiler/Plan` — plan-guided enumeration (`planInvert`, `planWitnessApply`).
 - `IRCompiler/Gaussian` — the Normal engines: `toIRNormal`, moments, affine forms, the joint affine Gaussian, log-normal parameters.
 - `IRCompiler/Affine` — the pure part of the affine/joint-Gaussian machinery: `AffineForm`, its collapse, tuple-field paths, the Cholesky density.
-- `Semiring` — `PResult` combinators over the linear/log/max-product semirings.
+- `Semiring` — re-exports `SPLL.IR.Semiring` (nest-ir), the `PResult` combinators over the linear/log/max-product semirings.
 - `AutoNeural` — generated readLogits/writeLogits functions and partition plans for neural declarations.
 - `CompileWarnings` — compile-time warnings (non-blocking diagnostics), computed by `Prelude.programWarnings`/`compiledWarnings`.
-- `CompilerConfig` — `CompilerConfig`, `SemiringFamily` and the defaults; `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
+- `CompilerConfig` — `CompilerConfig` and the defaults (re-exports `SemiringFamily`, defined in `SPLL.IR.SemiringFamily`); `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
 - `Prelude` — `compile`, smart constructors and the `run*` query entry points.
 - `DuplicationCensus` — counts copies of large subtrees in unoptimized IR, the tripwire for exponential compile blowups (`docs/testing.md`, "Duplication census").
 - `StageDiff` — compiles two equivalent programs side by side and names the first stage that diverges (`docs/testing.md`, "Rewrite invariance").
@@ -204,6 +204,7 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 - `PythonNesting` — CPython's per-line bracket and indentation limits, and the deep-line spill both Python backends share.
 - `ReservedNames` — the single registry of compiler-claimed and target-language names.
 - `IR/Value`, `IR/Type`, `IR/ADT`, `IR/Neural` — the IR's value vocabulary, `IRType`, the ADT functions' IR-level semantics, and the injected neural oracle.
+- `IR/Semiring`, `IR/SemiringFamily` — the semiring algebra over `IRExpr`, the `PResult` combinators and the compiler monad they run in (the frontend's `SPLL.Semiring` re-exports it), and the family enumeration.
 - `IR/PResult` — the layout of a probability/integrate result (fields, packing, projections, the pruned dim, `VProbDim`), and `stripBranchCount`.
 
 `nest-ir/src/`: `IRInterpreter` (reference semantics), `StandardLibrary` (IR

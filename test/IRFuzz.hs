@@ -101,11 +101,10 @@ import Text.Read (readMaybe)
 import Data.Text (pack, unpack, replace)
 
 import SPLL.IR.Value
-import SPLL.Lang.Types (MultiValue)
 import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (checkIREnv, checkIREnvWith, showIRType, showIRTypeError, CheckedIR, checkIR, checkedEnv, pattern CheckedEnv)
 import SPLL.IR.Type (IRType(..), IRADTDecl(..))
-import SPLL.Semiring
+import SPLL.IR.Semiring
 import SPLL.IR.PResult (stripBranchCount)
 import SPLL.IR.Neural (noNeurals)
 import IRInterpreter (generateDet, generateReplay)
@@ -834,7 +833,7 @@ domainShape t = case t of
   ITEither a b -> domainShape a >> domainShape b
   _ -> Nothing
 
-genDomain :: IRType -> Gen MultiValue
+genDomain :: IRType -> Gen (GenericMultiValue IRExpr)
 genDomain t = case t of
   ITBool -> MultiDiscretes . map VBool <$> sublistOf' [False, True]
   ITInt -> MultiDiscretes . map VInt . nub <$> listOf1 (choose (-3, 3))
@@ -1066,9 +1065,9 @@ data PPlan
   | PIf IRExpr PPlan PPlan                      -- ^ 'zipResult' of an 'IRIf'
   | PLet String IRExpr PPlan                    -- ^ a let-binding the sub-plan may read
   | PShare [IRExpr] PPlan                       -- ^ 'closeResult' under guards
-  | PEnumSum Bool String MultiValue PPlan       -- ^ 'enumSumP', with or without branch counts
-  | PEnumMix Bool IRExpr String MultiValue PPlan -- ^ 'enumMixP', with its density dim
-  | PEnumMinDim Bool Int String MultiValue PPlan -- ^ 'enumMinDimP', with its static dim bound
+  | PEnumSum Bool String (GenericMultiValue IRExpr) PPlan       -- ^ 'enumSumP', with or without branch counts
+  | PEnumMix Bool IRExpr String (GenericMultiValue IRExpr) PPlan -- ^ 'enumMixP', with its density dim
+  | PEnumMinDim Bool Int String (GenericMultiValue IRExpr) PPlan -- ^ 'enumMinDimP', with its static dim bound
   deriving (Show)
 
 semiringFor :: SemiringChoice -> Semiring
