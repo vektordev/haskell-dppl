@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw x2 = x in draw y = x2 + Uniform in draw z = y + Uniform in (x, (y, z))
