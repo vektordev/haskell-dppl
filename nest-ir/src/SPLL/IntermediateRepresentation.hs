@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-{-# LANGUAGE ViewPatterns #-}
 module SPLL.IntermediateRepresentation (
   IRExpr(..)
 , IREnv(..)
@@ -38,9 +36,6 @@ module SPLL.IntermediateRepresentation (
 , valueToIR
 , multiValueToIR
 , isLambda
-, pattern VProbDim
-, pattern VProbDimBC
-, resultImpossible
 , adtIdentifierRenaming
 , renameADTIdentifiers
 , mangleUserIdentifiers
@@ -61,41 +56,8 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import SPLL.ReservedNames (genSuffix, functionVariantSuffixes, componentNormalName)
 
--- | The probability-mode result layout, as produced by 'SPLL.IRCompiler.packResult':
---
--- >  (prob, (dim, (branchCount, impossible)))    -- countBranches on
--- >  (prob, (dim, impossible))                   -- countBranches off
---
--- The impossibility flag is an internal side-channel (design
--- inference-result-side-channels): it tells a mixture which alternatives are
--- structurally inapplicable, instead of that being re-derived by comparing a
--- probability to zero. It is not stripped from the emitted result yet, so
--- consumers match through these patterns rather than on the tuple shape, which
--- is the layout's only definition outside the compiler.
---
--- The dim is an 'Int' ('VInt'): it counts dimensions (task presult-dim-as-int).
--- A result carrying a 'VFloat' dim matches neither pattern, so a leftover
--- float dim fails loudly at its consumer instead of comparing unequal to an
--- integer.
-pattern VProbDim :: Double -> Int -> IRValue
-pattern VProbDim p d <- (probDimOf -> Just (p, d))
-
-pattern VProbDimBC :: Double -> Int -> Double -> IRValue
-pattern VProbDimBC p d bc <- (probDimBCOf -> Just (p, d, bc))
-
-probDimOf :: IRValue -> Maybe (Double, Int)
-probDimOf (VTuple (VFloat p) (VTuple (VInt d) _)) = Just (p, d)
-probDimOf _                                       = Nothing
-
-probDimBCOf :: IRValue -> Maybe (Double, Int, Double)
-probDimBCOf (VTuple (VFloat p) (VTuple (VInt d) (VTuple (VFloat bc) _))) = Just (p, d, bc)
-probDimBCOf _                                                           = Nothing
-
--- | The impossibility flag of a result, when the layout carries one.
-resultImpossible :: IRValue -> Maybe Bool
-resultImpossible (VTuple _ (VTuple _ (VBool imp)))            = Just imp
-resultImpossible (VTuple _ (VTuple _ (VTuple _ (VBool imp)))) = Just imp
-resultImpossible _                                            = Nothing
+-- The probability-mode result layout, and the patterns that read an
+-- evaluated result, are in "SPLL.IR.PResult".
 
 {-
 {-# OPTIONS -Wall #-}

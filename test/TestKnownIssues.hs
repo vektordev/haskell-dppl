@@ -21,12 +21,12 @@
 -- instead of writing new Haskell.
 module TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests) where
 
-import Control.Exception (AllocationLimitExceeded(..), SomeException, evaluate, finally, fromException, try)
+import Control.Exception (SomeException, evaluate, try)
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import GHC.Clock (getMonotonicTime)
-import System.Mem (disableAllocationLimit, enableAllocationLimit, getAllocationCounter, setAllocationCounter)
+import System.Mem (getAllocationCounter)
+import CompileCap (CapOutcome(..), underCap)
 import Control.Concurrent (threadDelay)
-import System.Timeout (timeout)
 import Text.Megaparsec (errorBundlePretty)
 import Control.Monad (filterM)
 import Data.List (foldl', intercalate, isInfixOf)
@@ -46,8 +46,8 @@ import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IntermediateRepresentation
   ( IREnv(..), IRValue, lookupIREnv
   , IRFunGroup(..), showRefusal
-  , resultImpossible, pattern VProbDim
   )
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim)
 import SPLL.Prelude (compile, runProbC, runIntegC)
 import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorch (generateFunctions)
@@ -569,10 +569,7 @@ measureCompileWith = measureCompileEmit (Right . generateFunctions True)
 measureCompileEmit :: (CheckedIR -> Either CompilerError [String]) -> Bool -> Maybe EvalQuery -> PointCap
                    -> CompilerConfig -> Program -> IO PointResult
 measureCompileEmit emit wantIR mQuery cap conf prog = do
-  let micros = max 1 (round (capSeconds cap * 1e6))
-  r <- try $ timeout micros $ flip finally disableAllocationLimit $ do
-    setAllocationCounter (fromInteger (capAllocBytes cap))
-    enableAllocationLimit
+  r <- underCap cap $ do
     t0 <- getMonotonicTime
     outcome <- case compile conf prog of
       Left err -> return (Left ("refused: " ++ err))
@@ -592,18 +589,14 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
                 te <- getMonotonicTime
                 ae <- getAllocationCounter
                 return (Right (toInteger (ac - ae), te - tc))
-          return (fmap (\(ea, es) -> (code, ir, ea, es, tc)) evalOutcome)
-    left <- getAllocationCounter
-    let allocated = capAllocBytes cap - toInteger left
-    return (fmap (\(code, ir, ea, es, tc) ->
-                    Measurement code ir (allocated - ea) (tc - t0) ea es) outcome)
+          return (fmap (\(ea, es) -> (code, ir, ea, es, tc - t0)) evalOutcome)
+    return outcome
   return $ case r of
-    Left ex -> case fromException ex of
-      Just AllocationLimitExceeded -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
-      Nothing -> PointFailed ("crashed: " ++ show ex)
-    Right Nothing -> PointBackstop (show (capSeconds cap) ++ " s")
-    Right (Just (Left why)) -> PointFailed why
-    Right (Just (Right m)) -> PointDone m
+    CapHit -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
+    CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
+    CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
+    CapDone _ (Left why) -> PointFailed why
+    CapDone allocated (Right (code, ir, ea, es, secs)) -> PointDone (Measurement code ir (allocated - ea) secs ea es)
   where
     showBytes b = show (b `div` 1000000) ++ " MB"
 
@@ -611,16 +604,12 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
 -- with an empty measurement, or the cap or backstop that stopped it.
 measureCapped :: PointCap -> IO () -> IO PointResult
 measureCapped cap act = do
-  r <- try $ timeout (max 1 (round (capSeconds cap * 1e6))) $ flip finally disableAllocationLimit $ do
-    setAllocationCounter (fromInteger (capAllocBytes cap))
-    enableAllocationLimit
-    act
+  r <- underCap cap act
   return $ case r of
-    Left ex -> case fromException ex of
-      Just AllocationLimitExceeded -> PointCapped "allocation cap"
-      Nothing -> PointFailed ("crashed: " ++ show ex)
-    Right Nothing -> PointBackstop (show (capSeconds cap) ++ " s")
-    Right (Just ()) -> PointDone (Measurement 0 0 0 0 0 0)
+    CapHit -> PointCapped "allocation cap"
+    CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
+    CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
+    CapDone _ () -> PointDone (Measurement 0 0 0 0 0 0)
 
 -- | Bytes of the UTF-8 encoding (the emitted module is ASCII in practice, but
 -- this is what the CLI writes).

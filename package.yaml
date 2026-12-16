@@ -143,6 +143,8 @@ tests:
     - TestDuplicationCensus
     - TestPythonLimits
     - CompileStore
+    - CompileCap
+    - TestCompileCost
     ghc-options:
     - -threaded
     - -rtsopts

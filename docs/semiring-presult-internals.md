@@ -160,8 +160,11 @@ makes evaluating the other side safe or terminating. Combining two
 already-computed flags (`prodP`, `mixWith`) uses plain `orIR`/`andIR`. The
 compiled result shape is
 `(prob, (dim, imposs))`, or with `countBranches`, `(prob, (dim, (bc,
-imposs)))`; consumers match it through the `VProbDim`/`VProbDimBC` pattern
-synonyms and `resultImpossible`, never the raw tuple shape.
+imposs)))`. That layout is IR contract and has one definition,
+`nest-ir`'s `SPLL.IR.PResult` (`ResultLayout`, `ResultField`, `packFields`,
+`fieldOf`, `prunedDim`). `packResult`/`unpackResult` build and read through
+it, and consumers match an evaluated result through its `VProbDim`/`VProbDimBC`
+pattern synonyms and `resultImpossible`, never the raw tuple shape.
 
 ## Branch Counting
 

@@ -62,6 +62,7 @@ import qualified Data.Map as Map
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Validator
 import SPLL.Prelude
@@ -73,6 +74,7 @@ import CompileStore (CompileStore, newCompileStore, fetchCompile)
 import ImpactManifest
 import End2EndTesting (programRuntimeFields, shapedCases)
 import Rewrites (commuteSites)
+import TestCompileCost (CostRun, compileCostSweep)
 
 -- The expected-value tables that used to live here have moved into the
 -- test/cases/**/*.ppl + *.tst corpus (see the End2End groups). The metamorphic
@@ -212,9 +214,13 @@ expectedProb e other = error ("malformed probability expectation in .tst corpus 
 -- cdf(x)=(1.0, 0.0) line per program.
 -- | The sweeps keyed by impact analysis record their passes in @manifest@
 -- (today 'Corpus.LogSpaceMatchesLinear', see 'logSpaceKey').
-corpusTests :: Corpus -> Manifest -> IO TestTree
-corpusTests corpus manifest = do
-  ordinary <- corpusGroup ordinaryVariant corpus manifest
+corpusTests :: Corpus -> Manifest -> CostRun -> IO TestTree
+corpusTests corpus manifest costRun = do
+  -- The compile-cost ledger (TestCompileCost) sits in the ordinary group and
+  -- offers its O2 compiles to that group's default-config store.
+  ordinaryStores <- newStores
+  let cost = compileCostSweep costRun corpus (stDefault ordinaryStores)
+  ordinary <- corpusGroupWith ordinaryStores [cost] ordinaryVariant corpus manifest
   slowTwin <- corpusGroup slowVariant corpus manifest
   return (testGroup "Tests" [ordinary, testGroup "Slow" [slowTwin]])
 
@@ -261,10 +267,11 @@ newStores = Stores <$> newCompileStore defaultCompilerConfig
                    <*> newCompileStore defaultCompilerConfig {optimizerLevel = 0}
 
 corpusGroup :: Variant -> Corpus -> Manifest -> IO TestTree
-corpusGroup v corpus manifest = newStores >>= \st -> corpusGroupWith st v corpus manifest
+corpusGroup v corpus manifest = newStores >>= \st -> corpusGroupWith st [] v corpus manifest
 
-corpusGroupWith :: Stores -> Variant -> Corpus -> Manifest -> IO TestTree
-corpusGroupWith st Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fmap (localOption (QuickCheckMaxRatio 20) . testGroup vGroup) $ sequence
+-- | The variant's sweeps, followed by the extra sweeps given.
+corpusGroupWith :: Stores -> [IO TestTree] -> Variant -> Corpus -> Manifest -> IO TestTree
+corpusGroupWith st extras Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus manifest = fmap (localOption (QuickCheckMaxRatio 20) . testGroup vGroup) $ sequence $ (++ extras)
   [ corpusProperty SweepSpec
       { sweepName = vPath ++ ".ValidPrograms", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "every program the interpreter runs passes validateProgram" } $ \probPool _ ->

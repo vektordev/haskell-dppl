@@ -36,7 +36,8 @@ import Text.Megaparsec (ParseErrorBundle, errorBundlePretty)
 import SPLL.Lang.Types
 import SPLL.Parser (tryParseProgram)
 import SPLL.Prelude (compile, runGenC, runProbC, runIntegC, runProbNamedC, runIntegNamedC)
-import SPLL.IntermediateRepresentation (IRValue, pattern VProbDim)
+import SPLL.IntermediateRepresentation (IRValue)
+import SPLL.IR.PResult (pattern VProbDim)
 import SPLL.IRTypeCheck (CheckedIR)
 import SPLL.CompilerConfig (defaultCompilerConfig)
 import TestCaseParser (TestCase(..), expectationProb, parseTestCasesFromString,
