@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=580K/34G b0=570K/35G
+# total O2=590K/34G b0=570K/36G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -60,6 +60,7 @@ agreementSharedLatent O2=210/6.3M b0=42/2.2M eval-O2=110K eval-O0=150K
 aliasChainOfStructuredDrawAnyMarginal O2=880/63M b0=880/63M eval-O2=120K eval-O0=380K
 aliasInDrawnArgumentChainInNamedCallee O2=540/22M b0=540/22M eval-O2=71K eval-O0=100K
 aliasInOwnDrawSlotsSelfContained O2=4.0K/130M b0=28/5.3M eval-O2=340K eval-O0=480K
+aliasInTupleRoundtrip O2=580/57M b0=580/57M
 aliasInWitnessedChainAnyMarginal O2=850/45M b0=850/45M eval-O2=64K eval-O0=140K
 aliasNormalFreshSum O2=180/8.3M b0=180/8.2M eval-O2=49K eval-O0=55K
 aliasReadTwice O2=370/22M b0=370/22M eval-O2=40K eval-O0=85K
@@ -75,6 +76,7 @@ aliasedRecursiveGeneratorParameterCount O2=1.0K/50M b0=850/49M eval-O2=3.6M eval
 aliasedRecursiveGeneratorParameterLength O2=1.2K/64M b0=1.0K/66M eval-O2=210K eval-O0=440K
 aliasedRecursiveHelperEnumerableParameter O2=300/28M b0=89/34M eval-O2=14K eval-O0=26K
 aliasedStepBeforeHelperBuiltTupleTail O2=580/22M b0=580/22M eval-O2=84K eval-O0=180K
+aliasedTupleBothFields O2=550/34M b0=550/33M
 and O2=160/3.6M b0=160/3.6M eval-O2=62K eval-O0=67K
 andChainOverParameterExceedsParserNesting O2=3.1K/710M b0=3.1K/710M eval-O2=280K eval-O0=730K
 andDetLeftTrue O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
@@ -186,6 +188,7 @@ ctorTestBesideFstOfPairedDraw O2=960/34M b0=960/34M eval-O2=320K eval-O0=1.0M
 ctorTestFalseBesideValue O2=1.5K/91M b0=1.5K/91M eval-O2=260K eval-O0=1.6M
 ctorTestFalseOfCtorApplication O2=78/10M b0=78/10M eval-O2=29K eval-O0=840K
 ctorTestFalseThroughAccessors O2=590/50M b0=590/50M eval-O2=220K eval-O0=2.5M
+ctorTestOfAliasedAdtDraw O2=880/39M b0=880/39M
 ctorTestOverTransformedDraw O2=330/20M b0=330/20M eval-O2=78K eval-O0=450K
 ctorTestOverTransformedField O2=340/22M b0=340/22M eval-O2=78K eval-O0=540K
 curriedHelperEnumArg O2=420/19M b0=420/20M eval-O2=280K eval-O0=730K
@@ -236,6 +239,7 @@ drawDestructuredAgreementHelperArm O2=550/33M b0=200/22M eval-O2=83K eval-O0=420
 drawDestructuredShared O2=560/46M b0=560/46M eval-O2=50K eval-O0=190K
 drawGaussianConvolvedThroughExp O2=98/2.6M b0=98/2.6M eval-O2=36K eval-O0=38K
 drawInsideNamedCallee O2=450/10M b0=450/10M eval-O2=82K eval-O0=120K
+drawIntroSwapWrapper O2=790/52M b0=790/52M
 drawMultiConstructorReadStaysJoint O2=890/32M b0=430/18M eval-O2=1.9M eval-O0=4.8M
 drawOfDeterministicIfOverEnumerated O2=490/15M b0=420/27M eval-O2=550K eval-O0=760K
 drawOfRandomIfOverEnumerated O2=650/29M b0=48/1.9M eval-O2=510K eval-O0=880K
@@ -422,7 +426,9 @@ listLiteralDeconstruction O2=200/13M b0=200/13M eval-O2=38K eval-O0=74K
 listOfFieldReads O2=7.2K/710M b0=7.2K/710M eval-O2=4.5M eval-O0=5.3M
 listSignatureEmptyArmFirst O2=220/41M b0=220/41M eval-O2=39K eval-O0=260K
 logNormal O2=93/1.6M b0=93/1.5M eval-O2=55K eval-O0=57K
+logNormalOfAliasedNormalHelper O2=170/4.4M b0=170/4.3M
 logNormalThroughFunction O2=410/7.0M b0=410/7.0M eval-O2=110K eval-O0=110K
+logNormalThroughFunctionAliased O2=280/9.3M b0=280/9.2M
 longListConstant O2=8.6K/440M b0=8.6K/440M eval-O2=45K eval-O0=1.1M
 ltEnumerateBoth O2=320/14M b0=320/14M eval-O2=81K eval-O0=150K
 ltPolyInt O2=540/34M b0=540/34M eval-O2=160K eval-O0=930K
@@ -780,6 +786,7 @@ sqrtLogNormal O2=100/1.7M b0=100/1.7M eval-O2=56K eval-O0=57K
 strictGreaterThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
 strictLessThanChainShared O2=410/8.9M b0=45/1.9M eval-O2=1.6M eval-O0=4.9M
 strictLessThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
+structuredDrawAlias O2=430/31M b0=430/31M
 structuredDrawHelperProjectsField O2=480/27M b0=480/27M eval-O2=62K eval-O0=160K
 subtree O2=58/1.7M b0=58/1.7M eval-O2=29K eval-O0=33K
 symbolChosenByDrawBoundCoin O2=510/21M b0=460/22M eval-O2=59K eval-O0=73K
