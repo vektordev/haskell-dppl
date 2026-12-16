@@ -1,0 +1,2 @@
+step t x = draw x2 = x in if t < 0.5 then [x2] else x2 : step (t - 1.0) (0.9 * x2 + 0.5 * Normal)
+main = step 2.0 Normal

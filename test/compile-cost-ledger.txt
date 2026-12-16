@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=590K/34G b0=570K/36G
+# total O2=590K/35G b0=570K/36G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -582,6 +582,8 @@ orHelperOverTwoDraws O2=1.1K/29M b0=120/3.9M eval-O2=110K eval-O0=160K
 orInsideListOverRecordDraw O2=1.5K/47M b0=27/2.7M eval-O2=270K eval-O0=1.4M
 orWithDeterministicOperand O2=130/38M b0=130/38M eval-O2=15K eval-O0=100K
 ouChainRecursive O2=630/77M b0=630/77M eval-O2=210K eval-O0=810K
+ouChainRecursiveAliasedState O2=630/250M b0=630/250M eval-O2=210K eval-O0=850K
+ouChainRecursiveAliasedTime O2=640/400M b0=640/400M eval-O2=210K eval-O0=960K
 ouChainUnrolled O2=2.8K/160M b0=2.8K/160M eval-O2=130K eval-O0=390K
 overDeterminedSharedLatent O2=720/50M b0=720/50M eval-O2=83K eval-O0=340K
 ownDrawSlotsSelfContained O2=4.1K/130M b0=28/4.7M eval-O2=350K eval-O0=470K
