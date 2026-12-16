@@ -102,7 +102,7 @@ import Data.Text (pack, unpack, replace)
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
-import SPLL.IRTypeCheck (checkIREnv, showIRType, showIRTypeError, CheckedIR, checkIR, checkedEnv, pattern CheckedEnv)
+import SPLL.IRTypeCheck (checkIREnv, checkIREnvWith, showIRType, showIRTypeError, CheckedIR, checkIR, checkedEnv, pattern CheckedEnv)
 import SPLL.IR.Type (IRType(..), IRADTDecl(..))
 import SPLL.Semiring
 import SPLL.IRCompiler (stripBranchCount)
@@ -117,7 +117,7 @@ import BackendAgreement (Answer(..), parseAnswerLine, pythonSerializer, juliaSer
                          readNum, runBounded, forcedSource, oneLine, probAgrees, irConstructs, irEnvConstructs)
 import CertifiedCensus (inferenceBodies)
 import End2EndTesting (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch)
-import Data.Either (rights)
+import Data.Either (rights, isLeft)
 
 -- ---------------------------------------------------------------------------
 -- Cases
@@ -244,6 +244,13 @@ irCaseType c = case checkIREnv (irCaseEnv c) of
 -- | The checker accepts the case, at a type the drawn one is an instance of.
 -- (An unused parameter or a constant arm leaves the checked type more
 -- general than the drawn one.)
+--
+-- The instance test alone is not enough: a constraint the checker could not
+-- decide (a tensor builtin over a parameter whose type is still a variable)
+-- travels with the function's scheme, and the instance test does not see it.
+-- So each function (@main@ and every helper) is also applied, in a probe
+-- binding, to externals of its drawn parameter types, which re-checks those
+-- constraints at the drawn types ('probeEnv').
 irCaseWellTyped :: IRCase -> Either String ()
 irCaseWellTyped c = do
   t <- irCaseType c
@@ -257,6 +264,26 @@ irCaseWellTyped c = do
                           | otherwise -> Left (helperRef h ++ " drawn at " ++ showIRType (helperType h)
                                                ++ ", checked as " ++ showIRType th))
         (icHelpers c)
+  let (externals, env) = probeEnv c
+  either (\err -> Left ("at the drawn parameter types: " ++ showIRTypeError err)) (const (Right ()))
+         (checkIREnvWith externals env)
+
+-- | The case's environment plus one probe binding per function, which applies
+-- it to externals typed at its drawn parameter types. The externals' names
+-- carry a prefix no drawn name has.
+probeEnv :: IRCase -> ([(String, IRType)], IREnv)
+probeEnv c = (concatMap fst probes, IREnv (groups ++ map snd probes) decls consts)
+  where
+    IREnv groups decls consts = irCaseEnv c
+    probes = [ probe i fn ps | (i, (fn, ps)) <- zip [0 :: Int ..] probed ]
+    probed = (bodyName c, icParams c) : [ (helperRef h, hParams h) | h <- icHelpers c ]
+    probe i fn ps =
+      let ext = [ ("wtprobe" ++ show i ++ "_" ++ p, t) | (p, t) <- ps ]
+          body = foldl IRApply (IRVar fn) [ IRVar n | (n, _) <- ext ]
+      in (ext, IRFunGroup
+           { groupName = "wtprobe" ++ show i, genFun = Nothing, writeLogitsFun = Nothing
+           , normalFun = Just (body, ""), probFun = Nothing, integFun = Nothing
+           , groupDoc = "", refusedVariants = [], sampleDomain = Nothing, maskVariantOf = Nothing })
 
 -- | Whether the second type is an instance of the first: one substitution of
 -- the first's variables makes them equal.
@@ -1783,6 +1810,13 @@ knownDisagreements =
       (AsIf (const (irMap (batchedSign . batchedLog . batchedDivision))))
       (batchedRepro (IRIf (IROp OpEq (IRUnaryOp OpSign (IROp OpDiv (IRConst (VFloat 1)) (IRVar "a0"))) (IRConst (VFloat 0)))
                           (IRConst (VFloat 0.25)) (IRConst (VFloat 0.75))) (VFloat 0))
+  -- elem_max is torch.maximum on a tensor operand: a NaN wins from either
+  -- side, as in Julia, where the interpreter's (and Python's) max keeps a
+  -- number in front of it.
+  , KnownFamily "opmax-nan-and-signed-zero-differ-across-engines" ["julia", "batched"]
+      (AsIf (\b -> irMap (backendMax b)))
+      (batchedRepro (IRIf (IROp OpGreaterThan (IROp OpMax (IRVar "a0") (IRConst (VFloat (0 / 0)))) (IRConst (VFloat 0)))
+                          (IRConst (VFloat 0.25)) (IRConst (VFloat 0.75))) (VFloat 1))
   -- torch's logsumexp is +inf when a term is +inf, where the interpreter's
   -- pairwise fold makes it NaN next to a finite term.
   , KnownFamily "logsumexp-reduction-nan-and-infinity-differ-across-engines" ["batched"]
@@ -1831,12 +1865,19 @@ shortCircuit e = case e of
 -- @if x <= y then y else x@ (so a NaN wins only in front, and of two equal
 -- zeros the second is kept).
 --
+-- The batched runtime's @elem_max@ is Python's @max@ when neither operand
+-- is a tensor (two constants) and @torch.maximum@ otherwise, which lets a
+-- NaN win from either side, as Julia's does.
+--
 -- The same ticket covers the max /reduction/ ('BReduce' 'ROpMax', the
 -- max-product semiring's enumerated sum), 'backendMaxReduce'.
 backendMax :: String -> IRExpr -> IRExpr
 backendMax backend e = case e of
-  IROp OpMax a b -> IRLetIn "mx_a" a (IRLetIn "mx_b" b (maxPick backend (IRVar "mx_a") (IRVar "mx_b")))
+  IROp OpMax a b -> IRLetIn "mx_a" a (IRLetIn "mx_b" b (maxPick (rule a b) (IRVar "mx_a") (IRVar "mx_b")))
   _ -> e
+  where
+    rule (IRConst _) (IRConst _) | backend == "batched" = "python"
+    rule _ _ = backend
 
 -- | One step of each backend's @max@, on two cheap (let-bound) operands.
 maxPick :: String -> IRExpr -> IRExpr -> IRExpr
@@ -2598,6 +2639,21 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
   [ testProperty "a drawn case type-checks at the type it was drawn at" $
       withMaxSuccess 300 $ forAll genIRCase $ \c ->
         either (\e -> counterexample (renderIRCase c ++ e) False) (const (property True)) (irCaseWellTyped c)
+  , testCase "a tensor builtin over a non-tensor parameter is ill-typed at the drawn type (replay seeds 233667, 106146)" $ do
+      let reduceFloat = IRCase { icKind = IntegBody, icShape = Just (SRLog, True)
+            , icParams = [("a0", ITFloat), ("a1", ITTensor [EFixed 2] ITBool), ("a2", ITFloat)]
+            , icResult = ITTuple ITFloat (ITTuple ITInt ITBool), icConsts = []
+            , icBody = IRBuiltin (BReduce ROpLogSumExp 0) [IRVar "a2"]
+            , icArgs = [[VFloat (-2.7231671753689204), VTensor [EFixed 2] [VBool True, VBool False], VFloat 2.4447987286346815]]
+            , icHelpers = [], icADTs = [], icDraws = ([], []) }
+          indexBool = IRCase { icKind = ProbBody, icShape = Just (SRLinear, True)
+            , icParams = [("a0", ITFloat), ("a1", ITBool)]
+            , icResult = ITTuple ITFloat (ITTuple ITInt ITBool), icConsts = []
+            , icBody = IRBuiltin (BIndex 0) [IRVar "a1", IRConst (VInt 1)]
+            , icArgs = [[VFloat 0.0, VBool False]]
+            , icHelpers = [], icADTs = [], icDraws = ([], []) }
+      assertBool "BReduce over a Float parameter is rejected" (isLeft (irCaseWellTyped reduceFloat))
+      assertBool "BIndex over a Bool parameter is rejected" (isLeft (irCaseWellTyped indexBool))
   , testProperty "every shrink candidate type-checks" $
       withMaxSuccess 30 $ forAll genIRCase $ \c ->
         conjoin [ either (\e -> counterexample (renderIRCase c' ++ e) False) (const (property True)) (irCaseWellTyped c')
