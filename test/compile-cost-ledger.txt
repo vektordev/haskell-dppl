@@ -6,872 +6,875 @@
 # either direction. capped@2.0G: the compile runs into the allocation cap. Regenerate with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p /CompileCost/'
 # which rewrites only the lines that left their band. A raised line is
-# explained in the commit message.
+# explained in the commit message. eval-O2/eval-O0: bytes the interpreter allocates
+# answering the program's rows at -O2/-O0 (End2End.Interpreter, the main binary;
+# floor 5.0M), updated with
+#   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
 # total O2=590K/34G b0=570K/36G
-absNTopLevelSetWitness O2=530/26M b0=530/26M
-accumulatedPosition O2=580/30M b0=580/30M
-accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M
-addNormals O2=68/1.7M b0=68/1.7M
-admittedCalleeIgnoresBottomArgument O2=110/2.7M b0=110/2.6M
-admittedCalleeIgnoresBottomArgumentRandomBody O2=110/2.3M b0=110/2.2M
-adt O2=880/36M b0=880/36M
-adtAccessorUnderEnumeratedIf O2=280/10M b0=340/25M
-adtCoin O2=100/26M b0=100/26M
-adtConstructorNamedJuliaModule O2=300/17M b0=300/17M
-adtConstructorNamedRuntimeTest O2=130/19M b0=130/19M
-adtConstructorTestNamedRuntimeTest O2=110/48M b0=110/48M
-adtCtorTestBehindEqGuardsAccessor O2=420/11M b0=420/11M
-adtFieldNamesAB O2=320/18M b0=320/18M
-adtFloatChainDeep O2=330/11M b0=330/11M
-adtGaussList O2=260/9.8M b0=260/9.7M
-adtKeywordNames O2=340/15M b0=340/15M
-adtKeywordNamesInternal O2=140/30M b0=140/30M
-adtMixedArityCtors O2=320/18M b0=320/18M
-adtMixedFieldTypes O2=350/19M b0=350/19M
-adtNeural O2=220/4.2M b0=160/2.9M
-adtNeuralCounting O2=1.2K/35M b0=1.3K/40M
-adtNeuralCountingAccum O2=890/31M b0=690/26M
-adtNeuralCountingFlat O2=620/16M b0=750/18M
-adtNeuralSingleCtorNested O2=320/7.6M b0=260/6.8M
-adtNullaryOneTwoField O2=400/24M b0=400/24M
-adtUnreachableCtor O2=75/3.3M b0=75/3.2M
-affineChainEndpoint O2=250/7.7M b0=250/7.6M
-affineChainPartial O2=500/15M b0=500/15M
-affineChainThreshold O2=270/15M b0=270/15M
-affineFreshDrawUnderRecoveredSibling O2=360/11M b0=360/11M
-affineScaledFreshDrawUnderRecoveredSibling O2=380/11M b0=380/11M
-affineSelfSum O2=60/1.7M b0=60/1.7M
-affineSharedLatentBesideCoin O2=370/17M b0=370/17M
-affineSharedLatentIndependentField O2=560/18M b0=560/18M
-affineSharedLatentRuntimeScale O2=280/7.3M b0=280/7.3M
-affineSharedLatentScaledShifted O2=220/10M b0=220/10M
-affineSharedLatentTriple O2=680/33M b0=680/33M
-affineSharedLatentTwoSums O2=200/8.2M b0=200/8.2M
-affineSharedLatentYShape O2=62/2.2M b0=62/2.1M
-affineSumDifferenceDecorrelates O2=320/11M b0=320/11M
-agreementArmReadsInnerNested O2=330/23M b0=24/2.5M
-agreementBareEqualityInline O2=230/4.3M b0=230/4.3M
-agreementBareEqualityLetBound O2=230/4.4M b0=230/4.4M
-agreementSharedLatent O2=210/6.3M b0=42/2.2M
-aliasChainOfStructuredDrawAnyMarginal O2=880/63M b0=880/63M
-aliasInDrawnArgumentChainInNamedCallee O2=540/22M b0=540/22M
-aliasInLambdaPassedToNestedLambda O2=100/6.7M b0=100/6.6M
-aliasInOwnDrawSlotsSelfContained O2=4.0K/130M b0=28/5.3M
-aliasInTupleRoundtrip O2=580/57M b0=580/57M
-aliasInWitnessedChainAnyMarginal O2=850/45M b0=850/45M
-aliasNormalFreshSum O2=180/8.3M b0=180/8.2M
-aliasReadTwice O2=370/22M b0=370/22M
-aliasedChainStepMarginalTail O2=1.7K/120M b0=1.7K/120M
-aliasedDrawScaledChain O2=640/39M b0=640/39M
-aliasedDrawScaledSibling O2=220/6.5M b0=220/6.4M
-aliasedDrawThroughScalingHelper O2=720/23M b0=720/23M
-aliasedEnumerableLeadingParameterBetweenLambdas O2=150/6.7M b0=91/5.4M
-aliasedFunctionParameterBetweenLambdas O2=190/7.2M b0=190/7.2M
-aliasedParameterPlusZeroMarginalDim O2=630/19M b0=630/19M
-aliasedParameterTwiceMarginalDim O2=620/18M b0=620/18M
-aliasedRecursiveGeneratorParameterCount O2=1.0K/50M b0=850/49M
-aliasedRecursiveGeneratorParameterLength O2=1.2K/64M b0=1.0K/66M
-aliasedRecursiveHelperEnumerableParameter O2=300/28M b0=89/34M
-aliasedStepBeforeHelperBuiltTupleTail O2=580/22M b0=580/22M
-aliasedTupleBothFields O2=550/34M b0=550/33M
-and O2=160/3.6M b0=160/3.6M
-andChainOverParameterExceedsParserNesting O2=3.1K/710M b0=3.1K/710M
-andDetLeftTrue O2=120/2.9M b0=120/2.9M
-andDetRightFalse O2=120/2.8M b0=120/2.8M
-andDetRightTrue O2=120/2.9M b0=120/2.9M
-andInsideHelperOverRecordDraw O2=650/20M b0=960/38M
-andInsideListOverDraws O2=530/12M b0=530/12M
-anyLeafReadAgainAsCondition O2=680/25M b0=680/25M
-anyLeafReadAgainInCondition O2=850/52M b0=850/52M
-anyLeafReadAgainInOutput O2=860/44M b0=860/44M
-anyLeafReadAgainThroughAlias O2=880/57M b0=880/57M
-anyLeafReadAgainThroughHelper O2=1.1K/43M b0=1.1K/43M
-anyMarkPassedAsRecursiveState O2=1.4K/90M b0=1.4K/90M
-anySlotThroughInverseNested O2=490/15M b0=490/15M
-anySlotThroughPlusInverse O2=380/13M b0=380/13M
-anySlotThroughPlusInverseTupleSplit O2=480/14M b0=480/14M
-applyEnumComparison O2=480/21M b0=790/30M
-applyEnumForwardOnly O2=520/16M b0=820/21M
-applyEnumInlineLambda O2=290/6.0M b0=590/11M
-applyEnumInlinedControl O2=420/18M b0=420/18M
-applyEnumOperandPair O2=500/19M b0=810/25M
-applyLetIn O2=140/9.2M b0=140/9.2M
-arrowApplyAdtProjected O2=60/1.9M b0=60/1.9M
-arrowApplyCurried O2=140/6.8M b0=140/6.8M
-arrowApplyCurriedIfSelected O2=78/16M b0=78/16M
-arrowApplyEitherProjected O2=78/3.3M b0=78/3.3M
-arrowApplyIfSelected O2=67/20M b0=67/20M
-arrowApplyIfSelectedProjected O2=210/12M b0=210/12M
-arrowApplyLambdaArg O2=78/3.3M b0=78/3.3M
-arrowApplyLetBoundCurriedRandomFunction O2=280/28M b0=280/28M
-arrowApplyLetBoundRandomFunction O2=210/13M b0=210/13M
-arrowApplyListIndexed O2=56/1.7M b0=56/1.7M
-arrowApplyNamedFunction O2=120/5.1M b0=120/5.0M
-arrowApplyRandomFunction O2=110/13M b0=110/13M
-arrowApplyRandomFunctionNormalArg O2=94/14M b0=94/14M
-arrowApplyRedexCallee O2=78/3.4M b0=78/3.4M
-arrowApplyRedexCalleeLiteral O2=56/1.7M b0=56/1.7M
-arrowApplySelfSum O2=60/1.7M b0=60/1.7M
-arrowApplyTupleProjected O2=78/3.4M b0=78/3.4M
-arrowApplyTupleProjectedRandomSibling O2=57/1.7M b0=57/1.7M
-arrowResultHelperCalledFully O2=240/10M b0=240/10M
-arrowResultMainCurried O2=170/10M b0=170/10M
-arrowResultMainIfSelected O2=140/8.9M b0=140/8.9M
-arrowResultMainOuterParam O2=160/9.4M b0=160/9.4M
-arrowResultMainProjected O2=69/1.7M b0=69/1.7M
-autoNeuralEncodeDiscrete O2=150/2.9M b0=100/1.7M
-autoNeuralEncodeTupleDiscrete O2=230/4.1M b0=160/2.3M
-autoNeuralEncode_adt O2=270/3.1M b0=270/3.0M
-autoNeuralEncode_adt_nested O2=280/4.6M b0=280/4.6M
-autoNeuralEncode_adt_remap O2=330/6.6M b0=360/10M
-autoNeuralEncode_adt_singleCtorNested O2=300/4.4M b0=300/4.4M
-autoNeuralEncode_adt_singleCtorNestedFloat O2=310/4.0M b0=310/4.0M
-autoNeuralEncode_discrete_manytoonemap O2=990/40M b0=520/20M
-autoNeuralEncode_discrete_nonidentity O2=500/19M b0=500/19M
-autoNeuralEncode_either O2=350/5.0M b0=260/3.0M
-autoNeuralEncode_either_adtArm O2=350/6.0M b0=280/4.2M
-autoNeuralEncode_either_floatArm O2=270/3.4M b0=270/3.3M
-autoNeuralEncode_gaussian O2=230/6.1M b0=230/6.1M
-autoNeuralEncode_gaussian_negscale O2=130/2.4M b0=130/2.3M
-autoNeuralEncode_gaussian_nonidentity O2=230/6.2M b0=230/6.2M
-autoNeuralEncode_gaussian_scale O2=120/2.2M b0=120/2.1M
-autoNeuralEncode_gaussian_sub O2=120/2.1M b0=120/2.1M
-autoNeuralEncode_gaussian_sum O2=130/2.8M b0=130/2.8M
-autoNeuralEncode_tuple_gaussian O2=270/5.3M b0=270/5.3M
-autoNeuralProbDiscrete O2=150/2.9M b0=100/1.7M
-autoNeuralProbDiscreteSparse O2=170/3.1M b0=120/1.9M
-autoNeuralProbGaussian O2=230/6.1M b0=230/6.1M
-autoNeuralProbMnistAdd O2=360/5.1M b0=360/5.1M
-batchedMaskVariantNeuralReadChain O2=1.2K/39M b0=1.2K/39M
-batchedMaskVariantNeuralReadTableChain O2=6.6K/130M b0=6.6K/130M
-bernoulliRateWitnessedFromSibling O2=320/9.8M b0=320/9.7M
-betaBernoulliTwoFlips O2=650/26M b0=650/26M
-call O2=220/8.2M b0=220/8.1M
-calleeParameterNamedLikeCallerBinder O2=820/35M b0=400/18M
-categoricalProductFusion O2=280/8.2M b0=70/2.7M
-cdfFstOfNestedTuple O2=160/21M b0=160/21M
-cdfFstOfTupleWithEither O2=160/22M b0=160/22M
-cdfThroughProjectedDraw O2=60/1.9M b0=60/1.9M
-clevrEqualLargeMetalSphere O2=3.5K/180M b0=3.3K/240M
-clevrEqualLargeMetalSphereNatural O2=1.9K/74M b0=1.8K/98M
-clevrEqualLargeMetalSphereSplit O2=1.7K/74M b0=1.5K/63M
-clevrSceneEnumAttrs O2=1.5K/170M b0=1.5K/170M
-coin O2=240/14M b0=240/14M
-collapseConditionDrawBoundThreshold O2=95/20M b0=95/20M
-collapseConditionThroughCall O2=550/23M b0=550/23M
-collapseGaussianNoOp O2=72/8.3M b0=72/8.3M
-collapseGivenParam O2=340/15M b0=340/15M
-collapseMixture O2=72/24M b0=72/24M
-collapseProduct O2=76/5.9M b0=76/5.8M
-comparisonAgainstInnerWitnessedLatent O2=320/11M b0=320/11M
-comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M
-comparisonSiblingJacobian O2=320/12M b0=320/12M
-computedLetInLambdaPassedToNestedLambda O2=100/9.3M b0=100/9.3M
-conditionalApply O2=280/16M b0=670/27M
-consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M
-consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M
-constant O2=60/1.4M b0=60/1.4M
-constantListCdfComponentwise O2=220/18M b0=220/18M
-correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M
-correlatedSlotsWriteLogits O2=440/16M b0=440/16M
-countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G
-countDepthADTNeural O2=530/12M b0=500/12M
-countFoldFieldTestedInTwoBranches O2=7.2K/430M b0=3.1K/140M
-countFoldFieldTestedInTwoBranchesHelper O2=2.6K/120M b0=2.3K/83M
-countFoldRelateDigitEncoded O2=5.1K/430M b0=5.1K/430M
-crossLatentSideOperandJacobian O2=200/8.8M b0=200/8.8M
-crossSlotConditionalSceneEditExceedsParserNesting O2=6.5K/310M b0=capped@2.0G
-crossSlotIntFieldSwapSceneEdit O2=capped@2.0G b0=capped@2.0G
-ctorTestBesideFstOfPairedDraw O2=960/34M b0=960/34M
-ctorTestFalseBesideValue O2=1.5K/91M b0=1.5K/91M
-ctorTestFalseOfCtorApplication O2=78/10M b0=78/10M
-ctorTestFalseThroughAccessors O2=590/50M b0=590/50M
-ctorTestOfAliasedAdtDraw O2=880/39M b0=880/39M
-ctorTestOverTransformedDraw O2=330/20M b0=330/20M
-ctorTestOverTransformedField O2=340/22M b0=340/22M
-curriedHelperEnumArg O2=420/19M b0=420/20M
-curriedHelperParameterBetaRedex O2=320/8.6M b0=320/8.6M
-curriedLambdaUnusedRandomArg O2=60/1.7M b0=60/1.7M
-curriedTupleBodyBothProbabilistic O2=290/9.0M b0=290/9.0M
-curriedTupleBodyFirstDetSecondProbabilistic O2=270/7.5M b0=270/7.4M
-curriedTupleBodyFirstProbabilisticSecondDet O2=330/13M b0=330/13M
-deadBindingIntractable O2=57/1.5M b0=57/1.5M
-deadParamIntractable O2=110/2.4M b0=110/2.4M
-decreasingRecursionEnumeratedArgument O2=540/29M b0=300/27M
-decreasingRecursionEnumeratedArgumentDensity O2=1.4K/87M b0=500/43M
-decreasingRecursionMarkovChain O2=760/100M b0=260/89M
-deepRecursiveAdtConstant O2=930/190M b0=930/190M
-defineBoundSumsCompared O2=1.1K/58M b0=61/4.7M
-defineContinuousProduct O2=140/2.9M b0=140/2.9M
-defineDestructured O2=630/63M b0=630/63M
-defineIndependentDraws O2=92/4.2M b0=92/4.1M
-degenerateSameLatentSum O2=260/8.9M b0=260/8.8M
-dice O2=740/19M b0=740/19M
-diffusionToy1D O2=800/150M b0=800/150M
-discreteFloatStrictAtAtom O2=260/9.8M b0=230/23M
-discreteFloatStrictAtAtomInt O2=240/9.1M b0=260/27M
-discreteFloatStrictAtAtomLetFree O2=180/97M b0=180/97M
-discreteFloatStrictThroughStep O2=370/20M b0=380/120M
-discreteFloats O2=240/15M b0=240/15M
-doubleAliasedDrawParameterScaledSibling O2=410/20M b0=410/20M
-drawBoundAffineStep O2=64/2.1M b0=64/2.1M
-drawBoundBranchIntoDecreasingRecursion O2=840/36M b0=730/32M
-drawBoundFloatTimesNegativeAtomCdf O2=240/25M b0=240/25M
-drawBoundIntChainMixedSignsCdf O2=430/96M b0=430/96M
-drawBoundIntPlusThenNegativeCdf O2=320/44M b0=320/44M
-drawBoundIntTimesNegative O2=390/46M b0=390/46M
-drawBoundIntTimesPositiveCdf O2=320/41M b0=320/41M
-drawBoundListElementGuardsEmptyTail O2=1.2K/50M b0=1.2K/50M
-drawBoundLiteralLeftComparisonCondition O2=240/9.3M b0=260/25M
-drawBoundMixtureOverSharedContinuousCondition O2=670/33M b0=670/33M
-drawBoundRandomTimesLiteralZero O2=60/1.7M b0=60/1.6M
-drawBoundScaledWitness O2=310/11M b0=310/11M
-drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G
-drawBoundZeroTimesNormal O2=60/1.6M b0=60/1.5M
-drawChainExceedsStaticBlocks O2=5.7K/1.3G b0=230/45M
-drawConstNestedAny O2=200/4.6M b0=200/4.5M
-drawDestructuredAgreement O2=370/15M b0=16/3.1M
-drawDestructuredAgreementArmLet O2=800/27M b0=20/3.6M
-drawDestructuredAgreementBare O2=380/12M b0=16/1.8M
-drawDestructuredAgreementHelperArm O2=550/33M b0=200/22M
-drawDestructuredShared O2=560/46M b0=560/46M
-drawGaussianConvolvedThroughExp O2=98/2.6M b0=98/2.6M
-drawInsideNamedCallee O2=450/10M b0=450/10M
-drawIntroSwapWrapper O2=790/52M b0=790/52M
-drawMultiConstructorReadStaysJoint O2=890/32M b0=430/18M
-drawOfDeterministicIfOverEnumerated O2=490/15M b0=420/27M
-drawOfRandomIfOverEnumerated O2=650/29M b0=48/1.9M
-drawProductReadFieldReadTwice O2=1.7K/61M b0=430/19M
-drawProductReadPerField O2=3.5K/120M b0=5.8K/360M
-drawProductReadPerField20 O2=5.1K/200M b0=8.7K/620M
-drawProductReadPerField4 O2=1.2K/36M b0=1.7K/81M
-drawProductReadUnderBinding O2=1.6K/61M b0=2.3K/140M
-drawRedexInsideAffineSum O2=60/2.0M b0=60/1.9M
-drawSelfEqualityBare O2=120/3.2M b0=7/720K
-drawSharedDraw O2=440/16M b0=440/16M
-drawSingleReadInPlaceCompare O2=190/5.0M b0=8/1.3M
-drawSingleReadInPlaceMap O2=810/20M b0=810/20M
-drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M
-drawnArgumentChainInNamedCallee O2=540/21M b0=540/21M
-drawnIsRightTestReadsFromRightOfLeft O2=460/25M b0=250/29M
-drawnTupleMixtureHelperField O2=120/4.1M b0=120/4.1M
-either O2=130/2.9M b0=130/2.9M
-eitherDeconstruction O2=130/5.2M b0=130/5.2M
-eitherDirectDeconstructMismatch O2=320/12M b0=320/12M
-eitherIfDeconstructObserve O2=220/7.3M b0=220/7.2M
-eitherIntegral O2=120/49M b0=120/49M
-eitherLiteralConstant O2=240/16M b0=240/16M
-eitherLiteralConstantAlone O2=89/2.1M b0=89/2.1M
-eitherMarginalNeural O2=350/5.0M b0=260/3.0M
-eitherNeural O2=350/4.9M b0=260/3.0M
-either_arith_inv O2=330/11M b0=330/11M
-either_both_cont O2=360/29M b0=360/29M
-either_branch_disc O2=160/16M b0=160/16M
-either_const O2=91/2.2M b0=91/2.2M
-either_fromLeft O2=160/4.9M b0=160/4.9M
-either_isleft O2=220/29M b0=220/29M
-either_isleft_fromleft O2=240/13M b0=240/13M
-either_map_any O2=340/10M b0=340/10M
-either_mixed O2=260/3.4M b0=260/3.3M
-either_mixed_arms O2=260/22M b0=260/22M
-either_nested O2=130/3.2M b0=130/3.2M
-either_param O2=480/25M b0=480/25M
-either_prob_inner O2=330/26M b0=330/26M
-emptyListCdf O2=60/1.4M b0=60/1.4M
-encode_per_function_marginals O2=600/22M b0=600/22M
-enumDeadLetFreshDrawTuple O2=850/47M b0=760/42M
-enumLetGatesFreshDensity O2=450/14M b0=280/10M
-enumLetGatesFreshDensityCdf O2=450/14M b0=280/10M
-enumLetGatesFreshDrawArms O2=920/38M b0=640/25M
-enumLetGatesFreshDrawCondition O2=790/41M b0=530/27M
-enumLetGatesFreshDrawHelper O2=1.0K/37M b0=770/32M
-enumLetGatesFreshDrawNested O2=1.2K/41M b0=530/28M
-enumLetGatesFreshDrawRoot O2=300/10M b0=110/7.7M
-enumLetGatesFreshDrawTwoObs O2=3.8K/190M b0=1.8K/95M
-enumLetGatesFreshMixedDim O2=450/14M b0=190/7.3M
-enumLetGatesFreshTupleDims O2=690/21M b0=250/8.8M
-enumNeuralBoolGatesFreshDraw O2=400/28M b0=300/24M
-enumNeuralDeadBranchFreshDraw O2=220/47M b0=190/35M
-enumeratedEitherSelectOnDomainConstant O2=450/24M b0=250/28M
-eqFalseOfContinuousDraw O2=110/4.8M b0=110/4.8M
-eqFalseOfDiscreteDraw O2=230/8.0M b0=73/15M
-eqFalseThroughPlusInTuple O2=1.0K/63M b0=780/87M
-eqFalseWitnessThroughSqInIfArm O2=180/8.9M b0=180/8.8M
-equals O2=480/43M b0=480/43M
-equalsCoin O2=81/20M b0=81/20M
-exp O2=67/4.9M b0=67/4.9M
-expDomainGuard O2=170/6.6M b0=170/6.6M
-factorial O2=350/13M b0=350/13M
-fieldDiscardsComparedDraw O2=180/17M b0=180/17M
-flip O2=300/5.9M b0=300/5.9M
-floatEquality O2=76/1.6M b0=76/1.6M
-floatEqualityBehindHelperCall O2=130/2.5M b0=130/2.4M
-floatInputComputed O2=240/6.9M b0=240/6.8M
-floatInputGaussian O2=230/6.1M b0=230/6.0M
-fnClassShadowsCtor O2=150/8.4M b0=150/8.4M
-fnClassShadowsRuntimeTuple O2=380/18M b0=380/18M
-fst O2=57/2.8M b0=57/2.8M
-fstDiscardsComparedDraw O2=60/2.0M b0=60/2.0M
-fstDiscrete O2=110/4.6M b0=110/4.6M
-fstOfPairWrapperNestedStructuredDraw O2=430/30M b0=430/30M
-fstOfPairWrapperStructuredDraw O2=430/28M b0=430/28M
-fstOfZeroFactorPointBesideNormal O2=60/2.2M b0=60/2.1M
-functionInTupleCdfWildcardSlot O2=130/2.9M b0=130/2.8M
-fuzzLetWitnessSetValuedFst O2=330/16M b0=330/16M
-gatedContinuousTruncated O2=290/9.1M b0=290/9.0M
-gatherTableIntRangeField O2=1.7K/45M b0=3.2K/130M
-gatherTableTupleField O2=1.6K/49M b0=4.6K/320M
-gaussList O2=450/18M b0=450/18M
-gaussListTheta O2=660/16M b0=660/16M
-gaussianTrajectory4 O2=3.8K/140M b0=3.8K/140M
-gaussianTrajectory8 O2=3.2K/160M b0=3.2K/160M
-greaterThan O2=150/3.5M b0=150/3.5M
-gridLatinNet O2=1.5K/79M b0=capped@2.0G
-gridSumNet O2=1.0K/67M b0=260/14M
-gtEnumerateBoth O2=320/14M b0=320/14M
-gtPolyInt O2=540/34M b0=540/34M
-guardSelectOverTupleResult O2=780/110M b0=280/24M
-head O2=57/5.6M b0=57/5.6M
-headCdfComponentwise O2=120/17M b0=120/17M
-headCdfComponentwiseMixture O2=160/18M b0=160/18M
-headOfArmDependentListLength O2=290/19M b0=290/19M
-headOfListAnyTail O2=110/23M b0=110/23M
-headTail O2=310/21M b0=310/21M
-helperBuiltTupleConstantTail O2=580/21M b0=580/21M
-helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M
-helperDiscardsComparedMixture O2=110/5.4M b0=110/5.4M
-helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M
-helperOnTwoInlineAdtReads O2=550/11M b0=550/11M
-helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M
-helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M
-helperParamNonzeroTimesUniform O2=230/13M b0=230/13M
-helperParamShadowsEnumeratedDraw O2=330/16M b0=400/18M
-helperParamZeroExpNormal O2=250/4.4M b0=250/4.4M
-helperParamZeroScaleNormalsGreater O2=250/4.8M b0=250/4.7M
-helperParamZeroScaleNormalsLess O2=220/4.2M b0=220/4.2M
-helperParamZeroScaleOneSideNormals O2=270/4.8M b0=270/4.8M
-helperParamZeroTimesIntChoice O2=640/110M b0=640/110M
-helperParamZeroTimesNormal O2=230/4.0M b0=230/3.9M
-helperParamZeroTimesNormalShifted O2=240/4.4M b0=240/4.4M
-helperParamZeroTimesUniform O2=230/13M b0=230/13M
-helperParamZeroTimesUniformShifted O2=330/13M b0=330/13M
-helperParameterNeuralRead O2=520/15M b0=520/15M
-hoAdtFunctions O2=310/9.1M b0=310/9.1M
-hoNestedLambdas O2=100/6.0M b0=100/6.0M
-hoProbValueLambda O2=100/3.0M b0=100/3.0M
-hoReturnLambda O2=140/11M b0=140/11M
-hoTopLevel O2=210/3.9M b0=210/3.9M
-if O2=140/24M b0=140/24M
-ifChainOverParameterExceedsParserNesting O2=5.1K/1.2G b0=5.1K/1.2G
-ifRootDeterministicConditionAnyHead O2=520/47M b0=520/47M
-ifRootDeterministicConditionAnyHeadNamed O2=900/41M b0=900/41M
-ifSelectNormalDet O2=67/20M b0=67/20M
-ifSelectNormalMixture O2=94/13M b0=94/13M
-injApply O2=86/5.4M b0=86/5.4M
-injDouble O2=88/3.5M b0=88/3.4M
-intMultKnownFactor O2=190/56M b0=190/56M
-intPairLessThanBool O2=320/7.5M b0=320/7.4M
-intProductLetInComprehensionIterable O2=310/96M b0=410/35M
-intTimesNegativeInlineCdf O2=250/61M b0=250/61M
-isLeftOfRightDiscardsComparedDraw O2=110/13M b0=110/13M
-isNullFalse O2=73/9.5M b0=73/9.5M
-isNullTrue O2=78/10M b0=78/10M
-lambdaBodyIfChainExceedsParserNesting O2=7.6K/1.3G b0=7.6K/1.3G
-lambdaDet O2=60/1.6M b0=60/1.6M
-lambdaProbBody O2=100/5.2M b0=100/5.2M
-lambdaProbBound O2=110/7.9M b0=110/7.9M
-lambdaReturnedInnerProb O2=140/11M b0=140/11M
-lambdaReturnedOuterProb O2=140/9.2M b0=140/9.2M
-lambdaThetaInverse O2=140/4.6M b0=140/4.6M
-leadingRandomArgumentCurried O2=140/4.5M b0=79/3.2M
-leadingRandomStateMarkovChain O2=760/97M b0=260/52M
-lessThan O2=150/3.5M b0=150/3.5M
-letAliasRandomBinding O2=190/8.9M b0=190/8.9M
-letBoundContinuousEqualsCrash O2=280/8.5M b0=280/8.5M
-letBoundEitherDestructure O2=500/31M b0=500/31M
-letBoundIfConditionFreshDraw O2=250/11M b0=250/11M
-letChainNormalVar O2=56/1.8M b0=56/1.8M
-letChainNormalVarTuple O2=320/12M b0=320/12M
-letInDeadProbBinding O2=60/1.3M b0=60/1.3M
-letInDet O2=100/2.8M b0=100/2.8M
-letInProb O2=110/7.9M b0=110/7.9M
-letInProbChainedMults O2=140/24M b0=140/24M
-letInProbMult O2=110/9.9M b0=110/9.9M
-letInUsedTwice O2=120/6.4M b0=120/6.4M
-letProbAbsNormal O2=290/11M b0=290/11M
-letProbCmp O2=160/5.4M b0=160/5.4M
-letProbFreshBranch O2=270/10M b0=270/10M
-letProbFreshBranchAtom O2=230/9.4M b0=230/9.4M
-letProbFreshBranchTuple O2=510/13M b0=510/13M
-letProbFreshCondition O2=430/16M b0=430/16M
-letProbIf O2=160/5.9M b0=160/5.8M
-letProbIntervalPair O2=610/22M b0=610/22M
-letThreadEnumerable O2=360/17M b0=240/15M
-letTwoEnumerable O2=250/6.6M b0=290/12M
-letTwoUniform O2=1.0K/39M b0=1.0K/39M
-letTwoUniformIndirect O2=430/26M b0=430/26M
-letWitnessedChain O2=920/40M b0=920/40M
-letWitnessedEitherFpUlp O2=1.7K/89M b0=1.7K/89M
-letWitnessedSharedLatent O2=350/13M b0=350/13M
-letWitnessedSharedLatentMult O2=410/19M b0=410/19M
-letWitnessedTupleFpUlp O2=940/55M b0=940/55M
-linearTransformNormals O2=80/2.3M b0=80/2.3M
-list O2=480/13M b0=480/13M
-listConsDeconstruction O2=130/5.6M b0=130/5.6M
-listIndexByRecursion O2=370/26M b0=370/26M
-listIndexFromSample O2=660/62M b0=660/62M
-listLiteralDeconstruction O2=200/13M b0=200/13M
-listOfFieldReads O2=7.2K/710M b0=7.2K/710M
-listSignatureEmptyArmFirst O2=220/41M b0=220/41M
-logNormal O2=93/1.6M b0=93/1.5M
-logNormalOfAliasedNormalHelper O2=170/4.4M b0=170/4.3M
-logNormalThroughFunction O2=410/7.0M b0=410/7.0M
-logNormalThroughFunctionAliased O2=280/9.3M b0=280/9.2M
-longListConstant O2=8.6K/440M b0=8.6K/440M
-ltEnumerateBoth O2=320/14M b0=320/14M
-ltPolyInt O2=540/34M b0=540/34M
-mNist O2=210/3.3M b0=150/2.0M
-mNistAdd O2=360/5.1M b0=360/5.1M
-mNistAdd3 O2=1.9K/85M b0=590/8.6M
-mNistAdd4 O2=4.0K/260M b0=880/13M
-map O2=880/21M b0=880/21M
-mapClosureOverParameterRandomList O2=660/15M b0=660/15M
-mapEither O2=320/11M b0=320/11M
-mapLambdaCapturesParameter O2=650/21M b0=460/16M
-mapLambdaNestedOverSharedDraws O2=190/5.7M b0=24/1.8M
-mapLambdaOverSharedDraw O2=550/18M b0=360/12M
-mapMultList O2=810/19M b0=810/19M
-mapPartialApplicationOverDrawnRandomList O2=840/22M b0=840/22M
-mapPartialApplicationOverSharedDraw O2=260/8.8M b0=71/2.7M
-mapPartialApplicationParameterRandomList O2=440/10M b0=440/10M
-mapPartialApplicationRandomList O2=840/21M b0=840/21M
-maskComplementSlot O2=340/15M b0=340/15M
-maskEitherPayload O2=520/16M b0=520/16M
-maskFreshSiblingDraw O2=500/12M b0=500/12M
-maskIndependentLatents O2=1.0K/39M b0=1.0K/39M
-maskShiftedWitness O2=840/35M b0=840/35M
-maskSummedSlot O2=940/55M b0=940/55M
-maskSwappedWrapper O2=790/42M b0=790/42M
-maxConstantOperands O2=60/1.5M b0=60/1.5M
-maxEnumerateBoth O2=300/14M b0=300/14M
-maxEnumerateDet O2=200/7.0M b0=200/7.0M
-maybeFromLeftMismatch O2=160/4.9M b0=160/4.9M
-maybeFromLeftNested O2=800/53M b0=800/53M
-maybeFromLeftNormalization O2=380/33M b0=380/33M
-maybeFromRightNormalization O2=380/33M b0=380/33M
-minusIntOperator O2=270/15M b0=270/15M
-minusPolyInt O2=270/15M b0=270/15M
-mixtureFiniteNegTimesNormal O2=400/18M b0=400/18M
-mixtureFinitePlusNormal O2=340/19M b0=340/19M
-mixtureFiniteTimesLogNormal O2=440/19M b0=440/19M
-multDeadBranchZeroDivisor O2=100/14M b0=100/14M
-multDeterministicZero O2=60/1.5M b0=60/1.5M
-multEnumerableZeroDomain O2=340/16M b0=340/16M
-multExp O2=210/19M b0=210/19M
-multIEnumerableZeroDomain O2=340/16M b0=340/16M
-multLogNormals O2=110/2.6M b0=110/2.6M
-multMixedZeroAtom O2=460/23M b0=460/23M
-multiLineDef O2=240/14M b0=240/14M
-mutualRecursiveAdtConstant O2=41/950K b0=41/910K
-mutualRecursiveAdtHelperResult O2=330/14M b0=280/16M
-mutualRecursiveAdtInTuple O2=250/13M b0=250/13M
-mutualRecursiveAdtMixture O2=220/11M b0=220/11M
-namedCalleeInRecursiveArm O2=980/170M b0=100/79M
-namedFunctionConsWitness O2=540/11M b0=540/11M
-namedFunctionCurriedWitness O2=360/8.3M b0=360/8.2M
-namedFunctionDetArgWitness O2=550/12M b0=550/11M
-namedFunctionSingletonWitness O2=340/8.3M b0=340/8.3M
-namedFunctionTupleUnderIf O2=520/15M b0=520/15M
-namedFunctionTupleWitness O2=250/5.8M b0=250/5.8M
-namedFunctionTwoCallsWitness O2=450/11M b0=450/11M
-namedFunctionTwoRandomArgs O2=300/7.1M b0=300/7.0M
-namedHelperReturnsSelectedLambda O2=410/20M b0=410/20M
-namedHelperReturnsSelectedLambdaDeterministic O2=360/11M b0=360/11M
-namedHofForwardsRandomArg O2=190/5.8M b0=190/5.7M
-namedHofRandomFunctionArg O2=320/14M b0=320/14M
-namedHofTwice O2=200/8.0M b0=200/8.0M
-nanConstantMixture O2=180/14M b0=180/13M
-nanOperandComparisonThroughCdf O2=140/3.5M b0=140/3.5M
-negDiscreteAtomCdf O2=210/22M b0=210/22M
-negatedLogNormal O2=98/1.9M b0=98/1.8M
-negativeScaledLogNormal O2=110/6.0M b0=110/6.0M
-negativeScaledLogNormalParam O2=250/17M b0=250/17M
-nestedDeconstruction O2=120/5.5M b0=120/5.5M
-nestedIfEmptyListAdtCdf O2=1.0K/54M b0=1.0K/54M
-nestedIfEmptyListIntCdf O2=1.0K/55M b0=1.0K/55M
-nestedLetInsDet O2=110/3.9M b0=110/3.9M
-nestedLetInsInnerProb O2=140/9.2M b0=140/9.2M
-nestedLetInsOuterProb O2=140/11M b0=140/11M
-nestedTupleAccessorCompilesFast O2=490/26M b0=490/26M
-nestedTupleAnyInListEquality O2=150/4.1M b0=150/4.1M
-nestedTupleAnyUnderHeadOfIf O2=150/26M b0=150/26M
-nestedTupleAnyUnderSndHead O2=200/20M b0=200/20M
-neuralAdtReadCount O2=880/29M b0=850/28M
-neuralEnumReadCount O2=580/16M b0=510/14M
-neuralHelperArgUsedTwice O2=520/17M b0=500/17M
-neuralHelperDrawSelect O2=670/20M b0=620/20M
-neuralIntReadCdf O2=160/3.0M b0=110/1.7M
-neuralLeafConvolvedThroughExpDrawBound O2=170/4.0M b0=170/3.9M
-neuralLeafTableAscending O2=470/12M b0=370/12M
-neuralPlanConstantEitherArmsCdf O2=210/4.9M b0=210/4.9M
-neuralPlanConstantListArmsCdf O2=210/5.6M b0=210/5.6M
-neuralPlanConstantListBranchCdf O2=530/17M b0=530/17M
-neuralPlanConstantTupleArmsCdf O2=220/5.2M b0=220/5.1M
-neuralReadAtRecursiveListWalk O2=1.5K/57M b0=1.5K/57M
-neuralReadAtWitnessedCombination O2=910/32M b0=910/31M
-neuralReadListWalkRecursion O2=710/40M b0=670/32M
-neuralReadMutualRecursion O2=1.3K/90M b0=1.2K/67M
-neuralReadOutsideDomainThroughInversion O2=730/29M b0=730/28M
-neuralReadOutsideSparseDomain O2=170/3.1M b0=120/1.9M
-neuralReadQueriedOutsideDomain O2=160/3.0M b0=110/1.7M
-neuralTrajectoryScalar O2=960/160M b0=960/160M
-neuralTupleReadCdf O2=220/4.0M b0=150/2.2M
-neuralWitnessedImageInput O2=400/19M b0=400/19M
-neuralWitnessedRandomInput O2=400/18M b0=400/18M
-neuralWitnessedTupleInput O2=400/19M b0=400/19M
-noisyIfChainOverDraw6 O2=1.4K/270M b0=1.3K/260M
-noisyIfFoldOfReads O2=2.1K/130M b0=1.3K/98M
-noisyProductOfReads O2=1.3K/71M b0=1.1K/68M
-noisyReadPlusFreshCoin O2=1.1K/82M b0=1.0K/64M
-noisyScaleOfRead O2=1.1K/61M b0=1.1K/65M
-normal O2=60/1.3M b0=60/1.3M
-normalBelowRandomThresholdEnumLeft O2=190/4.4M b0=8/730K
-normalDiffLessZero O2=48/1.7M b0=48/1.7M
-normalGreaterConst O2=49/1.5M b0=49/1.5M
-normalLessConst O2=50/1.5M b0=50/1.5M
-normalLessNormal O2=45/1.4M b0=45/1.4M
-normalMult O2=68/1.6M b0=68/1.5M
-normalMultPlus O2=74/1.7M b0=74/1.7M
-normalShiftedLessNormal O2=54/1.7M b0=54/1.7M
-normalThroughFunction O2=180/2.9M b0=180/2.9M
-normalThroughFunctionNested O2=220/6.0M b0=220/6.0M
-normalThroughFunctionParam O2=220/5.6M b0=220/5.5M
-normalThroughFunctionParamAliased O2=210/6.3M b0=210/6.2M
-not O2=49/2.1M b0=49/2.1M
-nullaryHelperDrawInAffineSum O2=120/4.4M b0=120/4.4M
-observeChainedDiscrete O2=820/35M b0=400/18M
-observeChainedDiscreteInline O2=470/23M b0=37/5.8M
-observeContinuousEqualsLetBound O2=310/13M b0=350/23M
-observeContinuousEqualsLetfree O2=260/14M b0=280/35M
-observeDiscreteId O2=250/9.7M b0=150/16M
-observeDiscretePoE O2=670/30M b0=370/16M
-observeDisjointTails O2=360/13M b0=360/13M
-observeKeyword O2=250/9.7M b0=150/16M
-observeKeywordNamedPred O2=350/11M b0=240/19M
-observeKeywordTruncated O2=220/7.3M b0=220/7.2M
-observeMaybePayloadRightAny O2=420/26M b0=420/26M
-observeNegatedContinuousEqualsLetfree O2=260/14M b0=280/35M
-observePredicateParameterLambda O2=300/22M b0=300/22M
-observeTwoSidedInterval O2=350/12M b0=350/12M
-observeTwoSidedIntervalAnd O2=320/12M b0=320/12M
-ofRealBesideDiscreteSlot O2=210/4.1M b0=210/4.1M
-ofRealBesideDiscreteSlotCoupled O2=370/8.2M b0=370/8.1M
-ofRealLeafCountingCurriedThreshold O2=1.1K/35M b0=1.1K/34M
-ofRealLeafCountingInlineReads O2=900/28M b0=900/28M
-ofRealLeafCountingReadsPosition O2=1.1K/34M b0=1.1K/34M
-ofRealLeafCountingSharedPredicate O2=1.2K/35M b0=1.3K/46M
-or O2=160/3.6M b0=160/3.6M
-orDetLeftFalse O2=120/2.9M b0=120/2.9M
-orDetRightFalse O2=120/2.9M b0=120/2.9M
-orDetRightTrue O2=110/2.5M b0=110/2.5M
-orHelperOverTwoDraws O2=1.1K/29M b0=120/3.9M
-orInsideListOverRecordDraw O2=1.5K/47M b0=27/2.7M
-orWithDeterministicOperand O2=130/38M b0=130/38M
-ouChainRecursive O2=630/77M b0=630/77M
-ouChainUnrolled O2=2.8K/160M b0=2.8K/160M
-overDeterminedSharedLatent O2=720/50M b0=720/50M
-ownDrawSlotsSelfContained O2=4.1K/130M b0=28/4.7M
-paramPairHelperFst O2=330/21M b0=330/21M
-partialInjFMapPlus O2=810/19M b0=810/19M
-perValueVetoGuardPair O2=4.6K/170M b0=2.5K/92M
-perValueVetoIndexedRead O2=1.6K/57M b0=1.3K/47M
-piecewiseDivideByNegativeCdf O2=300/12M b0=300/12M
-piecewiseFoldingTransformCdf O2=300/12M b0=300/12M
-planCrossSlotConditionalAllAny O2=2.1K/73M b0=12K/530M
-planCtorFieldPartialAny O2=1.9K/120M b0=1.9K/120M
-planEnumContAffine O2=230/5.6M b0=230/5.6M
-planEnumContCmp O2=270/5.7M b0=270/5.7M
-planEnumContExpBound O2=230/5.3M b0=230/5.3M
-planEnumContExpNegBound O2=230/7.1M b0=230/7.0M
-planEnumContExpPoint O2=260/8.2M b0=260/8.2M
-planEnumContExpPointNeg O2=180/7.7M b0=180/7.7M
-planEnumContFree O2=2.2K/84M b0=2.2K/84M
-planEnumContNeg O2=230/5.4M b0=230/5.4M
-planEnumContPair O2=310/6.3M b0=310/6.2M
-planEnumContPoint O2=220/4.6M b0=220/4.5M
-planEnumContRec O2=1.8K/70M b0=1.8K/70M
-planEnumInline O2=380/8.7M b0=400/9.1M
-planEnumInlineADT O2=310/7.2M b0=300/6.7M
-planEnumInlineBool O2=240/6.0M b0=220/7.1M
-planEnumInlineMaterialized O2=380/8.7M b0=400/9.1M
-planEnumInlineWide O2=3.0K/100M b0=3.0K/100M
-planEnumRecChain O2=3.1K/210M b0=6.4K/650M
-planEnumRecChainMaterialized O2=3.1K/210M b0=6.4K/650M
-planEnumRecCount O2=1.3K/46M b0=1.4K/79M
-planEnumRecCountOfLazy O2=3.1K/260M b0=3.1K/260M
-planEnumRecCountOfLazyNested O2=3.3K/180M b0=2.7K/230M
-planEnumRecCountOfLazyNestedReadsOuter O2=4.0K/210M b0=1.7K/58M
-planEnumRecDeepCount O2=5.7K/790M b0=5.7K/790M
-planEnumRecDeepScan O2=3.4K/100M b0=3.4K/100M
-planEnumRecJointStateSeparate O2=3.6K/330M b0=6.7K/400M
-planEnumRecNilCtor O2=2.5K/120M b0=1.9K/82M
-planEnumRecNilCtorMaterialized O2=2.5K/120M b0=1.9K/82M
-planEnumRecScan O2=1.7K/74M b0=1.8K/75M
-planEnumRecThreaded O2=2.1K/210M b0=2.3K/220M
-planFlatSumHelperReadsTwice O2=1.4K/42M b0=1.4K/42M
-planFlatSumOfSlots O2=1.1K/32M b0=1.1K/32M
-planFlatSumOfSlotsInt O2=1.1K/32M b0=1.1K/32M
-planFlatSumOfSlotsShared O2=900/29M b0=900/29M
-planFlatSumOfTenSlots O2=4.0K/300M b0=4.0K/300M
-planFreeStochasticCond O2=500/24M b0=500/24M
-planFreeStochasticCont O2=370/15M b0=370/14M
-planFreeStochasticMode O2=480/49M b0=480/49M
-planMultiReaderInnerDraw O2=2.0K/96M b0=7.7K/290M
-planMultiReaderPlusIf O2=1.3K/47M b0=2.1K/210M
-planMultiReaderTuplePair O2=2.0K/110M b0=7.7K/270M
-planOverBudgetInnerDraw O2=3.2K/120M b0=3.2K/120M
-planOverBudgetIntMult O2=1.3K/55M b0=1.3K/55M
-planOverBudgetList O2=3.4K/140M b0=3.4K/140M
-planOverBudgetLocalLambda O2=2.8K/170M b0=2.8K/170M
-planOverBudgetMult O2=3.2K/120M b0=3.2K/120M
-planOverBudgetPlus O2=3.2K/120M b0=3.2K/120M
-planOverBudgetTupleConst O2=3.4K/140M b0=3.4K/140M
-planOverBudgetTupleOuter O2=5.1K/250M b0=5.1K/250M
-planPairwiseAcrossTwoReads O2=250/5.6M b0=250/5.6M
-planPairwiseFourReadsTuple O2=600/22M b0=600/22M
-planPairwiseObjectsAcrossTwoReads O2=560/13M b0=560/13M
-planPairwiseReadInsideHelper O2=390/9.0M b0=390/9.0M
-planPeeledLeafAtObservedPosition O2=320/7.0M b0=320/7.0M
-planProjectedReadCtorAccessor O2=270/5.6M b0=270/5.5M
-planReadInsideHelperTwoCalls O2=1.2K/43M b0=1.2K/43M
-planRecursiveHelperOnDrawnRead O2=1.2K/53M b0=1.2K/53M
-planRecursiveHelperOnInlineRead O2=1.2K/55M b0=1.2K/55M
-planSceneFloatPassthroughFactored O2=1.9K/120M b0=1.9K/120M
-planSceneFloatPassthroughSharedSlot O2=7.5K/1.0G b0=7.5K/1.0G
-planSceneRebuildHelperTwoReads O2=1.3K/110M b0=1.3K/110M
-planSceneRebuildPerFieldDraws O2=1.6K/93M b0=1.6K/93M
-planSceneRebuildShiftedFloatLeaf O2=1.2K/43M b0=1.2K/43M
-planSlicePartialAny O2=1.7K/110M b0=1.7K/110M
-planSumWithSunkDiscreteDraw O2=3.5K/230M b0=3.6K/260M
-plusEnumMixedAtomDensity O2=390/23M b0=390/23M
-plusEnumerateLetBoundShared O2=120/3.7M b0=10/1.1M
-plusEnumerateUnboundOperands O2=300/13M b0=300/13M
-plusPolyFloat O2=65/1.8M b0=65/1.8M
-plusPolyInt O2=240/14M b0=240/14M
-pointFreeAliasCalledWithArgument O2=280/3.1M b0=280/3.1M
-pointFreeAliasChainCalledTwice O2=550/7.3M b0=490/6.4M
-polyNestedTwoTypes O2=800/32M b0=800/32M
-polyTwoTypes O2=630/28M b0=630/28M
-polymorphicParameterCompared O2=150/2.6M b0=150/2.6M
-polymorphicParameterFloatTolerance O2=69/1.3M b0=69/1.2M
-precedence O2=60/1.7M b0=60/1.7M
-productSceneDiscreteCount O2=9.6K/290M b0=7.5K/190M
-projectionDiscardsTransformedDraw O2=88/2.0M b0=88/2.0M
-randomLeadingArgumentIntoMutualRecursion O2=1.1K/140M b0=280/72M
-readme O2=900/33M b0=900/33M
-recipLogNormal O2=100/2.0M b0=100/2.0M
-recordSharedFieldGroups O2=3.8K/160M b0=8.4K/510M
-recordSharedFieldGroupsNoisy O2=7.2K/340M b0=540/31M
-recursionDepthFromSample O2=740/26M b0=740/26M
-recursiveAdt O2=60/1.9M b0=60/1.9M
-recursiveAdtMultiCtor O2=350/11M b0=350/11M
-recursiveCountComparison O2=770/31M b0=770/31M
-recursiveCountOfRecursiveBoolList O2=1.0K/40M b0=850/39M
-recursiveHelperOnlyWhereGuarded O2=560/19M b0=560/19M
-recursiveLengthOfRecursiveList O2=1.2K/56M b0=1.0K/57M
-recursiveListCountComparison O2=840/28M b0=840/28M
-renaming O2=100/2.8M b0=100/2.8M
-rewriteProbeHelperIfGate O2=590/24M b0=590/24M
-rewriteProbeHelperScaledNoise O2=360/7.0M b0=360/6.9M
-rewriteProbeHelperTupleFresh O2=360/7.7M b0=360/7.7M
-rewriteProbeHelperTupleSelf O2=260/5.6M b0=260/5.5M
-rewriteProbeHelperTupleShift O2=250/5.8M b0=250/5.8M
-rewriteProbeHelperTwoArgs O2=320/11M b0=320/11M
-runtimeNameBinders O2=590/19M b0=590/19M
-runtimeNameDefinitions O2=380/9.5M b0=380/9.5M
-sceneCountConditionalComposedEdit O2=4.3K/120M b0=12K/880M
-sceneCountConditionalEdit O2=2.5K/68M b0=5.3K/360M
-sceneSaturatingCountEdit O2=2.8K/80M b0=7.3K/560M
-setWitnessContinuousEqualsChain O2=450/21M b0=450/21M
-setWitnessContinuousEqualsThenInterval O2=460/20M b0=460/20M
-setWitnessContinuousEqualsTwice O2=290/17M b0=290/17M
-setWitnessEqFalseInTupleArm O2=260/8.8M b0=260/8.8M
-setWitnessEqFalseInTupleArmApplied O2=220/14M b0=220/14M
-setWitnessEqualityThroughAffine O2=300/15M b0=300/15M
-setWitnessEqualityThroughExp O2=300/15M b0=300/15M
-setWitnessEqualityThroughExpOffImage O2=120/16M b0=120/16M
-setWitnessExceptInteriorPoint O2=430/22M b0=430/22M
-setWitnessFreshFactorAnySlot O2=590/14M b0=590/14M
-setWitnessInnerBindingInPlace O2=360/10M b0=360/10M
-setWitnessInnerConstantInPlace O2=160/6.0M b0=160/6.0M
-setWitnessInnerTupleInPlace O2=370/17M b0=370/17M
-setWitnessIntervalThenContinuousEquals O2=500/21M b0=500/21M
-setWitnessNegatedComparisonBoundary O2=320/15M b0=320/15M
-setWitnessNegatedIntComparisonBoundary O2=270/11M b0=410/46M
-setWitnessNestedLetChain O2=260/10M b0=260/10M
-setWitnessNestedLetContinuousEquals O2=460/22M b0=460/22M
-setWitnessNestedLetDecreasing O2=250/13M b0=250/13M
-setWitnessNestedLetFreshBranch O2=280/13M b0=280/13M
-setWitnessNestedLetObserve O2=380/17M b0=380/17M
-setWitnessNestedLetPointArm O2=300/12M b0=300/12M
-setWitnessNestedLetRename O2=250/11M b0=250/11M
-setWitnessNestedLetShift O2=250/8.7M b0=250/8.7M
-setWitnessNestedLetTwoSided O2=360/14M b0=360/14M
-setWitnessSiblingAdt O2=380/16M b0=380/16M
-setWitnessSiblingBoolAny O2=300/9.6M b0=300/9.6M
-setWitnessSiblingCons O2=380/13M b0=380/13M
-setWitnessSiblingConst O2=390/12M b0=390/12M
-setWitnessSiblingEither O2=350/12M b0=350/11M
-setWitnessSiblingFresh O2=330/12M b0=330/11M
-setWitnessSiblingMirror O2=390/12M b0=390/12M
-setWitnessSiblingNested O2=440/14M b0=440/14M
-setWitnessSiblingNestedLet O2=340/14M b0=340/14M
-setWitnessSiblingTwoOcc O2=720/20M b0=720/20M
-setWitnessThroughStepAbs O2=290/13M b0=290/13M
-setWitnessThroughStepCondition O2=410/24M b0=410/24M
-setWitnessThroughStepDecreasing O2=320/19M b0=320/19M
-setWitnessThroughStepFstOfDrawnPair O2=390/15M b0=390/15M
-setWitnessThroughStepFstPair O2=390/13M b0=390/13M
-setWitnessThroughStepFstPairDrawn O2=390/13M b0=390/13M
-setWitnessThroughStepFstReadsTwice O2=250/8.1M b0=250/8.0M
-setWitnessThroughStepTupleAny O2=400/13M b0=400/13M
-setWitnessTransportDouble O2=250/9.2M b0=250/9.2M
-setWitnessTransportExpLt O2=170/12M b0=170/12M
-setWitnessTransportExpNegBound O2=220/11M b0=220/11M
-setWitnessTransportExpNested O2=330/19M b0=330/19M
-setWitnessTransportExpOfNeg O2=250/10M b0=250/10M
-setWitnessTransportExpTwoSided O2=330/19M b0=330/19M
-setWitnessTransportLog O2=250/9.2M b0=250/9.1M
-setWitnessTransportMultNeg O2=250/9.6M b0=250/9.6M
-setWitnessTransportMultPos O2=250/9.6M b0=250/9.6M
-setWitnessTransportNeg O2=250/9.9M b0=250/9.9M
-setWitnessTransportPlus O2=250/9.6M b0=250/9.6M
-setWitnessTransportPlusTwoSided O2=360/16M b0=360/16M
-setWitnessTupleDisjointFields O2=590/45M b0=590/45M
-sharedDrawConjunctParamEquality O2=230/8.1M b0=15/2.0M
-sharedFieldAcrossList O2=7.8K/320M b0=capped@2.0G
-sharedLatentCallChain O2=440/20M b0=320/17M
-sharedLatentNestedChain O2=230/6.9M b0=17/2.0M
-sharedLatentNestedLet O2=360/17M b0=240/15M
-sharedLatentOneSideOnly O2=450/20M b0=520/26M
-sharedLatentPerSlot O2=900/37M b0=2.0K/130M
-sharedLatentPerSlotHoisted O2=960/41M b0=2.0K/130M
-sharedLatentPlusFresh O2=460/20M b0=520/26M
-sharedLatentThreeUses O2=370/18M b0=240/16M
-sharedLatentTupleSlot O2=370/19M b0=250/16M
-showcase_either_branch O2=160/16M b0=160/16M
-showcase_either_const O2=91/2.2M b0=91/2.2M
-showcase_either_fromLeft O2=340/8.2M b0=180/3.9M
-showcase_either_isLeft_det O2=140/24M b0=140/24M
-showcase_either_marginal_continuous O2=260/22M b0=260/22M
-showcase_either_marginal_discrete O2=350/5.0M b0=260/3.0M
-showcase_either_marginal_injf O2=410/27M b0=410/27M
-showcase_either_neural O2=350/5.0M b0=260/3.0M
-showcase_observe_discrete_filter O2=190/4.8M b0=110/4.0M
-showcase_observe_inequality O2=220/7.3M b0=220/7.2M
-showcase_observe_trivial O2=250/9.7M b0=150/16M
-showcase_poe_discrete O2=280/8.2M b0=70/2.7M
-showcase_poe_three_sensors O2=480/16M b0=100/4.6M
-showcase_poe_with_prior O2=620/52M b0=260/42M
-singleCtorTestFalseLetFree O2=130/5.8M b0=130/5.7M
-singleCtorTestFalseWitness O2=150/6.0M b0=150/5.9M
-sndCall O2=280/5.3M b0=280/5.3M
-sndOfPairWrapperStructuredDraw O2=430/31M b0=430/31M
-sndOutOfLambdaRedexNormal O2=60/1.6M b0=60/1.5M
-splitReadFieldChain O2=1.1K/39M b0=capped@2.0G
-sqLogNormal O2=100/1.7M b0=100/1.7M
-sqrtLogNormal O2=100/1.7M b0=100/1.7M
-strictGreaterThanSharedOperand O2=340/21M b0=19/2.5M
-strictLessThanChainShared O2=410/8.9M b0=45/1.9M
-strictLessThanSharedOperand O2=340/21M b0=19/2.5M
-structuredDrawAlias O2=430/31M b0=430/31M
-structuredDrawHelperProjectsField O2=480/27M b0=480/27M
-subtree O2=58/1.7M b0=58/1.7M
-symbolChosenByDrawBoundCoin O2=510/21M b0=460/22M
-symbolChosenByInlineCoin O2=340/19M b0=340/19M
-symbolChosenInsideReadArgument O2=720/48M b0=670/43M
-symbolSelectedByHelper O2=1.1K/88M b0=830/81M
-tail O2=480/17M b0=480/17M
-targetKeywordBinders O2=390/8.0M b0=390/7.9M
-tensorDiffusionTrajectory O2=870/140M b0=870/140M
-tensorHeadLayout O2=130/2.1M b0=130/2.1M
-tensorHeadLayoutTupleTwin O2=200/2.7M b0=200/2.7M
-tensorInputDiscrete O2=150/2.9M b0=100/1.7M
-tensorInputGaussian O2=230/6.1M b0=230/6.1M
-tensorInputRank2Discrete O2=150/2.9M b0=100/1.7M
-theta O2=53/780K b0=53/780K
-thetaAnchorInSetWitnessedCallee O2=340/6.9M b0=340/6.8M
-thetaAnchorThroughAliasAndHelperOfCallee O2=310/7.5M b0=310/7.4M
-thetaAnchorThroughAliasInSetWitnessedCallee O2=340/7.6M b0=340/7.6M
-thetaAnchorThroughCalleeLocalBinding O2=160/5.1M b0=160/5.1M
-thetaAnchorThroughHelperOfCallee O2=220/5.3M b0=220/5.3M
-thetaArgumentNotCallerNamesake O2=150/4.7M b0=150/4.7M
-thetaParameterRenamedAcrossCurriedCall O2=140/4.6M b0=140/4.6M
-thetaParameterRenamedDrawFedRecursion O2=500/37M b0=500/37M
-thetaTree O2=69/1.5M b0=69/1.5M
-topKComplementAnyExcept O2=81/20M b0=81/20M
-topKComplementBound O2=54/6.1M b0=54/6.0M
-topKComplementCdfFlip O2=220/28M b0=220/28M
-topKComplementCondition O2=120/70M b0=120/70M
-topKOperandOrder O2=590/41M b0=510/40M
-topKPrunesInsideCondition O2=120/92M b0=120/92M
-topKPrunesMassArm O2=100/14M b0=100/14M
-trajectoryTailBoundAsTuple O2=2.3K/120M b0=2.3K/120M
-tuple O2=140/5.5M b0=140/5.5M
-tupleCdfThroughDrawIndependentSlot O2=500/12M b0=500/12M
-tupleCdfThroughNamedCallee O2=340/8.0M b0=340/7.9M
-tupleCdfThroughNamedCalleeIndependentSlot O2=490/9.9M b0=490/9.8M
-tupleCdfThroughSinkDraw O2=310/11M b0=310/11M
-tupleCtorTestOfSharedDraw O2=880/32M b0=880/32M
-tupleDestruction O2=120/4.8M b0=120/4.8M
-tupleDiscreteDistrib O2=470/53M b0=470/53M
-tupleInputGaussian O2=240/6.9M b0=240/6.9M
-tupleInputParam O2=230/6.1M b0=230/6.1M
-tupleLetEnumeratedOnce O2=180/5.6M b0=19/1.8M
-tupleOfEithersAny O2=500/39M b0=500/39M
-tupleRoundtrip O2=570/42M b0=570/42M
-tupleSharedCondIndependentDraws O2=320/26M b0=320/26M
-twiceApplication O2=200/31M b0=200/31M
-twiceApplicationTop O2=140/11M b0=140/11M
-twoCoins O2=360/16M b0=360/16M
-twoIsLeftSplitsInOneBatch O2=740/83M b0=740/83M
-uniform O2=57/1.3M b0=57/1.3M
-uniformBelowRandomThreshold O2=190/4.4M b0=8/730K
-uniformBelowSharedLatentThreshold O2=690/23M b0=450/15M
-uniformConjunctParamEquality O2=300/22M b0=300/22M
-uniformDiv O2=67/5.0M b0=67/4.9M
-uniformIf O2=130/18M b0=130/18M
-uniformLog O2=76/2.0M b0=76/1.9M
-uniformMult O2=67/3.7M b0=67/3.7M
-uniformMultNeg O2=69/3.9M b0=69/3.9M
-uniformNeg O2=85/3.9M b0=85/3.8M
-uniformSub O2=65/1.8M b0=65/1.8M
-unitFactorHelper O2=100/3.1M b0=100/3.1M
-unpackNeuralADT O2=290/6.3M b0=300/6.3M
-unwitnessedGaussianLetChain O2=58/2.0M b0=58/1.9M
-varAlias O2=170/2.7M b0=170/2.7M
-wideProductSceneCount O2=8.3K/210M b0=6.4K/170M
-wideTupleTypeCheck O2=capped@2.0G b0=capped@2.0G
-witnessThroughDetIfElse O2=520/47M b0=520/47M
-witnessThroughDetIfNamed O2=2.4K/96M b0=2.4K/96M
-witnessThroughDetIfNamedLast O2=2.4K/96M b0=2.4K/96M
-witnessThroughDetIfScalar O2=150/15M b0=150/15M
-witnessThroughDetIfThen O2=480/50M b0=480/50M
-witnessThroughDrawBoundIfElse O2=530/30M b0=530/30M
-witnessThroughDrawBoundIfThen O2=470/29M b0=470/29M
-wrappedHoAdt O2=210/5.5M b0=210/5.5M
-writeLogits_continuous_under_sum O2=800/35M b0=800/35M
-writeLogits_dead_arm O2=600/23M b0=600/23M
-writeLogits_read_passthrough O2=4.7K/310M b0=4.7K/310M
-writeLogits_sum_wider_than_registry O2=530/6.3M b0=530/6.3M
-zeroFactorCurriedHelperShifted O2=120/3.4M b0=120/3.3M
-zeroFactorDoubleNegated O2=60/2.3M b0=60/2.3M
-zeroFactorHelper O2=110/3.0M b0=110/2.9M
-zeroFactorPairHelperFst O2=180/4.9M b0=180/4.9M
-zeroFactorPlusOne O2=60/1.9M b0=60/1.9M
-zeroFactorPlusZero O2=60/1.9M b0=60/1.8M
-zeroFactorProductComparison O2=320/16M b0=320/16M
+absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
+accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
+accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
+addNormals O2=68/1.7M b0=68/1.7M eval-O2=74K eval-O0=79K
+admittedCalleeIgnoresBottomArgument O2=110/2.7M b0=110/2.6M eval-O2=27K eval-O0=29K
+admittedCalleeIgnoresBottomArgumentRandomBody O2=110/2.3M b0=110/2.2M eval-O2=20K eval-O0=21K
+adt O2=880/36M b0=880/36M eval-O2=320K eval-O0=510K
+adtAccessorUnderEnumeratedIf O2=280/10M b0=340/25M eval-O2=130K eval-O0=270K
+adtCoin O2=100/26M b0=100/26M eval-O2=29K eval-O0=1.2M
+adtConstructorNamedJuliaModule O2=300/17M b0=300/17M eval-O2=180K eval-O0=500K
+adtConstructorNamedRuntimeTest O2=130/19M b0=130/19M eval-O2=110K eval-O0=930K
+adtConstructorTestNamedRuntimeTest O2=110/48M b0=110/48M eval-O2=15K eval-O0=980K
+adtCtorTestBehindEqGuardsAccessor O2=420/11M b0=420/11M eval-O2=65K eval-O0=130K
+adtFieldNamesAB O2=320/18M b0=320/18M eval-O2=500K eval-O0=1.3M
+adtFloatChainDeep O2=330/11M b0=330/11M eval-O2=770K eval-O0=2.4M
+adtGaussList O2=260/9.8M b0=260/9.7M eval-O2=260K eval-O0=830K
+adtKeywordNames O2=340/15M b0=340/15M eval-O2=460K eval-O0=1.1M
+adtKeywordNamesInternal O2=140/30M b0=140/30M eval-O2=18K eval-O0=190K
+adtMixedArityCtors O2=320/18M b0=320/18M eval-O2=500K eval-O0=1.3M
+adtMixedFieldTypes O2=350/19M b0=350/19M eval-O2=410K eval-O0=1.0M
+adtNeural O2=220/4.2M b0=160/2.9M eval-O2=1.1K eval-O0=1.1K
+adtNeuralCounting O2=1.2K/35M b0=1.3K/40M eval-O2=980 eval-O0=980
+adtNeuralCountingAccum O2=890/31M b0=690/26M eval-O2=620 eval-O0=620
+adtNeuralCountingFlat O2=620/16M b0=750/18M eval-O2=620 eval-O0=620
+adtNeuralSingleCtorNested O2=320/7.6M b0=260/6.8M eval-O2=380 eval-O0=380
+adtNullaryOneTwoField O2=400/24M b0=400/24M eval-O2=670K eval-O0=1.8M
+adtUnreachableCtor O2=75/3.3M b0=75/3.2M eval-O2=110K eval-O0=410K
+affineChainEndpoint O2=250/7.7M b0=250/7.6M eval-O2=100K eval-O0=140K
+affineChainPartial O2=500/15M b0=500/15M eval-O2=57K eval-O0=68K
+affineChainThreshold O2=270/15M b0=270/15M eval-O2=32K eval-O0=40K
+affineFreshDrawUnderRecoveredSibling O2=360/11M b0=360/11M eval-O2=35K eval-O0=52K
+affineScaledFreshDrawUnderRecoveredSibling O2=380/11M b0=380/11M eval-O2=37K eval-O0=58K
+affineSelfSum O2=60/1.7M b0=60/1.7M eval-O2=40K eval-O0=42K
+affineSharedLatentBesideCoin O2=370/17M b0=370/17M eval-O2=48K eval-O0=60K
+affineSharedLatentIndependentField O2=560/18M b0=560/18M eval-O2=47K eval-O0=53K
+affineSharedLatentRuntimeScale O2=280/7.3M b0=280/7.3M eval-O2=51K eval-O0=58K
+affineSharedLatentScaledShifted O2=220/10M b0=220/10M eval-O2=16K eval-O0=18K
+affineSharedLatentTriple O2=680/33M b0=680/33M eval-O2=110K eval-O0=120K
+affineSharedLatentTwoSums O2=200/8.2M b0=200/8.2M eval-O2=57K eval-O0=63K
+affineSharedLatentYShape O2=62/2.2M b0=62/2.1M eval-O2=26K eval-O0=28K
+affineSumDifferenceDecorrelates O2=320/11M b0=320/11M eval-O2=44K eval-O0=50K
+agreementArmReadsInnerNested O2=330/23M b0=24/2.5M eval-O2=96K eval-O0=190K
+agreementBareEqualityInline O2=230/4.3M b0=230/4.3M eval-O2=82K eval-O0=140K
+agreementBareEqualityLetBound O2=230/4.4M b0=230/4.4M eval-O2=82K eval-O0=140K
+agreementSharedLatent O2=210/6.3M b0=42/2.2M eval-O2=110K eval-O0=150K
+aliasChainOfStructuredDrawAnyMarginal O2=880/63M b0=880/63M eval-O2=120K eval-O0=380K
+aliasInDrawnArgumentChainInNamedCallee O2=540/22M b0=540/22M eval-O2=71K eval-O0=100K
+aliasInLambdaPassedToNestedLambda O2=100/6.7M b0=100/6.6M eval-O2=32K eval-O0=71K
+aliasInOwnDrawSlotsSelfContained O2=4.0K/130M b0=28/5.3M eval-O2=340K eval-O0=480K
+aliasInTupleRoundtrip O2=580/57M b0=580/57M eval-O2=160K eval-O0=580K
+aliasInWitnessedChainAnyMarginal O2=850/45M b0=850/45M eval-O2=64K eval-O0=140K
+aliasNormalFreshSum O2=180/8.3M b0=180/8.2M eval-O2=49K eval-O0=55K
+aliasReadTwice O2=370/22M b0=370/22M eval-O2=40K eval-O0=85K
+aliasedChainStepMarginalTail O2=1.7K/120M b0=1.7K/120M eval-O2=59K eval-O0=82K
+aliasedDrawScaledChain O2=640/39M b0=640/39M eval-O2=33K eval-O0=41K
+aliasedDrawScaledSibling O2=220/6.5M b0=220/6.4M eval-O2=29K eval-O0=32K
+aliasedDrawThroughScalingHelper O2=720/23M b0=720/23M eval-O2=49K eval-O0=85K
+aliasedEnumerableLeadingParameterBetweenLambdas O2=150/6.7M b0=91/5.4M eval-O2=30K eval-O0=40K
+aliasedFunctionParameterBetweenLambdas O2=190/7.2M b0=190/7.2M eval-O2=43K eval-O0=54K
+aliasedParameterPlusZeroMarginalDim O2=630/19M b0=630/19M eval-O2=17K eval-O0=35K
+aliasedParameterTwiceMarginalDim O2=620/18M b0=620/18M eval-O2=17K eval-O0=39K
+aliasedRecursiveGeneratorParameterCount O2=1.0K/50M b0=850/49M eval-O2=3.6M eval-O0=7.4M
+aliasedRecursiveGeneratorParameterLength O2=1.2K/64M b0=1.0K/66M eval-O2=210K eval-O0=440K
+aliasedRecursiveHelperEnumerableParameter O2=300/28M b0=89/34M eval-O2=14K eval-O0=26K
+aliasedStepBeforeHelperBuiltTupleTail O2=580/22M b0=580/22M eval-O2=84K eval-O0=180K
+aliasedTupleBothFields O2=550/34M b0=550/33M eval-O2=83K eval-O0=230K
+and O2=160/3.6M b0=160/3.6M eval-O2=62K eval-O0=67K
+andChainOverParameterExceedsParserNesting O2=3.1K/710M b0=3.1K/710M eval-O2=280K eval-O0=730K
+andDetLeftTrue O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
+andDetRightFalse O2=120/2.8M b0=120/2.8M eval-O2=39K eval-O0=43K
+andDetRightTrue O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
+andInsideHelperOverRecordDraw O2=650/20M b0=960/38M eval-O2=290K eval-O0=560K
+andInsideListOverDraws O2=530/12M b0=530/12M eval-O2=41K eval-O0=51K
+anyLeafReadAgainAsCondition O2=680/25M b0=680/25M eval-O2=58K eval-O0=140K
+anyLeafReadAgainInCondition O2=850/52M b0=850/52M eval-O2=110K eval-O0=270K
+anyLeafReadAgainInOutput O2=860/44M b0=860/44M eval-O2=71K eval-O0=180K
+anyLeafReadAgainThroughAlias O2=880/57M b0=880/57M eval-O2=94K eval-O0=260K
+anyLeafReadAgainThroughHelper O2=1.1K/43M b0=1.1K/43M eval-O2=110K eval-O0=340K
+anyMarkPassedAsRecursiveState O2=1.4K/90M b0=1.4K/90M eval-O2=660K eval-O0=2.4M
+anySlotThroughInverseNested O2=490/15M b0=490/15M eval-O2=140K eval-O0=220K
+anySlotThroughPlusInverse O2=380/13M b0=380/13M eval-O2=100K eval-O0=150K
+anySlotThroughPlusInverseTupleSplit O2=480/14M b0=480/14M eval-O2=78K eval-O0=110K
+applyEnumComparison O2=480/21M b0=790/30M eval-O2=90K eval-O0=120K
+applyEnumForwardOnly O2=520/16M b0=820/21M eval-O2=88K eval-O0=130K
+applyEnumInlineLambda O2=290/6.0M b0=590/11M eval-O2=89K eval-O0=140K
+applyEnumInlinedControl O2=420/18M b0=420/18M eval-O2=210K eval-O0=980K
+applyEnumOperandPair O2=500/19M b0=810/25M eval-O2=230K eval-O0=330K
+applyLetIn O2=140/9.2M b0=140/9.2M eval-O2=54K eval-O0=110K
+arrowApplyAdtProjected O2=60/1.9M b0=60/1.9M eval-O2=34K eval-O0=36K
+arrowApplyCurried O2=140/6.8M b0=140/6.8M eval-O2=60K eval-O0=82K
+arrowApplyCurriedIfSelected O2=78/16M b0=78/16M eval-O2=60K eval-O0=100K
+arrowApplyEitherProjected O2=78/3.3M b0=78/3.3M eval-O2=60K eval-O0=67K
+arrowApplyIfSelected O2=67/20M b0=67/20M eval-O2=59K eval-O0=200K
+arrowApplyIfSelectedProjected O2=210/12M b0=210/12M eval-O2=62K eval-O0=110K
+arrowApplyLambdaArg O2=78/3.3M b0=78/3.3M eval-O2=60K eval-O0=67K
+arrowApplyLetBoundCurriedRandomFunction O2=280/28M b0=280/28M eval-O2=74K eval-O0=160K
+arrowApplyLetBoundRandomFunction O2=210/13M b0=210/13M eval-O2=62K eval-O0=120K
+arrowApplyListIndexed O2=56/1.7M b0=56/1.7M eval-O2=59K eval-O0=62K
+arrowApplyNamedFunction O2=120/5.1M b0=120/5.0M eval-O2=59K eval-O0=88K
+arrowApplyRandomFunction O2=110/13M b0=110/13M eval-O2=53K eval-O0=210K
+arrowApplyRandomFunctionNormalArg O2=94/14M b0=94/14M eval-O2=41K eval-O0=110K
+arrowApplyRedexCallee O2=78/3.4M b0=78/3.4M eval-O2=48K eval-O0=54K
+arrowApplyRedexCalleeLiteral O2=56/1.7M b0=56/1.7M eval-O2=47K eval-O0=49K
+arrowApplySelfSum O2=60/1.7M b0=60/1.7M eval-O2=27K eval-O0=28K
+arrowApplyTupleProjected O2=78/3.4M b0=78/3.4M eval-O2=60K eval-O0=68K
+arrowApplyTupleProjectedRandomSibling O2=57/1.7M b0=57/1.7M eval-O2=28K eval-O0=30K
+arrowResultHelperCalledFully O2=240/10M b0=240/10M eval-O2=44K eval-O0=65K
+arrowResultMainCurried O2=170/10M b0=170/10M eval-O2=39K eval-O0=75K
+arrowResultMainIfSelected O2=140/8.9M b0=140/8.9M eval-O2=68K eval-O0=130K
+arrowResultMainOuterParam O2=160/9.4M b0=160/9.4M eval-O2=36K eval-O0=66K
+arrowResultMainProjected O2=69/1.7M b0=69/1.7M eval-O2=29K eval-O0=31K
+autoNeuralEncodeDiscrete O2=150/2.9M b0=100/1.7M eval-O2=4.9M eval-O0=7.3M
+autoNeuralEncodeTupleDiscrete O2=230/4.1M b0=160/2.3M eval-O2=7.7M eval-O0=11M
+autoNeuralEncode_adt O2=270/3.1M b0=270/3.0M eval-O2=1.9M eval-O0=2.7M
+autoNeuralEncode_adt_nested O2=280/4.6M b0=280/4.6M eval-O2=1.5M eval-O0=2.4M
+autoNeuralEncode_adt_remap O2=330/6.6M b0=360/10M eval-O2=5.8M eval-O0=10M
+autoNeuralEncode_adt_singleCtorNested O2=300/4.4M b0=300/4.4M eval-O2=2.0M eval-O0=2.9M
+autoNeuralEncode_adt_singleCtorNestedFloat O2=310/4.0M b0=310/4.0M eval-O2=960K eval-O0=1.0M
+autoNeuralEncode_discrete_manytoonemap O2=990/40M b0=520/20M eval-O2=20M eval-O0=36M
+autoNeuralEncode_discrete_nonidentity O2=500/19M b0=500/19M eval-O2=4.4M eval-O0=6.8M
+autoNeuralEncode_either O2=350/5.0M b0=260/3.0M eval-O2=8.0M eval-O0=11M
+autoNeuralEncode_either_adtArm O2=350/6.0M b0=280/4.2M eval-O2=1.4M eval-O0=1.8M
+autoNeuralEncode_either_floatArm O2=270/3.4M b0=270/3.3M eval-O2=1.1M eval-O0=1.3M
+autoNeuralEncode_gaussian O2=230/6.1M b0=230/6.1M eval-O2=87K eval-O0=110K
+autoNeuralEncode_gaussian_negscale O2=130/2.4M b0=130/2.3M eval-O2=40K eval-O0=54K
+autoNeuralEncode_gaussian_nonidentity O2=230/6.2M b0=230/6.2M eval-O2=96K eval-O0=120K
+autoNeuralEncode_gaussian_scale O2=120/2.2M b0=120/2.1M eval-O2=39K eval-O0=52K
+autoNeuralEncode_gaussian_sub O2=120/2.1M b0=120/2.1M eval-O2=40K eval-O0=46K
+autoNeuralEncode_gaussian_sum O2=130/2.8M b0=130/2.8M eval-O2=47K eval-O0=95K
+autoNeuralEncode_tuple_gaussian O2=270/5.3M b0=270/5.3M eval-O2=140K eval-O0=170K
+autoNeuralProbDiscrete O2=150/2.9M b0=100/1.7M eval-O2=94K eval-O0=110K
+autoNeuralProbDiscreteSparse O2=170/3.1M b0=120/1.9M eval-O2=96K eval-O0=110K
+autoNeuralProbGaussian O2=230/6.1M b0=230/6.1M eval-O2=61K eval-O0=65K
+autoNeuralProbMnistAdd O2=360/5.1M b0=360/5.1M eval-O2=220K eval-O0=770K
+batchedMaskVariantNeuralReadChain O2=1.2K/39M b0=1.2K/39M eval-O2=200K eval-O0=210K
+batchedMaskVariantNeuralReadTableChain O2=6.6K/130M b0=6.6K/130M eval-O2=500K eval-O0=510K
+bernoulliRateWitnessedFromSibling O2=320/9.8M b0=320/9.7M eval-O2=44K eval-O0=73K
+betaBernoulliTwoFlips O2=650/26M b0=650/26M eval-O2=57K eval-O0=100K
+call O2=220/8.2M b0=220/8.1M eval-O2=84K eval-O0=150K
+calleeParameterNamedLikeCallerBinder O2=820/35M b0=400/18M eval-O2=390K eval-O0=1.0M
+categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
+cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
+cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
+cdfThroughProjectedDraw O2=60/1.9M b0=60/1.9M eval-O2=28K eval-O0=29K
+clevrEqualLargeMetalSphere O2=3.5K/180M b0=3.3K/240M eval-O2=260 eval-O0=260
+clevrEqualLargeMetalSphereNatural O2=1.9K/74M b0=1.8K/98M eval-O2=260 eval-O0=260
+clevrEqualLargeMetalSphereSplit O2=1.7K/74M b0=1.5K/63M eval-O2=260 eval-O0=260
+clevrSceneEnumAttrs O2=1.5K/170M b0=1.5K/170M eval-O2=1.4M eval-O0=16M
+coin O2=240/14M b0=240/14M eval-O2=200K eval-O0=1.1M
+collapseConditionDrawBoundThreshold O2=95/20M b0=95/20M eval-O2=36K eval-O0=61K
+collapseConditionThroughCall O2=550/23M b0=550/23M eval-O2=140K eval-O0=170K
+collapseGaussianNoOp O2=72/8.3M b0=72/8.3M eval-O2=47K eval-O0=81K
+collapseGivenParam O2=340/15M b0=340/15M eval-O2=86K eval-O0=140K
+collapseMixture O2=72/24M b0=72/24M eval-O2=77K eval-O0=220K
+collapseProduct O2=76/5.9M b0=76/5.8M eval-O2=48K eval-O0=68K
+comparisonAgainstInnerWitnessedLatent O2=320/11M b0=320/11M eval-O2=47K eval-O0=75K
+comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M eval-O2=97K eval-O0=200K
+comparisonSiblingJacobian O2=320/12M b0=320/12M eval-O2=16K eval-O0=30K
+computedLetInLambdaPassedToNestedLambda O2=100/9.3M b0=100/9.3M eval-O2=44K eval-O0=100K
+conditionalApply O2=280/16M b0=670/27M eval-O2=100K eval-O0=350K
+consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
+consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
+constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
+constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
+correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
+correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M
+countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=9.1M eval-O0=100M
+countDepthADTNeural O2=530/12M b0=500/12M eval-O2=500 eval-O0=500
+countFoldFieldTestedInTwoBranches O2=7.2K/430M b0=3.1K/140M eval-O2=6.9G eval-O0=50G
+countFoldFieldTestedInTwoBranchesHelper O2=2.6K/120M b0=2.3K/83M eval-O2=630M eval-O0=4.9G
+countFoldRelateDigitEncoded O2=5.1K/430M b0=5.1K/430M eval-O2=420K eval-O0=1.1M
+crossLatentSideOperandJacobian O2=200/8.8M b0=200/8.8M eval-O2=15K eval-O0=17K
+crossSlotConditionalSceneEditExceedsParserNesting O2=6.5K/310M b0=capped@2.0G eval-O2=22G eval-O0=89G
+crossSlotIntFieldSwapSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=69M eval-O0=540M
+ctorTestBesideFstOfPairedDraw O2=960/34M b0=960/34M eval-O2=320K eval-O0=1.0M
+ctorTestFalseBesideValue O2=1.5K/91M b0=1.5K/91M eval-O2=260K eval-O0=1.6M
+ctorTestFalseOfCtorApplication O2=78/10M b0=78/10M eval-O2=29K eval-O0=840K
+ctorTestFalseThroughAccessors O2=590/50M b0=590/50M eval-O2=220K eval-O0=2.5M
+ctorTestOfAliasedAdtDraw O2=880/39M b0=880/39M eval-O2=320K eval-O0=990K
+ctorTestOverTransformedDraw O2=330/20M b0=330/20M eval-O2=78K eval-O0=450K
+ctorTestOverTransformedField O2=340/22M b0=340/22M eval-O2=78K eval-O0=540K
+curriedHelperEnumArg O2=420/19M b0=420/20M eval-O2=280K eval-O0=730K
+curriedHelperParameterBetaRedex O2=320/8.6M b0=320/8.6M eval-O2=47K eval-O0=85K
+curriedLambdaUnusedRandomArg O2=60/1.7M b0=60/1.7M eval-O2=21K eval-O0=22K
+curriedTupleBodyBothProbabilistic O2=290/9.0M b0=290/9.0M eval-O2=56K eval-O0=60K
+curriedTupleBodyFirstDetSecondProbabilistic O2=270/7.5M b0=270/7.4M eval-O2=23K eval-O0=25K
+curriedTupleBodyFirstProbabilisticSecondDet O2=330/13M b0=330/13M eval-O2=24K eval-O0=43K
+deadBindingIntractable O2=57/1.5M b0=57/1.5M eval-O2=35K eval-O0=37K
+deadParamIntractable O2=110/2.4M b0=110/2.4M eval-O2=46K eval-O0=48K
+decreasingRecursionEnumeratedArgument O2=540/29M b0=300/27M eval-O2=27K eval-O0=46K
+decreasingRecursionEnumeratedArgumentDensity O2=1.4K/87M b0=500/43M eval-O2=83K eval-O0=190K
+decreasingRecursionMarkovChain O2=760/100M b0=260/89M eval-O2=310K eval-O0=810K
+deepRecursiveAdtConstant O2=930/190M b0=930/190M eval-O2=2.6M eval-O0=10M
+defineBoundSumsCompared O2=1.1K/58M b0=61/4.7M eval-O2=1.4M eval-O0=2.4M
+defineContinuousProduct O2=140/2.9M b0=140/2.9M eval-O2=27K eval-O0=29K
+defineDestructured O2=630/63M b0=630/63M eval-O2=72K eval-O0=330K
+defineIndependentDraws O2=92/4.2M b0=92/4.1M eval-O2=29K eval-O0=45K
+degenerateSameLatentSum O2=260/8.9M b0=260/8.8M eval-O2=28K eval-O0=55K
+dice O2=740/19M b0=740/19M eval-O2=400K eval-O0=680K
+diffusionToy1D O2=800/150M b0=800/150M eval-O2=300K eval-O0=1.2M
+discreteFloatStrictAtAtom O2=260/9.8M b0=230/23M eval-O2=38K eval-O0=61K
+discreteFloatStrictAtAtomInt O2=240/9.1M b0=260/27M eval-O2=52K eval-O0=82K
+discreteFloatStrictAtAtomLetFree O2=180/97M b0=180/97M eval-O2=31K eval-O0=330K
+discreteFloatStrictThroughStep O2=370/20M b0=380/120M eval-O2=81K eval-O0=190K
+discreteFloats O2=240/15M b0=240/15M eval-O2=160K eval-O0=840K
+doubleAliasedDrawParameterScaledSibling O2=410/20M b0=410/20M eval-O2=38K eval-O0=72K
+drawBoundAffineStep O2=64/2.1M b0=64/2.1M eval-O2=42K eval-O0=43K
+drawBoundBranchIntoDecreasingRecursion O2=840/36M b0=730/32M eval-O2=81K eval-O0=130K
+drawBoundFloatTimesNegativeAtomCdf O2=240/25M b0=240/25M eval-O2=38K eval-O0=170K
+drawBoundIntChainMixedSignsCdf O2=430/96M b0=430/96M eval-O2=68K eval-O0=670K
+drawBoundIntPlusThenNegativeCdf O2=320/44M b0=320/44M eval-O2=44K eval-O0=340K
+drawBoundIntTimesNegative O2=390/46M b0=390/46M eval-O2=92K eval-O0=480K
+drawBoundIntTimesPositiveCdf O2=320/41M b0=320/41M eval-O2=61K eval-O0=470K
+drawBoundListElementGuardsEmptyTail O2=1.2K/50M b0=1.2K/50M eval-O2=84K eval-O0=200K
+drawBoundLiteralLeftComparisonCondition O2=240/9.3M b0=260/25M eval-O2=28K eval-O0=42K
+drawBoundMixtureOverSharedContinuousCondition O2=670/33M b0=670/33M eval-O2=92K eval-O0=120K
+drawBoundRandomTimesLiteralZero O2=60/1.7M b0=60/1.6M eval-O2=27K eval-O0=29K
+drawBoundScaledWitness O2=310/11M b0=310/11M eval-O2=58K eval-O0=90K
+drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G eval-O2=12M eval-O0=140M
+drawBoundZeroTimesNormal O2=60/1.6M b0=60/1.5M eval-O2=14K eval-O0=14K
+drawChainExceedsStaticBlocks O2=5.7K/1.3G b0=230/45M eval-O2=62G eval-O0=100G
+drawConstNestedAny O2=200/4.6M b0=200/4.5M eval-O2=44K eval-O0=54K
+drawDestructuredAgreement O2=370/15M b0=16/3.1M eval-O2=45K eval-O0=97K
+drawDestructuredAgreementArmLet O2=800/27M b0=20/3.6M eval-O2=80K eval-O0=210K
+drawDestructuredAgreementBare O2=380/12M b0=16/1.8M eval-O2=45K eval-O0=99K
+drawDestructuredAgreementHelperArm O2=550/33M b0=200/22M eval-O2=83K eval-O0=420K
+drawDestructuredShared O2=560/46M b0=560/46M eval-O2=50K eval-O0=190K
+drawGaussianConvolvedThroughExp O2=98/2.6M b0=98/2.6M eval-O2=36K eval-O0=38K
+drawInsideNamedCallee O2=450/10M b0=450/10M eval-O2=82K eval-O0=120K
+drawIntroSwapWrapper O2=790/52M b0=790/52M eval-O2=110K eval-O0=240K
+drawMultiConstructorReadStaysJoint O2=890/32M b0=430/18M eval-O2=1.9M eval-O0=4.8M
+drawOfDeterministicIfOverEnumerated O2=490/15M b0=420/27M eval-O2=550K eval-O0=760K
+drawOfRandomIfOverEnumerated O2=650/29M b0=48/1.9M eval-O2=510K eval-O0=880K
+drawProductReadFieldReadTwice O2=1.7K/61M b0=430/19M eval-O2=1.1M eval-O0=2.1M
+drawProductReadPerField O2=3.5K/120M b0=5.8K/360M eval-O2=7.6M eval-O0=12M
+drawProductReadPerField20 O2=5.1K/200M b0=8.7K/620M eval-O2=15M eval-O0=22M
+drawProductReadPerField4 O2=1.2K/36M b0=1.7K/81M eval-O2=1.5M eval-O0=2.9M
+drawProductReadUnderBinding O2=1.6K/61M b0=2.3K/140M eval-O2=860K eval-O0=1.9M
+drawRedexInsideAffineSum O2=60/2.0M b0=60/1.9M eval-O2=47K eval-O0=51K
+drawSelfEqualityBare O2=120/3.2M b0=7/720K eval-O2=21K eval-O0=27K
+drawSharedDraw O2=440/16M b0=440/16M eval-O2=45K eval-O0=93K
+drawSingleReadInPlaceCompare O2=190/5.0M b0=8/1.3M eval-O2=44K eval-O0=49K
+drawSingleReadInPlaceMap O2=810/20M b0=810/20M eval-O2=99K eval-O0=320K
+drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
+drawnArgumentChainInNamedCallee O2=540/21M b0=540/21M eval-O2=71K eval-O0=100K
+drawnIsRightTestReadsFromRightOfLeft O2=460/25M b0=250/29M eval-O2=60K eval-O0=140K
+drawnTupleMixtureHelperField O2=120/4.1M b0=120/4.1M eval-O2=14K eval-O0=15K
+either O2=130/2.9M b0=130/2.9M eval-O2=41K eval-O0=48K
+eitherDeconstruction O2=130/5.2M b0=130/5.2M eval-O2=53K eval-O0=70K
+eitherDirectDeconstructMismatch O2=320/12M b0=320/12M eval-O2=42K eval-O0=56K
+eitherIfDeconstructObserve O2=220/7.3M b0=220/7.2M eval-O2=35K eval-O0=44K
+eitherIntegral O2=120/49M b0=120/49M eval-O2=45K eval-O0=360K
+eitherLiteralConstant O2=240/16M b0=240/16M eval-O2=40K eval-O0=160K
+eitherLiteralConstantAlone O2=89/2.1M b0=89/2.1M eval-O2=22K eval-O0=24K
+eitherMarginalNeural O2=350/5.0M b0=260/3.0M eval-O2=170K eval-O0=180K
+eitherNeural O2=350/4.9M b0=260/3.0M eval-O2=620 eval-O0=620
+either_arith_inv O2=330/11M b0=330/11M eval-O2=40K eval-O0=63K
+either_both_cont O2=360/29M b0=360/29M eval-O2=68K eval-O0=220K
+either_branch_disc O2=160/16M b0=160/16M eval-O2=63K eval-O0=250K
+either_const O2=91/2.2M b0=91/2.2M eval-O2=42K eval-O0=44K
+either_fromLeft O2=160/4.9M b0=160/4.9M eval-O2=35K eval-O0=44K
+either_isleft O2=220/29M b0=220/29M eval-O2=27K eval-O0=80K
+either_isleft_fromleft O2=240/13M b0=240/13M eval-O2=38K eval-O0=60K
+either_map_any O2=340/10M b0=340/10M eval-O2=60K eval-O0=85K
+either_mixed O2=260/3.4M b0=260/3.3M eval-O2=24 eval-O0=24
+either_mixed_arms O2=260/22M b0=260/22M eval-O2=51K eval-O0=160K
+either_nested O2=130/3.2M b0=130/3.2M eval-O2=36K eval-O0=38K
+either_param O2=480/25M b0=480/25M eval-O2=85K eval-O0=160K
+either_prob_inner O2=330/26M b0=330/26M eval-O2=50K eval-O0=140K
+emptyListCdf O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
+encode_per_function_marginals O2=600/22M b0=600/22M eval-O2=6.6M eval-O0=22M
+enumDeadLetFreshDrawTuple O2=850/47M b0=760/42M eval-O2=77K eval-O0=380K
+enumLetGatesFreshDensity O2=450/14M b0=280/10M eval-O2=100K eval-O0=120K
+enumLetGatesFreshDensityCdf O2=450/14M b0=280/10M eval-O2=59K eval-O0=76K
+enumLetGatesFreshDrawArms O2=920/38M b0=640/25M eval-O2=110K eval-O0=260K
+enumLetGatesFreshDrawCondition O2=790/41M b0=530/27M eval-O2=99K eval-O0=310K
+enumLetGatesFreshDrawHelper O2=1.0K/37M b0=770/32M eval-O2=160K eval-O0=250K
+enumLetGatesFreshDrawNested O2=1.2K/41M b0=530/28M eval-O2=100K eval-O0=150K
+enumLetGatesFreshDrawRoot O2=300/10M b0=110/7.7M eval-O2=68K eval-O0=93K
+enumLetGatesFreshDrawTwoObs O2=3.8K/190M b0=1.8K/95M eval-O2=220K eval-O0=640K
+enumLetGatesFreshMixedDim O2=450/14M b0=190/7.3M eval-O2=95K eval-O0=120K
+enumLetGatesFreshTupleDims O2=690/21M b0=250/8.8M eval-O2=120K eval-O0=150K
+enumNeuralBoolGatesFreshDraw O2=400/28M b0=300/24M eval-O2=110K eval-O0=160K
+enumNeuralDeadBranchFreshDraw O2=220/47M b0=190/35M eval-O2=50K eval-O0=97K
+enumeratedEitherSelectOnDomainConstant O2=450/24M b0=250/28M eval-O2=120K eval-O0=270K
+eqFalseOfContinuousDraw O2=110/4.8M b0=110/4.8M eval-O2=38K eval-O0=50K
+eqFalseOfDiscreteDraw O2=230/8.0M b0=73/15M eval-O2=52K eval-O0=87K
+eqFalseThroughPlusInTuple O2=1.0K/63M b0=780/87M eval-O2=160K eval-O0=380K
+eqFalseWitnessThroughSqInIfArm O2=180/8.9M b0=180/8.8M eval-O2=10K eval-O0=18K
+equals O2=480/43M b0=480/43M eval-O2=150K eval-O0=440K
+equalsCoin O2=81/20M b0=81/20M eval-O2=28K eval-O0=150K
+exp O2=67/4.9M b0=67/4.9M eval-O2=55K eval-O0=80K
+expDomainGuard O2=170/6.6M b0=170/6.6M eval-O2=23K eval-O0=33K
+factorial O2=350/13M b0=350/13M eval-O2=78K eval-O0=96K
+fieldDiscardsComparedDraw O2=180/17M b0=180/17M eval-O2=45K eval-O0=230K
+flip O2=300/5.9M b0=300/5.9M eval-O2=51K eval-O0=58K
+floatEquality O2=76/1.6M b0=76/1.6M eval-O2=22K eval-O0=26K
+floatEqualityBehindHelperCall O2=130/2.5M b0=130/2.4M eval-O2=24K eval-O0=25K
+floatInputComputed O2=240/6.9M b0=240/6.8M eval-O2=47K eval-O0=51K
+floatInputGaussian O2=230/6.1M b0=230/6.0M eval-O2=47K eval-O0=49K
+fnClassShadowsCtor O2=150/8.4M b0=150/8.4M eval-O2=52K eval-O0=340K
+fnClassShadowsRuntimeTuple O2=380/18M b0=380/18M eval-O2=46K eval-O0=120K
+fst O2=57/2.8M b0=57/2.8M eval-O2=41K eval-O0=59K
+fstDiscardsComparedDraw O2=60/2.0M b0=60/2.0M eval-O2=14K eval-O0=15K
+fstDiscrete O2=110/4.6M b0=110/4.6M eval-O2=9.0K eval-O0=13K
+fstOfPairWrapperNestedStructuredDraw O2=430/30M b0=430/30M eval-O2=29K eval-O0=96K
+fstOfPairWrapperStructuredDraw O2=430/28M b0=430/28M eval-O2=40K eval-O0=140K
+fstOfZeroFactorPointBesideNormal O2=60/2.2M b0=60/2.1M eval-O2=14K eval-O0=14K
+functionInTupleCdfWildcardSlot O2=130/2.9M b0=130/2.8M eval-O2=22K eval-O0=25K
+fuzzLetWitnessSetValuedFst O2=330/16M b0=330/16M eval-O2=55K eval-O0=130K
+gatedContinuousTruncated O2=290/9.1M b0=290/9.0M eval-O2=100K eval-O0=120K
+gatherTableIntRangeField O2=1.7K/45M b0=3.2K/130M eval-O2=27M eval-O0=47M
+gatherTableTupleField O2=1.6K/49M b0=4.6K/320M eval-O2=11M eval-O0=27M
+gaussList O2=450/18M b0=450/18M eval-O2=67K eval-O0=110K
+gaussListTheta O2=660/16M b0=660/16M eval-O2=50K eval-O0=77K
+gaussianTrajectory4 O2=3.8K/140M b0=3.8K/140M eval-O2=330K eval-O0=390K
+gaussianTrajectory8 O2=3.2K/160M b0=3.2K/160M eval-O2=160K eval-O0=480K
+greaterThan O2=150/3.5M b0=150/3.5M eval-O2=72K eval-O0=78K
+gridLatinNet O2=1.5K/79M b0=capped@2.0G eval-O2=130M eval-O0=140M
+gridSumNet O2=1.0K/67M b0=260/14M eval-O2=20M eval-O0=22M
+gtEnumerateBoth O2=320/14M b0=320/14M eval-O2=87K eval-O0=150K
+gtPolyInt O2=540/34M b0=540/34M eval-O2=160K eval-O0=930K
+guardSelectOverTupleResult O2=780/110M b0=280/24M eval-O2=100K eval-O0=420K
+head O2=57/5.6M b0=57/5.6M eval-O2=41K eval-O0=90K
+headCdfComponentwise O2=120/17M b0=120/17M eval-O2=39K eval-O0=170K
+headCdfComponentwiseMixture O2=160/18M b0=160/18M eval-O2=59K eval-O0=330K
+headOfArmDependentListLength O2=290/19M b0=290/19M eval-O2=230K eval-O0=800K
+headOfListAnyTail O2=110/23M b0=110/23M eval-O2=31K eval-O0=65K
+headTail O2=310/21M b0=310/21M eval-O2=30K eval-O0=200K
+helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
+helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M eval-O2=93K eval-O0=120K
+helperDiscardsComparedMixture O2=110/5.4M b0=110/5.4M eval-O2=14K eval-O0=15K
+helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
+helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
+helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
+helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
+helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
+helperParamShadowsEnumeratedDraw O2=330/16M b0=400/18M eval-O2=44K eval-O0=51K
+helperParamZeroExpNormal O2=250/4.4M b0=250/4.4M eval-O2=56K eval-O0=59K
+helperParamZeroScaleNormalsGreater O2=250/4.8M b0=250/4.7M eval-O2=29K eval-O0=31K
+helperParamZeroScaleNormalsLess O2=220/4.2M b0=220/4.2M eval-O2=28K eval-O0=31K
+helperParamZeroScaleOneSideNormals O2=270/4.8M b0=270/4.8M eval-O2=42K eval-O0=44K
+helperParamZeroTimesIntChoice O2=640/110M b0=640/110M eval-O2=51K eval-O0=62K
+helperParamZeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=58K
+helperParamZeroTimesNormalShifted O2=240/4.4M b0=240/4.4M eval-O2=55K eval-O0=59K
+helperParamZeroTimesUniform O2=230/13M b0=230/13M eval-O2=51K eval-O0=61K
+helperParamZeroTimesUniformShifted O2=330/13M b0=330/13M eval-O2=55K eval-O0=80K
+helperParameterNeuralRead O2=520/15M b0=520/15M eval-O2=53K eval-O0=69K
+hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
+hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
+hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K
+hoReturnLambda O2=140/11M b0=140/11M eval-O2=48K eval-O0=130K
+hoTopLevel O2=210/3.9M b0=210/3.9M eval-O2=75K eval-O0=80K
+if O2=140/24M b0=140/24M eval-O2=57K eval-O0=280K
+ifChainOverParameterExceedsParserNesting O2=5.1K/1.2G b0=5.1K/1.2G eval-O2=71K eval-O0=130K
+ifRootDeterministicConditionAnyHead O2=520/47M b0=520/47M eval-O2=110K eval-O0=210K
+ifRootDeterministicConditionAnyHeadNamed O2=900/41M b0=900/41M eval-O2=120K eval-O0=210K
+ifSelectNormalDet O2=67/20M b0=67/20M eval-O2=59K eval-O0=200K
+ifSelectNormalMixture O2=94/13M b0=94/13M eval-O2=48K eval-O0=140K
+injApply O2=86/5.4M b0=86/5.4M eval-O2=42K eval-O0=63K
+injDouble O2=88/3.5M b0=88/3.4M eval-O2=29K eval-O0=39K
+intMultKnownFactor O2=190/56M b0=190/56M eval-O2=32K eval-O0=120K
+intPairLessThanBool O2=320/7.5M b0=320/7.4M eval-O2=53K eval-O0=55K
+intProductLetInComprehensionIterable O2=310/96M b0=410/35M eval-O2=160K eval-O0=2.5M
+intTimesNegativeInlineCdf O2=250/61M b0=250/61M eval-O2=62K eval-O0=690K
+isLeftOfRightDiscardsComparedDraw O2=110/13M b0=110/13M eval-O2=16K eval-O0=33K
+isNullFalse O2=73/9.5M b0=73/9.5M eval-O2=21K eval-O0=74K
+isNullTrue O2=78/10M b0=78/10M eval-O2=28K eval-O0=110K
+lambdaBodyIfChainExceedsParserNesting O2=7.6K/1.3G b0=7.6K/1.3G eval-O2=210K eval-O0=440K
+lambdaDet O2=60/1.6M b0=60/1.6M eval-O2=27K eval-O0=29K
+lambdaProbBody O2=100/5.2M b0=100/5.2M eval-O2=45K eval-O0=64K
+lambdaProbBound O2=110/7.9M b0=110/7.9M eval-O2=44K eval-O0=94K
+lambdaReturnedInnerProb O2=140/11M b0=140/11M eval-O2=48K eval-O0=130K
+lambdaReturnedOuterProb O2=140/9.2M b0=140/9.2M eval-O2=48K eval-O0=110K
+lambdaThetaInverse O2=140/4.6M b0=140/4.6M eval-O2=37K eval-O0=64K
+leadingRandomArgumentCurried O2=140/4.5M b0=79/3.2M eval-O2=30K eval-O0=37K
+leadingRandomStateMarkovChain O2=760/97M b0=260/52M eval-O2=310K eval-O0=810K
+lessThan O2=150/3.5M b0=150/3.5M eval-O2=60K eval-O0=67K
+letAliasRandomBinding O2=190/8.9M b0=190/8.9M eval-O2=27K eval-O0=30K
+letBoundContinuousEqualsCrash O2=280/8.5M b0=280/8.5M eval-O2=18K eval-O0=23K
+letBoundEitherDestructure O2=500/31M b0=500/31M eval-O2=120K eval-O0=190K
+letBoundIfConditionFreshDraw O2=250/11M b0=250/11M eval-O2=50K eval-O0=78K
+letChainNormalVar O2=56/1.8M b0=56/1.8M eval-O2=73K eval-O0=76K
+letChainNormalVarTuple O2=320/12M b0=320/12M eval-O2=66K eval-O0=120K
+letInDeadProbBinding O2=60/1.3M b0=60/1.3M eval-O2=73K eval-O0=76K
+letInDet O2=100/2.8M b0=100/2.8M eval-O2=44K eval-O0=53K
+letInProb O2=110/7.9M b0=110/7.9M eval-O2=47K eval-O0=110K
+letInProbChainedMults O2=140/24M b0=140/24M eval-O2=28K eval-O0=100K
+letInProbMult O2=110/9.9M b0=110/9.9M eval-O2=26K eval-O0=65K
+letInUsedTwice O2=120/6.4M b0=120/6.4M eval-O2=44K eval-O0=68K
+letProbAbsNormal O2=290/11M b0=290/11M eval-O2=95K eval-O0=120K
+letProbCmp O2=160/5.4M b0=160/5.4M eval-O2=33K eval-O0=41K
+letProbFreshBranch O2=270/10M b0=270/10M eval-O2=91K eval-O0=120K
+letProbFreshBranchAtom O2=230/9.4M b0=230/9.4M eval-O2=66K eval-O0=87K
+letProbFreshBranchTuple O2=510/13M b0=510/13M eval-O2=87K eval-O0=110K
+letProbFreshCondition O2=430/16M b0=430/16M eval-O2=81K eval-O0=110K
+letProbIf O2=160/5.9M b0=160/5.8M eval-O2=33K eval-O0=41K
+letProbIntervalPair O2=610/22M b0=610/22M eval-O2=63K eval-O0=86K
+letThreadEnumerable O2=360/17M b0=240/15M eval-O2=83K eval-O0=100K
+letTwoEnumerable O2=250/6.6M b0=290/12M eval-O2=170K eval-O0=230K
+letTwoUniform O2=1.0K/39M b0=1.0K/39M eval-O2=35K eval-O0=91K
+letTwoUniformIndirect O2=430/26M b0=430/26M eval-O2=38K eval-O0=160K
+letWitnessedChain O2=920/40M b0=920/40M eval-O2=64K eval-O0=150K
+letWitnessedEitherFpUlp O2=1.7K/89M b0=1.7K/89M eval-O2=65K eval-O0=260K
+letWitnessedSharedLatent O2=350/13M b0=350/13M eval-O2=85K eval-O0=180K
+letWitnessedSharedLatentMult O2=410/19M b0=410/19M eval-O2=40K eval-O0=82K
+letWitnessedTupleFpUlp O2=940/55M b0=940/55M eval-O2=41K eval-O0=160K
+linearTransformNormals O2=80/2.3M b0=80/2.3M eval-O2=110K eval-O0=120K
+list O2=480/13M b0=480/13M eval-O2=82K eval-O0=120K
+listConsDeconstruction O2=130/5.6M b0=130/5.6M eval-O2=52K eval-O0=71K
+listIndexByRecursion O2=370/26M b0=370/26M eval-O2=33K eval-O0=38K
+listIndexFromSample O2=660/62M b0=660/62M eval-O2=100K eval-O0=150K
+listLiteralDeconstruction O2=200/13M b0=200/13M eval-O2=38K eval-O0=74K
+listOfFieldReads O2=7.2K/710M b0=7.2K/710M eval-O2=4.5M eval-O0=5.3M
+listSignatureEmptyArmFirst O2=220/41M b0=220/41M eval-O2=39K eval-O0=260K
+logNormal O2=93/1.6M b0=93/1.5M eval-O2=55K eval-O0=57K
+logNormalOfAliasedNormalHelper O2=170/4.4M b0=170/4.3M eval-O2=57K eval-O0=59K
+logNormalThroughFunction O2=410/7.0M b0=410/7.0M eval-O2=110K eval-O0=110K
+logNormalThroughFunctionAliased O2=280/9.3M b0=280/9.2M eval-O2=57K eval-O0=86K
+longListConstant O2=8.6K/440M b0=8.6K/440M eval-O2=45K eval-O0=1.1M
+ltEnumerateBoth O2=320/14M b0=320/14M eval-O2=81K eval-O0=150K
+ltPolyInt O2=540/34M b0=540/34M eval-O2=160K eval-O0=930K
+mNist O2=210/3.3M b0=150/2.0M eval-O2=1.2K eval-O0=1.2K
+mNistAdd O2=360/5.1M b0=360/5.1M eval-O2=1.2K eval-O0=1.2K
+mNistAdd3 O2=1.9K/85M b0=590/8.6M eval-O2=1.3M eval-O0=4.6M
+mNistAdd4 O2=4.0K/260M b0=880/13M eval-O2=2.9M eval-O0=8.1M
+map O2=880/21M b0=880/21M eval-O2=350K eval-O0=1.3M
+mapClosureOverParameterRandomList O2=660/15M b0=660/15M eval-O2=100K eval-O0=430K
+mapEither O2=320/11M b0=320/11M eval-O2=100K eval-O0=150K
+mapLambdaCapturesParameter O2=650/21M b0=460/16M eval-O2=270K eval-O0=1.0M
+mapLambdaNestedOverSharedDraws O2=190/5.7M b0=24/1.8M eval-O2=140K eval-O0=260K
+mapLambdaOverSharedDraw O2=550/18M b0=360/12M eval-O2=340K eval-O0=1.3M
+mapMultList O2=810/19M b0=810/19M eval-O2=210K eval-O0=610K
+mapPartialApplicationOverDrawnRandomList O2=840/22M b0=840/22M eval-O2=92K eval-O0=370K
+mapPartialApplicationOverSharedDraw O2=260/8.8M b0=71/2.7M eval-O2=61K eval-O0=100K
+mapPartialApplicationParameterRandomList O2=440/10M b0=440/10M eval-O2=77K eval-O0=190K
+mapPartialApplicationRandomList O2=840/21M b0=840/21M eval-O2=92K eval-O0=370K
+maskComplementSlot O2=340/15M b0=340/15M eval-O2=62K eval-O0=120K
+maskEitherPayload O2=520/16M b0=520/16M eval-O2=51K eval-O0=87K
+maskFreshSiblingDraw O2=500/12M b0=500/12M eval-O2=35K eval-O0=53K
+maskIndependentLatents O2=1.0K/39M b0=1.0K/39M eval-O2=66K eval-O0=100K
+maskShiftedWitness O2=840/35M b0=840/35M eval-O2=59K eval-O0=110K
+maskSummedSlot O2=940/55M b0=940/55M eval-O2=110K eval-O0=260K
+maskSwappedWrapper O2=790/42M b0=790/42M eval-O2=110K eval-O0=240K
+maxConstantOperands O2=60/1.5M b0=60/1.5M eval-O2=27K eval-O0=29K
+maxEnumerateBoth O2=300/14M b0=300/14M eval-O2=110K eval-O0=200K
+maxEnumerateDet O2=200/7.0M b0=200/7.0M eval-O2=68K eval-O0=110K
+maybeFromLeftMismatch O2=160/4.9M b0=160/4.9M eval-O2=21K eval-O0=29K
+maybeFromLeftNested O2=800/53M b0=800/53M eval-O2=24K eval-O0=36K
+maybeFromLeftNormalization O2=380/33M b0=380/33M eval-O2=53K eval-O0=170K
+maybeFromRightNormalization O2=380/33M b0=380/33M eval-O2=53K eval-O0=170K
+minusIntOperator O2=270/15M b0=270/15M eval-O2=190K eval-O0=1.0M
+minusPolyInt O2=270/15M b0=270/15M eval-O2=190K eval-O0=1.0M
+mixtureFiniteNegTimesNormal O2=400/18M b0=400/18M eval-O2=160K eval-O0=220K
+mixtureFinitePlusNormal O2=340/19M b0=340/19M eval-O2=130K eval-O0=210K
+mixtureFiniteTimesLogNormal O2=440/19M b0=440/19M eval-O2=140K eval-O0=200K
+multDeadBranchZeroDivisor O2=100/14M b0=100/14M eval-O2=17K eval-O0=61K
+multDeterministicZero O2=60/1.5M b0=60/1.5M eval-O2=40K eval-O0=43K
+multEnumerableZeroDomain O2=340/16M b0=340/16M eval-O2=66K eval-O0=160K
+multExp O2=210/19M b0=210/19M eval-O2=62K eval-O0=150K
+multIEnumerableZeroDomain O2=340/16M b0=340/16M eval-O2=74K eval-O0=180K
+multLogNormals O2=110/2.6M b0=110/2.6M eval-O2=58K eval-O0=63K
+multMixedZeroAtom O2=460/23M b0=460/23M eval-O2=150K eval-O0=240K
+multiLineDef O2=240/14M b0=240/14M eval-O2=160K eval-O0=840K
+mutualRecursiveAdtConstant O2=41/950K b0=41/910K eval-O2=46K eval-O0=59K
+mutualRecursiveAdtHelperResult O2=330/14M b0=280/16M eval-O2=22K eval-O0=94K
+mutualRecursiveAdtInTuple O2=250/13M b0=250/13M eval-O2=140K eval-O0=350K
+mutualRecursiveAdtMixture O2=220/11M b0=220/11M eval-O2=230K eval-O0=690K
+namedCalleeInRecursiveArm O2=980/170M b0=100/79M eval-O2=170K eval-O0=350K
+namedFunctionConsWitness O2=540/11M b0=540/11M eval-O2=100K eval-O0=160K
+namedFunctionCurriedWitness O2=360/8.3M b0=360/8.2M eval-O2=68K eval-O0=100K
+namedFunctionDetArgWitness O2=550/12M b0=550/11M eval-O2=80K eval-O0=120K
+namedFunctionSingletonWitness O2=340/8.3M b0=340/8.3M eval-O2=64K eval-O0=98K
+namedFunctionTupleUnderIf O2=520/15M b0=520/15M eval-O2=58K eval-O0=78K
+namedFunctionTupleWitness O2=250/5.8M b0=250/5.8M eval-O2=75K eval-O0=100K
+namedFunctionTwoCallsWitness O2=450/11M b0=450/11M eval-O2=75K eval-O0=130K
+namedFunctionTwoRandomArgs O2=300/7.1M b0=300/7.0M eval-O2=66K eval-O0=100K
+namedHelperReturnsSelectedLambda O2=410/20M b0=410/20M eval-O2=50K eval-O0=87K
+namedHelperReturnsSelectedLambdaDeterministic O2=360/11M b0=360/11M eval-O2=14K eval-O0=14K
+namedHofForwardsRandomArg O2=190/5.8M b0=190/5.7M eval-O2=43K eval-O0=54K
+namedHofRandomFunctionArg O2=320/14M b0=320/14M eval-O2=86K eval-O0=130K
+namedHofTwice O2=200/8.0M b0=200/8.0M eval-O2=43K eval-O0=70K
+nanConstantMixture O2=180/14M b0=180/13M eval-O2=18K eval-O0=79K
+nanOperandComparisonThroughCdf O2=140/3.5M b0=140/3.5M eval-O2=16K eval-O0=19K
+negDiscreteAtomCdf O2=210/22M b0=210/22M eval-O2=48K eval-O0=300K
+negatedLogNormal O2=98/1.9M b0=98/1.8M eval-O2=28K eval-O0=32K
+negativeScaledLogNormal O2=110/6.0M b0=110/6.0M eval-O2=29K eval-O0=46K
+negativeScaledLogNormalParam O2=250/17M b0=250/17M eval-O2=53K eval-O0=97K
+nestedDeconstruction O2=120/5.5M b0=120/5.5M eval-O2=52K eval-O0=69K
+nestedIfEmptyListAdtCdf O2=1.0K/54M b0=1.0K/54M eval-O2=180K eval-O0=330K
+nestedIfEmptyListIntCdf O2=1.0K/55M b0=1.0K/55M eval-O2=300K eval-O0=690K
+nestedLetInsDet O2=110/3.9M b0=110/3.9M eval-O2=51K eval-O0=64K
+nestedLetInsInnerProb O2=140/9.2M b0=140/9.2M eval-O2=48K eval-O0=110K
+nestedLetInsOuterProb O2=140/11M b0=140/11M eval-O2=48K eval-O0=130K
+nestedTupleAccessorCompilesFast O2=490/26M b0=490/26M eval-O2=79K eval-O0=200K
+nestedTupleAnyInListEquality O2=150/4.1M b0=150/4.1M eval-O2=67K eval-O0=100K
+nestedTupleAnyUnderHeadOfIf O2=150/26M b0=150/26M eval-O2=99K eval-O0=210K
+nestedTupleAnyUnderSndHead O2=200/20M b0=200/20M eval-O2=47K eval-O0=100K
+neuralAdtReadCount O2=880/29M b0=850/28M eval-O2=5.2M eval-O0=12M
+neuralEnumReadCount O2=580/16M b0=510/14M eval-O2=1.1M eval-O0=2.3M
+neuralHelperArgUsedTwice O2=520/17M b0=500/17M eval-O2=360K eval-O0=1.0M
+neuralHelperDrawSelect O2=670/20M b0=620/20M eval-O2=8.1M eval-O0=15M
+neuralIntReadCdf O2=160/3.0M b0=110/1.7M eval-O2=140K eval-O0=200K
+neuralLeafConvolvedThroughExpDrawBound O2=170/4.0M b0=170/3.9M eval-O2=40K eval-O0=41K
+neuralLeafTableAscending O2=470/12M b0=370/12M eval-O2=440K eval-O0=600K
+neuralPlanConstantEitherArmsCdf O2=210/4.9M b0=210/4.9M eval-O2=33K eval-O0=36K
+neuralPlanConstantListArmsCdf O2=210/5.6M b0=210/5.6M eval-O2=28K eval-O0=30K
+neuralPlanConstantListBranchCdf O2=530/17M b0=530/17M eval-O2=74K eval-O0=97K
+neuralPlanConstantTupleArmsCdf O2=220/5.2M b0=220/5.1M eval-O2=39K eval-O0=45K
+neuralReadAtRecursiveListWalk O2=1.5K/57M b0=1.5K/57M eval-O2=130K eval-O0=250K
+neuralReadAtWitnessedCombination O2=910/32M b0=910/31M eval-O2=69K eval-O0=130K
+neuralReadListWalkRecursion O2=710/40M b0=670/32M eval-O2=110K eval-O0=200K
+neuralReadMutualRecursion O2=1.3K/90M b0=1.2K/67M eval-O2=120K eval-O0=210K
+neuralReadOutsideDomainThroughInversion O2=730/29M b0=730/28M eval-O2=79K eval-O0=120K
+neuralReadOutsideSparseDomain O2=170/3.1M b0=120/1.9M eval-O2=58K eval-O0=63K
+neuralReadQueriedOutsideDomain O2=160/3.0M b0=110/1.7M eval-O2=57K eval-O0=63K
+neuralTrajectoryScalar O2=960/160M b0=960/160M eval-O2=220K eval-O0=820K
+neuralTupleReadCdf O2=220/4.0M b0=150/2.2M eval-O2=150K eval-O0=240K
+neuralWitnessedImageInput O2=400/19M b0=400/19M eval-O2=39K eval-O0=55K
+neuralWitnessedRandomInput O2=400/18M b0=400/18M eval-O2=59K eval-O0=76K
+neuralWitnessedTupleInput O2=400/19M b0=400/19M eval-O2=41K eval-O0=56K
+noisyIfChainOverDraw6 O2=1.4K/270M b0=1.3K/260M eval-O2=120K eval-O0=490K
+noisyIfFoldOfReads O2=2.1K/130M b0=1.3K/98M eval-O2=1.3M eval-O0=2.4M
+noisyProductOfReads O2=1.3K/71M b0=1.1K/68M eval-O2=480K eval-O0=1.0M
+noisyReadPlusFreshCoin O2=1.1K/82M b0=1.0K/64M eval-O2=180K eval-O0=1.1M
+noisyScaleOfRead O2=1.1K/61M b0=1.1K/65M eval-O2=260K eval-O0=440K
+normal O2=60/1.3M b0=60/1.3M eval-O2=120K eval-O0=130K
+normalBelowRandomThresholdEnumLeft O2=190/4.4M b0=8/730K eval-O2=44K eval-O0=49K
+normalDiffLessZero O2=48/1.7M b0=48/1.7M eval-O2=14K eval-O0=16K
+normalGreaterConst O2=49/1.5M b0=49/1.5M eval-O2=26K eval-O0=27K
+normalLessConst O2=50/1.5M b0=50/1.5M eval-O2=26K eval-O0=28K
+normalLessNormal O2=45/1.4M b0=45/1.4M eval-O2=14K eval-O0=16K
+normalMult O2=68/1.6M b0=68/1.5M eval-O2=89K eval-O0=93K
+normalMultPlus O2=74/1.7M b0=74/1.7M eval-O2=15K eval-O0=15K
+normalShiftedLessNormal O2=54/1.7M b0=54/1.7M eval-O2=26K eval-O0=28K
+normalThroughFunction O2=180/2.9M b0=180/2.9M eval-O2=110K eval-O0=110K
+normalThroughFunctionNested O2=220/6.0M b0=220/6.0M eval-O2=49K eval-O0=61K
+normalThroughFunctionParam O2=220/5.6M b0=220/5.5M eval-O2=64K eval-O0=75K
+normalThroughFunctionParamAliased O2=210/6.3M b0=210/6.2M eval-O2=64K eval-O0=77K
+not O2=49/2.1M b0=49/2.1M eval-O2=34K eval-O0=39K
+nullaryHelperDrawInAffineSum O2=120/4.4M b0=120/4.4M eval-O2=49K eval-O0=58K
+observeChainedDiscrete O2=820/35M b0=400/18M eval-O2=390K eval-O0=990K
+observeChainedDiscreteInline O2=470/23M b0=37/5.8M eval-O2=390K eval-O0=990K
+observeContinuousEqualsLetBound O2=310/13M b0=350/23M eval-O2=83K eval-O0=120K
+observeContinuousEqualsLetfree O2=260/14M b0=280/35M eval-O2=79K eval-O0=140K
+observeDiscreteId O2=250/9.7M b0=150/16M eval-O2=67K eval-O0=110K
+observeDiscretePoE O2=670/30M b0=370/16M eval-O2=190K eval-O0=230K
+observeDisjointTails O2=360/13M b0=360/13M eval-O2=150K eval-O0=190K
+observeKeyword O2=250/9.7M b0=150/16M eval-O2=67K eval-O0=110K
+observeKeywordNamedPred O2=350/11M b0=240/19M eval-O2=80K eval-O0=110K
+observeKeywordTruncated O2=220/7.3M b0=220/7.2M eval-O2=44K eval-O0=57K
+observeMaybePayloadRightAny O2=420/26M b0=420/26M eval-O2=50K eval-O0=69K
+observeNegatedContinuousEqualsLetfree O2=260/14M b0=280/35M eval-O2=79K eval-O0=140K
+observePredicateParameterLambda O2=300/22M b0=300/22M eval-O2=27K eval-O0=89K
+observeTwoSidedInterval O2=350/12M b0=350/12M eval-O2=110K eval-O0=150K
+observeTwoSidedIntervalAnd O2=320/12M b0=320/12M eval-O2=110K eval-O0=150K
+ofRealBesideDiscreteSlot O2=210/4.1M b0=210/4.1M eval-O2=37K eval-O0=38K
+ofRealBesideDiscreteSlotCoupled O2=370/8.2M b0=370/8.1M eval-O2=43K eval-O0=53K
+ofRealLeafCountingCurriedThreshold O2=1.1K/35M b0=1.1K/34M eval-O2=120K eval-O0=140K
+ofRealLeafCountingInlineReads O2=900/28M b0=900/28M eval-O2=120K eval-O0=140K
+ofRealLeafCountingReadsPosition O2=1.1K/34M b0=1.1K/34M eval-O2=120K eval-O0=140K
+ofRealLeafCountingSharedPredicate O2=1.2K/35M b0=1.3K/46M eval-O2=680K eval-O0=890K
+or O2=160/3.6M b0=160/3.6M eval-O2=66K eval-O0=70K
+orDetLeftFalse O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
+orDetRightFalse O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
+orDetRightTrue O2=110/2.5M b0=110/2.5M eval-O2=37K eval-O0=41K
+orHelperOverTwoDraws O2=1.1K/29M b0=120/3.9M eval-O2=110K eval-O0=160K
+orInsideListOverRecordDraw O2=1.5K/47M b0=27/2.7M eval-O2=270K eval-O0=1.4M
+orWithDeterministicOperand O2=130/38M b0=130/38M eval-O2=15K eval-O0=100K
+ouChainRecursive O2=630/77M b0=630/77M eval-O2=210K eval-O0=810K
+ouChainUnrolled O2=2.8K/160M b0=2.8K/160M eval-O2=130K eval-O0=390K
+overDeterminedSharedLatent O2=720/50M b0=720/50M eval-O2=83K eval-O0=340K
+ownDrawSlotsSelfContained O2=4.1K/130M b0=28/4.7M eval-O2=350K eval-O0=470K
+paramPairHelperFst O2=330/21M b0=330/21M eval-O2=43K eval-O0=67K
+partialInjFMapPlus O2=810/19M b0=810/19M eval-O2=330K eval-O0=1.2M
+perValueVetoGuardPair O2=4.6K/170M b0=2.5K/92M eval-O2=5.1M eval-O0=62M
+perValueVetoIndexedRead O2=1.6K/57M b0=1.3K/47M eval-O2=660K eval-O0=820K
+piecewiseDivideByNegativeCdf O2=300/12M b0=300/12M eval-O2=25K eval-O0=28K
+piecewiseFoldingTransformCdf O2=300/12M b0=300/12M eval-O2=58K eval-O0=79K
+planCrossSlotConditionalAllAny O2=2.1K/73M b0=12K/530M eval-O2=1.6M eval-O0=3.8M
+planCtorFieldPartialAny O2=1.9K/120M b0=1.9K/120M eval-O2=350K eval-O0=5.1M
+planEnumContAffine O2=230/5.6M b0=230/5.6M eval-O2=57K eval-O0=60K
+planEnumContCmp O2=270/5.7M b0=270/5.7M eval-O2=79K eval-O0=85K
+planEnumContExpBound O2=230/5.3M b0=230/5.3M eval-O2=47K eval-O0=50K
+planEnumContExpNegBound O2=230/7.1M b0=230/7.0M eval-O2=37K eval-O0=45K
+planEnumContExpPoint O2=260/8.2M b0=260/8.2M eval-O2=26K eval-O0=29K
+planEnumContExpPointNeg O2=180/7.7M b0=180/7.7M eval-O2=24K eval-O0=34K
+planEnumContFree O2=2.2K/84M b0=2.2K/84M eval-O2=170K eval-O0=180K
+planEnumContNeg O2=230/5.4M b0=230/5.4M eval-O2=58K eval-O0=61K
+planEnumContPair O2=310/6.3M b0=310/6.2M eval-O2=60K eval-O0=60K
+planEnumContPoint O2=220/4.6M b0=220/4.5M eval-O2=72K eval-O0=78K
+planEnumContRec O2=1.8K/70M b0=1.8K/70M eval-O2=130K eval-O0=150K
+planEnumInline O2=380/8.7M b0=400/9.1M eval-O2=3.2M eval-O0=5.9M
+planEnumInlineADT O2=310/7.2M b0=300/6.7M eval-O2=1.5M eval-O0=3.0M
+planEnumInlineBool O2=240/6.0M b0=220/7.1M eval-O2=120K eval-O0=190K
+planEnumInlineMaterialized O2=380/8.7M b0=400/9.1M eval-O2=3.2M eval-O0=5.9M
+planEnumInlineWide O2=3.0K/100M b0=3.0K/100M eval-O2=98K eval-O0=100K
+planEnumRecChain O2=3.1K/210M b0=6.4K/650M eval-O2=1.5G eval-O0=5.5G
+planEnumRecChainMaterialized O2=3.1K/210M b0=6.4K/650M eval-O2=1.5G eval-O0=5.5G
+planEnumRecCount O2=1.3K/46M b0=1.4K/79M eval-O2=170M eval-O0=620M
+planEnumRecCountOfLazy O2=3.1K/260M b0=3.1K/260M eval-O2=270K eval-O0=350K
+planEnumRecCountOfLazyNested O2=3.3K/180M b0=2.7K/230M eval-O2=300K eval-O0=380K
+planEnumRecCountOfLazyNestedReadsOuter O2=4.0K/210M b0=1.7K/58M eval-O2=370K eval-O0=430K
+planEnumRecDeepCount O2=5.7K/790M b0=5.7K/790M eval-O2=550K eval-O0=750K
+planEnumRecDeepScan O2=3.4K/100M b0=3.4K/100M eval-O2=350K eval-O0=390K
+planEnumRecJointStateSeparate O2=3.6K/330M b0=6.7K/400M eval-O2=1.8G eval-O0=7.1G
+planEnumRecNilCtor O2=2.5K/120M b0=1.9K/82M eval-O2=1.1G eval-O0=4.6G
+planEnumRecNilCtorMaterialized O2=2.5K/120M b0=1.9K/82M eval-O2=1.1G eval-O0=4.6G
+planEnumRecScan O2=1.7K/74M b0=1.8K/75M eval-O2=160M eval-O0=580M
+planEnumRecThreaded O2=2.1K/210M b0=2.3K/220M eval-O2=170M eval-O0=620M
+planFlatSumHelperReadsTwice O2=1.4K/42M b0=1.4K/42M eval-O2=89K eval-O0=92K
+planFlatSumOfSlots O2=1.1K/32M b0=1.1K/32M eval-O2=79K eval-O0=86K
+planFlatSumOfSlotsInt O2=1.1K/32M b0=1.1K/32M eval-O2=66K eval-O0=72K
+planFlatSumOfSlotsShared O2=900/29M b0=900/29M eval-O2=46K eval-O0=56K
+planFlatSumOfTenSlots O2=4.0K/300M b0=4.0K/300M eval-O2=290K eval-O0=500K
+planFreeStochasticCond O2=500/24M b0=500/24M eval-O2=79K eval-O0=100K
+planFreeStochasticCont O2=370/15M b0=370/14M eval-O2=92K eval-O0=110K
+planFreeStochasticMode O2=480/49M b0=480/49M eval-O2=72K eval-O0=150K
+planMultiReaderInnerDraw O2=2.0K/96M b0=7.7K/290M eval-O2=70M eval-O0=460M
+planMultiReaderPlusIf O2=1.3K/47M b0=2.1K/210M eval-O2=77M eval-O0=470M
+planMultiReaderTuplePair O2=2.0K/110M b0=7.7K/270M eval-O2=120M eval-O0=900M
+planOverBudgetInnerDraw O2=3.2K/120M b0=3.2K/120M eval-O2=190K eval-O0=220K
+planOverBudgetIntMult O2=1.3K/55M b0=1.3K/55M eval-O2=250K eval-O0=410K
+planOverBudgetList O2=3.4K/140M b0=3.4K/140M eval-O2=370K eval-O0=460K
+planOverBudgetLocalLambda O2=2.8K/170M b0=2.8K/170M eval-O2=140K eval-O0=180K
+planOverBudgetMult O2=3.2K/120M b0=3.2K/120M eval-O2=250K eval-O0=290K
+planOverBudgetPlus O2=3.2K/120M b0=3.2K/120M eval-O2=380K eval-O0=440K
+planOverBudgetTupleConst O2=3.4K/140M b0=3.4K/140M eval-O2=310K eval-O0=360K
+planOverBudgetTupleOuter O2=5.1K/250M b0=5.1K/250M eval-O2=150K eval-O0=180K
+planPairwiseAcrossTwoReads O2=250/5.6M b0=250/5.6M eval-O2=67K eval-O0=67K
+planPairwiseFourReadsTuple O2=600/22M b0=600/22M eval-O2=150K eval-O0=150K
+planPairwiseObjectsAcrossTwoReads O2=560/13M b0=560/13M eval-O2=54K eval-O0=55K
+planPairwiseReadInsideHelper O2=390/9.0M b0=390/9.0M eval-O2=41K eval-O0=41K
+planPeeledLeafAtObservedPosition O2=320/7.0M b0=320/7.0M eval-O2=68K eval-O0=72K
+planProjectedReadCtorAccessor O2=270/5.6M b0=270/5.5M eval-O2=18K eval-O0=18K
+planReadInsideHelperTwoCalls O2=1.2K/43M b0=1.2K/43M eval-O2=130K eval-O0=140K
+planRecursiveHelperOnDrawnRead O2=1.2K/53M b0=1.2K/53M eval-O2=220K eval-O0=340K
+planRecursiveHelperOnInlineRead O2=1.2K/55M b0=1.2K/55M eval-O2=220K eval-O0=340K
+planSceneFloatPassthroughFactored O2=1.9K/120M b0=1.9K/120M eval-O2=1.0M eval-O0=16M
+planSceneFloatPassthroughSharedSlot O2=7.5K/1.0G b0=7.5K/1.0G eval-O2=1.2M eval-O0=88M
+planSceneRebuildHelperTwoReads O2=1.3K/110M b0=1.3K/110M eval-O2=760K eval-O0=5.3M
+planSceneRebuildPerFieldDraws O2=1.6K/93M b0=1.6K/93M eval-O2=900K eval-O0=11M
+planSceneRebuildShiftedFloatLeaf O2=1.2K/43M b0=1.2K/43M eval-O2=1.1M eval-O0=8.9M
+planSlicePartialAny O2=1.7K/110M b0=1.7K/110M eval-O2=12M eval-O0=65M
+planSumWithSunkDiscreteDraw O2=3.5K/230M b0=3.6K/260M eval-O2=490K eval-O0=670K
+plusEnumMixedAtomDensity O2=390/23M b0=390/23M eval-O2=150K eval-O0=280K
+plusEnumerateLetBoundShared O2=120/3.7M b0=10/1.1M eval-O2=64K eval-O0=77K
+plusEnumerateUnboundOperands O2=300/13M b0=300/13M eval-O2=120K eval-O0=210K
+plusPolyFloat O2=65/1.8M b0=65/1.8M eval-O2=42K eval-O0=49K
+plusPolyInt O2=240/14M b0=240/14M eval-O2=180K eval-O0=1.0M
+pointFreeAliasCalledWithArgument O2=280/3.1M b0=280/3.1M eval-O2=38K eval-O0=39K
+pointFreeAliasChainCalledTwice O2=550/7.3M b0=490/6.4M eval-O2=140K eval-O0=150K
+polyNestedTwoTypes O2=800/32M b0=800/32M eval-O2=95K eval-O0=150K
+polyTwoTypes O2=630/28M b0=630/28M eval-O2=64K eval-O0=150K
+polymorphicParameterCompared O2=150/2.6M b0=150/2.6M eval-O2=79K eval-O0=89K
+polymorphicParameterFloatTolerance O2=69/1.3M b0=69/1.2M eval-O2=37K eval-O0=38K
+precedence O2=60/1.7M b0=60/1.7M eval-O2=33K eval-O0=35K
+productSceneDiscreteCount O2=9.6K/290M b0=7.5K/190M eval-O2=3.1G eval-O0=21G
+projectionDiscardsTransformedDraw O2=88/2.0M b0=88/2.0M eval-O2=7.7K eval-O0=8.0K
+randomLeadingArgumentIntoMutualRecursion O2=1.1K/140M b0=280/72M eval-O2=150K eval-O0=290K
+readme O2=900/33M b0=900/33M eval-O2=76K eval-O0=170K
+recipLogNormal O2=100/2.0M b0=100/2.0M eval-O2=62K eval-O0=64K
+recordSharedFieldGroups O2=3.8K/160M b0=8.4K/510M eval-O2=4.5M eval-O0=8.0M
+recordSharedFieldGroupsNoisy O2=7.2K/340M b0=540/31M eval-O2=6.0M eval-O0=14M
+recursionDepthFromSample O2=740/26M b0=740/26M eval-O2=240K eval-O0=370K
+recursiveAdt O2=60/1.9M b0=60/1.9M eval-O2=28K eval-O0=29K
+recursiveAdtMultiCtor O2=350/11M b0=350/11M eval-O2=1.2M
+recursiveCountComparison O2=770/31M b0=770/31M eval-O2=380K eval-O0=1.0M
+recursiveCountOfRecursiveBoolList O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=7.4M
+recursiveHelperOnlyWhereGuarded O2=560/19M b0=560/19M eval-O2=89K eval-O0=120K
+recursiveLengthOfRecursiveList O2=1.2K/56M b0=1.0K/57M eval-O2=210K eval-O0=440K
+recursiveListCountComparison O2=840/28M b0=840/28M eval-O2=410K eval-O0=940K
+renaming O2=100/2.8M b0=100/2.8M eval-O2=44K eval-O0=53K
+rewriteProbeHelperIfGate O2=590/24M b0=590/24M eval-O2=100K eval-O0=120K
+rewriteProbeHelperScaledNoise O2=360/7.0M b0=360/6.9M eval-O2=61K eval-O0=83K
+rewriteProbeHelperTupleFresh O2=360/7.7M b0=360/7.7M eval-O2=43K eval-O0=56K
+rewriteProbeHelperTupleSelf O2=260/5.6M b0=260/5.5M eval-O2=44K eval-O0=67K
+rewriteProbeHelperTupleShift O2=250/5.8M b0=250/5.8M eval-O2=35K eval-O0=50K
+rewriteProbeHelperTwoArgs O2=320/11M b0=320/11M eval-O2=34K eval-O0=82K
+runtimeNameBinders O2=590/19M b0=590/19M eval-O2=76K eval-O0=130K
+runtimeNameDefinitions O2=380/9.5M b0=380/9.5M eval-O2=71K eval-O0=86K
+sceneCountConditionalComposedEdit O2=4.3K/120M b0=12K/880M eval-O2=62G eval-O0=170G
+sceneCountConditionalEdit O2=2.5K/68M b0=5.3K/360M eval-O2=2.5G eval-O0=6.9G
+sceneSaturatingCountEdit O2=2.8K/80M b0=7.3K/560M eval-O2=2.5G eval-O0=7.0G
+setWitnessContinuousEqualsChain O2=450/21M b0=450/21M eval-O2=56K eval-O0=79K
+setWitnessContinuousEqualsThenInterval O2=460/20M b0=460/20M eval-O2=52K eval-O0=69K
+setWitnessContinuousEqualsTwice O2=290/17M b0=290/17M eval-O2=34K eval-O0=55K
+setWitnessEqFalseInTupleArm O2=260/8.8M b0=260/8.8M eval-O2=88K eval-O0=120K
+setWitnessEqFalseInTupleArmApplied O2=220/14M b0=220/14M eval-O2=44K eval-O0=73K
+setWitnessEqualityThroughAffine O2=300/15M b0=300/15M eval-O2=18K eval-O0=36K
+setWitnessEqualityThroughExp O2=300/15M b0=300/15M eval-O2=18K eval-O0=31K
+setWitnessEqualityThroughExpOffImage O2=120/16M b0=120/16M eval-O2=15K eval-O0=42K
+setWitnessExceptInteriorPoint O2=430/22M b0=430/22M eval-O2=69K eval-O0=100K
+setWitnessFreshFactorAnySlot O2=590/14M b0=590/14M eval-O2=78K eval-O0=90K
+setWitnessInnerBindingInPlace O2=360/10M b0=360/10M eval-O2=33K eval-O0=43K
+setWitnessInnerConstantInPlace O2=160/6.0M b0=160/6.0M eval-O2=31K eval-O0=36K
+setWitnessInnerTupleInPlace O2=370/17M b0=370/17M eval-O2=16K eval-O0=27K
+setWitnessIntervalThenContinuousEquals O2=500/21M b0=500/21M eval-O2=52K eval-O0=65K
+setWitnessNegatedComparisonBoundary O2=320/15M b0=320/15M eval-O2=85K eval-O0=110K
+setWitnessNegatedIntComparisonBoundary O2=270/11M b0=410/46M eval-O2=42K eval-O0=76K
+setWitnessNestedLetChain O2=260/10M b0=260/10M eval-O2=46K eval-O0=53K
+setWitnessNestedLetContinuousEquals O2=460/22M b0=460/22M eval-O2=52K eval-O0=69K
+setWitnessNestedLetDecreasing O2=250/13M b0=250/13M eval-O2=46K eval-O0=61K
+setWitnessNestedLetFreshBranch O2=280/13M b0=280/13M eval-O2=60K eval-O0=86K
+setWitnessNestedLetObserve O2=380/17M b0=380/17M eval-O2=72K eval-O0=140K
+setWitnessNestedLetPointArm O2=300/12M b0=300/12M eval-O2=86K eval-O0=110K
+setWitnessNestedLetRename O2=250/11M b0=250/11M eval-O2=46K eval-O0=54K
+setWitnessNestedLetShift O2=250/8.7M b0=250/8.7M eval-O2=64K eval-O0=76K
+setWitnessNestedLetTwoSided O2=360/14M b0=360/14M eval-O2=100K eval-O0=130K
+setWitnessSiblingAdt O2=380/16M b0=380/16M eval-O2=180K eval-O0=460K
+setWitnessSiblingBoolAny O2=300/9.6M b0=300/9.6M eval-O2=65K eval-O0=110K
+setWitnessSiblingCons O2=380/13M b0=380/13M eval-O2=64K eval-O0=97K
+setWitnessSiblingConst O2=390/12M b0=390/12M eval-O2=100K eval-O0=130K
+setWitnessSiblingEither O2=350/12M b0=350/11M eval-O2=57K eval-O0=94K
+setWitnessSiblingFresh O2=330/12M b0=330/11M eval-O2=80K eval-O0=120K
+setWitnessSiblingMirror O2=390/12M b0=390/12M eval-O2=91K eval-O0=120K
+setWitnessSiblingNested O2=440/14M b0=440/14M eval-O2=80K eval-O0=110K
+setWitnessSiblingNestedLet O2=340/14M b0=340/14M eval-O2=47K eval-O0=70K
+setWitnessSiblingTwoOcc O2=720/20M b0=720/20M eval-O2=54K eval-O0=70K
+setWitnessThroughStepAbs O2=290/13M b0=290/13M eval-O2=51K eval-O0=75K
+setWitnessThroughStepCondition O2=410/24M b0=410/24M eval-O2=35K eval-O0=50K
+setWitnessThroughStepDecreasing O2=320/19M b0=320/19M eval-O2=55K eval-O0=130K
+setWitnessThroughStepFstOfDrawnPair O2=390/15M b0=390/15M eval-O2=100K eval-O0=130K
+setWitnessThroughStepFstPair O2=390/13M b0=390/13M eval-O2=100K eval-O0=130K
+setWitnessThroughStepFstPairDrawn O2=390/13M b0=390/13M eval-O2=100K eval-O0=130K
+setWitnessThroughStepFstReadsTwice O2=250/8.1M b0=250/8.0M eval-O2=18K eval-O0=22K
+setWitnessThroughStepTupleAny O2=400/13M b0=400/13M eval-O2=51K eval-O0=69K
+setWitnessTransportDouble O2=250/9.2M b0=250/9.2M eval-O2=45K eval-O0=52K
+setWitnessTransportExpLt O2=170/12M b0=170/12M eval-O2=24K eval-O0=35K
+setWitnessTransportExpNegBound O2=220/11M b0=220/11M eval-O2=42K eval-O0=57K
+setWitnessTransportExpNested O2=330/19M b0=330/19M eval-O2=57K eval-O0=75K
+setWitnessTransportExpOfNeg O2=250/10M b0=250/10M eval-O2=46K eval-O0=54K
+setWitnessTransportExpTwoSided O2=330/19M b0=330/19M eval-O2=57K eval-O0=74K
+setWitnessTransportLog O2=250/9.2M b0=250/9.1M eval-O2=46K eval-O0=52K
+setWitnessTransportMultNeg O2=250/9.6M b0=250/9.6M eval-O2=45K eval-O0=52K
+setWitnessTransportMultPos O2=250/9.6M b0=250/9.6M eval-O2=45K eval-O0=52K
+setWitnessTransportNeg O2=250/9.9M b0=250/9.9M eval-O2=46K eval-O0=53K
+setWitnessTransportPlus O2=250/9.6M b0=250/9.6M eval-O2=54K eval-O0=62K
+setWitnessTransportPlusTwoSided O2=360/16M b0=360/16M eval-O2=66K eval-O0=82K
+setWitnessTupleDisjointFields O2=590/45M b0=590/45M eval-O2=46K eval-O0=88K
+sharedDrawConjunctParamEquality O2=230/8.1M b0=15/2.0M eval-O2=54K eval-O0=99K
+sharedFieldAcrossList O2=7.8K/320M b0=capped@2.0G eval-O2=6.6M eval-O0=7.7M
+sharedLatentCallChain O2=440/20M b0=320/17M eval-O2=99K eval-O0=120K
+sharedLatentNestedChain O2=230/6.9M b0=17/2.0M eval-O2=170K eval-O0=270K
+sharedLatentNestedLet O2=360/17M b0=240/15M eval-O2=83K eval-O0=100K
+sharedLatentOneSideOnly O2=450/20M b0=520/26M eval-O2=150K eval-O0=200K
+sharedLatentPerSlot O2=900/37M b0=2.0K/130M eval-O2=6.1M eval-O0=22M
+sharedLatentPerSlotHoisted O2=960/41M b0=2.0K/130M eval-O2=5.4M eval-O0=17M
+sharedLatentPlusFresh O2=460/20M b0=520/26M eval-O2=160K eval-O0=210K
+sharedLatentThreeUses O2=370/18M b0=240/16M eval-O2=100K eval-O0=130K
+sharedLatentTupleSlot O2=370/19M b0=250/16M eval-O2=83K eval-O0=110K
+showcase_either_branch O2=160/16M b0=160/16M eval-O2=55K eval-O0=190K
+showcase_either_const O2=91/2.2M b0=91/2.2M eval-O2=42K eval-O0=44K
+showcase_either_fromLeft O2=340/8.2M b0=180/3.9M eval-O2=140K eval-O0=150K
+showcase_either_isLeft_det O2=140/24M b0=140/24M eval-O2=25K eval-O0=78K
+showcase_either_marginal_continuous O2=260/22M b0=260/22M eval-O2=50K eval-O0=160K
+showcase_either_marginal_discrete O2=350/5.0M b0=260/3.0M eval-O2=94K eval-O0=98K
+showcase_either_marginal_injf O2=410/27M b0=410/27M eval-O2=52K eval-O0=140K
+showcase_either_neural O2=350/5.0M b0=260/3.0M eval-O2=130K eval-O0=130K
+showcase_observe_discrete_filter O2=190/4.8M b0=110/4.0M eval-O2=140K eval-O0=180K
+showcase_observe_inequality O2=220/7.3M b0=220/7.2M eval-O2=71K eval-O0=91K
+showcase_observe_trivial O2=250/9.7M b0=150/16M eval-O2=66K eval-O0=110K
+showcase_poe_discrete O2=280/8.2M b0=70/2.7M eval-O2=230K eval-O0=330K
+showcase_poe_three_sensors O2=480/16M b0=100/4.6M eval-O2=390K eval-O0=700K
+showcase_poe_with_prior O2=620/52M b0=260/42M eval-O2=420K eval-O0=1.4M
+singleCtorTestFalseLetFree O2=130/5.8M b0=130/5.7M eval-O2=29K eval-O0=400K
+singleCtorTestFalseWitness O2=150/6.0M b0=150/5.9M eval-O2=31K eval-O0=430K
+sndCall O2=280/5.3M b0=280/5.3M eval-O2=92K eval-O0=100K
+sndOfPairWrapperStructuredDraw O2=430/31M b0=430/31M eval-O2=40K eval-O0=140K
+sndOutOfLambdaRedexNormal O2=60/1.6M b0=60/1.5M eval-O2=13K eval-O0=13K
+splitReadFieldChain O2=1.1K/39M b0=capped@2.0G eval-O2=6.3M eval-O0=14M
+sqLogNormal O2=100/1.7M b0=100/1.7M eval-O2=57K eval-O0=59K
+sqrtLogNormal O2=100/1.7M b0=100/1.7M eval-O2=56K eval-O0=57K
+strictGreaterThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
+strictLessThanChainShared O2=410/8.9M b0=45/1.9M eval-O2=1.6M eval-O0=4.9M
+strictLessThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
+structuredDrawAlias O2=430/31M b0=430/31M eval-O2=27K eval-O0=67K
+structuredDrawHelperProjectsField O2=480/27M b0=480/27M eval-O2=62K eval-O0=160K
+subtree O2=58/1.7M b0=58/1.7M eval-O2=29K eval-O0=33K
+symbolChosenByDrawBoundCoin O2=510/21M b0=460/22M eval-O2=59K eval-O0=73K
+symbolChosenByInlineCoin O2=340/19M b0=340/19M eval-O2=46K eval-O0=60K
+symbolChosenInsideReadArgument O2=720/48M b0=670/43M eval-O2=69K eval-O0=93K
+symbolSelectedByHelper O2=1.1K/88M b0=830/81M eval-O2=240K eval-O0=280K
+tail O2=480/17M b0=480/17M eval-O2=83K eval-O0=200K
+targetKeywordBinders O2=390/8.0M b0=390/7.9M eval-O2=68K eval-O0=74K
+tensorDiffusionTrajectory O2=870/140M b0=870/140M eval-O2=530K eval-O0=1.3M
+tensorHeadLayout O2=130/2.1M b0=130/2.1M eval-O2=80K eval-O0=82K
+tensorHeadLayoutTupleTwin O2=200/2.7M b0=200/2.7M eval-O2=69K eval-O0=69K
+tensorInputDiscrete O2=150/2.9M b0=100/1.7M eval-O2=97K eval-O0=110K
+tensorInputGaussian O2=230/6.1M b0=230/6.1M eval-O2=64K eval-O0=67K
+tensorInputRank2Discrete O2=150/2.9M b0=100/1.7M eval-O2=97K eval-O0=110K
+theta O2=53/780K b0=53/780K eval-O2=50K eval-O0=50K
+thetaAnchorInSetWitnessedCallee O2=340/6.9M b0=340/6.8M eval-O2=32K eval-O0=35K
+thetaAnchorThroughAliasAndHelperOfCallee O2=310/7.5M b0=310/7.4M eval-O2=44K eval-O0=58K
+thetaAnchorThroughAliasInSetWitnessedCallee O2=340/7.6M b0=340/7.6M eval-O2=32K eval-O0=35K
+thetaAnchorThroughCalleeLocalBinding O2=160/5.1M b0=160/5.1M eval-O2=23K eval-O0=44K
+thetaAnchorThroughHelperOfCallee O2=220/5.3M b0=220/5.3M eval-O2=24K eval-O0=35K
+thetaArgumentNotCallerNamesake O2=150/4.7M b0=150/4.7M eval-O2=32K eval-O0=55K
+thetaParameterRenamedAcrossCurriedCall O2=140/4.6M b0=140/4.6M eval-O2=30K eval-O0=53K
+thetaParameterRenamedDrawFedRecursion O2=500/37M b0=500/37M eval-O2=94K eval-O0=180K
+thetaTree O2=69/1.5M b0=69/1.5M eval-O2=8.0K eval-O0=9.7K
+topKComplementAnyExcept O2=81/20M b0=81/20M eval-O2=15K eval-O0=73K
+topKComplementBound O2=54/6.1M b0=54/6.0M eval-O2=15K eval-O0=40K
+topKComplementCdfFlip O2=220/28M b0=220/28M eval-O2=49K eval-O0=290K
+topKComplementCondition O2=120/70M b0=120/70M eval-O2=31K eval-O0=240K
+topKOperandOrder O2=590/41M b0=510/40M eval-O2=180K eval-O0=810K
+topKPrunesInsideCondition O2=120/92M b0=120/92M eval-O2=26K eval-O0=250K
+topKPrunesMassArm O2=100/14M b0=100/14M eval-O2=17K eval-O0=63K
+trajectoryTailBoundAsTuple O2=2.3K/120M b0=2.3K/120M eval-O2=30K eval-O0=87K
+tuple O2=140/5.5M b0=140/5.5M eval-O2=78K eval-O0=110K
+tupleCdfThroughDrawIndependentSlot O2=500/12M b0=500/12M eval-O2=77K eval-O0=130K
+tupleCdfThroughNamedCallee O2=340/8.0M b0=340/7.9M eval-O2=120K eval-O0=160K
+tupleCdfThroughNamedCalleeIndependentSlot O2=490/9.9M b0=490/9.8M eval-O2=110K eval-O0=150K
+tupleCdfThroughSinkDraw O2=310/11M b0=310/11M eval-O2=72K eval-O0=120K
+tupleCtorTestOfSharedDraw O2=880/32M b0=880/32M eval-O2=320K eval-O0=1.0M
+tupleDestruction O2=120/4.8M b0=120/4.8M eval-O2=52K eval-O0=68K
+tupleDiscreteDistrib O2=470/53M b0=470/53M eval-O2=130K eval-O0=640K
+tupleInputGaussian O2=240/6.9M b0=240/6.9M eval-O2=65K eval-O0=69K
+tupleInputParam O2=230/6.1M b0=230/6.1M eval-O2=32K eval-O0=33K
+tupleLetEnumeratedOnce O2=180/5.6M b0=19/1.8M eval-O2=52K eval-O0=97K
+tupleOfEithersAny O2=500/39M b0=500/39M eval-O2=78K eval-O0=390K
+tupleRoundtrip O2=570/42M b0=570/42M eval-O2=120K eval-O0=470K
+tupleSharedCondIndependentDraws O2=320/26M b0=320/26M eval-O2=51K eval-O0=290K
+twiceApplication O2=200/31M b0=200/31M eval-O2=40K eval-O0=250K
+twiceApplicationTop O2=140/11M b0=140/11M eval-O2=48K eval-O0=170K
+twoCoins O2=360/16M b0=360/16M eval-O2=210K eval-O0=900K
+twoIsLeftSplitsInOneBatch O2=740/83M b0=740/83M eval-O2=120K eval-O0=410K
+uniform O2=57/1.3M b0=57/1.3M eval-O2=41K eval-O0=43K
+uniformBelowRandomThreshold O2=190/4.4M b0=8/730K eval-O2=65K eval-O0=74K
+uniformBelowSharedLatentThreshold O2=690/23M b0=450/15M eval-O2=66K eval-O0=87K
+uniformConjunctParamEquality O2=300/22M b0=300/22M eval-O2=89K eval-O0=350K
+uniformDiv O2=67/5.0M b0=67/4.9M eval-O2=35K eval-O0=57K
+uniformIf O2=130/18M b0=130/18M eval-O2=39K eval-O0=160K
+uniformLog O2=76/2.0M b0=76/1.9M eval-O2=69K eval-O0=74K
+uniformMult O2=67/3.7M b0=67/3.7M eval-O2=51K eval-O0=76K
+uniformMultNeg O2=69/3.9M b0=69/3.9M eval-O2=15K eval-O0=22K
+uniformNeg O2=85/3.9M b0=85/3.8M eval-O2=29K eval-O0=45K
+uniformSub O2=65/1.8M b0=65/1.8M eval-O2=42K eval-O0=49K
+unitFactorHelper O2=100/3.1M b0=100/3.1M eval-O2=27K eval-O0=28K
+unpackNeuralADT O2=290/6.3M b0=300/6.3M eval-O2=740 eval-O0=740
+unwitnessedGaussianLetChain O2=58/2.0M b0=58/1.9M eval-O2=40K eval-O0=42K
+varAlias O2=170/2.7M b0=170/2.7M eval-O2=39K eval-O0=41K
+wideProductSceneCount O2=8.3K/210M b0=6.4K/170M eval-O2=910M eval-O0=6.7G
+wideTupleTypeCheck O2=capped@2.0G b0=capped@2.0G eval-O2=2.3M eval-O0=6.3M
+witnessThroughDetIfElse O2=520/47M b0=520/47M eval-O2=85K eval-O0=260K
+witnessThroughDetIfNamed O2=2.4K/96M b0=2.4K/96M eval-O2=140K eval-O0=460K
+witnessThroughDetIfNamedLast O2=2.4K/96M b0=2.4K/96M eval-O2=220K eval-O0=530K
+witnessThroughDetIfScalar O2=150/15M b0=150/15M eval-O2=59K eval-O0=130K
+witnessThroughDetIfThen O2=480/50M b0=480/50M eval-O2=52K eval-O0=160K
+witnessThroughDrawBoundIfElse O2=530/30M b0=530/30M eval-O2=110K eval-O0=320K
+witnessThroughDrawBoundIfThen O2=470/29M b0=470/29M eval-O2=53K eval-O0=180K
+wrappedHoAdt O2=210/5.5M b0=210/5.5M eval-O2=490K eval-O0=520K
+writeLogits_continuous_under_sum O2=800/35M b0=800/35M eval-O2=5.1M eval-O0=21M
+writeLogits_dead_arm O2=600/23M b0=600/23M eval-O2=8.7M eval-O0=27M
+writeLogits_read_passthrough O2=4.7K/310M b0=4.7K/310M eval-O2=39M eval-O0=140M
+writeLogits_sum_wider_than_registry O2=530/6.3M b0=530/6.3M eval-O2=38M eval-O0=160M
+zeroFactorCurriedHelperShifted O2=120/3.4M b0=120/3.3M eval-O2=14K eval-O0=14K
+zeroFactorDoubleNegated O2=60/2.3M b0=60/2.3M eval-O2=14K eval-O0=14K
+zeroFactorHelper O2=110/3.0M b0=110/2.9M eval-O2=27K eval-O0=29K
+zeroFactorPairHelperFst O2=180/4.9M b0=180/4.9M eval-O2=14K eval-O0=14K
+zeroFactorPlusOne O2=60/1.9M b0=60/1.9M eval-O2=27K eval-O0=29K
+zeroFactorPlusZero O2=60/1.9M b0=60/1.8M eval-O2=27K eval-O0=29K
+zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 # Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.
 checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G

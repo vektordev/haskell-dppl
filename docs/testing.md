@@ -625,6 +625,34 @@ output.
   fails and prints the line to add; pin lines are edited by hand (the
   `NEST_UPDATE_COST_LEDGER` rewrite keeps them as they are).
 
+- **Query allocation (`eval-O2`, `eval-O0`).** Some walls compile fast to
+  small IR that is exponential to *run* (`define`-bound sums enumerated
+  jointly, a deterministic `draw` enumerated again over its domain). The
+  compile figures do not move for them; the query's allocation does. So the
+  interpreter sweeps (`End2End.Interpreter` at -O2, `End2End.Interpreter
+  Unoptimized` at -O0, and their `(slow)` twins for `slow` programs) measure
+  the bytes their thread allocates answering a program's p()/cdf()/writeLogits
+  rows, with the program, the rows and the compile forced first, outside the
+  window (`End2EndTesting.interpreterMeasured`). Argmax rows run after the
+  window: they sample from a fresh seed. The figure sits on the program's
+  line, `drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G eval-O2=12M eval-O0=140M`,
+  and is compared in the main binary (`TestCompileCost.checkEvalFigure`) with
+  the same 2x band in either direction, floor 5 MB. Every program with a
+  ledger line has both (`recursiveAdtMultiCtor`, exempt from the -O0 sweep,
+  has only `eval-O2`); a figure on a program no interpreter sweep measures
+  fails `the ledger's eval figures name only programs the interpreter sweeps
+  measure`. The figures are deterministic: a second run beside a compile
+  matched the first for 653 of 654 default-tier figures (95 of the programs
+  neural), the other within 152 bytes. Update with `NEST_UPDATE_COST_LEDGER=1
+  stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'`
+  (with `NEST_SLOW_TESTS=1` for the `slow` programs): it rewrites the eval
+  figures that left their band or were missing, re-reading the file first so
+  a concurrent `Corpus.CompileCost` rewrite survives (and that rewrite keeps
+  the eval figures in turn, dropping them only on a toolchain change, after
+  which this update writes them again). `NEST_EVAL_LEDGER_RAW=<file>` dumps
+  the unrounded figures. Unlike the compile figures these are impact-keyed
+  (below), so they cost nothing on a run that skips the check.
+
 The sweep adds about 20 s of wall time to the corpus binary on 8 capabilities
 (about 110 s of CPU, a quarter of it the cells that run into the cap) and no
 peak memory (measured 1.04-1.09 GB with it, 1.08-1.28 GB without). It is not
@@ -900,7 +928,7 @@ its own key (`sourcesFingerprint`), so editing it reruns that sweep only.
 |---|---|
 | `End2End.Python` (only a program the fuzzers do not certify; see M2 below) | the exact script `testPython` runs (the emitted module, the mocks, and the row checks with the tolerance spliced in), `pythonLib.py`, and `python3`'s path and version |
 | `End2End.Julia` (per program, inside each shard; as `End2End.Python`, only an uncertified program) | the program's module and row checks as `juliaBatchTestCode` renders them under a fixed module name, `juliaLib.jl`, `julia --version`, and the flags. An all-unchanged shard starts no julia |
-| `End2End.Interpreter`, `Interpreter Unoptimized` | `show` of the compiled `IREnv` (at -O2 or -O0), the parsed program's networks, writeLogits registry and ADTs, the rows, the values `testInterpreter` derives from them, the tolerances, and the interpreter fingerprint |
+| `End2End.Interpreter`, `Interpreter Unoptimized` | `show` of the compiled `IREnv` (at -O2 or -O0), the parsed program's networks, writeLogits registry and ADTs, the rows, the values `testInterpreter` derives from them, the tolerances, and the interpreter fingerprint; for a program with a ledger line, also its `eval-O2`/`eval-O0` figure in `test/compile-cost-ledger.txt`, the ledger's and the build's GHC, and `TestCompileCost.hs` (the query allocation is a function of the rest, so a skipped check's figure is unchanged, and editing the figure reruns the check) |
 | `End2End.Normalization` | the `IREnv`, the same program fields, the seeded draws (`normalizationDraws`), the tolerance, and the interpreter fingerprint |
 | `End2End.Python Unoptimized`, `End2End.Julia Unoptimized` | as `End2End.Python` and `End2End.Julia`, on the -O0 compile |
 | `End2End.Python WriteLogits` | the exact script `testPythonWriteLogits` runs (the emitted module, the mocks, the row checks), `pythonLib.py`, and `python3`'s path and version |
@@ -1040,7 +1068,9 @@ code-size, hang and growth pins, `BatchedPython`'s eligibility properties,
 `Julia free names are escaped`, and the compile-cost ledger
 (`Corpus.CompileCost`). The ledger also means impact analysis cannot hide a
 cost regression: a check it skips has unchanged IR, and the ledger compiles
-regardless. Their key could only be the compiler's
+regardless (the ledger's query-allocation figures ride on the interpreter
+checks' keys instead: unchanged IR, rows and interpreter mean an unchanged
+figure). Their key could only be the compiler's
 source, which every compiler commit changes. The other `Corpus` properties
 are one property over the whole pool, so they have no per-program slot until
 each is split per program, as `Corpus.LogSpaceMatchesLinear` and the sampler

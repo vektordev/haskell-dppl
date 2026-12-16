@@ -35,7 +35,7 @@ import TestModalityInfer (modalityInferTests)
 import TestDeterminism (determinismTests)
 import TestWriteLogitsProperties (writeLogitsTests, writeLogitsRoundtripTests)
 import TestShowcase (showcaseTests)
-import End2EndTesting (end2endTests, slowEnd2EndTests, selectPassDifferentialTests, planEngineDifferentialTests, budgetZeroDifferentialTests, planEngineLogSpaceTests, neuralLogSpaceTests, batchedPythonTests, batchedLogSpaceTests, slowBatchedPythonTests, slowPlanEngineDifferentialTests, juliaFreeNamesTests, batchedRefusalTests, batchedAdtCdfNaNGuardTests, wideNeuralDomainTests, deepExpressionSpillTests, deepIndentationHoistTests, pythonLimitsTests, comprehensionIterableLetTests, batchedNestedSelectTests, normalTailPrecisionTests, resultDimIsIntTests, batchedEnumBucketingTests, batchedPerElementEvaluatorTests, branchCountBackendTests, topKRuntimeCutoffTests, topKWriteLogitsTests)
+import End2EndTesting (end2endTests, slowEnd2EndTests, evalCoverage, selectPassDifferentialTests, planEngineDifferentialTests, budgetZeroDifferentialTests, planEngineLogSpaceTests, neuralLogSpaceTests, batchedPythonTests, batchedLogSpaceTests, slowBatchedPythonTests, slowPlanEngineDifferentialTests, juliaFreeNamesTests, batchedRefusalTests, batchedAdtCdfNaNGuardTests, wideNeuralDomainTests, deepExpressionSpillTests, deepIndentationHoistTests, pythonLimitsTests, comprehensionIterableLetTests, batchedNestedSelectTests, normalTailPrecisionTests, resultDimIsIntTests, batchedEnumBucketingTests, batchedPerElementEvaluatorTests, branchCountBackendTests, topKRuntimeCutoffTests, topKWriteLogitsTests)
 import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests)
 import ScalingCheck (scalingCheckTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
@@ -61,6 +61,7 @@ import CompileStore (newCompileRegistry)
 import TestImpactManifest (impactManifestTests)
 import TestDuplicationCensus (duplicationCensusUnitTests, duplicationGrowthTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
+import TestCompileCost (newEvalRun, finishEvalRun)
 
 
 normalPDF :: Double -> Double
@@ -574,7 +575,11 @@ main = do
   compiles <- newCompileRegistry
   internals <- internalsTests corpus
   modalityInfer <- modalityInferTests corpus
-  e2e <- end2endTests compiles corpus manifest
+  -- The interpreter sweeps' query-allocation figures in the compile-cost
+  -- ledger (TestCompileCost): the report and, in update mode, the rewrite
+  -- happen once, after the tree has run.
+  evalRun <- newEvalRun (evalCoverage corpus)
+  e2e <- end2endTests compiles corpus manifest evalRun
   selectDiff <- selectPassDifferentialTests compiles corpus manifest
   planDiff <- planEngineDifferentialTests compiles corpus manifest
   budgetZeroDiff <- budgetZeroDifferentialTests compiles corpus manifest
@@ -597,7 +602,7 @@ main = do
   -- NEST_SLOW_TESTS is set, e.g. `NEST_SLOW_TESTS=1 stack test --ta '-p Slow'`.
   -- The corpus sweeps in it gate themselves on their Slow tier.
   let slowInternals = slowInternalsTests
-  slowE2e <- slowEnd2EndTests compiles corpus manifest
+  slowE2e <- slowEnd2EndTests compiles corpus manifest evalRun
   slowBatchedPy <- slowBatchedPythonTests corpus manifest
   -- Checks that assert a floor on, or name members of, the corpus they read:
   -- they read the whole corpus, `slow` programs included, so they live here
@@ -649,7 +654,7 @@ main = do
   -- (ImpactManifest); written once the tree has run, whatever its verdict
   -- (defaultMain exits by throwing ExitCode). The per-sweep cost table
   -- (CorpusSweep) is printed after it.
-  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
+  flip finally (flushManifest manifest >> reportSweeps corpus >> finishEvalRun evalRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
     [ specTests
     , combinationProbe
     , parserTests
