@@ -22,15 +22,15 @@
 module TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests) where
 
 import Control.Exception (SomeException, evaluate, try)
-import Data.IORef (modifyIORef, newIORef, readIORef)
+import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
 import GHC.Clock (getMonotonicTime)
 import System.Mem (getAllocationCounter)
 import CompileCap (CapOutcome(..), underCap)
 import Control.Concurrent (threadDelay)
 import Text.Megaparsec (errorBundlePretty)
-import Control.Monad (filterM)
+import Control.Monad (filterM, when)
 import Data.List (foldl', intercalate, isInfixOf)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import System.Directory (doesDirectoryExist, getCurrentDirectory, listDirectory)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
@@ -64,6 +64,8 @@ import End2EndTesting (networkMocks, pythonTestScript, resolveNeuralTestCase, sh
                        batchedEligibility, batchedDriver, findTorchPython, noTorch, BatchGroup)
 import ImpactManifest
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
+import SPLL.IRUtil (irEnvNodeCount)
+import TestCompileCost (checkPinLedger)
 
 knownIssuesDir :: FilePath
 knownIssuesDir = corpusRoot </> "known-issues"
@@ -502,7 +504,8 @@ checkCodeSizeAbove name prog (ExpectCodeSizeAbove bound flags cap) = do
                          \move the program to the corpus (and add a regression guard), or tighten \
                          \the bound if it only shrank")
         (mCodeBytes m > bound)
-      return ("still " ++ show (mCodeBytes m) ++ " bytes > " ++ show bound)
+      ledger <- checkPinLedger name (mIRNodes m) (mAlloc m)
+      return ("still " ++ show (mCodeBytes m) ++ " bytes > " ++ show bound ++ "; " ++ ledger)
 checkCodeSizeAbove name _ ef =
   assertFailure (name ++ ": internal: not a code-size pin: " ++ show ef)
 
@@ -536,6 +539,7 @@ data Measurement = Measurement
   , mSeconds   :: Double    -- ^ wall time of compile + codegen
   , mEvalAlloc :: Integer   -- ^ bytes allocated answering the eval query (0 without one)
   , mEvalSeconds :: Double  -- ^ wall time of answering it
+  , mIRNodes   :: Integer   -- ^ IR nodes handed to the backends (what the compile-cost ledger records)
   }
 
 data PointResult
@@ -577,6 +581,7 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
         Left err -> return (Left ("emit refused: " ++ show err))
         Right ls -> do
           code <- evaluate (utf8Length (intercalate "\n" ls))
+          nodes <- evaluate (toInteger (irEnvNodeCount env))
           ir <- if wantIR then evaluate (toInteger (length (show (checkedEnv env)))) else return 0
           tc <- getMonotonicTime
           ac <- getAllocationCounter
@@ -589,14 +594,14 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
                 te <- getMonotonicTime
                 ae <- getAllocationCounter
                 return (Right (toInteger (ac - ae), te - tc))
-          return (fmap (\(ea, es) -> (code, ir, ea, es, tc - t0)) evalOutcome)
+          return (fmap (\(ea, es) -> (code, ir, ea, es, tc - t0, nodes)) evalOutcome)
     return outcome
   return $ case r of
     CapHit -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
     CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
     CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
     CapDone _ (Left why) -> PointFailed why
-    CapDone allocated (Right (code, ir, ea, es, secs)) -> PointDone (Measurement code ir (allocated - ea) secs ea es)
+    CapDone allocated (Right (code, ir, ea, es, secs, nodes)) -> PointDone (Measurement code ir (allocated - ea) secs ea es nodes)
   where
     showBytes b = show (b `div` 1000000) ++ " MB"
 
@@ -609,7 +614,7 @@ measureCapped cap act = do
     CapHit -> PointCapped "allocation cap"
     CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
     CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
-    CapDone _ () -> PointDone (Measurement 0 0 0 0 0 0)
+    CapDone _ () -> PointDone (Measurement 0 0 0 0 0 0 0)
 
 -- | Bytes of the UTF-8 encoding (the emitted module is ASCII in practice, but
 -- this is what the CLI writes).
@@ -662,6 +667,7 @@ checkGrowthAbove name pplPath spec src = do
       boundName = if growthDegree spec == 1 then "linear" else "polynomial " ++ show (growthDegree spec)
       label n = growthKnob spec ++ "=" ++ show n
   failures <- newIORef []
+  firstPoint <- newIORef Nothing
   verdict <- climb bound (growthValues spec) $ \n ->
     case expandTemplate (growthKnob spec) n pplPath src of
       Left err -> recordFail failures (label n ++ ": template: " ++ err)
@@ -672,7 +678,9 @@ checkGrowthAbove name pplPath spec src = do
          Right mQuery -> do
           res <- measureCompileWith (metric == MetricIRSize) mQuery (growthCap spec) conf prog
           case res of
-            PointDone m -> return (Measured (metricValue metric m))
+            PointDone m -> do
+              when (Just n == listToMaybe (growthValues spec)) (writeIORef firstPoint (Just m))
+              return (Measured (metricValue metric m))
             PointCapped why -> return (Capped why)
             PointBackstop why -> recordFail failures (label n ++ ": " ++ backstopMessage why)
             PointFailed why -> recordFail failures (label n ++ ": " ++ why)
@@ -680,7 +688,14 @@ checkGrowthAbove name pplPath spec src = do
   case (failed, verdict) of
     (f : _, _) -> assertFailure (name ++ ": a growth pin's family must compile at every point it \
                                         \measures; " ++ f)
-    (_, Exceeds evidence) -> return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence ++ deprecation)
+    (_, Exceeds evidence) -> do
+      -- The ledger line of the pin's first (cheap) point, from the measurement just made.
+      first <- readIORef firstPoint
+      ledger <- case (first, growthValues spec) of
+        (Just m, n0 : _) -> checkPinLedger (name ++ "@" ++ label n0) (mIRNodes m) (mAlloc m)
+        _ -> assertFailure (name ++ ": internal: no measurement of the first point") >> return ""
+      return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence ++ deprecation
+              ++ "; first point " ++ ledger)
     (_, Unmeasurable why) -> assertFailure (name ++ ": " ++ why)
     (_, WithinBound table) ->
       assertFailure (name ++ ": " ++ metricName metric ++ " now grows within " ++ boundName ++ " over "

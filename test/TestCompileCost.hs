@@ -23,6 +23,7 @@ module TestCompileCost
   , compileCostSweep
   , finishCostRun
   , costLedgerFile
+  , checkPinLedger
   ) where
 
 import Control.Exception (SomeException, evaluate)
@@ -98,6 +99,7 @@ data Ledger = Ledger
   { lgToolchain :: String
   , lgTotal :: Maybe Line
   , lgLines :: Map.Map String Line
+  , lgPins :: Map.Map String Cell   -- ^ known-issues performance pins ('checkPinLedger'), kept verbatim by the sweep
   }
 
 -- | @ghc <version> <arch>-<os>@: allocation figures depend on it, sizes do
@@ -166,10 +168,16 @@ parseLedger txt = do
   total <- case totalWs of
     [] -> Right Nothing
     (ws : _) -> either (Left . ("total: " ++)) (Right . Just . snd) (parseLine ws)
-  rows <- mapM (\(i, ws) -> either (\e -> Left ("line " ++ show i ++ ": " ++ e)) Right (parseLine ws)) body
+  let isPin ws = case ws of { [_, 'p' : 'i' : 'n' : '=' : _] -> True; _ -> False }
+      parsePin ws = case ws of
+        [name, _ : _ : _ : _ : c] | Just cell@(Figures _ _) <- parseCell c -> Right (name, cell)
+        _ -> Left ("expected `<pin>[@<knob>=<n>] pin=<ir>/<alloc>`, got " ++ show (unwords ws))
+      located i = either (\e -> Left ("line " ++ show i ++ ": " ++ e)) Right
+  rows <- mapM (\(i, ws) -> located i (parseLine ws)) [ r | r@(_, ws) <- body, not (isPin ws) ]
+  pins <- mapM (\(i, ws) -> located i (parsePin ws)) [ r | r@(_, ws) <- body, isPin ws ]
   let dups = Map.keys (Map.filter (> (1 :: Int)) (Map.fromListWith (+) [ (n, 1) | (n, _) <- rows ]))
   unless (null dups) (Left ("programs listed twice: " ++ unwords dups))
-  return (Ledger tc total (Map.fromList rows))
+  return (Ledger tc total (Map.fromList rows) (Map.fromList pins))
 
 renderLedger :: Ledger -> String
 renderLedger lg = unlines $
@@ -186,6 +194,11 @@ renderLedger lg = unlines $
   , "# " ++ lgToolchain lg
   ] ++ maybe [] (\t -> ["# " ++ showLine "total" t]) (lgTotal lg)
     ++ [ showLine n l | (n, l) <- Map.toList (lgLines lg) ]
+    ++ [ "# Known-issues performance pins (docs/testing.md, \"Performance pins\"): the first knob point of a"
+       | not (Map.null (lgPins lg)) ]
+    ++ [ "# growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails."
+       | not (Map.null (lgPins lg)) ]
+    ++ [ n ++ " pin=" ++ showCell c | (n, c) <- Map.toList (lgPins lg) ]
 
 -- | The totals of a set of lines: each figure summed over the lines whose
 -- cell has figures.
@@ -427,7 +440,7 @@ finishCostRun run = do
         kept = Map.mapWithKey keep (Map.filterWithKey (\n _ -> n `elem` swept) (lgLines lg))
         new = Map.fromList [ (n, Line o b) | (n, (Just o, Just b)) <- Map.toList measured, not (Map.member n kept) ]
         lines' = Map.union kept new
-        lg' = Ledger toolchain (Just (totalsOf (Map.elems lines'))) lines'
+        lg' = Ledger toolchain (Just (totalsOf (Map.elems lines'))) lines' (lgPins lg)
         changed = Map.size (Map.differenceWith (\a b -> if a == b then Nothing else Just a) lines' (lgLines lg))
                   + Map.size (Map.difference (lgLines lg) lines')
     _ <- evaluate (length (renderLedger lg'))
@@ -440,3 +453,40 @@ finishCostRun run = do
       Figures i a -> show i ++ " " ++ show a
       Capped k -> "capped " ++ show k
       Refused -> "refused"
+
+-- ---------------------------------------------------------------------------
+-- Known-issues performance pins.
+
+-- | A known-issues performance pin's cost against its ledger line. The pin
+-- passes its own metric first; this only guards a known wall from getting
+-- worse: the IR node count or compile allocation of the pin's first point
+-- (a code-size pin's whole compile) rising over the band fails, naming the
+-- pin. A fall is not checked here (the pin's own "may be fixed" covers a wall
+-- that went away). Allocation is compared only on the ledger's toolchain.
+checkPinLedger :: String -> Integer -> Integer -> IO String
+checkPinLedger name nodes alloc = do
+  exists <- doesFileExist costLedgerFile
+  txt <- if exists then readFile costLedgerFile else return ""
+  _ <- evaluate (length txt)
+  lg <- either (\e -> assertFailure (costLedgerFile ++ ": " ++ e) >> return (Ledger "" Nothing Map.empty Map.empty)) return (parseLedger txt)
+  let comparable = lgToolchain lg == toolchain
+      newLine = name ++ " pin=" ++ showCell (Figures nodes alloc)
+      rises old new floorAbs = new > old && outOfBand floorAbs old new
+  case Map.lookup name (lgPins lg) of
+    Nothing -> assertFailure (unlines
+      [ name ++ ": no ledger line for this known-issues pin; add it to " ++ costLedgerFile ++ ":"
+      , "  " ++ newLine ]) >> return ""
+    Just (Figures oi oa) -> do
+      let irUp = rises oi nodes irFloor
+          allocUp = comparable && rises oa alloc allocFloor
+      if irUp || allocUp
+        then assertFailure (unlines $
+          [ name ++ ": this known wall got more expensive (the pin itself still holds; its cost is held in " ++ costLedgerFile ++ ")" ]
+          ++ [ "  IR nodes " ++ sig2 nodes ++ ", ledger " ++ sig2 oi ++ " (band " ++ show band ++ "x, floor " ++ sig2 irFloor ++ ")" | irUp ]
+          ++ [ "  compile allocation " ++ sig2 alloc ++ ", ledger " ++ sig2 oa ++ " (band " ++ show band ++ "x, floor " ++ sig2 allocFloor ++ ")" | allocUp ]
+          ++ [ "  Both figures are deterministic: this is not load. If the rise is intended, the line becomes:"
+             , "    " ++ newLine
+             , "  and the commit message names the pin, factor and cause." ]) >> return ""
+        else return ("ledger " ++ showCell (Figures oi oa) ++ ", now " ++ showCell (Figures nodes alloc)
+                     ++ (if comparable then "" else " (alloc not compared: other toolchain)"))
+    Just c -> assertFailure (name ++ ": ledger line is " ++ showCell c) >> return ""

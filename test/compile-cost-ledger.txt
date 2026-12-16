@@ -863,3 +863,13 @@ zeroFactorPairHelperFst O2=180/4.9M b0=180/4.9M
 zeroFactorPlusOne O2=60/1.9M b0=60/1.9M
 zeroFactorPlusZero O2=60/1.9M b0=60/1.8M
 zeroFactorProductComparison O2=320/16M b0=320/16M
+# Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
+# growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.
+checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G
+discreteCdfPmfEnumerationTwin pin=20K/3.4G
+gaussianTrajectoryUnprunedModuleSize pin=3.2K/170M
+intAccumulatorFoldCompileTimeGrowth@N=3 pin=1.8K/280M
+modalityThreadedBoolParamsGrowth@N=1 pin=1.0K/270M
+nestedEqualityChainGrowth@D=2 pin=130/6.6M
+sceneValuedWalkFloatFieldGrowth@N=1 pin=990/95M
+twoBoolFoldsOneConsSceneGrowth@N=4 pin=12K/500M

@@ -614,6 +614,17 @@ output.
 - **Raw figures.** `NEST_COST_LEDGER_RAW=<file>` writes the unrounded figures
   of a run, for a determinism check or a correlation study.
 
+- **Known-issues pins.** The same ledger file holds a `<pin>@<knob>=<n>
+  pin=<ir>/<alloc>` line for the first (cheap) knob point of each `growth
+  above` pin, and a `<pin> pin=...` line for each `code-size above` pin, under
+  the pin's own flags (`hang` pins have none). The pin reuses the measurement
+  it just made (IR nodes, bytes allocated by compile plus Python emission).
+  Only a rise fails, over the same 2x band and floors, with a message naming
+  the pin: a fall is the pin's own business ("may be fixed"). This is what
+  catches a known wall getting worse while its pin stays green. A missing line
+  fails and prints the line to add; pin lines are edited by hand (the
+  `NEST_UPDATE_COST_LEDGER` rewrite keeps them as they are).
+
 The sweep adds about 20 s of wall time to the corpus binary on 8 capabilities
 (about 110 s of CPU, a quarter of it the cells that run into the cap) and no
 peak memory (measured 1.04-1.09 GB with it, 1.08-1.28 GB without). It is not
