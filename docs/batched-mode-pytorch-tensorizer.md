@@ -318,7 +318,9 @@ always evaluated, so pruning only picks which value survives), which
 covers the dense `[V]` axis for free too.
 
 Tested by the `BatchedPython` group over every corpus program (batched
-admission is universal; `dense` is the one `.tst` header token) and a
+admission is universal; `dense` is the one `.tst` header token: eligibility
+needs no torch), by the batched half of the live agreement sweep and the
+`Slow.BatchedPython (slow)` torch checks (`docs/testing.md`), the torch ones on a
 torch-enabled Python (`NEST_TORCH_PYTHON` → a venv
 path → `python3`; repo convention: `~/.local/share/nest/torchvenv`, not under `~/.cache`, which cleaners may wipe) — **fails** if none is found,
 naming why (`SPLL.TestKit.Runner.noTorch`), unless `NEST_SKIP_TORCH=1` opts out

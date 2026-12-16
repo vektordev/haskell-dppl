@@ -31,7 +31,7 @@ rather than testing a working feature. See the next section.
 Filing a mechanical repro for a bug that must *keep failing* until it's fixed
 doesn't need a hand-written Haskell test group -- drop a `.ppl`/`.tst` pair
 into `known-issues/` whose `.tst` carries an `expect-failure:` header (in the
-same style as `backends:`/`slow`) naming one of these shapes:
+same style as `slow`) naming one of these shapes:
 
 ```
 expect-failure: crash                              -- an uncaught exception, message unpinned
@@ -65,17 +65,10 @@ fixed now"). It trades the "which exact mechanism regressed" signal that
 `diagnostic`/`wrong-result` give for robustness against unrelated churn
 shifting a pinned message or number.
 
-The rows are checked on every backend the `backends:` header declares (no
-header means interpreter, julia, python; unlike the ordinary corpus, a
-known-issues pin still names its backends) that the harness
-can evaluate: the interpreter, Python via the emitted module, and batched via
-the corpus's batched driver (it needs a torch-enabled Python, as every
-batched check does). A failure names the backend. So declare where the bug
-actually lives: a Python-only bug (say, the emitted module does not load) is
-`backends: python`, a batched-only one `backends: batched`, otherwise the
-interpreter's correct answer reads as "may be fixed". Julia and dense are not
-evaluated here, and a `broken` or `wrong-result` pin that declares only those
-fails outright instead of passing vacuously.
+The rows are checked on the interpreter, like every corpus row. A bug that lives in a backend,
+where the interpreter is right on the compiler's IR, is not a known-issues pin:
+it is an IR fixture with an expected failure (`nest-ir/test/fixtures/`,
+`docs/testing.md`, "IR fixtures").
 
 **Prefer `broken` over not filing at all.** If you have a program that
 misbehaves but you have not worked out precisely how, `broken` is the header
@@ -153,13 +146,10 @@ The automatic End-to-End testing framework tests that every program provided com
 
 The built-in interpreter is the default and only oracle: every row of every
 program here is checked on it, and a `.tst` file names no backends. Whether
-the compiled Python and Julia agree with the interpreter is checked by the
-backend-agreement fuzzers, not by re-running these rows. A program whose IR
-uses a construct the fuzzers never compare runs its rows on Python and Julia
-too, automatically (`docs/testing.md`, "Impact analysis"). A `backends:` line
-is the exception, for a program the interpreter cannot serve
-(`End2EndTesting.interpreterServesExempt`, empty today); a test fails on any
-other.
+the compiled Python, Julia and batched code agree with the interpreter is the
+IR suite's question and the live agreement sweep's (every program's IR, on every
+backend, against the interpreter; `docs/testing.md`, "Live agreement sweep"),
+not a re-run of these rows.
 
 Header lines, each optional and on its own line before the rows: `slow` (the
 program belongs to the opt-in Slow tier), `dense` (its query domain is finite,
@@ -171,9 +161,8 @@ why in a leading comment).
 Batched mode needs no declaration: admission is universal, so every program
 with `p()`/`cdf()` rows is asserted batched eligible (`BatchedPython`'s
 `batched-eligible`, the `slow` programs in `BatchedPython (slow)`), and its rows
-are checked on the batched backend too unless the batched fuzz arms certify
-every construct of its batched compile (`docs/testing.md`, "Batched reference
-compliance"). A program batched mode refuses is a bug: fix it, or list it in
+are compared with the interpreter on the batched backend by the live agreement
+sweep (`docs/testing.md`, "Batched reference compliance"). A program batched mode refuses is a bug: fix it, or list it in
 `End2EndTesting.batchedAdmissionExceptions` with the ticket that owns it.
 
 Further tests are employed for programs that declare neural networks. The Interpreter is capable of mimicking the functionality of neural networks. These Mock-Neural Networks have two modes: an NN outputting completely random results or a NN producing a probability spike at a given value.
