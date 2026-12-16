@@ -73,15 +73,17 @@ import Control.Monad.Random (evalRand)
 import System.Random (mkStdGen)
 import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer,
                          anyHoles, offSupport, bodyKind,
-                         runPythonBatchWith, runJuliaBatchWith, findJulia, renderDisagreement,
-                         comparedBodies, irConstructs, maskedConstruct,
+                         runPythonBatchWith, runJuliaBatchWith, renderDisagreement,
+                         comparedBodies, maskedConstruct,
                          BatchedCase(..), BatchedGroup(..), prepareBatchedCase,
                          runBatchedPythonBatch, batchedComparedBodies,
-                         Disagreement(..), Answer(..))
-import CertifiedCensus (irEnvConstructs, inferenceBodies)
+                         Disagreement(..))
+import SPLL.TestKit.Answer (Answer(..))
+import SPLL.TestKit.Runner (findJulia, findTorchPython, noTorch)
+import SPLL.TestKit.Census (irConstructs, irEnvConstructs, inferenceBodies)
 import Control.Monad.Random (Rand, getRandom, getRandomR)
 import System.Random (StdGen)
-import End2EndTesting (resolveNeuralParams, networkNames, findTorchPython, noTorch)
+import End2EndTesting (resolveNeuralParams, networkNames)
 import Data.List (sort, nub, intersect, find, isInfixOf, isPrefixOf, partition)
 import PrettyPrint (pPrintProg)
 import SPLL.Parser (tryParseProgram)

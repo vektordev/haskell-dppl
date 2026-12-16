@@ -33,7 +33,7 @@ import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.CodeGenPyTorch (generateFunctions)
 import qualified SPLL.CodeGenJulia as Julia
-import End2EndTesting (findTorchPython, noTorch)
+import SPLL.TestKit.Runner (findTorchPython, noTorch)
 import SPLL.IRTypeCheck (CheckedIR)
 
 pythonPreludeTests :: TestTree

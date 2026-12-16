@@ -22,6 +22,29 @@ library:
   - -Wredundant-constraints
   - -Werror
 
+# The backend agreement harness (design ir-self-contained-test-suite, S2):
+# running emitted modules on the Python, Julia and batched torch backends,
+# reading their answers, and the construct inventory. A public sublibrary so
+# both nest-ir-test and the frontend's test suites can depend on it; it imports
+# nothing from the frontend.
+internal-libraries:
+  testkit:
+    source-dirs: testkit
+    visibility: public
+    ghc-options:
+    - -Wall
+    - -Wcompat
+    - -Wincomplete-record-updates
+    - -Wredundant-constraints
+    - -Werror
+    dependencies:
+    - nest-ir
+    - text
+    - process
+    - directory
+    - filepath
+    - temporary
+
 tests:
   nest-ir-test:
     main:                Spec.hs
@@ -34,5 +57,6 @@ tests:
     - -Werror
     dependencies:
     - nest-ir
+    - nest-ir:testkit
     - tasty
     - tasty-hunit

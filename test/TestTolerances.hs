@@ -1,6 +1,8 @@
 -- | Single home for the numeric tolerances shared across the test suite.
--- probTolerance is also spliced into generated Julia and Python assertion
--- code, so the interpreter and backend end2end checks provably agree.
+-- probTolerance is the agreement tolerance of @nest-ir:testkit@
+-- ("SPLL.TestKit.Answer"), re-exported here; it is also spliced into
+-- generated Julia and Python assertion code, so the interpreter and backend
+-- end2end checks provably agree.
 module TestTolerances (
   probTolerance,
   reasonablyCloseTolerance,
@@ -9,10 +11,7 @@ module TestTolerances (
   normalizationTolerance
 ) where
 
--- | Absolute tolerance for probability comparisons in end2end checks
--- (interpreter, generated Julia, generated Python).
-probTolerance :: Double
-probTolerance = 0.0001
+import SPLL.TestKit.Answer (probTolerance)
 
 -- | Absolute tolerance for exact-inference comparisons in Spec properties.
 reasonablyCloseTolerance :: Double

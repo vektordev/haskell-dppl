@@ -16,11 +16,11 @@
 --     with at least one interpreter-answered query, and of those only the
 --     bodies the property evaluates; 'BackendAgreement.comparedBodies'),
 --
--- the constructs ('BackendAgreement.irConstructs') the corpus uses and the
+-- the constructs ('SPLL.TestKit.Census.irConstructs') the corpus uses and the
 -- sample does not, and requires that set to be exactly
 -- 'fuzzCoverageExceptions', the generator's to-do
 -- (@typed-program-generator-expansion@). M2 itself certifies by the IR fuzz
--- generator's reach ('CertifiedCensus.certifiedConstructs', held exact by
+-- generator's reach ('SPLL.TestKit.Census.certifiedConstructs', held exact by
 -- 'irGeneratorCoverageTests'), which covers every construct listed here.
 -- Equality, not inclusion, so the list cannot rot in either direction: a
 -- construct the generator starts reaching must leave it, and one the corpus
@@ -53,7 +53,7 @@ import Control.Concurrent.MVar (newMVar, modifyMVar)
 import SPLL.IntermediateRepresentation (IREnv, IRExpr)
 import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
 import BackendAgreement (AgreementCase, comparedBodies, maskedConstruct, batchedComparedBodies)
-import CertifiedCensus (irConstructs, irEnvConstructs, deterministicBodies, inferenceBodies,
+import SPLL.TestKit.Census (irConstructs, irEnvConstructs, deterministicBodies, inferenceBodies,
                         certifiedConstructs, allBodies, batchedCertifiedConstructs, batchedReachedNotCompared)
 import CorpusSweep
 import IRFuzz (irGeneratorConstructs, irGeneratorBatchedConstructs)
@@ -93,7 +93,7 @@ fuzzCoverageExceptions =
 -- (`slow` ones included bar 'slowForCompileCost'), compiled for batched mode, that neither batched arm
 -- (the typed fuzzer's, the IR generator's) puts through the batched backend.
 -- Exact, like the scalar list. The programs using one are the ones that keep
--- their @batched-vs-expected@ check ('CertifiedCensus.batchedCertifiedConstructs').
+-- their @batched-vs-expected@ check ('SPLL.TestKit.Census.batchedCertifiedConstructs').
 -- Only the value check: the corpus's batched gradient, generate-density,
 -- dense and topK checks are not compared by either arm at all.
 batchedFuzzCoverageExceptions :: [(String, String)]
@@ -171,7 +171,7 @@ backendCoverageTests corpusIn = corpusSweepAll corpusIn SweepSpec
         ir <- irGeneratorBatchedConstructs
         checkExceptions "batched" "batchedFuzzCoverageExceptions" "the batched-compiled inference bodies of the corpus programs," Nothing maskedConstruct corpus (ir : fuzz) batchedFuzzCoverageExceptions
     , testCase "batchedCertifiedConstructs is exactly what the two batched arms reach" $ do
-        -- Batched reference compliance (CertifiedCensus): a batched-eligible
+        -- Batched reference compliance (SPLL.TestKit.Census): a batched-eligible
         -- corpus program whose batched census lies in this list has no
         -- batched-vs-expected check.
         fuzz <- batchedSample
@@ -224,7 +224,7 @@ irGeneratorCoverageTests corpusIn = corpusSweepAll corpusIn SweepSpec
   , sweepNote = "the constructs the corpus compiles to under any corpus config and the IR fuzz generator never draws are listed" } $ \es ->
   return $ testGroup "IRGeneratorCoverage" $
   [ testCase "certifiedConstructs is exactly what the IR generator reaches" $ do
-      -- M2 of impact analysis (CertifiedCensus): a corpus program whose
+      -- M2 of impact analysis (SPLL.TestKit.Census): a corpus program whose
       -- census lies in this list has no per-program Python or Julia check.
       let reached = sort (nub irGeneratorConstructs)
           listed = sort (nub certifiedConstructs)

@@ -1,6 +1,6 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 -- | Construct /combinations/ in IR, as opposed to the single constructs
--- 'CertifiedCensus.irConstructs' labels (docs-repo investigation
+-- 'SPLL.TestKit.Census.irConstructs' labels (docs-repo investigation
 -- @ir-fuzz-certification-covers-real-construct-combinations@).
 --
 -- Three feature families per body:
@@ -56,7 +56,7 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.Lang.Types (GenericValue(..), GenericList(..))
 import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
-import CertifiedCensus (allBodies, inferenceBodies, programCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
+import SPLL.TestKit.Census (allBodies, inferenceBodies, programCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
 import CorpusSweep (Corpus, CorpusEntry(..), corpusEntries, notSlowForCompileCost)
 import IRFuzz (IRCase(..), Helper(..), BatchedIRCase(..), genIRCase, irCaseFunction, prepareBatchedIRCase)
 import BackendAgreement (AgreementCase(..), BatchedCase(..), comparedBodies, batchedComparedBodies)

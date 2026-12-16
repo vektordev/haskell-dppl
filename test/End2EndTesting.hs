@@ -7,7 +7,6 @@ import TestSupport (mustCheck)
 import System.Directory (getCurrentDirectory, findExecutable)
 import System.IO.Temp (withSystemTempFile)
 import System.IO (hPutStr, hClose, hPutStrLn, stderr)
-import System.Environment (lookupEnv)
 import System.Process (createProcess, proc, readProcessWithExitCode, waitForProcess)
 import System.Exit
 import Data.List (groupBy, partition)
@@ -56,7 +55,8 @@ import ImpactManifest
 import CorpusSweep
 import TestDuplicationCensus (duplicationCensusSweep)
 import TestPythonLimits (pythonLimitsSweep)
-import CertifiedCensus (programCensus, pythonProgramCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
+import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch)
+import SPLL.TestKit.Census (programCensus, pythonProgramCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
 import qualified Data.Map as Map
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IR.Type (IRType(..))
@@ -961,13 +961,6 @@ batchedMockExpr (NetMock nm ty n Nothing) = case flatCols ty "s" of
 juliaShards :: Int
 juliaShards = 4
 
--- | Flags for every julia process the tests start. Each emitted module is run
--- on a handful of points, so JIT-compiling it through LLVM costs far more than
--- it saves: @--compile=min@ interprets most of it instead and halves the
--- Julia groups' wall time. The arithmetic is the same Float64 either way.
-juliaTestFlags :: [String]
-juliaTestFlags = ["--compile=min"]
-
 -- | The network names attached to each program feed a per-module identity
 -- mock (@net(sym) = sym@, task route-neural-programs-to-julia-python-backends):
 -- the .tst rows' mock-NN parameters are already resolved to raw logit vectors
@@ -1306,23 +1299,6 @@ juliaModuleTestCases modName tcs =
     -- splices the source into the same namespace and needs no such qualifying.
     jVal = juliaVal . qualifyConstructors modName
 
--- | Prefix every ADT constructor name in a value with @modName.@, so an
--- ADT-valued query point names constructors that live inside the generated
--- module.
-qualifyConstructors :: String -> IRValue -> IRValue
-qualifyConstructors modName = go
-  where
-    go (VADT cn fs)          = VADT (modName ++ "." ++ cn) (map go fs)
-    go (VTuple a b)          = VTuple (go a) (go b)
-    go (VEither (Left a))    = VEither (Left (go a))
-    go (VEither (Right b))   = VEither (Right (go b))
-    go (VList l)             = VList (goList l)
-    go (VTensor sh xs)       = VTensor sh (map go xs)
-    go v                     = v
-    goList EmptyList         = EmptyList
-    goList AnyList           = AnyList
-    goList (ListCont x xs)   = ListCont (go x) (goList xs)
-
 -- The emitted result is (prob, (dim, impossible)), so the impossibility flag --
 -- checked only when the .tst line declared an expectation for it -- sits at
 -- tmp[2][2].
@@ -1566,7 +1542,7 @@ batchedPythonTests corpus manifest = corpusSweepAll corpus SweepSpec
   let -- Batched reference compliance (docs-repo task
       -- batched-backend-reference-compliance): the interpreter is the
       -- reference, and the batched fuzz arm certifies the batched backend
-      -- against it construct by construct ('CertifiedCensus.batchedCertifiedConstructs').
+      -- against it construct by construct ('SPLL.TestKit.Census.batchedCertifiedConstructs').
       -- A program's rows run on the batched backend only when its batched
       -- census leaves that set; the check stays keyed with the torch
       -- fingerprint. The gradient and generate checks are not certified by
@@ -3388,47 +3364,6 @@ batchLiteral vs
     numLit (VInt i)   = pyDouble (fromIntegral i)
     numLit _          = "0.0"
 
--- | Locate a Python interpreter that can import torch: @NEST_TORCH_PYTHON@, then
--- a conventional venv path under @HOME@, then @python3@. Returns the first whose
--- @import torch@ succeeds.
-findTorchPython :: IO (Maybe FilePath)
-findTorchPython = do
-  envPy <- lookupEnv "NEST_TORCH_PYTHON"
-  home  <- lookupEnv "HOME"
-  let candidates = maybe [] (:[]) envPy
-                ++ maybe [] (\h -> [h ++ "/.local/share/nest/torchvenv/bin/python"]) home
-                ++ ["python3"]
-  firstWithTorch candidates
-  where
-    firstWithTorch [] = return Nothing
-    firstWithTorch (c:cs) = do
-      ok <- hasTorch c
-      if ok then return (Just c) else firstWithTorch cs
-    hasTorch c = do
-      res <- try (readProcessWithExitCode c ["-c", "import torch"] "") :: IO (Either SomeException (ExitCode, String, String))
-      return $ case res of
-        Right (ExitSuccess, _, _) -> True
-        _ -> False
-
--- | What a torch-dependent check does when 'findTorchPython' found nothing:
--- @Nothing@ means skip (only when @NEST_SKIP_TORCH=1@ asks for it, noted on
--- stderr), @Just msg@ is the failure to report. A missing torch used to be a
--- silent pass, and a garbage-collected venv then hid a real BatchedPython
--- failure behind "green" for days; skipping torch is now an explicit choice.
-noTorch :: String -> IO (Maybe String)
-noTorch what = do
-  skip  <- lookupEnv "NEST_SKIP_TORCH"
-  envPy <- lookupEnv "NEST_TORCH_PYTHON"
-  if skip == Just "1"
-    then do
-      hPutStrLn stderr (what ++ ": skipped -- NEST_SKIP_TORCH=1.")
-      return Nothing
-    else return $ Just $ what ++ ": no torch-enabled python found. "
-      ++ maybe "NEST_TORCH_PYTHON is unset; set it to a python that can import torch"
-               (\p -> "NEST_TORCH_PYTHON=" ++ p ++ " cannot import torch (a nix GC may have removed its base python)")
-               envPy
-      ++ ", or set NEST_SKIP_TORCH=1 to skip torch-dependent checks deliberately."
-
 -- | 'noTorch' as a property.
 noTorchProperty :: String -> IO Property
 noTorchProperty what = maybe (property True) (`counterexample` False) <$> noTorch what
@@ -4964,7 +4899,7 @@ buildEnd2EndTree reg corpus manifest evalRun path treeName tier slowH = do
     -- Impact analysis M2 (docs-repo task impact-analysis-m2-drop-runtime-from-key):
     -- the interpreter is the corpus's oracle, and a program's rows run on
     -- the scalar Python and Julia backends only when its census leaves what
-    -- the agreement fuzzers certify ('CertifiedCensus'), or when its header
+    -- the agreement fuzzers certify ('SPLL.TestKit.Census'), or when its header
     -- names those backends because the interpreter cannot serve it
     -- ('interpreterServesExempt'). Either way the check is keyed with the
     -- runtime fingerprint, as under M1.

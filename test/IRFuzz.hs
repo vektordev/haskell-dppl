@@ -79,18 +79,13 @@ import Control.Monad (replicateM)
 import Control.Monad.State.Strict (StateT, evalStateT, get, gets, put, lift, State, execState, evalState, modify)
 import Data.Char (isSpace, toLower)
 import Data.List (intercalate, isPrefixOf, isInfixOf, isSuffixOf, nub, sort)
-import Data.Maybe (mapMaybe, isJust)
+import Data.Maybe (isJust)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
 import System.Directory (getCurrentDirectory, findExecutable)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
-import System.IO (Handle, hPutStrLn, hFlush, hGetLine, hIsEOF, hSetBuffering, BufferMode(..), openFile, IOMode(..))
-import System.IO.Unsafe (unsafePerformIO)
-import System.Process (createProcess, proc, CreateProcess(std_in, std_out, std_err), StdStream(..), ProcessHandle, terminateProcess)
-import Control.Concurrent.MVar (MVar, newMVar, modifyMVar)
-import Data.IORef (newIORef, readIORef, modifyIORef')
 import Test.QuickCheck
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -98,7 +93,6 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.QuickCheck (testProperty)
 import Test.Tasty.HUnit (testCase, testCaseInfo, assertEqual, assertFailure, assertBool)
 import Text.Read (readMaybe)
-import Data.Text (pack, unpack, replace)
 
 import SPLL.IR.Value
 import SPLL.IntermediateRepresentation
@@ -112,10 +106,10 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.IRSelectPass (selectPassEnv)
-import BackendAgreement (Answer(..), parseAnswerLine, pythonSerializer, juliaSerializer, batchedRefusalReason,
-                         readNum, runBounded, forcedSource, oneLine, probAgrees, irConstructs, irEnvConstructs)
-import CertifiedCensus (inferenceBodies)
-import End2EndTesting (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch)
+import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, oneLine, probAgrees)
+import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runBounded, forcedSource,
+                           stubTorch, batchedRefusalReason, answerLookup, runModuleBatch, runOnTorchWorker)
+import SPLL.TestKit.Census (irConstructs, irEnvConstructs, inferenceBodies)
 import Data.Either (rights, isLeft)
 
 -- ---------------------------------------------------------------------------
@@ -2093,12 +2087,10 @@ judge o a = case (o, a) of
 -- ---------------------------------------------------------------------------
 -- Running a batch of cases through a backend
 
--- | Per case: its emitted module (or the codegen's exception) and, per
--- argument vector, the interpreter's outcome.
-type Prepared = (IRCase, Either String String, [([IRValue], InterpOutcome)])
-
--- | Run every case through one backend process; return each query's outcome
--- label (for tabulation) and the disagreements.
+-- | Run every case through one backend process
+-- ('SPLL.TestKit.Runner.runModuleBatch'); return each query's outcome label
+-- (for tabulation) and the disagreements. Each case carries, per argument
+-- vector, the interpreter's outcome.
 runCases :: String
          -> (Int -> IRCase -> IO (Either String String))
          -> String
@@ -2106,30 +2098,14 @@ runCases :: String
          -> (FilePath -> IO (String, String))
          -> [(IRCase, [([IRValue], InterpOutcome)])]
          -> IO ([String], [IRDisagreement])
-runCases backend emit ext driver run cases = withSystemTempDirectory ("nest-irfuzz-" ++ backend) $ \dir -> do
-  projectDir <- getCurrentDirectory
+runCases backend emit ext driver run cases = do
   sources <- sequence [ emit i c | (i, (c, _)) <- zip [0 ..] cases ]
-  let prepared :: [Prepared]
-      prepared = [ (c, s, qs) | ((c, qs), s) <- zip cases sources ]
-      files = [ dir </> ("prog" ++ show i ++ ext) | i <- [0 .. length cases - 1] ]
-  sequence_ [ writeFile f s | (f, (_, Right s, _)) <- zip files prepared ]
-  let entries = [ (i, f, c) | (i, f, (c, Right _, _)) <- zip3 [0 ..] files prepared ]
-      driverPath = dir </> ("driver" ++ ext)
-  writeFile driverPath (driver projectDir entries)
-  (out, err) <- run driverPath
-  let parsed = mapMaybe parseAnswerLine (lines out)
-      tailErr = oneLine (reverse (take 400 (reverse err)))
-      -- A module that did not load answers every query with that, not with
-      -- the error each call then meets.
-      answerFor i j = case [ a | (i', Nothing, a) <- parsed, i' == i ] of
-        (a : _) -> a
-        [] -> case [ a | (i', Just j', a) <- parsed, i' == i, j' == j ] of
-          (a : _) -> a
-          [] -> Raised ("no answer from the " ++ backend ++ " process; stderr: " ++ tailErr)
-      judged = [ (lbl, d)
-               | (i, (c, src, qs)) <- zip [0 :: Int ..] prepared
+  let driver' projectDir entries = driver projectDir [ (i, f, fst (cases !! i)) | (i, f) <- entries ]
+  answerFor <- runModuleBatch ("irfuzz-" ++ backend) ext driver' run sources
+  let judged = [ (lbl, d)
+               | (i, (c, qs), src) <- zip3 [0 :: Int ..] cases sources
                , (j, (args, o)) <- zip [0 ..] qs
-               , let a = either (\e -> Raised ("codegen threw: " ++ e)) (const (answerFor i j)) src
+               , let a = answerFor i j
                , let (lbl, d) = case judge o a of
                        Right lenient -> (outcomeLabel c o ++ (if lenient then " (int at a float slot)" else ""), Nothing)
                        Left why -> ("disagreement", Just (IRDisagreement backend c args o a why (either id id src)))
@@ -2151,7 +2127,6 @@ runCases backend emit ext driver run cases = withSystemTempDirectory ("nest-irfu
 -- | The text backends emit a module per case; 'irCaseEnv' has no networks.
 emitPython :: Int -> IRCase -> IO (Either String String)
 emitPython _ c = fmap (fmap stubTorch) (forcedSource (return (Py.generateFunctions True (irCaseChecked c))))
-  where stubTorch = unpack . replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n") . pack
 
 methodOf :: BodyKind -> String
 methodOf NormalBody = "normal_params"
@@ -2408,13 +2383,7 @@ runIRCasesBatched py cases = withSystemTempDirectory "nest-irfuzz-batched" $ \di
   let driverPath = dir </> "driver.py"
   writeFile driverPath (batchedIRDriver projectDir cases)
   (out, err) <- runOnTorchWorker py projectDir driverPath
-  let parsed = mapMaybe parseAnswerLine (lines out)
-      tailErr = oneLine (unwords (err : [ l | l <- lines out, "W " `isPrefixOf` l ]))
-      answerFor i j = case [ a | (i', Just j', a) <- parsed, i' == i, j' == j ] of
-        (a : _) -> a
-        [] -> case [ a | (i', Nothing, a) <- parsed, i' == i ] of
-          (a : _) -> a
-          [] -> Raised ("no answer from the batched process; stderr: " ++ tailErr)
+  let answerFor = answerLookup "batched" (oneLine (unwords (err : [ l | l <- lines out, "W " `isPrefixOf` l ]))) (lines out)
       judged = [ case judgeOn "batched" (Interpreted v) a of
                    Right lenient -> ((if valueHasNaN v then "agrees: NaN" else "agrees: value") ++ (if lenient then " (int at a float slot)" else ""), Nothing)
                    Left why -> ("disagreement", Just (IRDisagreement "batched" (bicCase bc) (p : bicRest bc) (Interpreted v) a why (bicSource bc)))
@@ -2422,63 +2391,6 @@ runIRCasesBatched py cases = withSystemTempDirectory "nest-irfuzz-batched" $ \di
                , (j, (p, v)) <- zip [0 ..] (bicPoints bc)
                , let a = answerFor i j ]
   return (map fst judged, [ d | (_, Just d) <- judged ])
-
--- | One long-lived torch process runs every batched driver of the test
--- process, so torch is imported once rather than once per property batch (it
--- takes ~2 s, which twenty batches would add to the property's budget). The
--- worker reads a driver path per line, runs it in a fresh namespace and ends
--- its output with @\@\@DONE@. A worker that dies or overruns
--- 'workerTimeoutMicros' is killed, and the next call starts a fresh one.
-data TorchWorker = TorchWorker Handle Handle ProcessHandle
-
-{-# NOINLINE torchWorker #-}
-torchWorker :: MVar (Maybe (FilePath, TorchWorker))
-torchWorker = unsafePerformIO (newMVar Nothing)
-
-workerTimeoutMicros :: Int
-workerTimeoutMicros = 300 * 1000 * 1000
-
--- | The driver's output and, when the worker failed, why.
-runOnTorchWorker :: FilePath -> FilePath -> FilePath -> IO (String, String)
-runOnTorchWorker py projectDir driverPath = modifyMVar torchWorker $ \cur -> do
-  w@(TorchWorker hin hout _) <- case cur of
-    Just (py', w) | py' == py -> return w
-    _ -> do
-      mapM_ (stopWorker . snd) cur
-      startWorker
-  acc <- newIORef []
-  let readUntilDone = do
-        eof <- hIsEOF hout
-        if eof then return False else do
-          l <- hGetLine hout
-          if l == "@@DONE" then return True else modifyIORef' acc (l :) >> readUntilDone
-  r <- try (timeout workerTimeoutMicros (hPutStrLn hin driverPath >> hFlush hin >> readUntilDone))
-  out <- unlines . reverse <$> readIORef acc
-  case r of
-    Right (Just True) -> return (Just (py, w), (out, ""))
-    Right (Just False) -> stopWorker w >> return (Nothing, (out, "the torch worker exited"))
-    Right Nothing -> stopWorker w >> return (Nothing, (out, "the torch worker exceeded " ++ show workerTimeoutMicros ++ "us"))
-    Left (e :: SomeException) -> stopWorker w >> return (Nothing, (out, "the torch worker failed: " ++ show e))
-  where
-    startWorker = do
-      devNull <- openFile "/dev/null" WriteMode
-      (Just hin, Just hout, _, ph) <- createProcess (proc py ["-u", "-c", workerScript])
-        { std_in = CreatePipe, std_out = CreatePipe, std_err = UseHandle devNull }
-      hSetBuffering hin LineBuffering
-      return (TorchWorker hin hout ph)
-    stopWorker (TorchWorker _ _ ph) = terminateProcess ph
-    workerScript = unlines
-      [ "import sys"
-      , "sys.path.insert(0, " ++ show projectDir ++ ")"
-      , "import torch, pythonLibBatched"
-      , "for _line in sys.stdin:"
-      , "    _path = _line.rstrip('\\n')"
-      , "    try:"
-      , "        exec(compile(open(_path).read(), _path, 'exec'), {'__name__': '__irfuzz_batch__'})"
-      , "    except BaseException as _e:"
-      , "        sys.stdout.write('W ' + (type(_e).__name__ + ': ' + str(_e)).replace('\\n', ' ')[:400] + '\\n')"
-      , "    sys.stdout.write('@@DONE\\n'); sys.stdout.flush()"
-      ]
 
 -- ---------------------------------------------------------------------------
 -- Coverage
@@ -2499,7 +2411,7 @@ irGeneratorConstructs = sort (nub (concatMap checkedIRConstructs fixedSample))
 -- and the interpreter answers at least one point). Helper bodies are not
 -- counted: the batched backend emits no normal functions, so a case whose
 -- body calls a helper is refused, and an uncalled helper never runs. What
--- 'CertifiedCensus.batchedCertifiedConstructs' lists, held exact by
+-- 'SPLL.TestKit.Census.batchedCertifiedConstructs' lists, held exact by
 -- @Slow.IRGeneratorCoverage@. Pure Haskell and the interpreter; no torch.
 irGeneratorBatchedConstructs :: IO [String]
 irGeneratorBatchedConstructs = do

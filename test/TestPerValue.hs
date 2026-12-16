@@ -23,7 +23,8 @@ import SPLL.CompilerConfig
 import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
 import qualified SPLL.CodeGenPyTorchBatched
-import End2EndTesting (qualifyConstructors, juliaTestFlags, pyMockDef, juliaMockDefs, networkMocks, findTorchPython, noTorch)
+import End2EndTesting (pyMockDef, juliaMockDefs, networkMocks)
+import SPLL.TestKit.Runner (qualifyConstructors, juliaTestFlags, findTorchPython, noTorch)
 import TestCaseParser (corpusPplPath)
 import TestSupport (bcConf, topKConf)
 

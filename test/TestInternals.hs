@@ -76,8 +76,9 @@ import SPLL.Validator (validateProgram)
 import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonRuntimeClassNames, pythonReservedIdentifiers, juliaRuntimeNames, juliaReservedIdentifiers)
 import System.Process (readProcessWithExitCode)
 import System.Exit (ExitCode(..))
-import End2EndTesting (findTorchPython, noTorch)
-import BackendAgreement (Answer(..), AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, answersAgree, runPythonBatch, runJuliaBatch, findJulia, renderDisagreement,
+import SPLL.TestKit.Runner (findJulia, findTorchPython, noTorch)
+import SPLL.TestKit.Answer (Answer(..), answersAgree)
+import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, runPythonBatch, runJuliaBatch, renderDisagreement,
                          runPythonBatchWith, runJuliaBatchWith, Disagreement(..), interpreterGenerateFails,
                          prepareBatchedCase, runBatchedPythonBatch)
 

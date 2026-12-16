@@ -210,6 +210,13 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 `nest-ir/src/`: `IRInterpreter` (reference semantics), `StandardLibrary` (IR
 stdlib), `Utils`.
 
+`nest-ir/testkit/` is the public sublibrary `nest-ir:testkit`, the backend
+agreement harness every test binary depends on: `SPLL.TestKit.Answer` (driver
+output protocol, `probAgrees`), `SPLL.TestKit.Runner` (one backend process per
+batch, the torch worker, `findTorchPython`/`noTorch`, `findJulia`) and
+`SPLL.TestKit.Census` (the construct inventory and certified lists;
+`docs/testing.md`).
+
 ## Documentation index (`docs/`)
 
 | doc | covers |

@@ -12,7 +12,7 @@ just the `Corpus` group, module `TestCorpus`). `stack test` builds and runs
 both automatically, plus a third, `nest-ir:test:nest-ir-test`
 (`nest-ir/test`, the IR package's own suite: the IR type checker's constructs,
 builtins, rejections and environment rules, and the result layout
-(`SPLL.IR.PResult`), built from hand-written IR with no frontend; the main suite's `IRTypeCheck` group keeps the "accepts compiler
+(`SPLL.IR.PResult`) and the testkit's answer parsing, built from hand-written IR with no frontend; the main suite's `IRTypeCheck` group keeps the "accepts compiler
 output" checks). `--ta` patterns only reach whichever one you invoke
 directly (`stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p ...'`), since each
 process gets its own tasty CLI. This split exists because `Corpus` compiles
@@ -26,6 +26,19 @@ failure) on a memory-constrained machine. See `TestCorpus`'s module haddock
 for the measurements. `TestSupport.hs` holds the handful of compile/query
 helpers (`topKConf`, `irDensity`, `reasonablyClose`, ...) both suites need,
 since they can't import each other's `main-is` module.
+
+The backend agreement harness is a public sublibrary of the IR package,
+`nest-ir:testkit` (`nest-ir/testkit/`), which every test binary depends on. It
+imports nothing from the frontend and knows nothing of SPLL programs:
+`SPLL.TestKit.Answer` (the drivers' output protocol, `parseAnswerLine`, the
+`_ser` serializers, `probAgrees` and `probTolerance`), `SPLL.TestKit.Runner`
+(`runModuleBatch`: one Python or Julia process per batch, each case's module in
+its own namespace; the shared torch worker; `findTorchPython`/`noTorch`,
+`findJulia`, `juliaTestFlags`, `qualifyConstructors`) and
+`SPLL.TestKit.Census` (the construct inventory `irConstructs`, the certified
+construct lists and the program censuses). What is about SPLL programs (the
+typed agreement property's `AgreementCase`, its `Query` and drivers, the
+support check of a generate sample) stays in `test/BackendAgreement.hs`.
 
 Each module exports a `TestTree` which `Spec.hs` (or, for Corpus,
 `SpecCorpus.hs`) assembles into the top-level groups (`--ta '-l'` prints the
@@ -204,7 +217,7 @@ backends: every row is checked on the interpreter, and only there. Whether the
 scalar Python and Julia backends agree with it is the backend-agreement
 fuzzers' question (`docs/fuzz-testing.md`). `End2End.Python`, `End2End.Julia`
 and their WriteLogits groups run a program's rows only when its construct
-census leaves the set the fuzzers certify (`CertifiedCensus`, see "Impact
+census leaves the set the fuzzers certify (`SPLL.TestKit.Census`, see "Impact
 analysis" below), which today selects no program. A `backends:` line
 (`backends: python`, any non-empty subset of `interpreter`, `julia`,
 `python`, `batched`, `dense`) survives in two places: a corpus program the
@@ -964,7 +977,7 @@ in use reruns no corpus program. It is checked by the agreement fuzzers
 tests (`PythonPrelude`, `SamplingPrimitives`). That holds for a program only
 when the fuzzers put every construct it emits through both backends. So
 `buildEnd2EndTree` takes each default-tier program's census
-(`CertifiedCensus.programCensus`): the `irConstructs` of every body, generate
+(`SPLL.TestKit.Census.programCensus`): the `irConstructs` of every body, generate
 included, of the compiles the text backends run (-O2 and -O0, already shared
 with the sweeps), the sampling primitives included (the IR fuzz generator
 compares generate bodies since its M4). The census is not taken per compiler
@@ -1005,7 +1018,7 @@ Two checks stay on the text backends regardless:
 `batched-backend-reference-compliance`). The same argument, for the batched
 backend: `BatchedPython.batched-vs-expected` runs an eligible program's rows on
 the batched backend only when its batched census
-(`CertifiedCensus.batchedProgramCensus`: the probability and integrate bodies
+(`SPLL.TestKit.Census.batchedProgramCensus`: the probability and integrate bodies
 of its `batched = True` compile, after the select pass) leaves
 `batchedCertifiedConstructs`, what the two batched fuzz arms compare (the
 typed fuzzer's and the IR generator's, `docs/fuzz-testing.md`). That list is

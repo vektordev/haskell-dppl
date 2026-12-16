@@ -68,7 +68,7 @@ import System.FilePath ((</>), isExtensionOf, takeBaseName, stripExtension)
 -- checked there, and a file names no backends. Whether the scalar Python and
 -- Julia backends agree with the interpreter is the backend-agreement fuzzers'
 -- question; End2EndTesting runs a program's rows on them only when its IR
--- census leaves what the fuzzers certify ('CertifiedCensus'). An explicit
+-- census leaves what the fuzzers certify ('SPLL.TestKit.Census'). An explicit
 -- `backends: python` (any non-empty subset) is kept for two cases: a corpus
 -- program the interpreter cannot serve (End2EndTesting.interpreterServesExempt,
 -- empty today), and the known-issues pins, which say where a bug lives. A file

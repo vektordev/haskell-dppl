@@ -106,6 +106,8 @@ tests:
     - haskell-dppl:haskell-dppl-exe
     dependencies:
     - haskell-dppl
+    # The backend agreement harness (runners, answers, construct inventory).
+    - nest-ir:testkit
     - tasty
     - tasty-hunit
     - tasty-quickcheck
@@ -138,7 +140,6 @@ tests:
     - End2EndTesting
     - TestTolerances
     - ImpactManifest
-    - CertifiedCensus
     - Rewrites
     - TestDuplicationCensus
     - TestPythonLimits
@@ -157,6 +158,8 @@ tests:
     - -Werror
     dependencies:
     - haskell-dppl
+    # The backend agreement harness (runners, answers, construct inventory).
+    - nest-ir:testkit
     - tasty
     - tasty-hunit
     - tasty-quickcheck

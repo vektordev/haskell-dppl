@@ -18,7 +18,7 @@ import Test.Tasty.HUnit (testCase, assertBool, assertEqual, (@?=))
 import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
 import ImpactManifest
-import CertifiedCensus (programCensus, pythonProgramCensus, pythonDeepLineLabel, uncertifiedConstructs, certifiedConstructs, samplingConstructs,
+import SPLL.TestKit.Census (programCensus, pythonProgramCensus, pythonDeepLineLabel, uncertifiedConstructs, certifiedConstructs, samplingConstructs,
                         batchedProgramCensus, batchedUncertifiedConstructs, batchedCertifiedConstructs, lineSpillLabel, oneHotGatherLabel,
                         selectDemotionLabel, pureCalleeLabel, partialSplitLabel)
 import End2EndTesting (interpreterKey, pythonKey, juliaKey, loadCorpusPair, networkMocks)

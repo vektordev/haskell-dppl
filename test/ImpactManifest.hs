@@ -40,7 +40,7 @@
 -- exist, not how they are keyed: the interpreter is the corpus's only oracle,
 -- and the Python and Julia per-program checks, still keyed with their runtime,
 -- run only for a program whose construct census the agreement fuzzers do not
--- certify ("CertifiedCensus").
+-- certify ("SPLL.TestKit.Census").
 module ImpactManifest
   ( Manifest
   , openManifest

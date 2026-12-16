@@ -23,9 +23,10 @@
 -- the compiler emits under them is a guard of its own
 -- ('BackendCoverage.generatorGuardConfigs').
 --
--- This is a leaf module: "End2EndTesting" needs it and the fuzz modules import
--- "End2EndTesting", so it cannot live with them.
-module CertifiedCensus
+-- Part of @nest-ir:testkit@: the inventory is a statement about the IR and
+-- its backends, so it lives on the IR side, and the frontend's corpus reads it
+-- from here (design @ir-self-contained-test-suite@, S2).
+module SPLL.TestKit.Census
   ( irConstructs
   , irEnvConstructs
   , inferenceBodies
@@ -58,7 +59,7 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.CodeGenPyTorchBatched (usesStructureSplit, usesPartialSplit, usesSelectDemotion, usesPureCallees, generateFunctionsBatched)
 import qualified SPLL.CodeGenPyTorch as Scalar (generateFunctionsWith)
 import SPLL.PythonNesting (tooDeepForPython, pythonMaxIndent)
-import SPLL.Lang.Types (GenericValue(..), GenericList(..))
+import SPLL.IR.Value (GenericValue(..), GenericList(..))
 
 -- | Every IR construct a body uses, as a label naming its kind:
 -- @IRExpr:IRIf@, @Operand:OpPlus@, @UnaryOperand:OpExp@, @Builtin:BReduce ROpAdd@,

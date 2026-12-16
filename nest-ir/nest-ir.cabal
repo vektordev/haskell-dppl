@@ -1,4 +1,4 @@
-cabal-version: 1.12
+cabal-version: 3.0
 
 -- This file has been generated from package.yaml by hpack version 0.39.6.
 --
@@ -7,7 +7,7 @@ cabal-version: 1.12
 name:           nest-ir
 version:        0.1.0.0
 description:    The intermediate representation of NeST (IR, its checker, optimizer and passes, the interpreter and the three code generators). It imports nothing from the frontend; the dependency direction is enforced by this package boundary (design ir-package-boundary).
-license:        BSD3
+license:        BSD-3-Clause
 build-type:     Simple
 
 library
@@ -37,6 +37,8 @@ library
       Utils
   other-modules:
       Paths_nest_ir
+  autogen-modules:
+      Paths_nest_ir
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
@@ -50,12 +52,44 @@ library
     , vector
   default-language: Haskell2010
 
+library testkit
+  visibility: public
+  exposed-modules:
+      SPLL.TestKit.Answer
+      SPLL.TestKit.Census
+      SPLL.TestKit.Runner
+  other-modules:
+      Paths_nest_ir
+  autogen-modules:
+      Paths_nest_ir
+  hs-source-dirs:
+      testkit
+  ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
+  build-depends:
+      MonadRandom
+    , base >=4.7 && <5
+    , containers
+    , directory
+    , erf
+    , filepath
+    , mtl
+    , nest-ir
+    , process
+    , statistics
+    , temporary
+    , text
+    , vector
+  default-language: Haskell2010
+
 test-suite nest-ir-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
       TestIRTypeCheck
       TestPResult
+      TestTestKit
+      Paths_nest_ir
+  autogen-modules:
       Paths_nest_ir
   hs-source-dirs:
       test
@@ -67,6 +101,7 @@ test-suite nest-ir-test
     , erf
     , mtl
     , nest-ir
+    , nest-ir:testkit
     , statistics
     , tasty
     , tasty-hunit

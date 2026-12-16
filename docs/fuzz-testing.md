@@ -925,7 +925,7 @@ Each run tabulates the IR constructs (`irConstructs`: `IRExpr` constructors,
 a fixed-seed sample of the property's draws and over the corpus, and requires
 the corpus-minus-fuzz difference to be exactly `fuzzCoverageExceptions`, the
 generator's to-do list. (Impact analysis M2 certifies by the IR fuzz
-generator's reach instead, `CertifiedCensus.certifiedConstructs`, which covers
+generator's reach instead, `SPLL.TestKit.Census.certifiedConstructs`, which covers
 these too; `docs/testing.md`, "Impact analysis".) The corpus side counts every
 probability, integrate, writeLogits and normal body (`deterministicBodies`);
 the fuzz side counts the bodies the property evaluates (`comparedBodies`:
@@ -944,7 +944,7 @@ their probability and integrate bodies, against the batched-compiled bodies of
 the sample's batch-eligible draws (`batchedComparedBodies`). The difference
 must be exactly `batchedFuzzCoverageExceptions`; the IR generator's batched
 arm (`IRFuzz.irGeneratorBatchedConstructs`) counts on the fuzz side too. The
-third case holds `CertifiedCensus.batchedCertifiedConstructs` equal to what the
+third case holds `SPLL.TestKit.Census.batchedCertifiedConstructs` equal to what the
 two arms reach together, and that list gates the corpus's
 `batched-vs-expected` value check (`docs/testing.md`, "Batched reference
 compliance"). Only that check: the batched gradient, generate-density, dense
@@ -1085,6 +1085,6 @@ emits, this property draws `IREnv`s directly, within the IR type contract
   spaces, branch counts, topK in both spaces, `-O0`) that the generator's
   fixed-seed sample does not reach must be exactly
   `BackendCoverage.irGeneratorDeferred`, which is empty since M4 (the config list is `generatorGuardConfigs`, a guard only; the per-program census no longer takes it, M5). The same
-  sweep holds `CertifiedCensus.certifiedConstructs`, which gates impact
+  sweep holds `SPLL.TestKit.Census.certifiedConstructs`, which gates impact
   analysis's per-program Python and Julia checks, exactly equal to the
   generator's reach, the sampling primitives included since M4.

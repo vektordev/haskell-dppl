@@ -22,7 +22,7 @@ import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertFailure, assertBool)
 
-import End2EndTesting (findTorchPython, noTorch)
+import SPLL.TestKit.Runner (findTorchPython, noTorch)
 
 memoRecursionTests :: TestTree
 memoRecursionTests = testGroup "MemoRecursion (recursive-prob-calls-not-shared-across-branches)"

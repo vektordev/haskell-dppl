@@ -61,7 +61,8 @@ import TestCaseParser
 import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
 import TestTolerances (probTolerance)
 import End2EndTesting (networkMocks, pythonTestScript, resolveNeuralTestCase, shapeNeuralTestCase, programRuntimeFields,
-                       batchedEligibility, batchedDriver, findTorchPython, noTorch, BatchGroup)
+                       batchedEligibility, batchedDriver, BatchGroup)
+import SPLL.TestKit.Runner (findTorchPython, noTorch)
 import ImpactManifest
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
