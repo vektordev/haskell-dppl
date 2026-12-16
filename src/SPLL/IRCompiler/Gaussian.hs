@@ -195,8 +195,7 @@ momentsOf meta e@(Expr ti nd)
       -- semiring's sense, compiled unpruned, exactly as the IfThenElse
       -- inference equation takes it; a True outcome that is a density (a null
       -- event, dim > 0) has mass zero.
-      condTrue <- toIRInference (unpruned meta) False c (IRConst (VBool True))
-      condFalse <- mixWith (\_ p -> srComplement sr p) const0 (mass (srOne sr)) condTrue
+      (condTrue, condFalse) <- toIRInference (unpruned meta) False c (IRConst (VBool True)) >>= complementPair sr
       let weight r = IRIf (IROp OpEq (rDim r) (IRConst (VInt 0))) (toLinearSR sr (unP (rProb r))) (IRConst (VFloat 0))
       pT <- bind "collapse_pT" (weight condTrue)
       pF <- bind "collapse_pF" (weight condFalse)

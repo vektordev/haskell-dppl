@@ -2358,6 +2358,37 @@ test_deepAccessorOverMixtureLinear = testCase "deepAccessorOverMixtureLinear" $ 
         Left e   -> assertFailure ("compile error: " ++ show e) >> return 0
         Right ir -> return (length (show ir))
 
+-- | Task if-mixture-binds-condition-probability-once: an @if@ whose condition
+-- is a leaf compiles the condition at True once and derives its False weight
+-- as the complement ('Semiring.complementPair'). The True weight's
+-- probability was copied, unbound, into the complement's operand (@pB@) and
+-- into the @condT@ binding, so the condition's CDF was built twice per copy
+-- of the block. It is now bound once, as @condleafP@, and both read the
+-- binding: in the -O0 probability IR of
+-- @if Normal < 0.3 then Normal + 1.0 else Normal * 2.0@, whose only CDF is
+-- the condition's, every CDF node is the whole value of a @condleafP@
+-- binding. Before the fix they were the values of @pB@ and @condT@.
+test_ifConditionProbabilityBoundOnce :: TestTree
+test_ifConditionProbabilityBoundOnce = testCase "ifConditionProbabilityBoundOnce" $
+  case tryParseProgram "ifCond" "main = if Normal < 0.3 then Normal + 1.0 else Normal * 2.0" of
+    Left err -> assertFailure ("parse error: " ++ show err)
+    Right prog -> case compile defaultCompilerConfig{optimizerLevel = 0} prog of
+      Left e -> assertFailure ("compile error: " ++ show e)
+      Right ir -> case probFun (lookupIREnv "main" ir) of
+        Nothing -> assertFailure "main has no probability variant"
+        Just (body, _) -> do
+          let cdfs = length (filter isCdf (universe body))
+              boundCdfs = [ n | IRLetIn n v _ <- universe body, isCdf v ]
+          assertBool "no CDF in main's probability IR" (cdfs > 0)
+          assertEqual ("CDF nodes that are not a binding's whole value (bound as " ++ show boundCdfs ++ ")")
+            cdfs (length boundCdfs)
+          assertBool ("a CDF is bound under a name other than condleafP: " ++ show boundCdfs)
+            (all ("condleafP" `isInfixOf`) boundCdfs)
+  where
+    universe e = e : concatMap universe (getIRSubExprs e)
+    isCdf (IRCumulative {}) = True
+    isCdf _ = False
+
 -- | 'IROptimizer.foldConstProjections' (task
 -- presult-unbound-block-copied-per-field): a projection off a let-bound tuple
 -- folds to the literal every arm puts there, and only then. This is what lets
@@ -7538,6 +7569,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_nestedEqualityChainAnyArmConstant
   , test_setWitnessNestedDrawIfLinear
   , test_deepAccessorOverMixtureLinear
+  , test_ifConditionProbabilityBoundOnce
   , test_foldConstProjectionsOffSharedTuple
   , test_wideConstructorPruneGuardLinear
   , test_witnessFoldOpenBodyShared

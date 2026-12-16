@@ -139,9 +139,7 @@ condWeights meta (Expr _ (IfThenElse c a b)) = do
         _ -> error "condWeights: closeResults returned other than two results"
 condWeights meta c
   | srConserves sr || singleDerivation c = do
-      t <- toIRInference (unpruned meta) False c (IRConst (VBool True))
-      f <- mixWith (\_ p -> srComplement sr p) const0 (mass (srOne sr)) t
-      return (t, f)
+      toIRInference (unpruned meta) False c (IRConst (VBool True)) >>= complementPair sr
   | otherwise = (,) <$> toIRInference meta False c (IRConst (VBool True))
                     <*> toIRInference meta False c (IRConst (VBool False))
   where sr = semiringOf meta

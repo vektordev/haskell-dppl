@@ -49,7 +49,7 @@ module SPLL.Semiring (
   density, mass, detP, impossibleP, prunedP, prunedIfP, prunedDim, isPrunedDim, prunedOrImpossibleP, weightP, massPrunedWhenZero, indicatorP, impossibleWhen,
   prodP, onProb, onDim, onBranches, underLambdas, substResult, errorWhen, constantResult, guardP, zipResult, zip3Result,
   scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, opaqueMassPruned, emptyUnlessPruned, closeResult, closeResults, closeResultWith, closeResultsWith, guardedResult, shareUnlessLeaf,
-  packResult, unpackResult, packedProb, packMany, projMany, mixP, mixSubP, mixWith,
+  packResult, unpackResult, packedProb, packMany, projMany, mixP, mixSubP, mixWith, complementPair,
   -- * Compiler monad plumbing (generic; not Semiring-specific, but shared by
   -- combinators that bind fresh variables)
   CompilerMonad, CompilerM, refuse, runCompilerMonad, mkVariable, setVariables, generateLetInExpr,
@@ -1620,6 +1620,29 @@ mixSubP :: Semiring -> IRExpr -> PResult -> PResult -> CompilerMonad PResult
 mixSubP sr bc a b = case srMinus sr of
   Just minus -> mixWith minus bc a b
   Nothing    -> refuse "" mapHasNoExceptReason
+
+-- | A condition's True weight and its False weight, the complement of the
+-- True weight in the semiring's sense ("certain minus p(True)", 'mixWith' of
+-- 'srComplement', so a True outcome that is a density leaves the whole unit
+-- mass at dim 0 on the False side). The True weight's probability and dim are
+-- let-bound first (unless already a variable or constant) and both results
+-- read the binding: the complement reads them once more, and the caller reads
+-- the True weight again, so an unbound condition probability was copied into
+-- every use (task if-mixture-binds-condition-probability-once).
+complementPair :: Semiring -> PResult -> CompilerMonad (PResult, PResult)
+complementPair sr t = do
+  p <- share "condleafP" (unP (rProb t))
+  d <- share "condleafDim" (rDim t)
+  let t' = t { rProb = P p, rDim = d }
+  f <- mixWith (\_ q -> srComplement sr q) const0 (mass (srOne sr)) t'
+  return (t', f)
+  where
+    share _ e@(IRVar _)   = return e
+    share _ e@(IRConst _) = return e
+    share tag e = do
+      v <- mkVariable tag
+      setVariables [(v, e)]
+      return (IRVar v)
 
 -- | Shared body of 'mixP'/'mixSubP'. Both operands are let-bound first, since
 -- each is read several times by the case analysis below.
