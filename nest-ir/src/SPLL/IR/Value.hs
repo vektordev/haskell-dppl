@@ -33,9 +33,9 @@ import Data.Maybe (fromMaybe)
 
 type CompilerError = String
 
-data ThetaTree = ThetaTree [Double] [ThetaTree] deriving (Show, Eq)
+data ThetaTree = ThetaTree [Double] [ThetaTree] deriving (Show, Read, Eq)
 
-data GenericList a = EmptyList | ListCont a (GenericList a) | AnyList deriving (Show, Eq)
+data GenericList a = EmptyList | ListCont a (GenericList a) | AnyList deriving (Show, Read, Eq)
 type ValueList a = GenericList (GenericValue a)
 
 instance Functor GenericList where
@@ -96,7 +96,7 @@ data GenericValue a = VBool Bool
            | VAny -- Only used for marginal queries
            | VAnyExcept [a] -- Only used for marginal queries
            | VError String
-           deriving (Show, Eq)
+           deriving (Show, Read, Eq)
 
 instance Functor GenericValue where
   fmap _ (VInt x) = VInt x
@@ -151,7 +151,7 @@ data GenericMultiValue a = MultiDiscretes [GenericValue a]
                 | MultiTypeRef String
                 | MultiContinuous     -- ^ A continuous (Float) leaf, written "Real" in .ppl source.
                 | MultiAuto           -- ^ Placeholder ("_" in .ppl source): auto-derive from the RType.
-                deriving (Show, Eq, Functor)
+                deriving (Show, Read, Eq, Functor)
 
 constructVList :: [GenericValue a] -> GenericValue a
 constructVList xs = VList $ foldr ListCont EmptyList xs
@@ -240,7 +240,7 @@ type Shape = [Extent]
 -- @EVar@ later a change to the arity of every shape pattern in the compiler
 -- rather than one new constructor.
 newtype Extent = EFixed Int
-  deriving (Show, Eq, Ord)
+  deriving (Show, Read, Eq, Ord)
 
 extentSize :: Extent -> Int
 extentSize (EFixed n) = n

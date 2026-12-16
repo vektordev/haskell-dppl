@@ -22,6 +22,7 @@ library
       SPLL.IR.PResult
       SPLL.IR.Semiring
       SPLL.IR.SemiringFamily
+      SPLL.IR.Serialize
       SPLL.IR.Type
       SPLL.IR.Value
       SPLL.IRGatherPass
@@ -56,6 +57,7 @@ test-suite nest-ir-test
   other-modules:
       TestIRTypeCheck
       TestPResult
+      TestSerialize
       Paths_nest_ir
   hs-source-dirs:
       test

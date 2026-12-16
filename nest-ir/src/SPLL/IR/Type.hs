@@ -27,12 +27,12 @@ data IRType
   | ITTensor Shape IRType
   | ITArrow IRType IRType
   | ITVar Int             -- ^ A type variable. In a checker result, a variable is universally quantified.
-  deriving (Show, Eq, Ord)
+  deriving (Show, Read, Eq, Ord)
 
 -- | An algebraic data type as the IR knows it: constructors with typed fields.
 data IRADTDecl = IRADTDecl
   { irDataName :: String
   , irConstructors :: [IRADTConstructorDecl]
-  } deriving (Show, Eq)
+  } deriving (Show, Read, Eq)
 
 type IRADTConstructorDecl = (String, [(String, IRType)])
