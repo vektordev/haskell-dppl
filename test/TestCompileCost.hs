@@ -17,6 +17,12 @@
 -- own compile, so it cannot read one another sweep made. It offers its @O2@
 -- compile to the corpus binary's store ('offerCompile') so a test that wants
 -- the same program meanwhile does not compile it again.
+--
+-- A line may also carry @eval-O2@ and @eval-O0@: the bytes the interpreter
+-- allocates answering the program's rows (docs-repo task
+-- eval-alloc-ledger-interpreter-sweeps). The main binary's interpreter sweeps
+-- measure and compare them ('EvalRun', 'checkEvalFigure'); this sweep keeps
+-- them as the file holds them when it rewrites a line.
 module TestCompileCost
   ( CostRun
   , newCostRun
@@ -24,6 +30,13 @@ module TestCompileCost
   , finishCostRun
   , costLedgerFile
   , checkPinLedger
+  , EvalConfig(..)
+  , EvalRun
+  , newEvalRun
+  , evalKeyPart
+  , checkEvalFigure
+  , evalStaleTest
+  , finishEvalRun
   ) where
 
 import Control.Exception (SomeException, evaluate)
@@ -89,7 +102,15 @@ configLabel B0 = "b0"
 data Cell = Figures Integer Integer | Capped Integer | Refused
   deriving (Eq, Show)
 
-data Line = Line { lnO2 :: Cell, lnB0 :: Cell } deriving (Eq, Show)
+-- | A program's line: the two compile cells, and the interpreter's query
+-- allocation at -O2 and -O0 (@eval-O2@, @eval-O0@), present for the programs
+-- the interpreter sweeps measure ('checkEvalFigure').
+data Line = Line { lnO2 :: Cell, lnB0 :: Cell, lnEvalO2 :: Maybe Integer, lnEvalO0 :: Maybe Integer }
+  deriving (Eq, Show)
+
+-- | A line with compile cells only.
+compileLine :: Cell -> Cell -> Line
+compileLine o b = Line o b Nothing Nothing
 
 cellOf :: Config -> Line -> Cell
 cellOf O2 = lnO2
@@ -150,12 +171,25 @@ parseCell s = case break (== '@') s of
     _ -> Nothing
 
 showLine :: String -> Line -> String
-showLine name (Line o b) = name ++ " O2=" ++ showCell o ++ " b0=" ++ showCell b
+showLine name (Line o b eo eu) = name ++ " O2=" ++ showCell o ++ " b0=" ++ showCell b
+  ++ maybe "" ((" eval-O2=" ++) . sig2) eo ++ maybe "" ((" eval-O0=" ++) . sig2) eu
 
 parseLine :: [String] -> Either String (String, Line)
-parseLine [name, 'O' : '2' : '=' : o, 'b' : '0' : '=' : b]
-  | Just co <- parseCell o, Just cb <- parseCell b = Right (name, Line co cb)
-parseLine ws = Left ("expected `<program> O2=<ir>/<alloc> b0=<ir>/<alloc>`, got " ++ show (unwords ws))
+parseLine (name : ('O' : '2' : '=' : o) : ('b' : '0' : '=' : b) : evals)
+  | Just co <- parseCell o, Just cb <- parseCell b, Just (eo, eu) <- parseEvals evals = Right (name, Line co cb eo eu)
+parseLine ws = Left ("expected `<program> O2=<ir>/<alloc> b0=<ir>/<alloc> [eval-O2=<alloc>] [eval-O0=<alloc>]`, got " ++ show (unwords ws))
+
+-- | The optional eval figures, in that order.
+parseEvals :: [String] -> Maybe (Maybe Integer, Maybe Integer)
+parseEvals ws = case ws of
+  [] -> Just (Nothing, Nothing)
+  [x] | Just q <- field "eval-O2=" x -> Just (Just q, Nothing)
+      | Just q <- field "eval-O0=" x -> Just (Nothing, Just q)
+  [x, y] | Just q <- field "eval-O2=" x, Just r <- field "eval-O0=" y -> Just (Just q, Just r)
+  _ -> Nothing
+  where field pre w = case splitAt (length pre) w of
+          (p, rest) | p == pre -> parseQty rest
+          _ -> Nothing
 
 parseLedger :: String -> Either String Ledger
 parseLedger txt = do
@@ -190,7 +224,10 @@ renderLedger lg = unlines $
   , "# either direction. capped@" ++ sig2 capBytes ++ ": the compile runs into the allocation cap. Regenerate with"
   , "#   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p /CompileCost/'"
   , "# which rewrites only the lines that left their band. A raised line is"
-  , "# explained in the commit message."
+  , "# explained in the commit message. eval-O2/eval-O0: bytes the interpreter allocates"
+  , "# answering the program's rows at -O2/-O0 (End2End.Interpreter, the main binary;"
+  , "# floor " ++ sig2 evalFloor ++ "), updated with"
+  , "#   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'"
   , "# " ++ lgToolchain lg
   ] ++ maybe [] (\t -> ["# " ++ showLine "total" t]) (lgTotal lg)
     ++ [ showLine n l | (n, l) <- Map.toList (lgLines lg) ]
@@ -203,7 +240,7 @@ renderLedger lg = unlines $
 -- | The totals of a set of lines: each figure summed over the lines whose
 -- cell has figures.
 totalsOf :: [Line] -> Line
-totalsOf ls = Line (sumCells (map lnO2 ls)) (sumCells (map lnB0 ls))
+totalsOf ls = compileLine (sumCells (map lnO2 ls)) (sumCells (map lnB0 ls))
   where
     sumCells cs = Figures (sum [ i | Figures i _ <- cs ]) (sum [ a | Figures _ a <- cs ])
 
@@ -227,6 +264,16 @@ newCostRun = do
     Right lg -> return (if exists then lg else lg { lgToolchain = toolchain })
   upd <- isJust <$> lookupEnv "NEST_UPDATE_COST_LEDGER"
   CostRun ledger upd <$> newIORef [] <*> newIORef Map.empty
+
+-- | The ledger file as it is now, or the fallback when it is missing or does
+-- not parse.
+readLedgerOr :: Ledger -> IO Ledger
+readLedgerOr fallback = do
+  exists <- doesFileExist costLedgerFile
+  if not exists then return fallback else do
+    txt <- readFile costLedgerFile
+    _ <- evaluate (length txt)
+    return (either (const fallback) id (parseLedger txt))
 
 -- | Do the ledger's allocation figures apply to this build?
 allocComparable :: CostRun -> Bool
@@ -290,7 +337,7 @@ checkProgram run store e = do
     (Left why, _) -> assertFailure why >> return ""
     (_, Left why) -> assertFailure why >> return ""
     (Right co, Right cb) -> do
-      let measured = Line co cb
+      let measured = compileLine co cb
           ledger = Map.lookup name (lgLines (crLedger run))
       case ledger of
         Nothing
@@ -387,7 +434,7 @@ failureMessage e new moves = unlines $
 checkTotals :: CostRun -> Int -> IO String
 checkTotals run expected = do
   measured <- readIORef (crMeasured run)
-  let complete = [ Line o b | (Just o, Just b) <- Map.elems measured ]
+  let complete = [ compileLine o b | (Just o, Just b) <- Map.elems measured ]
   if length complete < expected
     then return ("partial run (" ++ show (length complete) ++ " of " ++ show expected ++ " programs measured): totals not checked")
     else do
@@ -429,18 +476,28 @@ finishCostRun run = do
   forM_ rawPath $ \path -> writeFile path $ unlines
     [ unwords [n, configLabel cfg, raw c] | (n, cs) <- Map.toList measured, cfg <- [O2, B0], Just c <- [pick cfg cs] ]
   when (crUpdate run && not (null swept)) $ do
+    -- The eval figures and the pin lines belong to other writers (the main
+    -- binary's interpreter sweeps, hand edits), which may have rewritten the
+    -- file during this run: they are taken from the file as it is now. On a
+    -- toolchain change the eval figures go (they are the old toolchain's), and
+    -- the interpreter sweeps' update mode writes them again.
     let lg = crLedger run
-        rewriteAll = not (allocComparable run)
+    fresh <- readLedgerOr lg
+    let rewriteAll = not (allocComparable run)
+        evalsOf n
+          | rewriteAll = (Nothing, Nothing)
+          | otherwise = maybe (Nothing, Nothing) (\l -> (lnEvalO2 l, lnEvalO0 l)) (Map.lookup n (lgLines fresh))
+        withEvals n l = let (x, y) = evalsOf n in l { lnEvalO2 = x, lnEvalO0 = y }
         keep n l = case Map.lookup n measured of
           Just (Just o, Just b) ->
-            let m = Line o b
+            let m = compileLine o b
                 moved = not (null (cellMoves True (lnO2 l) o ++ cellMoves True (lnB0 l) b))
             in if rewriteAll || moved then m else l
           _ -> l
         kept = Map.mapWithKey keep (Map.filterWithKey (\n _ -> n `elem` swept) (lgLines lg))
-        new = Map.fromList [ (n, Line o b) | (n, (Just o, Just b)) <- Map.toList measured, not (Map.member n kept) ]
-        lines' = Map.union kept new
-        lg' = Ledger toolchain (Just (totalsOf (Map.elems lines'))) lines' (lgPins lg)
+        new = Map.fromList [ (n, compileLine o b) | (n, (Just o, Just b)) <- Map.toList measured, not (Map.member n kept) ]
+        lines' = Map.mapWithKey withEvals (Map.union kept new)
+        lg' = Ledger toolchain (Just (totalsOf (Map.elems lines'))) lines' (lgPins fresh)
         changed = Map.size (Map.differenceWith (\a b -> if a == b then Nothing else Just a) lines' (lgLines lg))
                   + Map.size (Map.difference (lgLines lg) lines')
     _ <- evaluate (length (renderLedger lg'))
@@ -490,3 +547,155 @@ checkPinLedger name nodes alloc = do
         else return ("ledger " ++ showCell (Figures oi oa) ++ ", now " ++ showCell (Figures nodes alloc)
                      ++ (if comparable then "" else " (alloc not compared: other toolchain)"))
     Just c -> assertFailure (name ++ ": ledger line is " ++ showCell c) >> return ""
+
+-- ---------------------------------------------------------------------------
+-- Query allocation: the interpreter sweeps' eval figures.
+
+-- | Which interpreter sweep: @End2End.Interpreter@ (-O2) or
+-- @End2End.Interpreter Unoptimized@ (-O0).
+data EvalConfig = EvalO2 | EvalO0 deriving (Eq, Ord, Show)
+
+evalLabel :: EvalConfig -> String
+evalLabel EvalO2 = "eval-O2"
+evalLabel EvalO0 = "eval-O0"
+
+evalOf :: EvalConfig -> Line -> Maybe Integer
+evalOf EvalO2 = lnEvalO2
+evalOf EvalO0 = lnEvalO0
+
+setEval :: EvalConfig -> Maybe Integer -> Line -> Line
+setEval EvalO2 v l = l { lnEvalO2 = v }
+setEval EvalO0 v l = l { lnEvalO0 = v }
+
+-- | Below this absolute difference a query allocation never leaves its band.
+-- Set from the measured distribution (docs-repo task
+-- eval-alloc-ledger-interpreter-sweeps, outcome).
+evalFloor :: Integer
+evalFloor = 5000000
+
+-- | Bumped when what the eval figure measures changes: part of the impact key.
+evalVersion :: String
+evalVersion = "eval-v1"
+
+-- | The main binary's eval-figure state: the ledger as read at start, the
+-- programs and configs the interpreter sweeps of every tier measure (for the
+-- stale-figure check), and what this run measured.
+data EvalRun = EvalRun
+  { erLedger :: Ledger
+  , erUpdate :: Bool
+  , erCoverage :: Map.Map String [EvalConfig]
+  , erMeasured :: IORef (Map.Map (String, EvalConfig) Integer)
+  }
+
+-- | @coverage@: every program the interpreter sweeps measure (in any tier),
+-- with the configs they measure it at.
+newEvalRun :: Map.Map String [EvalConfig] -> IO EvalRun
+newEvalRun coverage = do
+  exists <- doesFileExist costLedgerFile
+  txt <- if exists then readFile costLedgerFile else return ""
+  _ <- evaluate (length txt)
+  ledger <- case parseLedger txt of
+    Left e -> error (costLedgerFile ++ ": " ++ e)
+    Right lg -> return lg
+  upd <- isJust <$> lookupEnv "NEST_UPDATE_COST_LEDGER"
+  EvalRun ledger upd coverage <$> newIORef Map.empty
+
+evalComparable :: EvalRun -> Bool
+evalComparable run = lgToolchain (erLedger run) == toolchain
+
+-- | What a measured interpreter check's impact key adds: the ledger's figure
+-- for it and both toolchains, so editing the figure (or regenerating the
+-- ledger on another GHC) re-runs the check, and a skipped check's figure is
+-- the one the ledger holds.
+evalKeyPart :: EvalRun -> EvalConfig -> String -> String
+evalKeyPart run cfg name =
+  show (evalVersion, lgToolchain (erLedger run), toolchain, Map.lookup name (lgLines (erLedger run)) >>= evalOf cfg)
+
+-- | Compare one program's measured query allocation with its ledger figure:
+-- 'Nothing' passes, 'Just' is the failure message. In update mode nothing
+-- fails; 'finishEvalRun' writes the figures that moved.
+checkEvalFigure :: EvalRun -> EvalConfig -> String -> FilePath -> Integer -> IO (Maybe String)
+checkEvalFigure run cfg name ppl alloc = do
+  atomicModifyIORef' (erMeasured run) (\m -> (Map.insert (name, cfg) alloc m, ()))
+  let lbl = evalLabel cfg
+      newFig = lbl ++ "=" ++ sig2 alloc
+  return $ if erUpdate run || not (evalComparable run) then Nothing else
+    case Map.lookup name (lgLines (erLedger run)) of
+      Nothing -> Just (unlines
+        [ "[" ++ lbl ++ "] " ++ name ++ " has no line in " ++ costLedgerFile ++ "."
+        , "  Its line comes from Corpus.CompileCost (\"new program: add its line\"); add " ++ newFig ++ " to it." ])
+      Just l -> case evalOf cfg l of
+        Nothing -> Just (unlines
+          [ "[" ++ lbl ++ "] no query-allocation figure for " ++ name ++ " in " ++ costLedgerFile ++ "; its line gains"
+          , "  " ++ newFig
+          , "  (or regenerate: " ++ updateCommand ++ ")" ])
+        Just old
+          | outOfBand evalFloor old alloc -> Just (unlines
+              [ printf "[%s] query allocation %s, ledger %s (%.1fx %s; band %dx, floor %s)" lbl (sig2 alloc) (sig2 old)
+                  (fromInteger (max old alloc) / fromInteger (max 1 (min old alloc)) :: Double)
+                  (if alloc > old then "rise" else "fall" :: String) band (sig2 evalFloor)
+              , "  The bytes the interpreter allocated answering this program's p()/cdf()/writeLogits rows"
+              , "  (argmax rows aside), its compile forced beforehand. Deterministic: this is not load."
+              , "  " ++ (if cfg == EvalO0
+                  then "Only -O0 is measured here: if eval-O2 held, the optimizer was doing the sharing the IR lost."
+                  else "If the compile figures (Corpus.CompileCost) held, the IR got cheaper to build than to run: an \
+                       \enumeration done jointly that was nested, a value re-evaluated per use.")
+              , "  Next:"
+              , "    stack run -- -i " ++ ppl ++ (if cfg == EvalO0 then " -O 0" else "") ++ " -d compile -o /tmp/" ++ name ++ ".py -l python   # the IR"
+              , "  If the change is intended, the line's " ++ lbl ++ " becomes " ++ newFig ++ " (or " ++ updateCommand ++ "),"
+              , "  and the commit message names program, config, factor and cause (design compile-cost-ledger)." ])
+          | otherwise -> Nothing
+  where
+    updateCommand = "NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'"
+
+-- | The eval figures name only programs and configs the interpreter sweeps
+-- measure.
+evalStaleTest :: EvalRun -> TestTree
+evalStaleTest run = testCase "the ledger's eval figures name only programs the interpreter sweeps measure" $
+  unless (erUpdate run) $
+    assertEqual ("eval figures in " ++ costLedgerFile ++ " no interpreter sweep measures (remove them, or regenerate)")
+      [] (staleEvals run (erLedger run))
+
+staleEvals :: EvalRun -> Ledger -> [String]
+staleEvals run lg =
+  [ n ++ " " ++ evalLabel cfg
+  | (n, l) <- Map.toList (lgLines lg), cfg <- [EvalO2, EvalO0], isJust (evalOf cfg l)
+  , cfg `notElem` Map.findWithDefault [] n (erCoverage run) ]
+
+-- | After the run: the ten largest query allocations per config, the raw
+-- figures (@NEST_EVAL_LEDGER_RAW=<file>@), and in update mode the ledger
+-- rewritten: the eval figures that moved out of their band or were missing,
+-- and the stale ones removed. The file is re-read first, so a concurrent
+-- @Corpus.CompileCost@ rewrite is kept.
+finishEvalRun :: EvalRun -> IO ()
+finishEvalRun run = do
+  measured <- readIORef (erMeasured run)
+  unless (Map.null measured) $ do
+    putStrLn "\nCompile-cost ledger: the ten largest interpreter query allocations per config"
+    forM_ [EvalO2, EvalO0] $ \cfg -> do
+      let top = take 10 (sortOn (Down . snd) [ (n, a) | ((n, c), a) <- Map.toList measured, c == cfg ])
+      unless (null top) $
+        putStrLn ("  " ++ evalLabel cfg ++ ": " ++ intercalate ", " [ n ++ " " ++ sig2 a | (n, a) <- top ])
+  rawPath <- lookupEnv "NEST_EVAL_LEDGER_RAW"
+  forM_ rawPath $ \path -> writeFile path $ unlines
+    [ unwords [n, evalLabel cfg, show a] | ((n, cfg), a) <- Map.toList measured ]
+  when (erUpdate run) $
+    if not (evalComparable run)
+      then putStrLn ("Compile-cost ledger: eval figures not written: the ledger is for " ++ lgToolchain (erLedger run)
+                     ++ ", this build is " ++ toolchain ++ "; regenerate Corpus.CompileCost first")
+      else do
+        fresh <- readLedgerOr (erLedger run)
+        let setMeasured ls ((n, cfg), a) = case Map.lookup n ls of
+              Just l | maybe True (\old -> outOfBand evalFloor old a) (evalOf cfg l) -> Map.insert n (setEval cfg (Just a) l) ls
+              _ -> ls
+            withMeasured = foldl setMeasured (lgLines fresh) (Map.toList measured)
+            unmeasurable = [ n | ((n, _), _) <- Map.toList measured, not (Map.member n (lgLines fresh)) ]
+            dropStale n l = foldr (\cfg acc -> if cfg `elem` Map.findWithDefault [] n (erCoverage run) then acc else setEval cfg Nothing acc) l [EvalO2, EvalO0]
+            lines' = Map.mapWithKey dropStale withMeasured
+            changed = Map.size (Map.differenceWith (\a b -> if a == b then Nothing else Just a) lines' (lgLines fresh))
+        when (lines' /= lgLines fresh) $ do
+          let out = renderLedger fresh { lgLines = lines' }
+          _ <- evaluate (length out)
+          writeFile costLedgerFile out
+        putStrLn ("Compile-cost ledger: " ++ show changed ++ " lines' eval figures written to " ++ costLedgerFile
+                  ++ (if null unmeasurable then "" else "; no line yet (run the Corpus.CompileCost update first): " ++ unwords unmeasurable))

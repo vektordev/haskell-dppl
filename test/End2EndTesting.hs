@@ -10,7 +10,7 @@ import System.IO (hPutStr, hClose, hPutStrLn, stderr)
 import System.Environment (lookupEnv)
 import System.Process (createProcess, proc, readProcessWithExitCode, waitForProcess)
 import System.Exit
-import Data.List (groupBy)
+import Data.List (groupBy, partition)
 import Data.Function (on)
 import Control.Monad.Random
 import Data.Maybe
@@ -27,6 +27,8 @@ import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
 import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, withCompile)
+import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest)
+import System.Mem (getAllocationCounter)
 import TestCaseParser
 import TestTolerances (probTolerance, writeLogitsSlotTolerance, normalizationTolerance, samplingTolerance)
 import SPLL.IntermediateRepresentation
@@ -357,34 +359,40 @@ checkExpectation probLabel name Impossible outProb _outDim res =
     checkImposs name (Just True) res
 
 testInterpreter :: Program -> Either CompilerError CheckedIR -> TestCase -> Property
-testInterpreter p compiledE (ProbTestCase name sample params expct _) = ioProperty $ do
+testInterpreter p compiledE tc = ioProperty (interpretRow p compiledE tc)
+
+-- | Answer one row with the interpreter. Every answer is forced inside the
+-- action (the query-allocation figure, 'interpreterMeasured', counts what
+-- this thread allocates while it runs); the returned property only compares.
+interpretRow :: Program -> Either CompilerError CheckedIR -> TestCase -> IO Property
+interpretRow p compiledE (ProbTestCase name sample params expct _) = do
   result <- try (let r = compiledE >>= \c -> runProbC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (CumulTestCase name sample params expct) = ioProperty $ do
+interpretRow p compiledE (CumulTestCase name sample params expct) = do
   result <- try (let r = compiledE >>= \c -> runIntegC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Cmulative probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (WriteLogitsLengthTestCase name target explicitArgs expectedLen) = ioProperty $ do
+interpretRow p compiledE (WriteLogitsLengthTestCase name target explicitArgs expectedLen) = do
   let args = writeLogitsArgsFor p explicitArgs
-  result <- try $ evaluate $ (compiledE >>= \c -> runWriteLogitsC p c target args) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       counterexample ("Encode length differs for test case " ++ name ++ " (target " ++ target ++ "). Expected: " ++ show expectedLen ++ " Got: " ++ show (length lst)) (length lst == expectedLen)
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a list: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised a compiler error: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (WriteLogitsSlotTestCase name target explicitArgs idxOf expected) = ioProperty $ do
+interpretRow p compiledE (WriteLogitsSlotTestCase name target explicitArgs idxOf expected) = do
   let args = writeLogitsArgsFor p explicitArgs
       plan = endpointPlan p target
       slotIdx = planIndexOf plan idxOf
-  result <- try $ evaluate $ (compiledE >>= \c -> runWriteLogitsC p c target args) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       let items = toList lst
@@ -405,7 +413,7 @@ testInterpreter p compiledE (WriteLogitsSlotTestCase name target explicitArgs id
 -- probability mass unaccounted for, no unseen value can possibly exceed
 -- p(res), and the test can stop -- often immediately, since p(res) > 0.5
 -- alone proves it's the mode.
-testInterpreter p compiledE (ArgmaxPTestCase name params res) = ioProperty $ do
+interpretRow p compiledE (ArgmaxPTestCase name params res) = do
   let mockedParams = argmaxParams p params
   case compiledE of
     Left err -> return $ counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
@@ -4511,9 +4519,9 @@ juliaKey m (Right env) tcs nets = do
   return $ Just $ hashKey [juliaCheckVersion, h, jl, show juliaTestFlags, juliaBatchTestCode "" [(src, tcs, nets)]]
 
 -- | The corpus sweeps record their passes in @manifest@ ('ImpactManifest').
-end2endTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
-end2endTests reg corpus manifest =
-  buildEnd2EndTree reg corpus manifest "End2End" "End2End" Default SkipSlow
+end2endTests :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> IO TestTree
+end2endTests reg corpus manifest evalRun =
+  buildEnd2EndTree reg corpus manifest evalRun "End2End" "End2End" Default SkipSlow
 
 -- | The slow-only twin of end2endTests: the same sweeps, Normalization and
 -- the census-routed Julia/Python row checks included, restricted to
@@ -4522,9 +4530,48 @@ end2endTests reg corpus manifest =
 -- demoted for tick redundancy, not cost, and their rows would otherwise run
 -- on no text backend in any tier. The whole-corpus checks (the duplication
 -- census, the header check) stay in the default tree, which owns them.
-slowEnd2EndTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
-slowEnd2EndTests reg corpus manifest =
-  buildEnd2EndTree reg corpus manifest "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
+slowEnd2EndTests :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> IO TestTree
+slowEnd2EndTests reg corpus manifest evalRun =
+  buildEnd2EndTree reg corpus manifest evalRun "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
+
+-- | Whether an interpreter sweep records a program's query allocation in the
+-- compile-cost ledger: every program it checks that the ledger has a line
+-- for ('slowForCompileCost' ones have none). The two sweeps' own selections
+-- decide the rest (-O0: not 'unoptimizedRecompileExempt').
+evalMeasured :: EvalConfig -> CorpusEntry -> Bool
+evalMeasured _ = notSlowForCompileCost
+
+-- | The programs and configs the interpreter sweeps of both tiers measure
+-- ('evalMeasured'), for the ledger's stale-figure check ('newEvalRun').
+evalCoverage :: Corpus -> Map.Map String [EvalConfig]
+evalCoverage corpus = Map.fromList
+  [ (ceName e, [ cfg | (cfg, sel) <- [(EvalO2, True), (EvalO0, ceName e `notElem` unoptimizedRecompileExempt)], sel, evalMeasured cfg e ])
+  | e <- corpusEntries corpus, interpreterRouted e ]
+
+-- | An interpreter sweep's check of one program ('testInterpreter' over its
+-- rows) that also measures its query allocation (docs-repo task
+-- eval-alloc-ledger-interpreter-sweeps): the bytes this thread allocates
+-- answering the p()/cdf()/writeLogits rows, with the program, the rows and
+-- the compile forced first, outside the window. Argmax rows run after the
+-- window: they sample until their mass bound holds, from a fresh random seed.
+-- The figure goes to 'checkEvalFigure'; a refused compile has none.
+interpreterMeasured :: EvalRun -> EvalConfig -> CorpusEntry -> Either CompilerError CheckedIR -> [TestCase] -> Property
+interpreterMeasured run cfg e c tcs
+  | not (evalMeasured cfg e) = conjoin (map (testInterpreter p c) tcs)
+  | otherwise = ioProperty $ do
+      _ <- evaluate (length (show p) + length (show tcs) + either (const 0) (length . show) c)
+      let (timed, sampled) = partition (not . isArgmax) tcs
+      before <- getAllocationCounter
+      ps <- mapM (interpretRow p c) timed
+      after <- getAllocationCounter
+      qs <- mapM (interpretRow p c) sampled
+      verdict <- case c of
+        Right _ -> checkEvalFigure run cfg (ceName e) (cePpl e) (toInteger (before - after))
+        Left _ -> return Nothing
+      return (conjoin (ps ++ qs) .&&. maybe (property True) (\msg -> counterexample msg False) verdict)
+  where
+    p = ceProgram e
+    isArgmax tc = case tc of { ArgmaxPTestCase {} -> True; _ -> False }
 
 -- | Corpus programs the interpreter cannot serve at the default -O, each with
 -- why (task impact-analysis-m2-drop-runtime-from-key). The interpreter is the
@@ -4643,8 +4690,8 @@ unoptimizedCodegenSmoke =
 -- Each test fetches its program's -O2 or -O0 compile when it runs, from a
 -- 'CompileStore' that tests running at once share and the tree does not keep
 -- ('optStore', 'unoptStore').
-buildEnd2EndTree :: CompileRegistry -> Corpus -> Manifest -> String -> String -> Tier -> SlowHeader -> IO TestTree
-buildEnd2EndTree reg corpus manifest path treeName tier slowH = do
+buildEnd2EndTree :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> String -> String -> Tier -> SlowHeader -> IO TestTree
+buildEnd2EndTree reg corpus manifest evalRun path treeName tier slowH = do
   optStore <- registryStore reg defaultCompilerConfig
   -- The -O0 compile, for the "Unoptimized" sweeps.
   --
@@ -4731,16 +4778,18 @@ buildEnd2EndTree reg corpus manifest path treeName tier slowH = do
     , sweepSelect = interpreterRouted
     , sweepNote = "every .tst row against the interpreter, at -O2" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n (interpreterKey manifest p c tcs)
-                                  (conjoin (map (testInterpreter p c) tcs)))
+      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n
+                                  (evalKeyed EvalO2 e (interpreterKey manifest p c tcs))
+                                  (interpreterMeasured evalRun EvalO2 e c tcs))
   -- Re-run every interpreter case at -O0 to confirm the optimizer changes no answer.
   interpUnopt <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter Unoptimized", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = \e -> interpreterRouted e && recompiledUnopt e
     , sweepNote = "every .tst row against the interpreter at -O0: the optimizer changes no answer" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n (interpreterKey manifest p c tcs)
-                                  (conjoin (map (testInterpreter p c) tcs)))
+      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n
+                                  (evalKeyed EvalO0 e (interpreterKey manifest p c tcs))
+                                  (interpreterMeasured evalRun EvalO0 e c tcs))
   backends <- sequence
     [ corpusSweep corpus SweepSpec
         { sweepName = path ++ ".Normalization", sweepTier = tier, sweepSlow = slowH
@@ -4836,7 +4885,8 @@ buildEnd2EndTree reg corpus manifest path treeName tier slowH = do
   -- compiles (task python-nesting-limits-stress-test).
   pyLimits <- if ownsWholeCorpus then (: []) <$> pythonLimitsSweep corpus path opt unopt else return []
   let headers = [ headerBackendsTests entries | ownsWholeCorpus ]
-  return $ testGroup treeName ([interp, interpUnopt] ++ headers ++ backends ++ census ++ pyLimits)
+      evalStale = [ evalStaleTest evalRun | ownsWholeCorpus ]
+  return $ testGroup treeName ([interp, interpUnopt] ++ evalStale ++ headers ++ backends ++ census ++ pyLimits)
   where
     -- The manifest slot prefix: the sweep's full group name.
     check grp = treeName ++ "." ++ grp
@@ -4853,6 +4903,14 @@ buildEnd2EndTree reg corpus manifest path treeName tier slowH = do
     rows e = shaped Map.! ceName e
     recompiledUnopt e = ceName e `notElem` unoptimizedRecompileExempt
     neural e = not (null (neurals (ceProgram e)))
+    -- A measured check's key adds the ledger's eval figure and the module
+    -- that compares it ('evalMeasured').
+    evalKeyed cfg e mk
+      | evalMeasured cfg e = do
+          k <- mk
+          src <- sourcesFingerprint manifest ["test/TestCompileCost.hs"]
+          return (fmap (\key -> hashKey [key, src, evalKeyPart evalRun cfg (ceName e)]) k)
+      | otherwise = mk
     -- Impact analysis M2 (docs-repo task impact-analysis-m2-drop-runtime-from-key):
     -- the interpreter is the corpus's oracle, and a program's rows run on
     -- the scalar Python and Julia backends only when its census leaves what
