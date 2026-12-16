@@ -63,28 +63,22 @@ import System.FilePath ((</>), isExtensionOf, takeBaseName, stripExtension)
 
 -- Which execution backends a .tst file's cases run against.
 --
--- In the ordinary corpus the interpreter is the implicit and only oracle
--- (docs-repo task impact-analysis-m2-drop-runtime-from-key): every row is
--- checked there, and a file names no backends. Whether the scalar Python and
--- Julia backends agree with the interpreter is the backend-agreement fuzzers'
--- question; End2EndTesting runs a program's rows on them only when its IR
--- census leaves what the fuzzers certify ('SPLL.TestKit.Census'). An explicit
--- `backends: python` (any non-empty subset) is kept for two cases: a corpus
--- program the interpreter cannot serve (End2EndTesting.interpreterServesExempt,
--- empty today), and the known-issues pins, which say where a bug lives. A file
--- without the line parses as 'defaultBackends', which the known-issues pins
--- read as "interpreter and python".
+-- The interpreter is the only oracle of the compiler's suite (design
+-- ir-self-contained-test-suite, S6): every row is checked there, and there
+-- only, so a file names no backends. Whether Python, Julia and the batched
+-- backend answer what the interpreter answers is the IR suite's question and
+-- the live agreement sweep's (LiveAgreement). The `backends:` header is gone:
+-- a line starting with it is a parse error. Every file parses as
+-- 'defaultBackends'.
 --
--- `dense` is a standalone header line (like `slow`), and may also appear
--- inside a `backends:` list. It declares that the program's *query domain* is
--- finite, so batched mode emits dense-enumeration entry points for it (design
+-- `dense` is a standalone header line (like `slow`). It declares that the
+-- program's *query domain* is finite, so batched mode emits
+-- dense-enumeration entry points for it (design
 -- heterogeneous-batch-inference, M3), asserted rather than filtered.
 --
--- `batched` is no header any more: batched admission is universal (docs-repo
--- task batched-admission-universal), so every corpus program is asserted
--- batched eligible (End2EndTesting.batchedPythonTests) and nothing declares
--- it. 'Batched' survives as a backend a known-issues pin's `backends:` list
--- names, saying a bug lives in the batched backend (TestKnownIssues).
+-- `batched` is no header: batched admission is universal (docs-repo task
+-- batched-admission-universal), so every corpus program is asserted batched
+-- eligible (End2EndTesting.batchedPythonTests) and nothing declares it.
 data Backend = Interpreter | Julia | Python | Batched | Dense
   deriving (Eq, Show, Enum, Bounded)
 
@@ -93,8 +87,8 @@ data Backend = Interpreter | Julia | Python | Batched | Dense
 allBackends :: [Backend]
 allBackends = [minBound .. maxBound]
 
--- What a .tst file without a `backends:` header routes to: the three scalar
--- backends, but not batched mode.
+-- What every .tst file routes to (the interpreter is what runs its rows;
+-- the other names remain for the routing predicates that read them).
 defaultBackends :: [Backend]
 defaultBackends = [Interpreter, Julia, Python]
 
@@ -346,24 +340,15 @@ pWriteLogitsSlotTestCase name = do
 pTestCases :: MonadParser m => String -> m [TestCase]
 pTestCases name = choice [pProbTestCase name, pCumulParser name, pArgmaxPTestCase name, pWriteLogitsLengthTestCase name, pWriteLogitsSlotTestCase name] `sepEndBy` pNewline
 
-pBackend :: MonadParser m => m Backend
-pBackend = choice
-  [ symbol "interpreter" >> return Interpreter
-  , symbol "julia" >> return Julia
-  , symbol "python" >> return Python
-  , symbol "batched" >> return Batched
-  , symbol "dense" >> return Dense
-  ]
-
-pBackendsHeader :: MonadParser m => m [Backend]
-pBackendsHeader = do
-  symbol "backends:"
-  bs <- pBackend `sepBy1` symbol ","
-  pNewline
-  return bs
+-- | The retired @backends:@ header: a parse error that says why.
+pRetiredBackendsHeader :: MonadParser m => m a
+pRetiredBackendsHeader = do
+  _ <- try (symbol "backends:")
+  fail "the `backends:` header is gone: every row is checked on the interpreter, and the backends \
+       \are the live agreement sweep's and the IR suite's (design ir-self-contained-test-suite, S6)"
 
 -- An optional standalone `slow` header line, order-independent with the
--- backends header. Marks the file's cases as expensive enough to belong in
+-- other headers. Marks the file's cases as expensive enough to belong in
 -- the opt-in Slow test group (see End2EndTesting.slowEnd2EndTests) rather
 -- than the default `stack test` run.
 pSlowHeader :: MonadParser m => m ()
@@ -407,9 +392,8 @@ pSlowHeader = do
 --   once-fixed) value instead of the currently-wrong one, and the check is
 --   inverted: the case passes as long as the compiled program does *not yet*
 --   produce that value (a crash, a refusal, a missing variant, or simply a
---   different number all count as "still broken") on any backend the file's
---   @backends:@ header declares that "TestKnownIssues" can evaluate
---   (interpreter, python). Reaches for this when a
+--   different number all count as "still broken") on the interpreter.
+--   Reach for this when a
 --   repro is migrated without characterizing exactly how it currently fails
 --   -- it still trips the moment a fix makes the idealized value correct,
 --   without committing to a crash message or a specific wrong number that a
@@ -536,7 +520,7 @@ pQuotedString :: MonadParser m => m String
 pQuotedString = L.lexeme sc (char '"' *> manyTill (satisfy (/= '"')) (char '"'))
 
 -- An optional standalone `expect-failure: ...` header line, order-independent
--- with `backends:`/`slow`. See 'ExpectFailure' for the shapes.
+-- with `slow`. See 'ExpectFailure' for the shapes.
 pExpectFailureHeader :: MonadParser m => m ExpectFailure
 pExpectFailureHeader = do
   symbol "expect-failure:"
@@ -696,8 +680,7 @@ pPerfLine = choice [pKnobLine, pMetricLine, pFlagsLine, pCapLine, pQueryLine] <*
 -- | A parsed @.tst@ file.
 data TstFile = TstFile
   { tstBackends        :: [Backend]
-    -- ^ The @backends:@ list ('defaultBackends' without one), plus the
-    -- standalone @dense@ line.
+    -- ^ 'defaultBackends', plus 'Dense' for the standalone @dense@ line.
   , tstSlow            :: Bool
   , tstExpectFailure   :: Maybe ExpectFailure
   , tstNoNormalization :: Bool
@@ -713,21 +696,18 @@ data TstFile = TstFile
   } deriving (Show)
 
 -- The header lines are optional and may appear in any order. A missing
--- `backends:` header means 'defaultBackends' (the three scalar backends),
--- never 'allBackends'. A missing
 -- `expect-failure:` header means 'Nothing' -- an ordinary corpus program.
 pHeaders :: MonadParser m => m TstFile
 pHeaders = go (TstFile defaultBackends False Nothing False Nothing [])
   where
     go h =
-      (try pBackendsHeader >>= \bs' -> go h { tstBackends = bs' ++ filter (`notElem` bs') (extraTokens h) }) <|>
+      pRetiredBackendsHeader <|>
       (try pSlowHeader >> go h { tstSlow = True }) <|>
       (try (pFlagLine "dense") >> go (addToken Dense h)) <|>
       (try (pFlagLine "no-normalization") >> go h { tstNoNormalization = True }) <|>
       (try pExpectFailureHeader >>= \ef' -> go h { tstExpectFailure = Just ef' }) <|>
       (try pIrContractHeader >>= \m -> go h { tstIrContract = Just m }) <|>
       return h
-    extraTokens h = filter (== Dense) (tstBackends h)
     addToken b h = if b `elem` tstBackends h then h else h { tstBackends = tstBackends h ++ [b] }
 
 -- | @ir-contract: violated "some substring"@, the substring of the IR type

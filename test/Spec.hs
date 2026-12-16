@@ -34,7 +34,7 @@ import TestModalityInfer (modalityInferTests)
 import TestDeterminism (determinismTests)
 import TestWriteLogitsProperties (writeLogitsTests, writeLogitsRoundtripTests)
 import TestShowcase (showcaseTests)
-import End2EndTesting (costClaimTests, end2endTests, slowEnd2EndTests, evalCoverage, selectPassDifferentialTests, planEngineDifferentialTests, budgetZeroDifferentialTests, planEngineLogSpaceTests, neuralLogSpaceTests, batchedPythonTests, batchedLogSpaceTests, slowBatchedPythonTests, slowPlanEngineDifferentialTests, juliaFreeNamesTests, batchedRefusalTests, batchedAdtCdfNaNGuardTests, wideNeuralDomainTests, deepExpressionSpillTests, deepIndentationHoistTests, pythonLimitsTests, comprehensionIterableLetTests, batchedNestedSelectTests, normalTailPrecisionTests, resultDimIsIntTests, batchedEnumBucketingTests, batchedPerElementEvaluatorTests, branchCountBackendTests, topKRuntimeCutoffTests, topKWriteLogitsTests)
+import End2EndTesting (memoRecursionSweepTests, costClaimTests, end2endTests, slowEnd2EndTests, evalCoverage, selectPassDifferentialTests, planEngineDifferentialTests, budgetZeroDifferentialTests, planEngineLogSpaceTests, neuralLogSpaceTests, batchedPythonTests, batchedLogSpaceTests, slowBatchedPythonTests, slowPlanEngineDifferentialTests, juliaFreeNamesTests, batchedRefusalTests, batchedAdtCdfNaNGuardTests, wideNeuralDomainTests, deepExpressionSpillTests, deepIndentationHoistTests, pythonLimitsTests, comprehensionIterableLetTests, batchedNestedSelectTests, normalTailPrecisionTests, resultDimIsIntTests, batchedEnumBucketingTests, batchedPerElementEvaluatorTests, branchCountBackendTests, topKRuntimeCutoffTests, topKWriteLogitsTests)
 import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests)
 import ScalingCheck (scalingCheckTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
@@ -60,6 +60,9 @@ import TestImpactManifest (impactManifestTests)
 import TestDuplicationCensus (duplicationCensusUnitTests, duplicationGrowthTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
 import TestCompileCost (newEvalRun, finishEvalRun)
+import LiveAgreement (liveAgreementTests, slowLiveAgreementTests, liveFixtureManifestFile)
+import BackendTier (splitBackendTests)
+import SPLL.TestKit.Fixtures (openFixtureRun, closeFixtureRun)
 
 
 normalPDF :: Double -> Double
@@ -583,8 +586,15 @@ main = do
   budgetZeroDiff <- budgetZeroDifferentialTests compiles corpus manifest
   planLog <- planEngineLogSpaceTests compiles corpus manifest
   neuralLog <- neuralLogSpaceTests compiles corpus manifest
-  batchedPy <- batchedPythonTests corpus manifest
+  batchedPy <- batchedPythonTests corpus
   batchedLogSpace <- batchedLogSpaceTests corpus manifest
+  -- The live agreement sweep (LiveAgreement): every backend against the
+  -- interpreter on the current compiler's IR. The test kit's manifest of
+  -- (backend, fixture) passes is written back with the rest.
+  fixtureRun <- openFixtureRun "LiveAgreement" liveFixtureManifestFile
+  liveAgreement <- liveAgreementTests compiles corpus manifest fixtureRun
+  slowLiveAgreement <- slowLiveAgreementTests compiles corpus manifest fixtureRun
+  memoSweep <- memoRecursionSweepTests compiles corpus manifest
   branchCountBackends <- branchCountBackendTests
   detTests <- determinismTests corpus
   showcase <- showcaseTests
@@ -629,9 +639,6 @@ main = do
   combinationProbe <- constructCombinationProbe corpus
   -- Opt-in (NEST_EXPORT_IR_FIXTURES=<dir>): writes the IR suite's fixtures.
   irFixtureExport <- exportIRFixtures corpus
-  runSlow <- lookupEnv "NEST_SLOW_TESTS"
-  let slow = testGroup "Slow" $
-        if isNothing runSlow then [] else [slowInternals, slowIrContract, slowE2e, slowBatchedPy, slowPlanDiff, slowVariants, juliaFreeNames, rewriteCorpus, rewriteSequences, rewriteIntegration, ofToggleCorpus, fuzzTests, backendCoverage, irGeneratorCoverage, generateCensus]
   -- Tests we want to guarantee but that currently fail or flake: the
   -- known-red part of what used to be Slow. Slow itself is expected green and
   -- is run before a merge or push; this group is run when working on what it
@@ -654,70 +661,75 @@ main = do
   -- (ImpactManifest); written once the tree has run, whatever its verdict
   -- (defaultMain exits by throwing ExitCode). The per-sweep cost table
   -- (CorpusSweep) is printed after it.
-  flip finally (flushManifest manifest >> reportSweeps corpus >> finishEvalRun evalRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
-    [ specTests
-    , combinationProbe
-    , irFixtureExport
-    , parserTests
-    , internals
-    , observationMaskTests
-    , chartWarnings
-    , perValueTests
-    , shrinkerTests
-    , neuralGeneratorTests
-    , arrowGeneratorTests
-    , paramMainGeneratorTests
-    , adtRecursionGeneratorTests
-    , errorChannelTests
-    , samplingCheckTests
-    , admissionOracleTests
-    , fuzzScalingTests
-    , injFCatalogTests
-    , rejectionTests
-    , monomorphizeTests
-    , irTypeCheckTests
-    , irContract
-    , modalityTests
-    , modalityInfer
-    , detTests
-    , writeLogitsTests
-    , writeLogitsRoundtrip
-    , showcase
-    , knownIssues
-    , scalingCheckTests
-    , performancePinHarnessTests
-    , batchedCompileBudgetTests
-    , duplicationCensusUnitTests
-    , duplicationGrowthTests
-    , rewriteTests
-    , impactManifestTests
-    , e2e
-    , costClaimTests corpus
-    , selectDiff
-    , planDiff
-    , budgetZeroDiff
-    , planLog
-    , neuralLog
-    , batchedPy
-    , batchedLogSpace
-    , batchedRefusalTests
-    , batchedAdtCdfNaNGuardTests
-    , topKRuntimeCutoffTests
-    , topKWriteLogitsTests
-    , wideNeuralDomainTests
-    , deepExpressionSpillTests
-    , deepIndentationHoistTests
-    , pythonLimitsTests
-    , comprehensionIterableLetTests
-    , batchedNestedSelectTests
-    , normalTailPrecisionTests
-    , resultDimIsIntTests
-    , cliTests
-    , memoRecursionTests
-    , batchedEnumBucketingTests
-    , batchedPerElementEvaluatorTests
-    , branchCountBackends
-    , slow
-    , aspirational
-    , superSlow
-    ])
+  -- The tests of the default groups that run a backend go to Slow
+  -- (BackendTier): the default tier runs no backend but the interpreter, bar
+  -- the CLI tests and the live agreement sweep's slice.
+  let (defaultTrees, backendUnits) = splitBackendTests
+        [ specTests
+        , combinationProbe
+        , irFixtureExport
+        , parserTests
+        , internals
+        , observationMaskTests
+        , chartWarnings
+        , perValueTests
+        , shrinkerTests
+        , neuralGeneratorTests
+        , arrowGeneratorTests
+        , paramMainGeneratorTests
+        , adtRecursionGeneratorTests
+        , errorChannelTests
+        , samplingCheckTests
+        , admissionOracleTests
+        , fuzzScalingTests
+        , injFCatalogTests
+        , rejectionTests
+        , monomorphizeTests
+        , irTypeCheckTests
+        , irContract
+        , modalityTests
+        , modalityInfer
+        , detTests
+        , writeLogitsTests
+        , writeLogitsRoundtrip
+        , showcase
+        , knownIssues
+        , scalingCheckTests
+        , performancePinHarnessTests
+        , batchedCompileBudgetTests
+        , duplicationCensusUnitTests
+        , duplicationGrowthTests
+        , rewriteTests
+        , impactManifestTests
+        , e2e
+        , costClaimTests corpus
+        , selectDiff
+        , planDiff
+        , budgetZeroDiff
+        , planLog
+        , neuralLog
+        , batchedPy
+        , liveAgreement
+        , batchedRefusalTests
+        , batchedAdtCdfNaNGuardTests
+        , topKRuntimeCutoffTests
+        , topKWriteLogitsTests
+        , wideNeuralDomainTests
+        , deepExpressionSpillTests
+        , deepIndentationHoistTests
+        , pythonLimitsTests
+        , comprehensionIterableLetTests
+        , batchedNestedSelectTests
+        , normalTailPrecisionTests
+        , resultDimIsIntTests
+        , cliTests
+        , memoRecursionTests
+        , batchedEnumBucketingTests
+        , batchedPerElementEvaluatorTests
+        , branchCountBackends
+        ]
+  runSlow <- lookupEnv "NEST_SLOW_TESTS"
+  let slow = testGroup "Slow" $
+        if isNothing runSlow then [] else [slowInternals, slowIrContract, slowE2e, slowLiveAgreement, memoSweep, slowBatchedPy, batchedLogSpace, backendUnits, slowPlanDiff, slowVariants, juliaFreeNames, rewriteCorpus, rewriteSequences, rewriteIntegration, ofToggleCorpus, fuzzTests, backendCoverage, irGeneratorCoverage, generateCensus]
+  flip finally (flushManifest manifest >> closeFixtureRun fixtureRun >> reportSweeps corpus >> finishEvalRun evalRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
+    (defaultTrees ++ [ slow, aspirational, superSlow ]))

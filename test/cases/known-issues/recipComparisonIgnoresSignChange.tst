@@ -8,6 +8,5 @@
 -- recip-comparison-ignores-sign-change. Verified on dev at compiler 1a09132.
 -- Pinned is the interpreter's and Python's value; the idealized one is
 -- p(True) = 0.4772498680518208.
-backends: interpreter, python
 expect-failure: wrong-result
 p(True)=(0.9772498680518208, 0.0)

@@ -16,7 +16,7 @@
 --   no key and simply runs (and fails). Only execution is skipped.
 -- * A skipped check still appears in the tasty tree and passes, labelled
 --   @skipped: unchanged since <commit>@; 'flushManifest' prints a summary line
---   per check ("End2End.Python: 412 unchanged, 9 run") so a skip never reads
+--   per check ("End2End.Interpreter: 412 unchanged, 9 run") so a skip never reads
 --   as a fresh pass.
 -- * The manifest is per checkout (@.stack-work/nest-impact-manifest@, so each
 --   worktree has its own), never committed. It maps a slot to the key of its
@@ -36,11 +36,10 @@
 -- property ('cachedProperty'), a batch sharing one process ('cachedBatch'), or
 -- an HUnit action ('cachedAction').
 --
--- M2 (task impact-analysis-m2-drop-runtime-from-key) changed which checks
--- exist, not how they are keyed: the interpreter is the corpus's only oracle,
--- and the Python and Julia per-program checks, still keyed with their runtime,
--- run only for a program whose construct census the agreement fuzzers do not
--- certify ("SPLL.TestKit.Census").
+-- Since S6 of design ir-self-contained-test-suite the interpreter is the
+-- corpus's only oracle: no corpus check runs a backend, except the live
+-- agreement sweep ("LiveAgreement"), whose per-item batches are
+-- 'cachedItems'. There is no certification gate any more.
 module ImpactManifest
   ( Manifest
   , openManifest
@@ -51,6 +50,7 @@ module ImpactManifest
   , cachedProperty
   , cachedBatch
   , cachedAction
+  , cachedItems
   , manifestStats
   , hashKey
   , harnessFingerprint
@@ -265,6 +265,26 @@ cachedAction m check prog mkKey act = do
       r <- act
       maybe (return ()) (recordPass m check prog) mk
       return (Right r)
+
+-- | A batch checked item by item (the live agreement sweep's chunks): the
+-- items whose key hits are skipped, the rest are handed to @run@, which
+-- answers per item (in order) whether it passed, and each item that passed
+-- has its key recorded. Answers the number skipped and @run@'s result; with
+-- every item skipped, @run@ is not called (its answer is then @none@).
+cachedItems :: Manifest -> String -> [(String, IO (Maybe String), a)] -> r -> ([a] -> IO ([Bool], r)) -> IO (Int, r)
+cachedItems m check items none run = do
+  keyed <- forM items $ \(prog, mkKey, x) -> do
+    k <- forceKey mkKey
+    return (prog, k, x)
+  let hit (prog, Just k, _) = isJust (lookupPass m check prog k)
+      hit _ = False
+      todo = filter (not . hit) keyed
+      skipped = length keyed - length todo
+  bump m check (length todo) skipped
+  if null todo then return (skipped, none) else do
+    (passed, r) <- run [ x | (_, _, x) <- todo ]
+    sequence_ [ recordPass m check prog k | ((prog, Just k, _), True) <- zip todo passed ]
+    return (skipped, r)
 
 -- | SHA-256 (hex) of the parts, NUL-separated so part boundaries are
 -- unambiguous.

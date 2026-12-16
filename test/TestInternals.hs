@@ -1251,63 +1251,45 @@ test_tstDimIsInt = testCase "tstDimIsInt" $ do
   assertBool "a non-integral dim is refused" (refused "p(0.5)=(0.35, 0.5)\n")
   assertBool "a negative dim is refused" (refused "p(0.5)=(0.35, -1)\n")
 
--- .tst files may carry an optional `backends:` header that routes the file's
--- cases to a subset of the End2End backends; no header means the three scalar
--- backends (`defaultBackends`) -- notably NOT `batched`, which only a
--- known-issues pin names.
--- They may also carry an optional `slow` header (in either order relative to
--- `backends:`) that moves the file into the opt-in Slow test group, and an
--- optional `expect-failure:` header (design testcases-corpus-restructure)
--- that marks the file as a known-issues pinned repro.
+-- .tst files name no backends (design ir-self-contained-test-suite, S6: the
+-- interpreter checks every row, and the `backends:` header is a parse
+-- error). They may carry an optional `slow` header that moves the file into
+-- the opt-in Slow test group, standalone `dense` and `no-normalization`
+-- lines, and an optional `expect-failure:` header (design
+-- testcases-corpus-restructure) that marks the file as a known-issues pinned
+-- repro.
 test_tstBackendsHeader :: TestTree
 test_tstBackendsHeader = testCase "tstBackendsHeader" $ do
   let parse = parseTestCasesFromString "header.tst"
   case parse "p(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right (bs, slow, ef, tcs) -> do
-      assertEqual "no header defaults to the scalar backends" defaultBackends bs
+      assertEqual "every file routes to the default backends" defaultBackends bs
       assertEqual "no header defaults to not slow" False slow
       assertEqual "no header defaults to no expected failure" Nothing ef
       assertEqual "test case count without header" 1 (length tcs)
-  case parse "backends: interpreter\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, tcs) -> do
-      assertEqual "interpreter-only routing" [Interpreter] bs
-      assertEqual "test case count with header" 1 (length tcs)
-  case parse "backends: julia, python\ncdf(0.5)=(0.5, 0.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, _) -> assertEqual "two-backend routing" [Julia, Python] bs
+  forM_ ["backends: interpreter\np(0.5)=(1.0, 1.0)\n", "slow\nbackends: python\np(0.5)=(1.0, 1.0)\n"] $ \src ->
+    case parse src of
+      Left err -> assertBool ("the retired header's message says why: " ++ err) ("the `backends:` header is gone" `isInfixOf` err)
+      Right (bs, _, _, _) -> assertFailure ("a backends: line still parses, as " ++ show bs)
   case parse "slow\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right (bs, slow, _, _) -> do
-      assertEqual "slow header alone still defaults to the scalar backends" defaultBackends bs
+      assertEqual "slow header alone still routes to the default backends" defaultBackends bs
       assertEqual "slow header is recognized" True slow
-  case parse "backends: python, batched\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, _) -> assertEqual "a known-issues pin names the batched backend in its backends list" [Python, Batched] bs
-  case parse "backends: interpreter\nslow\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, slow, _, _) -> do
-      assertEqual "backends-then-slow routing" [Interpreter] bs
-      assertEqual "backends-then-slow is recognized" True slow
-  case parse "slow\nbackends: interpreter\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, slow, _, _) -> do
-      assertEqual "slow-then-backends routing" [Interpreter] bs
-      assertEqual "slow-then-backends is recognized" True slow
-  -- Impact analysis M2: `dense` and `no-normalization` are standalone
-  -- lines, in any order with the others.
+  -- `dense` and `no-normalization` are standalone lines, in any order with
+  -- the others.
   case parseTstFileFromString "header.tst" "slow\ndense\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right t -> do
-      assertEqual "standalone dense joins the scalar default" (defaultBackends ++ [Dense]) (tstBackends t)
+      assertEqual "standalone dense joins the default" (defaultBackends ++ [Dense]) (tstBackends t)
       assertEqual "slow among standalone tokens" True (tstSlow t)
       assertEqual "no no-normalization line" False (tstNoNormalization t)
       assertEqual "rows after the standalone tokens" 1 (length (tstCases t))
-  case parseTstFileFromString "header.tst" "no-normalization\ndense\nbackends: python\np(0.5)=(1.0, 1.0)\n" of
+  case parseTstFileFromString "header.tst" "no-normalization\ndense\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right t -> do
-      assertEqual "a backends line keeps an earlier standalone token" [Python, Dense] (tstBackends t)
+      assertEqual "dense after no-normalization" (defaultBackends ++ [Dense]) (tstBackends t)
       assertEqual "no-normalization is recognized" True (tstNoNormalization t)
   case parseTstFileFromString "header.tst" "densex\np(0.5)=(1.0, 1.0)\n" of
     Left _ -> return ()
@@ -1320,7 +1302,7 @@ test_tstBackendsHeader = testCase "tstBackendsHeader" $ do
     Right t -> assertFailure ("a standalone batched line is no header any more: " ++ show (tstBackends t))
 
 -- The four `expect-failure:` shapes (design testcases-corpus-restructure),
--- order-independent with `backends:`/`slow` like the other two headers.
+-- order-independent with `slow`.
 test_tstExpectFailureHeader :: TestTree
 test_tstExpectFailureHeader = testCase "tstExpectFailureHeader" $ do
   let parse = parseTestCasesFromString "header.tst"
@@ -1346,16 +1328,16 @@ test_tstExpectFailureHeader = testCase "tstExpectFailureHeader" $ do
     Right (_, _, ef, tcs) -> do
       assertEqual "wrong-result shape" (Just ExpectWrongResult) ef
       assertEqual "wrong-result rows parse as ordinary test cases" 1 (length tcs)
-  case parse "backends: interpreter\nexpect-failure: crash\n" of
+  case parse "slow\nexpect-failure: crash\n" of
     Left err -> assertFailure err
-    Right (bs, _, ef, _) -> do
-      assertEqual "expect-failure coexists with backends:" [Interpreter] bs
-      assertEqual "backends-then-expect-failure is recognized" (Just ExpectCrash) ef
-  case parse "expect-failure: crash\nbackends: interpreter\n" of
+    Right (_, slow, ef, _) -> do
+      assertEqual "slow-then-expect-failure: slow" True slow
+      assertEqual "slow-then-expect-failure is recognized" (Just ExpectCrash) ef
+  case parse "expect-failure: crash\nslow\n" of
     Left err -> assertFailure err
-    Right (bs, _, ef, _) -> do
-      assertEqual "expect-failure-then-backends routing" [Interpreter] bs
-      assertEqual "expect-failure-then-backends is recognized" (Just ExpectCrash) ef
+    Right (_, slow, ef, _) -> do
+      assertEqual "expect-failure-then-slow: slow" True slow
+      assertEqual "expect-failure-then-slow is recognized" (Just ExpectCrash) ef
 
 return []
 

@@ -1,4 +1,3 @@
-backends: python
 expect-failure: broken
 p(True)=(0.5, 0.0)
 p(False)=(0.5, 0.0)

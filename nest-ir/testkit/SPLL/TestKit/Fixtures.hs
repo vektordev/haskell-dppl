@@ -40,9 +40,18 @@ module SPLL.TestKit.Fixtures
   , batchedIR
   , fixtureSweepTests
   , fixtureValueAgrees
+    -- * Fixtures built elsewhere (the compiler suite's live sweep)
+  , FixtureRun
+  , openFixtureRun
+  , closeFixtureRun
+  , fixtureRunFingerprint
+  , fixtureRunPresence
+  , fixtureFromIR
+  , runFixtures
+  , backends
   ) where
 
-import Control.Concurrent.MVar (MVar, newMVar, modifyMVar_, readMVar, newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, modifyMVar_, readMVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (SomeException, evaluate, try, throwIO)
 import Control.Monad (forM, when)
 import qualified Crypto.Hash.SHA256 as SHA256
@@ -72,7 +81,7 @@ import SPLL.IR.Neural (oracleSignatures)
 import SPLL.IR.Serialize
 import SPLL.IRTypeCheck (CheckedIR, checkIR, checkedEnv, showIRTypeError)
 import IRInterpreter (generateReplay)
-import SPLL.IROptimizer (defaultOptimizerConfig)
+import SPLL.IROptimizer (OptimizerConfig, defaultOptimizerConfig)
 import SPLL.IRBackendPasses (scalarPasses, batchedPasses)
 import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
@@ -195,11 +204,12 @@ data Prepared = Prepared
     -- (unchanged on every one, see "Impact analysis")
   }
 
-prepare :: Int -> Fixture -> Either String (IRFixture, CheckedIR, CheckedIR)
-prepare _ f = do
+prepare :: OptimizerConfig -> Fixture -> Either String (IRFixture, CheckedIR, CheckedIR)
+prepare conf f = do
   fx <- either (Left . ("stale or malformed: " ++)) Right (fxParsed f)
   checked <- either (Left . ("the fixture's IR fails the checker: " ++)) Right (fixtureChecked fx)
-  return (fx, scalarIR fx checked, batchedIR fx checked)
+  let nets = fixtureNetworks fx
+  return (fx, scalarPasses conf nets checked, batchedPasses conf nets checked)
 
 -- | The query's call on a scalar backend.
 pyCall :: FixtureQuery -> String
@@ -455,7 +465,8 @@ batchedDriver cases projectDir = unlines $
 
 -- | The manifest of passes, and what every key holds besides the fixture.
 data Manifest = Manifest
-  { mHarness :: String   -- ^ 'harnessFingerprint'
+  { mLabel :: String     -- ^ the sweep's name, for the summary line
+  , mHarness :: String   -- ^ 'harnessFingerprint'
   , mSource :: String    -- ^ 'sourceFingerprint'
   , mFile :: FilePath
   , mFull :: Bool
@@ -467,39 +478,49 @@ data Manifest = Manifest
 manifestHeader :: String
 manifestHeader = "nest-ir-fixture-manifest v1"
 
-openFixtureManifest :: IO Manifest
-openFixtureManifest = do
+-- | The manifest of the checked-in fixtures' sweep.
+fixtureManifestFile :: IO FilePath
+fixtureManifestFile = do
   root <- runtimeDir
-  let file = root </> ".stack-work" </> "nest-ir-fixture-manifest"
+  return (root </> ".stack-work" </> "nest-ir-fixture-manifest")
+
+openFixtureManifest :: String -> FilePath -> IO Manifest
+openFixtureManifest label file = do
   full <- (`elem` [Just "1", Just "true", Just "yes"]) <$> lookupEnv "NEST_FULL_TESTS"
+  old <- readManifestFile file
+  newVar <- newMVar Map.empty
+  statsVar <- newMVar Map.empty
+  harness <- harnessFingerprint
+  source <- sourceFingerprint
+  return (Manifest label harness source file full old newVar statsVar)
+
+readManifestFile :: FilePath -> IO (Map.Map String String)
+readManifestFile file = do
   exists <- doesFileExist file
-  old <- if not exists then return Map.empty else do
+  if not exists then return Map.empty else do
     r <- try (readFile file >>= \s -> evaluate (length s) >> return s)
     return $ case r of
       Right s | (h : rows) <- lines s, h == manifestHeader ->
         Map.fromList [ (slot, key) | row <- rows, (slot, '\t' : key) <- [break (== '\t') row] ]
       Right _ -> Map.empty
       Left (_ :: SomeException) -> Map.empty
-  newVar <- newMVar Map.empty
-  statsVar <- newMVar Map.empty
-  harness <- harnessFingerprint
-  source <- sourceFingerprint
-  return (Manifest harness source file full old newVar statsVar)
 
--- | Record the passes of this run (on top of the earlier ones) and print the
--- per-backend summary.
+-- | Record the passes of this run on top of what the file holds now (another
+-- sweep sharing the file may have written since this one opened it), and
+-- print the per-backend summary.
 flushFixtureManifest :: Manifest -> IO ()
 flushFixtureManifest m = do
   new <- readMVar (mNew m)
   stats <- readMVar (mStats m)
   when (not (Map.null new)) $ do
-    let merged = Map.union new (mOld m)
+    current <- readManifestFile (mFile m)
+    let merged = Map.union new current
         tmp = mFile m ++ ".tmp"
     createDirectoryIfMissing True (takeDirectory (mFile m))
     writeFile tmp (unlines (manifestHeader : [ slot ++ "\t" ++ key | (slot, key) <- Map.toList merged ]))
     renameFile tmp (mFile m)
   when (not (Map.null stats)) $
-    hPutStrLn stderr ("Impact analysis -- Fixtures: " ++ intercalate "; "
+    hPutStrLn stderr ("Impact analysis -- " ++ mLabel m ++ ": " ++ intercalate "; "
       [ b ++ ": " ++ show u ++ " unchanged, " ++ show r ++ " run" | (b, (r, u)) <- Map.toList stats ])
 
 -- | Has this slot this key from an earlier pass (and is the run not a full
@@ -607,8 +628,8 @@ backends = ["python", "julia", "batched"]
 quickSlot :: String -> Prepared -> String
 quickSlot backend p = "quick:" ++ backend ++ ":" ++ fxPath (pFixture p)
 
-quickKey :: Manifest -> String -> String -> Prepared -> String
-quickKey m backend tool p = hashKey [mHarness m, mSource m, backend, tool, fxDigest (pFixture p)]
+quickKey :: Manifest -> OptimizerConfig -> String -> String -> Prepared -> String
+quickKey m conf backend tool p = hashKey [mHarness m, mSource m, show conf, backend, tool, fxDigest (pFixture p)]
 
 -- | The fixture sweep over a directory (relative to the @nest-ir@ root), as
 -- tasty groups per backend, each fixture list split into shards so the
@@ -619,14 +640,15 @@ fixtureSweepTests label dir =
     testGroup label [ testGroup b [ shard getEnv b k | k <- [0 .. shards - 1] ] | b <- backends ]
   where
     shards = 4 :: Int
+    conf = defaultOptimizerConfig
     acquire = do
       root <- runtimeDir
       fs <- loadFixtureDir (root </> dir)
-      m <- openFixtureManifest
+      m <- fixtureManifestFile >>= openFixtureManifest label
       tools <- forM backends $ \b -> (,) b <$> toolchain b
       let unprepared = zipWith (\i f -> Prepared i f Nothing) [0 ..] fs
-          needed p = or [ not (unchanged m (quickSlot b p) (quickKey m b tool p)) | (b, Right (_, tool)) <- tools ]
-          withIR = [ if needed p then p { pIR = Just (prepare (pIndex p) (pFixture p)) } else p | p <- unprepared ]
+          needed p = or [ not (unchanged m (quickSlot b p) (quickKey m conf b tool p)) | (b, Right (_, tool)) <- tools ]
+          withIR = [ if needed p then p { pIR = Just (prepare conf (pFixture p)) } else p | p <- unprepared ]
       -- Parsed, checked and put through the passes here, in parallel and to
       -- the end, so no test forces a value another test shares.
       ps <- parallelForced (\p -> maybe 0 (either length (\(_, a, b) -> checkedEnvSize a + checkedEnvSize b)) (pIR p)) withIR
@@ -635,9 +657,81 @@ fixtureSweepTests label dir =
       sw <- getEnv
       let mine = [ p | p <- swFixtures sw, pIndex p `mod` shards == k ]
       case lookup backend (swTools sw) of
-        Just (Right tool) -> runBackend (swManifest sw) backend tool mine >>= report backend
+        Just (Right tool) -> runBackend (swManifest sw) conf backend tool mine >>= report backend
         Just (Left (Just msg)) -> assertFailure msg >> return ""
         _ -> return ("skipped: no toolchain for " ++ backend)
+
+-- ---------------------------------------------------------------------------
+-- Fixtures built elsewhere
+
+-- | A run over fixtures a caller builds (the compiler suite's live sweep
+-- builds them from the current compiler's output): a manifest of its own and
+-- the toolchains, found once, on first use.
+data FixtureRun = FixtureRun
+  { frManifest :: Manifest
+  , frTools :: MVar (Maybe [(String, Toolchain)])
+  }
+
+-- | Open a run: its name (for the summary line) and its manifest file.
+openFixtureRun :: String -> FilePath -> IO FixtureRun
+openFixtureRun label file = FixtureRun <$> openFixtureManifest label file <*> newMVar Nothing
+
+-- | Record the run's passes and print its summary.
+closeFixtureRun :: FixtureRun -> IO ()
+closeFixtureRun = flushFixtureManifest . frManifest
+
+runTools :: FixtureRun -> IO [(String, Toolchain)]
+runTools fr = modifyMVar (frTools fr) $ \held -> case held of
+  Just tools -> return (held, tools)
+  Nothing -> do
+    tools <- forM backends $ \b -> (,) b <$> toolchain b
+    return (Just tools, tools)
+
+-- | What a backend's answer on a fixture depends on besides the fixture:
+-- this harness, the IR package's source and every toolchain (with its
+-- runtime). A caller that skips a fixture whose IR is unchanged keys it
+-- with this too.
+fixtureRunFingerprint :: FixtureRun -> IO String
+fixtureRunFingerprint fr = do
+  tools <- runTools fr
+  let m = frManifest fr
+  return (hashKey (mHarness m : mSource m : [ b ++ "=" ++ either (maybe "absent" ("broken " ++)) snd t | (b, t) <- tools ]))
+
+-- | Which backends this run can run (a toolchain found, whatever its
+-- version), for a key that should not change with a toolchain's version but
+-- must not record a pass made without one of the backends.
+fixtureRunPresence :: FixtureRun -> IO String
+fixtureRunPresence fr = do
+  tools <- runTools fr
+  return (unwords [ b ++ "=" ++ either (maybe "absent" (const "broken")) (const "present") t | (b, t) <- tools ])
+
+-- | A fixture held in memory: its slot name and its IR. The digest is that
+-- of its serialized text, as for a fixture file.
+fixtureFromIR :: String -> IRFixture -> Fixture
+fixtureFromIR name fx = Fixture name (hexDigest (SHA256.hash (BC.pack (serializeFixture fx)))) (Right fx)
+
+-- | Run each fixture on the backends listed with it (of 'backends'), one
+-- process per backend, with the handover IR put through the backend passes
+-- at the given optimizer configuration. Answers the failures, each with the
+-- path of its fixture (a disagreement, a fixture that does not check; a
+-- missing torch fails every fixture of the backend), and a summary line per
+-- backend.
+runFixtures :: FixtureRun -> OptimizerConfig -> [(Fixture, [String])] -> IO ([(FilePath, String)], String)
+runFixtures fr conf items = do
+  tools <- runTools fr
+  let prepared = [ (Prepared i f (Just (prepare conf f)), bs) | (i, (f, bs)) <- zip [0 ..] items ]
+  results <- forM backends $ \b -> do
+    let mine = [ p | (p, bs) <- prepared, b `elem` bs ]
+    if null mine then return Nothing else Just <$> case lookup b tools of
+      Just (Right tool) -> do
+        vs <- runBackend (frManifest fr) conf b tool mine
+        return $ case summarize b vs of
+          Left (failures, summary) -> ([ (path, b ++ ": " ++ why) | (path, why) <- failures ], b ++ ": " ++ summary)
+          Right summary -> ([], b ++ ": " ++ summary)
+      Just (Left (Just msg)) -> return ([ (fxPath (pFixture p), msg) | p <- mine ], b ++ ": no toolchain")
+      _ -> return ([], b ++ ": skipped, no toolchain")
+  let rs = [ r | Just r <- results ]
+  return (concatMap fst rs, intercalate "; " (map snd rs))
 
 -- | Find a backend's toolchain. A missing julia is skipped with a note; a
 -- missing torch fails unless @NEST_SKIP_TORCH=1@ ('noTorch').
@@ -671,17 +765,23 @@ toolchain backend = case backend of
         Left (_ :: SomeException) -> firstOk cs
 
 report :: String -> [(Prepared, Verdict)] -> IO String
-report backend verdicts = do
+report backend verdicts = case summarize backend verdicts of
+  Left (failures, summary) -> assertFailure (unlines [ "  " ++ path ++ ": " ++ why | (path, why) <- failures ] ++ summary) >> return summary
+  Right summary -> return summary
+
+-- | A backend's verdicts on its fixtures: the failures with the summary
+-- line, or the summary line.
+summarize :: String -> [(Prepared, Verdict)] -> Either ([(FilePath, String)], String) String
+summarize backend verdicts =
   let assessed = [ (p, v, assess backend p v) | (p, v) <- verdicts ]
-      failures = [ fxPath (pFixture p) ++ ": " ++ why | (p, _, Left why) <- assessed ]
+      failures = [ (fxPath (pFixture p), why) | (p, _, Left why) <- assessed ]
       count f = length [ () | (_, v, _) <- assessed, f v ]
       refusals = Map.toList (Map.fromListWith (+) [ (r, 1 :: Int) | (_, Refused r, _) <- assessed ])
       known = length [ () | (_, _, Right True) <- assessed ]
       summary = show (count isJudged) ++ " run, " ++ show (count isUnchanged) ++ " unchanged"
                 ++ (if known > 0 then ", " ++ show known ++ " with known failures" else "")
                 ++ concat [ "; refused " ++ show n ++ ": " ++ r | (r, n) <- refusals ]
-  if null failures then return summary
-  else assertFailure (unlines (map ("  " ++) failures) ++ summary) >> return summary
+  in if null failures then Right summary else Left (failures, summary)
   where
     isJudged (Judged _) = True
     isJudged _ = False
@@ -691,10 +791,10 @@ report backend verdicts = do
 -- | Run one backend over a shard: skip what is unchanged by the quick key,
 -- emit the rest, skip what is unchanged by the emitted module, run what is
 -- left in one process, judge, and record the passes.
-runBackend :: Manifest -> String -> (FilePath, String) -> [Prepared] -> IO [(Prepared, Verdict)]
-runBackend m backend (exe, tool) prepared = do
+runBackend :: Manifest -> OptimizerConfig -> String -> (FilePath, String) -> [Prepared] -> IO [(Prepared, Verdict)]
+runBackend m conf backend (exe, tool) prepared = do
   emitted <- forM prepared $ \p -> case pIR p of
-    _ | unchanged m (quickSlot backend p) (quickKey m backend tool p) -> return (p, Left Unchanged)
+    _ | unchanged m (quickSlot backend p) (quickKey m conf backend tool p) -> return (p, Left Unchanged)
     Nothing -> return (p, Left (Broken "not prepared (harness bug)"))
     Just (Left why) -> return (p, Left (Broken why))
     Just (Right (fx, scalar, batchedEnv)) -> do
@@ -702,23 +802,28 @@ runBackend m backend (exe, tool) prepared = do
       return $ case src of
         Left v -> (p, Left v)
         Right s ->
-          let key = hashKey [mHarness m, backend, tool, fxDigest (pFixture p), s]
+          let key = hashKey [mHarness m, show conf, backend, tool, fxDigest (pFixture p), s]
               slot = backend ++ ":" ++ fxPath (pFixture p)
           in (p, Right (fx, s, slot, key))
   let fresh (Right (_, _, slot, key)) = not (unchanged m slot key)
       fresh _ = False
       toRun = [ (p, x) | (p, e@(Right x)) <- emitted, fresh e ]
   answers <- if null toRun then return (\_ _ -> Raised "not run") else runProcess backend exe toRun
-  let verdicts = [ (p, v)
-                 | (p, e) <- emitted
-                 , let v = case e of
-                         Left v' -> v'
-                         Right (fx, _, _, _)
-                           | fresh e -> judgeFixture backend fx (scalarOf p) (answers (pIndex p))
-                           | otherwise -> Unchanged ]
+  -- Judged here, each under its own handler: the interpreter's replay of a
+  -- generate query raises if it asks a network for an input its table lacks,
+  -- which must fail that fixture, not the shard.
+  verdicts <- forM emitted $ \(p, e) -> do
+    let v = case e of
+          Left v' -> v'
+          Right (fx, _, _, _)
+            | fresh e -> judgeFixture backend fx (scalarOf p) (answers (pIndex p))
+            | otherwise -> Unchanged
+    r <- try (evaluate (forceVerdict v))
+    return (p, either (\ex -> Broken ("judging raised (a replay asked a network for an input its table lacks?): "
+                                      ++ take 300 (show (ex :: SomeException)))) id r)
   -- A pass records both keys; so does a refusal (the batched backend's
   -- verdict is a function of the same inputs).
-  record m (concat [ [ (quickSlot backend p, quickKey m backend tool p) ] ++ [ (slot, key) | Right (_, _, slot, key) <- [e] ]
+  record m (concat [ [ (quickSlot backend p, quickKey m conf backend tool p) ] ++ [ (slot, key) | Right (_, _, slot, key) <- [e] ]
                    | ((p, e), (_, v)) <- zip emitted verdicts, passed p v ])
   modifyMVar_ (mStats m) $ \st -> return (Map.insertWith (\(a, b) (c, d) -> (a + c, b + d)) backend
     (length [ () | (_, Judged _) <- verdicts ], length [ () | (_, Unchanged) <- verdicts ]) st)
@@ -733,12 +838,18 @@ runBackend m backend (exe, tool) prepared = do
       Just (Right (_, scalar, _)) -> Just scalar
       _ -> Nothing
 
+forceVerdict :: Verdict -> Verdict
+forceVerdict v = case v of
+  Judged ds -> length (concatMap snd ds) `seq` v
+  Broken why -> length why `seq` v
+  _ -> v
+
 -- | The backend's module for a fixture, or the verdict without running it.
 emit :: String -> IRFixture -> CheckedIR -> CheckedIR -> IO (Either Verdict String)
 emit backend fx scalar batchedEnv = case backend of
-  "python" -> fmap (either (Left . Broken . ("python codegen threw: " ++)) (Right . stubTorch))
+  "python" -> literalsOr Py.pyVal $ fmap (either (Left . Broken . ("python codegen threw: " ++)) (Right . stubTorch))
                 (forcedSource (return (Py.generateFunctions True scalar)))
-  "julia" -> fmap (either (Left . Broken . ("julia codegen threw: " ++)) Right)
+  "julia" -> literalsOr Jl.juliaVal $ fmap (either (Left . Broken . ("julia codegen threw: " ++)) Right)
                (forcedSource (return (Jl.generateFunctions scalar)))
   _ | not (null (fxNeurals fx)) -> return (Left (Refused "fixture networks have no batched table"))
     | null (batchedCalls fx) -> return (Left (Refused "no probability or integrate query of main"))
@@ -748,7 +859,23 @@ emit backend fx scalar batchedEnv = case backend of
           Left (e :: SomeException) -> Left (Broken ("batched codegen crashed: " ++ take 300 (show e)))
           Right (Left err) -> Left (Refused (batchedRefusalReason (show err)))
           Right (Right src) -> Right (intercalate "\n" src)
-  where forceEither x = length (show x) `seq` x
+  where
+    forceEither x = length (show x) `seq` x
+    -- The harness writes every query argument and network table entry as a
+    -- literal; a value the backend has no literal for (a tensor of rank 2 or
+    -- more) refuses the fixture rather than failing the whole shard.
+    literalsOr :: (IRValue -> String) -> IO (Either Verdict String) -> IO (Either Verdict String)
+    literalsOr lit k = do
+      r <- try (evaluate (length (concatMap lit (fixtureLiterals fx))))
+      case r of
+        Left (e :: SomeException) -> return (Left (Refused ("a query or table value has no " ++ backend ++ " literal: "
+                                                            ++ takeWhile (/= '\n') (show e))))
+        Right _ -> k
+
+-- | Every value the harness writes as a literal: the queries' arguments and
+-- the network tables' entries.
+fixtureLiterals :: IRFixture -> [IRValue]
+fixtureLiterals fx = concatMap fqArgs (fxQueries fx) ++ concat [ [k, v] | tn <- fxNeurals fx, (k, v) <- tnTable tn ]
 
 -- | Run the fixtures of a shard in one process; the answer of query @j@ of
 -- the fixture with index @i@.

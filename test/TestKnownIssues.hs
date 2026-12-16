@@ -33,11 +33,7 @@ import Data.List (foldl', intercalate, isInfixOf)
 import Data.Maybe (isJust, listToMaybe)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.Environment (lookupEnv)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), isExtensionOf, takeBaseName)
-import System.IO (hClose, hPutStr)
-import System.IO.Temp (withSystemTempFile)
-import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, testCaseInfo, assertBool, assertEqual, assertFailure)
 
@@ -60,9 +56,7 @@ import TestCaseParser
   )
 import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
 import TestTolerances (probTolerance)
-import End2EndTesting (networkMocks, pythonTestScript, resolveNeuralTestCase, shapeNeuralTestCase, programRuntimeFields,
-                       batchedEligibility, batchedDriver, BatchGroup)
-import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
+import End2EndTesting (shapeNeuralTestCase, programRuntimeFields)
 import ImpactManifest
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
@@ -118,8 +112,8 @@ knownIssueTest manifest baseName = testCaseInfo baseName $ do
     Just (ExpectHang flags cap) -> do
       prog <- parseProgram pplPath
       checkHang baseName prog flags cap
-    -- The pins that run a compiled program (on the interpreter, or through
-    -- the emitted Python) are skipped while what they run is unchanged. The
+    -- The pins that run a compiled program on the interpreter are skipped
+    -- while what they run is unchanged. The
     -- rest are checks on the compile itself, which the manifest never skips.
     Just ef | executesProgram ef -> do
       prog <- parseProgram pplPath
@@ -138,43 +132,21 @@ knownIssueTest manifest baseName = testCaseInfo baseName $ do
 
 -- | Bump when the @broken@/@wrong-result@ checks' logic changes.
 knownIssueCheckVersion :: String
-knownIssueCheckVersion = "known-issue-v2"
+knownIssueCheckVersion = "known-issue-v3"
 
--- | Key of a @broken@ or @wrong-result@ pin: the @expect-failure@ header and
--- the backends it is checked on, the compiled 'IREnv' with the program's
--- runtime fields and its rows (the interpreter half, with the interpreter
--- fingerprint), and on Python the exact script each row runs with the Python
--- runtime. This module's source joins the harness. A refused compile is keyed
--- by its message; one that crashes has no key, so the pin runs, which costs
--- only that compile again.
+-- | Key of a @broken@ or @wrong-result@ pin: the @expect-failure@ header,
+-- the compiled 'IREnv' with the program's runtime fields and its rows, and
+-- the interpreter fingerprint. This module's source joins the harness. A
+-- refused compile is keyed by its message; one that crashes has no key, so
+-- the pin runs, which costs only that compile again.
 knownIssueKey :: Manifest -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO (Maybe String)
-knownIssueKey m prog backends ef tcs = do
+knownIssueKey m prog _ ef tcs = do
   h <- harnessFingerprint m
   src <- sourcesFingerprint m ["test/TestKnownIssues.hs"]
   i <- interpreterFingerprint m
   let compiled = compile defaultCompilerConfig prog
-      checked = filter (`elem` checkableBackends) backends
-  pyPart <- case compiled of
-    Right env | Python `elem` checked -> do
-      projectDir <- runtimeDir
-      py <- pythonFingerprint m
-      return (py : [ pythonTestScript projectDir (networkMocks prog) env
-                       [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
-                   | tc <- queryRows tcs ])
-    _ -> return []
-  -- The batched rows: the emitted module and batch groups each row runs, and
-  -- the torch runtime. No torch means no key: the pin runs, and says so.
-  batchedPart <- if Batched `notElem` checked then return (Just []) else do
-    mpy <- findTorchPython
-    case mpy of
-      Nothing -> return Nothing
-      Just py -> do
-        torch <- torchFingerprint py
-        rows <- mapM (\tc -> show <$> batchedEligibility prog [tc]) (queryRows tcs)
-        return (Just (torch : rows))
-  return $ fmap (\bPart -> hashKey
-    ([knownIssueCheckVersion, h, src, i, show ef, show checked, show compiled, programRuntimeFields prog, show tcs
-     , show probTolerance] ++ pyPart ++ bPart)) batchedPart
+  return $ Just $ hashKey
+    [knownIssueCheckVersion, h, src, i, show ef, show compiled, programRuntimeFields prog, show tcs, show probTolerance]
 
 checkExpectFailure :: String -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO ()
 checkExpectFailure name _ _ ExpectGrowthAbove{} _ =
@@ -234,14 +206,12 @@ checkExpectFailure name prog _ (ExpectNoCode variants) _ = do
                        \`expect-failure: refused` pin may fit): " ++ intercalate "\n" reasoned)
           (null reasoned)
 -- The rows below the header pin the (known-wrong) value the compiled program
--- produces today, on every backend the @backends:@ header declares that this
--- harness can evaluate (see 'checkableBackends'). Each row must still match:
+-- produces today on the interpreter. Each row must still match:
 -- a fix changes the number and fails the pin, and so does the wrong value
 -- drifting. A compile that crashes or is refused, a query that crashes or is
 -- refused, and a non-prob/dim result all fail too -- the pin documents a
 -- program that compiles and answers, just wrongly.
-checkExpectFailure name prog backends ExpectWrongResult tcs = do
-  checked <- requireCheckable "wrong-result" name backends
+checkExpectFailure name prog _ ExpectWrongResult tcs = do
   let rows = queryRows tcs
   if null rows
     then assertFailure (name ++ ": an `expect-failure: wrong-result` pin has no p()/cdf() rows, \
@@ -254,48 +224,19 @@ checkExpectFailure name prog backends ExpectWrongResult tcs = do
         Right _ -> case compile defaultCompilerConfig prog of
           Left err -> assertFailure (name ++ ": expected a wrong-result pin to compile, but it \
                                      \was refused outright: " ++ err)
-          Right env -> mapM_ (\b -> mapM_ (assertStillWrong b name prog env) rows) checked
+          Right env -> mapM_ (assertStillWrong name prog env) rows
 -- The mechanism is unpinned: the rows below state the *idealized* value, and
--- the case passes as long as the compiled program does not yet produce it
--- on any backend the @backends:@ header declares (read exactly as the rest
--- of the corpus reads it: no header means the three scalar backends). The
--- header names where the bug is pinned, so a Python-only bug is spelled
--- @backends: python@ and is not reported "may be fixed" merely because the
--- interpreter already gets it right.
-checkExpectFailure name prog backends ExpectBroken tcs = do
-  checked <- requireCheckable "broken" name backends
+-- the case passes as long as the compiled program does not yet produce it on
+-- the interpreter. Whether a backend answers what the interpreter answers is
+-- the IR suite's question: a pin of a bug that lives in a backend is a
+-- fixture with an expected failure there (design ir-self-contained-test-suite).
+checkExpectFailure name prog _ ExpectBroken tcs = do
   result <- forced (compile defaultCompilerConfig prog)
   case result of
     Left _ -> return ()      -- crashed at compile time: still broken everywhere
     Right _ -> case compile defaultCompilerConfig prog of
       Left _ -> return ()    -- refused outright: still broken everywhere
-      Right env -> mapM_ (\b -> mapM_ (assertStillBroken b name prog env) (queryRows tcs)) checked
-
--- | The backends a @broken@ or @wrong-result@ pin's rows can be run against
--- here: the interpreter in-process, the Python backend through the same
--- emitted script End2End runs, and the batched backend through the corpus's
--- own @batched-vs-expected@ driver (task backend-agreement-batched-arm, whose
--- disagreements are pinned this way). Batched needs a torch-enabled Python:
--- without one the row fails, unless @NEST_SKIP_TORCH=1@ skips it, as for
--- every torch-dependent check. Julia is not checkable (it is not installed
--- everywhere the suite runs, and a missing binary would read as "still
--- broken", i.e. a silently green pin), nor is dense. A pin declaring only
--- those fails loudly instead of passing vacuously.
-checkableBackends :: [Backend]
-checkableBackends = [Interpreter, Python, Batched]
-
--- | The declared backends this harness can evaluate, failing the pin when
--- there are none (it would otherwise pass without checking anything).
-requireCheckable :: String -> String -> [Backend] -> IO [Backend]
-requireCheckable shape name backends = do
-  let checked = filter (`elem` checkableBackends) backends
-  if null checked
-    then assertFailure (name ++ ": an `expect-failure: " ++ shape ++ "` pin must declare at \
-                        \least one backend the known-issues harness can evaluate (" ++
-                        intercalate ", " (map show checkableBackends) ++
-                        "); declared only " ++ intercalate ", " (map show backends) ++
-                        ", so its rows would never be checked")
-    else return checked
+      Right env -> mapM_ (assertStillBroken name prog env) (queryRows tcs)
 
 -- | The p()/cdf() rows: both checks only cover the two ordinary probability
 -- query shapes, so anything else (argmax_p, writeLogits) is left unchecked.
@@ -306,90 +247,26 @@ queryRows = filter isQuery
     isQuery CumulTestCase{} = True
     isQuery _               = False
 
--- | One idealized row on one backend: assert the result does not yet match
--- the documented-correct value. A crash (at codegen, module load, or run
--- time), a refused query, or a non-prob/dim result are all still "broken";
--- only an exact (within-tolerance) match to the idealized row counts as "may
--- be fixed now".
-assertStillBroken :: Backend -> String -> Program -> CheckedIR -> TestCase -> IO ()
-assertStillBroken Interpreter name prog env (ProbTestCase caseName sample params expct _) =
+-- | One idealized row on the interpreter: assert the result does not yet
+-- match the documented-correct value. A crash, a refused query, or a
+-- non-prob/dim result are all still "broken"; only an exact (within-
+-- tolerance) match to the idealized row counts as "may be fixed now".
+assertStillBroken :: String -> Program -> CheckedIR -> TestCase -> IO ()
+assertStillBroken name prog env (ProbTestCase caseName sample params expct _) =
   checkStillBroken name caseName expct (runProbC prog env params sample)
-assertStillBroken Interpreter name prog env (CumulTestCase caseName sample params expct) =
+assertStillBroken name prog env (CumulTestCase caseName sample params expct) =
   checkStillBroken name caseName expct (runIntegC prog env params sample)
-assertStillBroken Python name prog env tc = do
-  matched <- pythonRowMatches prog env tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [python]: the Python backend now matches the documented \
-             \idealized value -- this known issue may be fixed; if so, tighten or move this \
-             \case out of known-issues")
-    (not matched)
-assertStillBroken Batched name prog _ tc = do
-  matched <- batchedRowMatches name prog tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [batched]: the batched backend now matches the documented \
-             \idealized value -- this known issue may be fixed; if so, tighten or move this \
-             \case out of known-issues")
-    (matched /= Just True)
-assertStillBroken _ _ _ _ _ = return ()
+assertStillBroken _ _ _ _ = return ()
 
--- | One pinned (wrong) row on one backend: assert the result still matches
--- it. Anything else -- a different value, a crash, a refused query, a
--- non-prob/dim result -- means the bug moved or was fixed.
-assertStillWrong :: Backend -> String -> Program -> CheckedIR -> TestCase -> IO ()
-assertStillWrong Interpreter name prog env (ProbTestCase caseName sample params expct _) =
+-- | One pinned (wrong) row on the interpreter: assert the result still
+-- matches it. Anything else -- a different value, a crash, a refused query,
+-- a non-prob/dim result -- means the bug moved or was fixed.
+assertStillWrong :: String -> Program -> CheckedIR -> TestCase -> IO ()
+assertStillWrong name prog env (ProbTestCase caseName sample params expct _) =
   checkStillWrong name caseName expct (runProbC prog env params sample)
-assertStillWrong Interpreter name prog env (CumulTestCase caseName sample params expct) =
+assertStillWrong name prog env (CumulTestCase caseName sample params expct) =
   checkStillWrong name caseName expct (runIntegC prog env params sample)
-assertStillWrong Python name prog env tc = do
-  matched <- pythonRowMatches prog env tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [python]: no longer produces the pinned wrong value \
-             \(or failed to load/run) -- the bug may be fixed or may have moved; triage \
-             \this known-issues case (move it to the corpus if fixed, re-pin if the wrong \
-             \value changed)")
-    matched
-assertStillWrong Batched name prog _ tc = do
-  matched <- batchedRowMatches name prog tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [batched]: no longer produces the pinned wrong value \
-             \(or was refused, or failed to run) -- the bug may be fixed or may have moved; \
-             \triage this known-issues case")
-    (matched /= Just False)
-assertStillWrong _ _ _ _ _ = return ()
-
--- | Run one row through the batched backend, as the corpus's
--- @batched-vs-expected@ does ('End2EndTesting.batchedEligibility' and
--- 'End2EndTesting.batchedDriver'): @Just True@ iff the program is batched-
--- eligible and the row matched within tolerance, @Just False@ for a
--- mismatch, a refusal or a crash, and 'Nothing' where the row was skipped
--- (no torch under @NEST_SKIP_TORCH=1@). No torch otherwise fails the pin. A
--- row batched mode cannot express (an @impossible@ row, which carries no
--- dimension, or a @VAnyExcept@ point) fails too: it would otherwise run
--- nothing and read as a match.
-batchedRowMatches :: String -> Program -> TestCase -> IO (Maybe Bool)
-batchedRowMatches name prog tc = do
-  mpy <- findTorchPython
-  case mpy of
-    Nothing -> do
-      why <- noTorch (name ++ "/" ++ rowName tc ++ " [batched]")
-      maybe (return Nothing) assertFailure why
-    Just py -> do
-      eligible <- batchedEligibility prog [tc]
-      case eligible of
-        Left _ -> return (Just False)
-        Right (src, groups, nets)
-          | null (groups :: [BatchGroup]) -> assertFailure (name ++ "/" ++ rowName tc ++ " [batched]: the row \
-                                          \has no batched form (an impossible row, or a VAnyExcept point); \
-                                          \state a possible value or drop `batched` from the header")
-          | otherwise -> do
-              projectDir <- runtimeDir
-              let script = "import sys\nsys.path.insert(0, " ++ show projectDir ++ ")\n"
-                           ++ batchedDriver False [(name, src, groups, nets)]
-              withSystemTempFile "spll_known_issue_batched.py" $ \tmpPath h -> do
-                hPutStr h script
-                hClose h
-                (code, _, _) <- readProcessWithExitCode py [tmpPath] ""
-                return (Just (code == ExitSuccess))
+assertStillWrong _ _ _ _ = return ()
 
 checkStillWrong :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillWrong name caseName expct er = do
@@ -407,30 +284,6 @@ checkStillWrong name caseName expct er = do
       assertBool (here ++ "got " ++ show res ++ ", not the pinned wrong value " ++ show expct ++ triage)
         (matchesExpectation expct outProb outDim res)
     Right (Right res) -> assertFailure (here ++ "got a non-prob/dim result " ++ show res ++ triage)
-
-rowName :: TestCase -> String
-rowName (ProbTestCase n _ _ _ _)  = n
-rowName (CumulTestCase n _ _ _) = n
-rowName _                       = "?"
-
--- | Run one row through the emitted Python module (End2End's own script, with
--- neural parameters resolved and identity network mocks, exactly as
--- 'End2EndTesting.testPython' does). True iff the script exits 0, i.e. the
--- module loaded and the row matched within tolerance. Output is captured, not
--- echoed: a still-broken pin failing to load is the expected outcome here.
--- A Haskell-side codegen crash counts as "does not match".
-pythonRowMatches :: Program -> CheckedIR -> TestCase -> IO Bool
-pythonRowMatches prog env tc = do
-  projectDir <- runtimeDir
-  let script = pythonTestScript projectDir (networkMocks prog) env [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
-  forcedScript <- try (evaluate (length script)) :: IO (Either SomeException Int)
-  case forcedScript of
-    Left _ -> return False
-    Right _ -> withSystemTempFile "spll_known_issue.py" $ \tmpPath h -> do
-      hPutStr h script
-      hClose h
-      (code, _, _) <- readProcessWithExitCode "python3" [tmpPath] ""
-      return (code == ExitSuccess)
 
 checkStillBroken :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillBroken name caseName expct er = do

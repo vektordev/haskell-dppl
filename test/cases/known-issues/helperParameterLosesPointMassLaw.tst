@@ -6,6 +6,5 @@
 -- helper-parameter-loses-point-mass-law. Verified on dev at compiler cc35ee7.
 -- Pinned is the wrong answer (0.0, impossible); the idealized row is
 -- p(0.0) = (1.0, 0.0).
-backends: interpreter, python
 expect-failure: wrong-result
 p(0.0) is impossible

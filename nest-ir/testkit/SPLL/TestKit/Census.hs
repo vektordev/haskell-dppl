@@ -1,16 +1,16 @@
--- | Which IR constructs the backend-agreement fuzzers certify, and which a
+-- | Which IR constructs the backend-agreement fuzzers reach, and which a
 -- corpus program uses (docs-repo task @impact-analysis-m2-drop-runtime-from-key@,
 -- impact analysis M2).
 --
--- Under M2 the interpreter is the corpus's only oracle: every @.tst@ row is
--- checked there. Whether the scalar Python and Julia backends agree with the
--- interpreter is the agreement fuzzers' question
--- ('TestFuzz.prop_Fuzz_BackendsAgree', 'TestFuzz.prop_Fuzz_IRBackendsAgree'),
--- not the corpus's. That argument holds for a program only when every
--- construct it emits is one the fuzzers put through both backends. So a
--- corpus program keeps its per-program Python and Julia checks, keyed with the
--- runtime fingerprint as under M1, exactly when 'uncertifiedConstructs' of its
--- 'programCensus' is non-empty.
+-- Under M2 a corpus program kept its per-program Python and Julia checks
+-- exactly when 'uncertifiedConstructs' of its 'programCensus' was non-empty:
+-- the agreement fuzzers ('TestFuzz.prop_Fuzz_BackendsAgree',
+-- 'TestFuzz.prop_Fuzz_IRBackendsAgree') stood in for the rest. Since S6 of
+-- design @ir-self-contained-test-suite@ nothing is gated on the census: the
+-- frontend's live agreement sweep runs every corpus program on every backend.
+-- What is left is a measure of the fuzzers' reach, held exact against what
+-- they generate ('BackendCoverage', "TestGeneratorCensus"), and the probe of
+-- construct combinations ('ConstructCombinations').
 --
 -- The census is taken over every body a program emits, generate included
 -- (since the IR fuzz generator's M4 its generate bodies, draws and all, are

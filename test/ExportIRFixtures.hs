@@ -15,7 +15,7 @@
 --
 -- Opt-in, like the combination probe: @scripts/export-ir-fixtures.sh@ runs
 -- this group with @NEST_EXPORT_IR_FIXTURES@ set to the fixture directory.
-module ExportIRFixtures (exportIRFixtures, preludePrograms) where
+module ExportIRFixtures (exportIRFixtures, preludePrograms, programFixture, FixtureQueries(..)) where
 
 import Control.Exception (SomeException, evaluate, try)
 import Control.Monad (forM, unless)
@@ -41,7 +41,7 @@ import SPLL.IR.Neural (NeuralPrimitive(..), neuralOracle, lookupNeuralPrimitive,
 import SPLL.IR.Serialize
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, checkIR)
 import SPLL.IRUtil (irEnvNodeCount)
-import SPLL.IROptimizer (defaultOptimizerConfig)
+import SPLL.IROptimizer (OptimizerConfig(..), defaultOptimizerConfig)
 import SPLL.IRBackendPasses (scalarPasses, batchedPasses)
 import SPLL.TestKit.Census (allBodies)
 import ConstructCombinations (bodyFeatures)
@@ -51,7 +51,7 @@ import SPLL.Parser (tryParseProgram)
 import IRInterpreter (generateDet, generateReplay)
 import MockNN (programMockOracle)
 import CorpusSweep (Corpus, CorpusEntry(..), corpusEntries, notSlowForCompileCost)
-import TestCaseParser (TestCase(..), TstFile(..), Backend(Python), parseTstFile, parseProgram)
+import TestCaseParser (TestCase(..), TstFile(..), parseTstFile, parseProgram)
 import End2EndTesting (shapedCases, writeLogitsArgsFor, shapeNeuralTestCase)
 
 -- | The opt-in group: empty unless @NEST_EXPORT_IR_FIXTURES@ names the
@@ -170,18 +170,17 @@ cover covered0 mand cands = go covered1 (map fst3 mand) rest
                 in go (covered `Set.union` fs) (e : acc) [ c | c@(e', _, _) <- cs, ceName e' /= ceName (fst3 best) ]
     maximumOn f = foldr1 (\x y -> if f x >= f y then x else y)
 
--- | The known-issues pins whose @backends:@ header names Python: a Python
--- check was the reason to list it, so the IR suite runs it on every backend
--- as a fixture (the pins themselves stay in the compiler's suite, which
--- checks them on the interpreter).
+-- | The known-issues pins whose @backends:@ header named Python before the
+-- header was retired (S6): a Python check was the reason to list it, so the
+-- IR suite runs it on every backend as a fixture (the pins themselves stay
+-- in the compiler's suite, which checks them on the interpreter).
 knownIssuesPins :: IO [(String, Program, [TestCase])]
 knownIssuesPins = do
   let dir = "test" </> "cases" </> "known-issues"
   fmap catMaybes $ forM pinNames $ \name -> do
     tst <- parseTstFile (dir </> (name ++ ".tst"))
-    if Python `notElem` tstBackends tst then return Nothing else do
-      p <- parseProgram (dir </> (name ++ ".ppl"))
-      return (Just (name, p, map (shapeNeuralTestCase p) (tstCases tst)))
+    p <- parseProgram (dir </> (name ++ ".ppl"))
+    return (Just (name, p, map (shapeNeuralTestCase p) (tstCases tst)))
   where
     pinNames =
       [ "appendOntoRecursiveRandomListNoProbability", "connectiveOverRecordWithContinuousFieldRefused"
@@ -229,9 +228,34 @@ knownFixtureFailures =
   , ("arrowApplyLetBoundCurriedRandomFunction", textBackends uncurried [7])
   , ("neuralReadAtWitnessedCombination", textBackends consOrder [2])
   , ("writeLogits_continuous_under_sum", textBackends consOrder [4])
+  -- Found by the live agreement sweep ("LiveAgreement", task
+  -- ir-self-contained-test-suite-s6-live-agreement-sweep) on the corpus
+  -- programs the export does not cover. Each was confirmed by replaying the
+  -- interpreter on the IR rewritten as the backends evaluate it (the IR
+  -- fuzzer's 'shortCircuit' and 'consHeadFirst'), which then agreed; the
+  -- Python-only rows by reading the emitted module.
+  , ("and", textBackends shortCircuit [4])
+  , ("strictLessThanChainShared", textBackends shortCircuit [3, 4])
+  , ("pointFreeAliasChainCalledTwice", textBackends shortCircuit [3])
+  , ("drawChainExceedsStaticBlocks", textBackends shortCircuit [0])
+  , ("showcase_poe_with_prior", textBackends shortCircuit [5])
+  , ("clevrSceneEnumAttrs", textBackends consOrder [5])
+  , ("drawBoundListElementGuardsEmptyTail", textBackends consOrder [2])
+  , ("drawSingleReadInPlaceMap", textBackends consOrder [3])
+  , ("listOfFieldReads", textBackends consOrder [6])
+  , ("map", textBackends consOrder [9])
+  , ("mapClosureOverParameterRandomList", textBackends consOrder [4, 5])
+  , ("mapMultList", textBackends consOrder [6])
+  , ("neuralReadAtRecursiveListWalk", textBackends consOrder [3])
+  , ("partialInjFMapPlus", textBackends consOrder [11])
+  , ("mapPartialApplicationOverDrawnRandomList", textBackends uncurried [3])
+  , ("mapPartialApplicationOverSharedDraw", textBackends uncurried [0, 1, 2, 3])
+  , ("planRecursiveHelperOnDrawnRead", [ExpectedFailure "python" pythonHoist [7]])
+  , ("planRecursiveHelperOnInlineRead", [ExpectedFailure "python" pythonHoist [7]])
   ]
   where
     textBackends ticket qs = [ ExpectedFailure b ticket qs | b <- ["python", "julia"] ]
+    pythonHoist = "python-let-hoisting-reorders-draws"
     shortCircuit = "ir-and-or-strict-in-interpreter-short-circuit-in-backends"
     uncurried = "text-backends-uncurry-lambdas-and-application-chains"
     consOrder = "interpreter-cons-evaluates-its-tail-before-its-head"
@@ -246,20 +270,11 @@ exportOne rewrite path name conf p rows expected = do
     r <- try (evaluate (either (const False) (const True) (parseFixture txt)))
     return (either (\(_ :: SomeException) -> False) id r)
   if keep then return (name ++ ": kept") else do
-    compiled <- timeout compileMicros (try (evaluate (forceE (compileHandover conf p))))
-    case compiled of
-      Nothing -> return (name ++ ": skipped (compile exceeded " ++ show (compileMicros `div` 1000000) ++ " s)")
-      Just (Left (e :: SomeException)) -> return (name ++ ": skipped (compile crashed: " ++ take 200 (show e) ++ ")")
-      Just (Right (Left err)) -> return (name ++ ": skipped (compile refused: " ++ take 200 (show err) ++ ")")
-      Just (Right (Right checked)) -> do
-        (oracle, tables) <- recordingOracle p
-        qs <- fmap concat (mapM (rowQueries oracle checked p) (zip [0 ..] rows))
-        gens <- fmap catMaybes (mapM (generateQuery oracle checked) (zip [0 ..] (generateParams rows)))
-        tabs <- tables
-        let fx = IRFixture { fxName = name, fxEnv = checkedEnv checked, fxNeurals = tabs
-                           , fxQueries = qs ++ gens
-                           , fxExpectedFailures = expected ++ concat (lookup name knownFixtureFailures) }
-            txt = serializeFixture fx
+    built <- programFixture AllQueries name conf p rows expected
+    case built of
+      Left why -> return (name ++ ": skipped (" ++ why ++ ")")
+      Right fx -> do
+        let txt = serializeFixture fx
         -- A fixture that does not read back is a format bug, not a fixture.
         case parseFixture txt of
           Left e -> return (name ++ ": skipped (does not round-trip: " ++ take 200 e ++ ")")
@@ -267,8 +282,65 @@ exportOne rewrite path name conf p rows expected = do
             createDirectoryIfMissing True (takeDirectory path)
             writeFile path txt
             return (name ++ ": written")
+
+-- | Which queries a fixture holds: every one ('AllQueries': the rows'
+-- p()/cdf() and writeLogits queries and the replayed generate queries), or
+-- only the p()/cdf() queries of @main@ ('MainQueries', all the batched
+-- backend answers).
+data FixtureQueries = AllQueries | MainQueries
+  deriving (Eq, Show)
+
+-- | One program's fixture, in memory: the handover IR under the
+-- configuration, the queries of its rows with the interpreter's answers, its
+-- networks as the tables those queries reached, and the expected failures
+-- (the given ones and 'knownFixtureFailures'' entries for the name). 'Left'
+-- says why there is none: the compile exceeded its time, crashed or was
+-- refused outright.
+programFixture :: FixtureQueries -> String -> CompilerConfig -> Program -> [TestCase] -> [ExpectedFailure] -> IO (Either String IRFixture)
+programFixture which name conf p rows expected = do
+  compiled <- timeout compileMicros (try (evaluate (forceE (compileHandover conf p))))
+  case compiled of
+    Nothing -> return (Left ("compile exceeded " ++ show (compileMicros `div` 1000000) ++ " s"))
+    Just (Left (e :: SomeException)) -> return (Left ("compile crashed: " ++ take 200 (show e)))
+    Just (Right (Left err)) -> return (Left ("compile refused: " ++ take 200 (show err)))
+    Just (Right (Right checked)) -> do
+      (oracle, tables) <- recordingOracle p
+      let queryRows = if which == AllQueries then rows else filter isMainQuery rows
+      qs <- fmap concat (mapM (rowQueries oracle checked p) (zip [0 ..] queryRows))
+      gens <- if which == AllQueries
+                then fmap catMaybes (mapM (generateQuery oracle checked) (zip [0 ..] (generateParams rows)))
+                else return []
+      recordPassedReplays oracle (Set.fromList [ n | (n, _, _) <- neurals p ]) checked (qs ++ gens)
+      tabs <- tables
+      return (Right IRFixture { fxName = name, fxEnv = checkedEnv checked, fxNeurals = tabs
+                              , fxQueries = qs ++ gens
+                              , fxExpectedFailures = expected ++ concat (lookup name knownFixtureFailures) })
   where
     forceE r = length (either show (show . checkedEnv) r) `seq` r
+    isMainQuery tc = case tc of
+      ProbTestCase {} -> True
+      CumulTestCase {} -> True
+      _ -> False
+
+-- | A replayed query is judged against the interpreter on the IR the scalar
+-- backends get (after the passes, see "SPLL.TestKit.Fixtures"), not on the
+-- handover IR its answer was recorded on: the optimizer may drop or move a
+-- draw, and so the replay may reach a network at inputs the handover's
+-- replay never asked for. Replaying it here too, at -O2 and -O0, puts those
+-- inputs into the tables.
+recordPassedReplays :: NeuralOracle -> Set.Set String -> CheckedIR -> [FixtureQuery] -> IO ()
+recordPassedReplays oracle nets checked qs
+  | Set.null nets = return ()
+  | otherwise = sequence_
+      [ timeout queryMicros (try (evaluate (length (show (generateReplay oracle env (fqDraws q) (map IRConst (fqArgs q)) body)))))
+          >>= \(_ :: Maybe (Either SomeException Int)) -> return ()
+      | conf <- [defaultOptimizerConfig, defaultOptimizerConfig{optLevel = 0}]
+      , let env = scalarPasses conf nets checked
+      , q <- qs, fqKind q `elem` [QGenerate, QWriteLogits]
+      , body <- bodyOf (checkedEnv env) q ]
+  where
+    bodyOf env q = [ b | g <- groupsOf env, groupName g == fqGroup q
+                       , Just (b, _) <- [if fqKind q == QGenerate then genFun g else writeLogitsFun g] ]
 
 compileMicros :: Int
 compileMicros = 120 * 1000 * 1000
