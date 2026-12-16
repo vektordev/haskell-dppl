@@ -9,6 +9,12 @@ version:        0.1.0.0
 description:    The intermediate representation of NeST (IR, its checker, optimizer and passes, the interpreter and the three code generators). It imports nothing from the frontend; the dependency direction is enforced by this package boundary (design ir-package-boundary).
 license:        BSD-3-Clause
 build-type:     Simple
+extra-source-files:
+    pythonLib.py
+    pythonLibBatched.py
+    juliaLib.jl
+    test/julia_ad_probe.jl
+    test/prelude_numerics_probe.py
 
 library
   exposed-modules:
@@ -58,6 +64,7 @@ library testkit
   exposed-modules:
       SPLL.TestKit.Answer
       SPLL.TestKit.Census
+      SPLL.TestKit.IRFuzz
       SPLL.TestKit.Runner
   other-modules:
       Paths_nest_ir
@@ -68,6 +75,7 @@ library testkit
   ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
   build-depends:
       MonadRandom
+    , QuickCheck
     , base >=4.7 && <5
     , containers
     , directory
@@ -77,6 +85,9 @@ library testkit
     , nest-ir
     , process
     , statistics
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
     , temporary
     , text
     , vector
@@ -86,8 +97,11 @@ test-suite nest-ir-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      TestGeneratorCensus
       TestIRTypeCheck
       TestPResult
+      TestRuntimeNames
+      TestSamplingPrimitives
       TestSerialize
       TestTestKit
       Paths_nest_ir
@@ -100,12 +114,16 @@ test-suite nest-ir-test
       MonadRandom
     , base >=4.7 && <5
     , containers
+    , directory
     , erf
+    , filepath
     , mtl
     , nest-ir
     , nest-ir:testkit
+    , process
     , statistics
     , tasty
     , tasty-hunit
+    , temporary
     , vector
   default-language: Haskell2010

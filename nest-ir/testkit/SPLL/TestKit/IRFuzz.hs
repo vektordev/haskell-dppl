@@ -36,7 +36,7 @@
 -- the sign of a zero.
 --
 -- What has no production here, and why, is 'noProduction'.
-module IRFuzz
+module SPLL.TestKit.IRFuzz
   ( IRCase(..)
   , BodyKind(..)
   , SemiringChoice(..)
@@ -82,7 +82,7 @@ import Data.List (intercalate, isPrefixOf, isInfixOf, isSuffixOf, nub, sort)
 import Data.Maybe (isJust)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
-import System.Directory (getCurrentDirectory, findExecutable)
+import System.Directory (findExecutable)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -107,7 +107,7 @@ import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.IRSelectPass (selectPassEnv)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, oneLine, probAgrees)
-import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runBounded, forcedSource,
                            stubTorch, batchedRefusalReason, answerLookup, runModuleBatch, runOnTorchWorker)
 import SPLL.TestKit.Census (irConstructs, irEnvConstructs, inferenceBodies)
 import Data.Either (rights, isLeft)
@@ -2379,7 +2379,7 @@ batchedIRDriver projectDir cases = unlines $
 -- each point's outcome label and the disagreements (backend @batched@).
 runIRCasesBatched :: FilePath -> [BatchedIRCase] -> IO ([String], [IRDisagreement])
 runIRCasesBatched py cases = withSystemTempDirectory "nest-irfuzz-batched" $ \dir -> do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let driverPath = dir </> "driver.py"
   writeFile driverPath (batchedIRDriver projectDir cases)
   (out, err) <- runOnTorchWorker py projectDir driverPath

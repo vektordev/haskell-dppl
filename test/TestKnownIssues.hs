@@ -31,7 +31,7 @@ import Text.Megaparsec (errorBundlePretty)
 import Control.Monad (filterM, when)
 import Data.List (foldl', intercalate, isInfixOf)
 import Data.Maybe (isJust, listToMaybe)
-import System.Directory (doesDirectoryExist, getCurrentDirectory, listDirectory)
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), isExtensionOf, takeBaseName)
@@ -62,7 +62,7 @@ import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
 import TestTolerances (probTolerance)
 import End2EndTesting (networkMocks, pythonTestScript, resolveNeuralTestCase, shapeNeuralTestCase, programRuntimeFields,
                        batchedEligibility, batchedDriver, BatchGroup)
-import SPLL.TestKit.Runner (findTorchPython, noTorch)
+import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
 import ImpactManifest
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
@@ -156,7 +156,7 @@ knownIssueKey m prog backends ef tcs = do
       checked = filter (`elem` checkableBackends) backends
   pyPart <- case compiled of
     Right env | Python `elem` checked -> do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       py <- pythonFingerprint m
       return (py : [ pythonTestScript projectDir (networkMocks prog) env
                        [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
@@ -382,7 +382,7 @@ batchedRowMatches name prog tc = do
                                           \has no batched form (an impossible row, or a VAnyExcept point); \
                                           \state a possible value or drop `batched` from the header")
           | otherwise -> do
-              projectDir <- getCurrentDirectory
+              projectDir <- runtimeDir
               let script = "import sys\nsys.path.insert(0, " ++ show projectDir ++ ")\n"
                            ++ batchedDriver False [(name, src, groups, nets)]
               withSystemTempFile "spll_known_issue_batched.py" $ \tmpPath h -> do
@@ -421,7 +421,7 @@ rowName _                       = "?"
 -- A Haskell-side codegen crash counts as "does not match".
 pythonRowMatches :: Program -> CheckedIR -> TestCase -> IO Bool
 pythonRowMatches prog env tc = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let script = pythonTestScript projectDir (networkMocks prog) env [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
   forcedScript <- try (evaluate (length script)) :: IO (Either SomeException Int)
   case forcedScript of

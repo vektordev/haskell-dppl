@@ -28,7 +28,6 @@ import TestPerValue (perValueTests)
 import TestMonomorphize (monomorphizeTests)
 import TestIRTypeCheck (irTypeCheckTests)
 import TestIRContract (irContractTests, slowIrContractTests)
-import IRFuzz (irFuzzGeneratorTests)
 import TestRejection (rejectionTests)
 import TestModality (modalityTests)
 import TestModalityInfer (modalityInferTests)
@@ -40,7 +39,6 @@ import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCom
 import ScalingCheck (scalingCheckTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
 import TestPythonPrelude (pythonPreludeTests)
-import TestSamplingPrimitives (samplingPrimitiveTests)
 import TestCLI (cliTests)
 import TestMemoRecursion (memoRecursionTests)
 import BackendCoverage (backendCoverageTests, irGeneratorCoverageTests)
@@ -676,7 +674,6 @@ main = do
     , monomorphizeTests
     , irTypeCheckTests
     , irContract
-    , irFuzzGeneratorTests
     , modalityTests
     , modalityInfer
     , detTests
@@ -713,7 +710,6 @@ main = do
     , normalTailPrecisionTests
     , resultDimIsIntTests
     , pythonPreludeTests
-    , samplingPrimitiveTests
     , cliTests
     , memoRecursionTests
     , batchedEnumBucketingTests

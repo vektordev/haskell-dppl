@@ -97,7 +97,7 @@ NEST_FULL_TESTS=1 stack test                              # execute every corpus
 - **Emitted `Double`s go through `pyDouble`/`juliaDouble`.** Python and Julia
   have no `Infinity`/`NaN` names (`docs/backends.md`).
 - **A new public `pythonLib` function needs a classification** in
-  `test/prelude_numerics_probe.py` (`docs/backends.md`).
+  `nest-ir/test/prelude_numerics_probe.py` (`docs/backends.md`).
 - **A new `RType` constructor means grepping for every match on `RType`.**
   Catch-alls such as `RInfer.matches _ _ = False` fail silently on it.
 - **A raised compile-cost ledger line is explained in the commit message**
@@ -173,9 +173,10 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 translates `RType` into the IR's `IRType`; `SPLL/Typing/AlgebraicDataTypes`
 holds the ADT functions' `RType` schemes and `irADTDecl`.
 `app/Main.hs` is the CLI. The runtimes are `pythonLib.py`,
-`pythonLibBatched.py` and `juliaLib.jl`, at the repository root (the test
-harness finds them relative to the working directory, which `stack test` sets
-to the package root).
+`pythonLibBatched.py` and `juliaLib.jl`, in `nest-ir/` (the codegens' targets).
+Tests find them through `SPLL.TestKit.Runner.runtimeDir`: the current directory
+when it holds them (`nest-ir-test`), else its `nest-ir/` subdirectory (the
+frontend suites, whose working directory is the repository root).
 
 ### The `nest-ir` package
 

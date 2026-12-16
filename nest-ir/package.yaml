@@ -3,6 +3,13 @@ version:             0.1.0.0
 license:             BSD3
 description:         The intermediate representation of NeST (IR, its checker, optimizer and passes, the interpreter and the three code generators). It imports nothing from the frontend; the dependency direction is enforced by this package boundary (design ir-package-boundary).
 
+extra-source-files:
+- pythonLib.py
+- pythonLibBatched.py
+- juliaLib.jl
+- test/julia_ad_probe.jl
+- test/prelude_numerics_probe.py
+
 dependencies:
 - base >= 4.7 && < 5
 - containers
@@ -44,6 +51,10 @@ internal-libraries:
     - directory
     - filepath
     - temporary
+    - QuickCheck
+    - tasty
+    - tasty-hunit
+    - tasty-quickcheck
 
 tests:
   nest-ir-test:
@@ -60,3 +71,7 @@ tests:
     - nest-ir:testkit
     - tasty
     - tasty-hunit
+    - process
+    - directory
+    - filepath
+    - temporary

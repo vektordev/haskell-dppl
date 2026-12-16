@@ -54,9 +54,9 @@ import SPLL.IntermediateRepresentation (IREnv, IRExpr)
 import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
 import BackendAgreement (AgreementCase, comparedBodies, maskedConstruct, batchedComparedBodies)
 import SPLL.TestKit.Census (irConstructs, irEnvConstructs, deterministicBodies, inferenceBodies,
-                        certifiedConstructs, allBodies, batchedCertifiedConstructs, batchedReachedNotCompared)
+                        allBodies, batchedCertifiedConstructs, batchedReachedNotCompared)
 import CorpusSweep
-import IRFuzz (irGeneratorConstructs, irGeneratorBatchedConstructs)
+import SPLL.TestKit.IRFuzz (irGeneratorConstructs, irGeneratorBatchedConstructs)
 import TestFuzz (prepareAgreementCase, prepareAgreementNeighbour, prepareAgreementBatched, genAgreementProgram, agreementFuzzSize)
 
 -- | Corpus constructs the agreement property does not reach, each with why.
@@ -215,26 +215,16 @@ generatorGuardConfigs =
 -- the constructs every body (generate included, since M4) of the whole corpus (bar the
 -- programs slow for their own compile cost) compile to under any of
 -- 'generatorGuardConfigs', that the generator's fixed-seed sample
--- ('IRFuzz.irGeneratorConstructs') does not reach, are exactly
--- 'irGeneratorDeferred'.
+-- ('SPLL.TestKit.IRFuzz.irGeneratorConstructs') does not reach, are exactly
+-- 'irGeneratorDeferred'. (That 'certifiedConstructs' is exactly what the
+-- generator reaches needs no compiler and is checked by @nest-ir-test@.)
 irGeneratorCoverageTests :: Corpus -> IO TestTree
 irGeneratorCoverageTests corpusIn = corpusSweepAll corpusIn SweepSpec
   { sweepName = "Slow.IRGeneratorCoverage", sweepTier = Slow, sweepSlow = IgnoreSlow
   , sweepSelect = notSlowForCompileCost
   , sweepNote = "the constructs the corpus compiles to under any corpus config and the IR fuzz generator never draws are listed" } $ \es ->
   return $ testGroup "IRGeneratorCoverage" $
-  [ testCase "certifiedConstructs is exactly what the IR generator reaches" $ do
-      -- M2 of impact analysis (SPLL.TestKit.Census): a corpus program whose
-      -- census lies in this list has no per-program Python or Julia check.
-      let reached = sort (nub irGeneratorConstructs)
-          listed = sort (nub certifiedConstructs)
-          missing = reached \\ listed
-          stale = listed \\ reached
-      if null missing && null stale then return () else assertFailure $ unlines $
-        [ "certifiedConstructs is out of date." ]
-        ++ (if null missing then [] else "Reached by the IR generator, not listed (add them):" : map ("  " ++) missing)
-        ++ (if null stale then [] else "Listed, but the IR generator no longer reaches them (remove them):" : map ("  " ++) stale)
-  , testCase "corpus constructs under every corpus config the IR generator misses are exactly irGeneratorDeferred" $ do
+  [ testCase "corpus constructs under every corpus config the IR generator misses are exactly irGeneratorDeferred" $ do
       perConfig <- forM generatorGuardConfigs $ \(cname, conf) -> do
         cs <- corpusConstructsWith conf allBodies es
         return [ (n ++ " [" ++ cname ++ "]", c) | (n, c) <- cs ]

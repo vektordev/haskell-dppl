@@ -58,7 +58,7 @@ import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
 import SPLL.TestKit.Census (allBodies, inferenceBodies, programCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
 import CorpusSweep (Corpus, CorpusEntry(..), corpusEntries, notSlowForCompileCost)
-import IRFuzz (IRCase(..), Helper(..), BatchedIRCase(..), genIRCase, irCaseFunction, prepareBatchedIRCase)
+import SPLL.TestKit.IRFuzz (IRCase(..), Helper(..), BatchedIRCase(..), genIRCase, irCaseFunction, prepareBatchedIRCase)
 import BackendAgreement (AgreementCase(..), BatchedCase(..), comparedBodies, batchedComparedBodies)
 import TestFuzz (prepareAgreementCase, prepareAgreementNeighbour, prepareAgreementBatched, genAgreementProgram, agreementFuzzSize)
 

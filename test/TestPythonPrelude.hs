@@ -11,7 +11,7 @@
 -- warning, and answers a number that is silently wrong (a severed gradient, or
 -- a constant truncated to float32). This group is the compiler-side check that
 -- makes that class visible; the probes themselves live in
--- @test/prelude_numerics_probe.py@.
+-- @nest-ir/test/prelude_numerics_probe.py@.
 --
 -- Everything but the classification check needs a torch-enabled python
 -- ('findTorchPython', same lookup as the @BatchedPython@ group) and is skipped
@@ -19,7 +19,8 @@
 module TestPythonPrelude (pythonPreludeTests) where
 
 import Data.List (intercalate)
-import System.Directory (findExecutable, getCurrentDirectory)
+import System.Directory (findExecutable)
+import System.FilePath ((</>))
 import System.Exit (ExitCode(..))
 import System.IO (hPutStr, hClose)
 import System.IO.Temp (withSystemTempFile)
@@ -33,7 +34,7 @@ import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.CodeGenPyTorch (generateFunctions)
 import qualified SPLL.CodeGenJulia as Julia
-import SPLL.TestKit.Runner (findTorchPython, noTorch)
+import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
 import SPLL.IRTypeCheck (CheckedIR)
 
 pythonPreludeTests :: TestTree
@@ -69,7 +70,7 @@ emitted cfg gen src = do
 -- fail with its output on a non-zero exit.
 runPyScript :: FilePath -> String -> [String] -> [String] -> IO ()
 runPyScript py name srcLines checks = do
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = unlines ([ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")" ] ++ srcLines ++ checks)
   (code, out, err) <- withSystemTempFile name $ \path h -> do
     hPutStr h script
@@ -194,7 +195,7 @@ batchedTorchExport py = do
 -- item 1): @cumulative_IRNormal@ cast its argument with @Float64(x)@,
 -- @isclose@ took only @Float64@, and the query guard tested
 -- @isa AbstractFloat@, so no AD number (ForwardDiff's @Dual@ is a @Real@, not
--- an @AbstractFloat@) passed. @test/julia_ad_probe.jl@ carries a minimal dual
+-- an @AbstractFloat@) passed. @nest-ir/test/julia_ad_probe.jl@ carries a minimal dual
 -- number, since no Julia AD package is a dependency. Skipped with a note when
 -- @julia@ is not on the PATH, as the SamplingPrimitives group is.
 juliaDualProbe :: IO String
@@ -202,11 +203,11 @@ juliaDualProbe = findExecutable "julia" >>= \case
   Nothing -> return "skipped: no julia on the PATH"
   Just jl -> do
     srcLines <- emitted defaultCompilerConfig (Right . Julia.generateFunctions) "main = Normal * 2.0 + 1.0"
-    cwd <- getCurrentDirectory
+    cwd <- runtimeDir
     (code, out, err) <- withSystemTempFile "julia_ad_probe_main.jl" $ \path h -> do
       hPutStr h (unlines srcLines)
       hClose h
-      readProcessWithExitCode jl ["test/julia_ad_probe.jl", cwd, path] ""
+      readProcessWithExitCode jl [(cwd </> "test/julia_ad_probe.jl"), cwd, path] ""
     case code of
       ExitSuccess -> return ""
       ExitFailure _ -> assertFailure (out ++ err) >> return ""
@@ -218,8 +219,8 @@ withTorch what k = findTorchPython >>= \case
 
 probe :: FilePath -> String -> IO ()
 probe py mode = do
-  cwd <- getCurrentDirectory
-  (code, out, err) <- readProcessWithExitCode py ["test/prelude_numerics_probe.py", mode, cwd] ""
+  cwd <- runtimeDir
+  (code, out, err) <- readProcessWithExitCode py [cwd </> "test/prelude_numerics_probe.py", mode, cwd] ""
   case code of
     ExitSuccess -> return ()
     ExitFailure _ -> assertFailure (mode ++ ":\n" ++ out ++ err)
@@ -236,7 +237,7 @@ batchedTailConstant py = do
   p <- either (assertFailure . ("parse: " ++) . show) return (tryParseProgram "" "main = Normal > 3.7")
   env <- either (assertFailure . ("compile: " ++) . show) return (compile defaultCompilerConfig{batched = True} p)
   srcLines <- either (assertFailure . ("batched codegen: " ++) . show) return (generateFunctionsBatched True env)
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = unlines $
         [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")" ] ++ srcLines ++
         [ "import math, torch"
@@ -278,7 +279,7 @@ batchedAnyTailList py = mapM_ check
       p <- either (assertFailure . ("parse: " ++) . show) return (tryParseProgram "" src)
       env <- either (assertFailure . ("compile: " ++) . show) return (compile defaultCompilerConfig{batched = True} p)
       srcLines <- either (assertFailure . ("batched codegen: " ++) . show) return (generateFunctionsBatched True env)
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = unlines $
             [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")" ] ++ srcLines ++
             [ "r = bucketed(main.forward, [" ++ intercalate ", " (map fst pts) ++ "])[0].tolist()"

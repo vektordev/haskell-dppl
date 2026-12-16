@@ -79,7 +79,6 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import Control.Exception (SomeException, SomeAsyncException(..), try, evaluate, fromException, throwIO)
 import Data.List (intercalate, isPrefixOf, find)
 import Data.Maybe (fromMaybe)
-import System.Directory (getCurrentDirectory)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -102,7 +101,7 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import PrettyPrint (pPrintProg)
 import SPLL.TestKit.Answer
-import SPLL.TestKit.Runner (juliaTestFlags, runBounded, forcedSource, stubTorch, qualifyConstructors,
+import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, runBounded, forcedSource, stubTorch, qualifyConstructors,
                            batchedRefusalReason, answerLookup, runModuleBatch)
 import SPLL.TestKit.Census (inferenceBodies)
 import End2EndTesting (SampleBatch(..), batchSamples, noEnumCtors,
@@ -756,7 +755,7 @@ batchedDriver projectDir cases = unlines $
 -- at the rounded point.
 runBatchedPythonBatch :: FilePath -> [BatchedCase] -> IO [Disagreement]
 runBatchedPythonBatch py cases = withSystemTempDirectory "nest-batched" $ \dir -> do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let driverPath = dir </> "driver.py"
   writeFile driverPath (batchedDriver projectDir cases)
   (_, out, err) <- runBounded py [driverPath]

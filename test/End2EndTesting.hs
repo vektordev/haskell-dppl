@@ -4,7 +4,7 @@
 module End2EndTesting where
 
 import TestSupport (mustCheck)
-import System.Directory (getCurrentDirectory, findExecutable)
+import System.Directory (findExecutable)
 import System.IO.Temp (withSystemTempFile)
 import System.IO (hPutStr, hClose, hPutStrLn, stderr)
 import System.Process (createProcess, proc, readProcessWithExitCode, waitForProcess)
@@ -55,7 +55,7 @@ import ImpactManifest
 import CorpusSweep
 import TestDuplicationCensus (duplicationCensusSweep)
 import TestPythonLimits (pythonLimitsSweep)
-import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch)
+import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runtimeDir)
 import SPLL.TestKit.Census (programCensus, pythonProgramCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
 import qualified Data.Map as Map
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
@@ -973,7 +973,7 @@ testJuliaAll programCases = ioProperty $ do
     (err:_) -> return $ counterexample err False
     [] -> do
       let srcs = [(intercalate "\n" (SPLL.CodeGenJulia.generateFunctions c), tcs, nets) | (Right c, tcs, nets) <- results]
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       code <- withSystemTempFile "julia_batch.jl" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle (juliaBatchTestCode projectDir srcs)
         hClose tmpHandle
@@ -1118,7 +1118,7 @@ testPythonWith memo netNames compiledE tc = ioProperty $ do
   case compiledE of
     Left err -> return $ counterexample err False
     Right compiled -> do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       code <- withSystemTempFile "spll_test.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle (pythonTestScriptWith memo projectDir netNames compiled tc)
         hClose tmpHandle
@@ -1174,7 +1174,7 @@ testPythonWriteLogits :: [NetMock] -> Either CompilerError CheckedIR -> [WriteLo
 testPythonWriteLogits netNames compiledE rows = ioProperty $ case compiledE of
   Left err -> return $ counterexample err False
   Right compiled -> do
-    projectDir <- getCurrentDirectory
+    projectDir <- runtimeDir
     code <- withSystemTempFile "spll_writelogits.py" $ \tmpPath tmpHandle -> do
       hPutStr tmpHandle (pythonWriteLogitsScript projectDir netNames compiled rows)
       hClose tmpHandle
@@ -1210,7 +1210,7 @@ testJuliaWriteLogitsAll :: [(Either CompilerError CheckedIR, [WriteLogitsRow], [
 testJuliaWriteLogitsAll programs = ioProperty $ case [err | (Left err, _, _) <- programs] of
   (err:_) -> return $ counterexample err False
   [] -> do
-    projectDir <- getCurrentDirectory
+    projectDir <- runtimeDir
     let script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n"
                  ++ juliaWriteLogitsBody [ (c, rows, nets) | (Right c, rows, nets) <- programs ]
     code <- withSystemTempFile "julia_writelogits.jl" $ \tmpPath tmpHandle -> do
@@ -1905,7 +1905,7 @@ batchedAdtCdfNaNGuardTests = testGroup "batched ADT-cdf NaN guard" $
             case res of
               Left err -> return (counterexample err False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let code = unlines srcLines
                     script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                       ++ unlines
@@ -1990,7 +1990,7 @@ wideNeuralDomainTests = testGroup "wide neural domain (neural-categorical-sample
     scalarCase domain = ioProperty $ case compiled False domain of
       Left err -> return (counterexample err False)
       Right env -> do
-        cwd <- getCurrentDirectory
+        cwd <- runtimeDir
         let code = unpack (replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n")
                                    (pack (intercalate "\n" (SPLL.CodeGenPyTorch.generateFunctions True env))))
         runScript "python3" "wide_neural_domain.py" $ unlines
@@ -2017,7 +2017,7 @@ wideNeuralDomainTests = testGroup "wide neural domain (neural-categorical-sample
         Just py -> case compiled True domain >>= generateFunctionsBatched True of
           Left err -> return (counterexample err False)
           Right srcLines -> do
-            cwd <- getCurrentDirectory
+            cwd <- runtimeDir
             runScript py "wide_neural_domain_batched.py" $ unlines
               [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines
               , "import torch"
@@ -2120,7 +2120,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     deepCase = runsTo (source 300)
     letArmCase = runsTo (sourceOf (envWith (letSumOf 300)))
     runsTo src = ioProperty $ do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "deep_expression_spill.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle $ unlines
           [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2139,7 +2139,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     deepComprehensionCase = ioProperty $ do
       let depth = 80
           src = comprehensionSource depth
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "deep_comprehension_spill.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle $ unlines
           [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2179,7 +2179,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
         Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
         Right env -> do
           let src = sourceOf env
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           (code, out, err) <- withSystemTempFile "enum_if_chain.py" $ \tmpPath tmpHandle -> do
             hPutStr tmpHandle $ unlines
               [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2206,7 +2206,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
                  >>= compile defaultCompilerConfig{batched = True} >>= generateFunctionsBatched True of
             Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
             Right srcLines -> do
-              cwd <- getCurrentDirectory
+              cwd <- runtimeDir
               (code, out, err) <- withSystemTempFile "enum_if_chain_batched.py" $ \tmpPath tmpHandle -> do
                 hPutStr tmpHandle $ unlines
                   [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines
@@ -2328,7 +2328,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
                  >>= compile defaultCompilerConfig{batched = True} >>= generateFunctionsBatched True of
             Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
             Right srcLines -> do
-              cwd <- getCurrentDirectory
+              cwd <- runtimeDir
               (code, out, err) <- withSystemTempFile "answer_group_batched.py" $ \tmpPath tmpHandle -> do
                 hPutStr tmpHandle $ unlines
                   [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines ]
@@ -2348,7 +2348,7 @@ torchFreePythonModule env =
 -- root (where @pythonLib.py@ lives) on the path.
 runPythonChecks :: String -> String -> [String] -> IO (ExitCode, String, String)
 runPythonChecks name src checks = do
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   withSystemTempFile name $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle $ unlines (["import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src] ++ checks)
     hClose tmpHandle
@@ -2703,7 +2703,7 @@ normalTailPrecisionTests = testGroup "normal upper-tail precision (cumulative-no
     -- "name_<TAB>value" line per variant, and the Haskell side compares.
     -- @keepLog@ picks variants by their log-space flag.
     backendCheck name mpy keepLog mkScript = do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let kept = [ v | v@(_, _, _, _, _, ls) <- variants, keepLog ls ]
       case mapM (\(l, src, c, q, e, ls) -> fmap (\(_, env) -> (l, env, c, q, e, ls)) (compiledTail ls src)) kept of
         Left err -> return (counterexample err False)
@@ -2806,7 +2806,7 @@ resultDimIsIntTests = testGroup "result dim is an Int (presult-dim-as-int)"
       case mpy of
         Nothing -> noTorchProperty "result dim is an Int: BatchedPython reassembly"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           case compiledDim "main = if Uniform < 0.3 then 1 else 0" >>= generateFunctionsBatched True . snd of
             Left err -> return (counterexample err False)
             Right srcLines -> do
@@ -2848,7 +2848,7 @@ resultDimIsIntTests = testGroup "result dim is an Int (presult-dim-as-int)"
       return (prog, env)
     -- Every script prints one line per point: the dim's runtime type, a tab, its value.
     runDims name mpy ext mkScript = do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       case mapM (\(src, pts) -> fmap (\(_, env) -> (env, pts)) (compiledDim src)) dimCases of
         Left err -> return (counterexample err False)
         Right compiled -> case mkScript cwd compiled of
@@ -2926,7 +2926,7 @@ batchedEnumBucketingTests = testGroup "batched enum bucketing"
             case compile defaultCompilerConfig{batched = True} prog >>= generateFunctionsBatched True of
               Left err -> return (counterexample ("clevrSceneEnumAttrs is not batched-eligible: " ++ err) False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                              ++ unlines srcLines ++ enumBucketingDriver
                 (code, out, err) <- withSystemTempFile "enum_bucketing.py" $ \tmpPath tmpHandle -> do
@@ -2959,7 +2959,7 @@ batchedPerElementEvaluatorTests = testGroup "batched forward evaluator on a per-
             case compile defaultCompilerConfig{batched = True} prog >>= generateFunctionsBatched True of
               Left err -> return (counterexample ("factorial is not batched-eligible: " ++ err) False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                              ++ unlines srcLines ++ driver
                 (code, out, err) <- withSystemTempFile "per_element_evaluator.py" $ \tmpPath tmpHandle -> do
@@ -3385,7 +3385,7 @@ runBatchedPythonWith logArg py eligible = ioProperty $ do
   -- vectors make the embedded literals exceed the OS argument-length limit. A
   -- temp file puts its own directory (not cwd) on sys.path, so prepend the
   -- project root explicitly so `pythonLibBatched` resolves.
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ batchedDriverWith logArg False eligible
   (code, out, err) <- withSystemTempFile "batched_diff.py" $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle script
@@ -3590,7 +3590,7 @@ runBatchedDense accArg py entries = ioProperty $ do
                     ++ show (length entries) ++ " program(s), "
                     ++ show (sum [ length (denseEntryPoints src) | (_, src, _, _) <- entries ])
                     ++ " dense entry point(s), via " ++ py)
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ denseDriver accArg entries
   (code, out, err) <- withSystemTempFile "batched_dense.py" $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle script
@@ -3786,7 +3786,7 @@ runBatchedTopK py (topkEligible, biting, dropped)
                         ++ (if null dropped then "" else
                               "\n  dropped (no topK compile, batchable groups or interpreter answer at a cutoff): "
                               ++ intercalate ", " dropped))
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                    ++ batchedDriver True topkEligible
       (code, out, err) <- withSystemTempFile "batched_topk.py" $ \tmpPath tmpHandle -> do
@@ -3821,7 +3821,7 @@ runBatchedGradients py eligible
   | otherwise = ioProperty $ do
       hPutStrLn stderr ("BatchedPython gradients: " ++ show (length probes)
                         ++ " unsafe-op programs, via " ++ py)
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ gradientDriver probes
       (code, out, err) <- withSystemTempFile "batched_grad.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle script
@@ -3931,7 +3931,7 @@ runBatchedGenerate py whole eligible
   | otherwise = ioProperty $ do
       hPutStrLn stderr ("BatchedPython generate: " ++ show (length nonNeuralProbes) ++ " non-neural + "
                         ++ show (length neuralProbes) ++ " neural programs, via " ++ py)
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                  ++ generateDriver whole nonNeuralProbes neuralProbes
       (code, out, err) <- withSystemTempFile "batched_generate.py" $ \tmpPath tmpHandle -> do
@@ -4228,7 +4228,8 @@ branchCountPython name env rows = ioProperty $ do
                 \  if abs(bc - ebc) > " ++ show probTolerance ++ ":\n\
                 \    raise ValueError(what + ': branch count ' + str(bc) + ' != ' + str(ebc))\n"
              ++ checks
-  (_, _, _, h) <- createProcess (proc "python3" ["-c", code])
+  rtDir <- runtimeDir
+  (_, _, _, h) <- createProcess (proc "python3" ["-c", "import sys\nsys.path.insert(0, " ++ show rtDir ++ ")\n" ++ code])
   c <- waitForProcess h
   return $ case c of
     ExitSuccess   -> property True
@@ -4239,7 +4240,7 @@ branchCountPython name env rows = ioProperty $ do
 
 branchCountJulia :: [BranchCountCase] -> Property
 branchCountJulia loaded = ioProperty $ do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let prelude = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\n\
                 \using .JuliaSPPLLib\n\
                 \function chk(what, p, d, bc, ep, ed, ebc)\n\
@@ -4395,7 +4396,7 @@ differentialKey m version p tcs digests = do
 pythonWriteLogitsKey :: Manifest -> [NetMock] -> Either CompilerError CheckedIR -> [WriteLogitsRow] -> IO (Maybe String)
 pythonWriteLogitsKey _ _ (Left _) _ = return Nothing
 pythonWriteLogitsKey m nets (Right env) rows = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   h <- harnessFingerprint m
   py <- pythonFingerprint m
   return $ Just $ hashKey [pythonWriteLogitsCheckVersion, h, py, pythonWriteLogitsScript projectDir nets env rows]
@@ -4439,7 +4440,7 @@ pythonKey = pythonKeyWith False
 pythonKeyWith :: Bool -> Manifest -> [NetMock] -> Either CompilerError CheckedIR -> [TestCase] -> IO (Maybe String)
 pythonKeyWith _ _ _ (Left _) _ = return Nothing
 pythonKeyWith memo m nets (Right env) tcs = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   h <- harnessFingerprint m
   py <- pythonFingerprint m
   return $ Just $ hashKey [pythonCheckVersion, h, py, pythonTestScriptWith memo projectDir nets env tcs]
@@ -4978,10 +4979,10 @@ topKRuntimeCutoffTests = testGroup "topK runtime cutoff"
       case mpy of
         Nothing -> noTorchProperty "topK runtime cutoff (Python)"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           conjoin <$> mapM (pythonFixture py cwd) fixtures
   , testProperty "emitted Julia takes the cutoff at call time" $ once $ ioProperty $ do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       conjoin <$> mapM (juliaFixture projectDir) fixtures
   ]
   where
@@ -5073,13 +5074,13 @@ topKWriteLogitsTests = testGroup "topK writeLogits"
       case mpy of
         Nothing -> noTorchProperty "topK writeLogits (Python)"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           let code = unlines (SPLL.CodeGenPyTorch.generateFunctions True (env False))
               script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                 ++ "\nprint(' '.join(str(float(x)) for x in main.writeLogits()))\n"
           runScript "python" py [] "topk_writelogits.py" script
   , testProperty "emitted Julia calls prob with the topK arguments" $ once $ ioProperty $ do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       let code = intercalate "\n" (SPLL.CodeGenJulia.generateFunctions (env False))
           script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n"
             ++ "module P\nusing ..JuliaSPPLLib\n" ++ code ++ "\nend\n"

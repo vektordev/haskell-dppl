@@ -90,7 +90,7 @@ import SPLL.Parser (tryParseProgram)
 import SPLL.Typing.PType (PType(Bottom, Integrate))
 import AdmissionOracle (Outcome(..), admissionCheck, admissionCheckAt, AdmissionReport(..), Check(..), Mode(..), admitted, violations, overPromises, outcomeBucket, renderViolation)
 import Data.Number.Erf (erf)
-import IRFuzz (IRCase(..), InterpOutcome(..), genIRCase, shrinkIRCase, irCaseWellTyped, renderIRCase,
+import SPLL.TestKit.IRFuzz (IRCase(..), InterpOutcome(..), genIRCase, shrinkIRCase, irCaseWellTyped, renderIRCase,
                interpretIRCase, refusalKey, knownRefusal, knownDisagreement, renderIRDisagreement, IRDisagreement(..),
                runIRCasesPython, runIRCasesJulia, checkedIRConstructs,
                BatchedIRCase(..), prepareBatchedIRCase, runIRCasesBatched)

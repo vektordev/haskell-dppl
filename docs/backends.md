@@ -33,7 +33,7 @@ rather than by this suite (task `python-codegen-silent-precision-traps`):
   module must not change the dtype of the caller's own networks, and a tensor
   the caller passes keeps its dtype.
 
-`test/TestPythonPrelude.hs` (probes in `test/prelude_numerics_probe.py`) pins
+`test/TestPythonPrelude.hs` (probes in `nest-ir/test/prelude_numerics_probe.py`) pins
 value, gradient and dtype for both runtimes, and **fails on any new public
 `pythonLib` function** that is not classified in the probe's tables — adding
 one means deciding whether a tensor can reach it. All but that classification
@@ -90,7 +90,7 @@ changing any answer (task `emitted-runtime-differentiability-gaps`):
   `_erfc_generic`, CPython's former series / continued-fraction `erfc` in plain
   arithmetic (within 6e-14 of libm). `isclose` takes any `Real`.
 
-`PythonPrelude` pins all three; the Julia one runs `test/julia_ad_probe.jl`,
+`PythonPrelude` pins all three; the Julia one runs `nest-ir/test/julia_ad_probe.jl`,
 which carries a minimal dual number since no Julia AD package is a dependency.
 
 ## The normal CDF is `erfc(-x / sqrt 2) / 2`

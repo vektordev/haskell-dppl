@@ -972,7 +972,7 @@ sample that decodes is still a disagreement.
 
 ## IR-level backend agreement (`prop_Fuzz_IRBackendsAgree`)
 
-Design `ir-fuzz-generator`, milestones M1 to M4 (`test/IRFuzz.hs`). Where
+Design `ir-fuzz-generator`, milestones M1 to M4 (`nest-ir/testkit/SPLL/TestKit/IRFuzz.hs`). Where
 `prop_Fuzz_BackendsAgree` reaches the backends only through IR the compiler
 emits, this property draws `IREnv`s directly, within the IR type contract
 (`SPLL.IRTypeCheck`), so a construct is checked because it has a production.

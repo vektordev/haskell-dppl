@@ -14,6 +14,7 @@ module TestMemoRecursion (memoRecursionTests) where
 
 import Control.Monad (forM_, unless, when)
 import Data.List (isInfixOf)
+
 import System.Directory (getCurrentDirectory)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
@@ -22,7 +23,7 @@ import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertFailure, assertBool)
 
-import SPLL.TestKit.Runner (findTorchPython, noTorch)
+import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
 
 memoRecursionTests :: TestTree
 memoRecursionTests = testGroup "MemoRecursion (recursive-prob-calls-not-shared-across-branches)"
@@ -66,8 +67,9 @@ probeCheck check = findTorchPython >>= \case
       _ <- compileTo dir (name ++ "_memo") src ["--memoRecursion"] "python"
       when (check == "batched") $
         () <$ compileTo dir (name ++ "_memo_b") src ["--memoRecursion", "--batched"] "python"
-    cwd <- getCurrentDirectory
-    (code, out, err) <- readProcessWithExitCode py ["-W", "ignore", "test/memo_recursion_probe.py", cwd, dir, check] ""
+    cwd <- runtimeDir
+    here <- getCurrentDirectory
+    (code, out, err) <- readProcessWithExitCode py ["-W", "ignore", (here </> "test/memo_recursion_probe.py"), cwd, dir, check] ""
     case code of
       ExitSuccess -> return ()
       ExitFailure _ -> assertFailure (out ++ err)

@@ -81,6 +81,7 @@ import System.IO (hPutStrLn, stderr)
 import System.Info (compilerVersion)
 import Data.Version (showVersion)
 import System.Process (readProcessWithExitCode)
+import SPLL.TestKit.Runner (runtimeDir)
 import Test.QuickCheck (Property, ioProperty, label, property)
 import Test.QuickCheck.Property (callback, Callback(PostTest), CallbackKind(NotCounterexample), ok, expect)
 
@@ -369,7 +370,8 @@ pythonFingerprint = mPython
 
 computePython :: IO String
 computePython = do
-  lib <- fileHash "pythonLib.py"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "pythonLib.py")
   ver <- versionOf "python3" ["-c", "import sys; print(sys.executable, sys.version)"]
   return (hashKey ["python", lib, ver])
 
@@ -379,7 +381,8 @@ juliaFingerprint = mJulia
 
 computeJulia :: IO String
 computeJulia = do
-  lib <- fileHash "juliaLib.jl"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "juliaLib.jl")
   ver <- versionOf "julia" ["--version"]
   return (hashKey ["julia", lib, ver])
 
@@ -388,7 +391,8 @@ computeJulia = do
 -- caller once per tree build, since the python is found there.
 torchFingerprint :: FilePath -> IO String
 torchFingerprint py = do
-  lib <- fileHash "pythonLibBatched.py"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "pythonLibBatched.py")
   ver <- versionOf py ["-c", "import sys, torch; print(sys.executable, sys.version, torch.__version__)"]
   return (hashKey ["torch", lib, ver])
 

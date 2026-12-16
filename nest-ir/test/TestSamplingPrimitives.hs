@@ -24,7 +24,8 @@
 module TestSamplingPrimitives (samplingPrimitiveTests) where
 
 import Data.List (intercalate)
-import System.Directory (getCurrentDirectory, findExecutable)
+import System.Directory (findExecutable)
+import SPLL.TestKit.Runner (runtimeDir)
 import System.Exit (ExitCode(..))
 import System.IO (hPutStr, hClose)
 import System.IO.Temp (withSystemTempFile)
@@ -33,7 +34,7 @@ import Text.Read (readMaybe)
 import Test.Tasty (TestTree, testGroup, withResource)
 import Test.Tasty.HUnit (testCaseInfo, assertFailure, assertEqual)
 
-import SPLL.Lang.Types
+import SPLL.IR.Value
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Neural (noNeurals)
 import IRInterpreter (generateDet)
@@ -73,7 +74,7 @@ samplingPrimitiveTests = testGroup "SamplingPrimitives (scalar-sampling-primitiv
   [ backendGroup "Python" (Just "python3") pythonScript ["list", "InferenceList", "cumsum (numpy array)"]
   , backendGroup "Julia" Nothing juliaScript ["Array", "InferenceList"]
   , testCaseInfo "pythonLib InferenceList[i] walks i nodes, not the whole list (task inferencelist-getitem-walks-length)" $ do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "getitem_walk" $ \path h -> do
         hPutStr h (getitemScript cwd)
         hClose h
@@ -144,7 +145,7 @@ runBackend name interp script = do
   case exe of
     Nothing -> return Nothing
     Just e -> do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "sampling_primitives" $ \path h -> do
         hPutStr h (script cwd)
         hClose h

@@ -85,7 +85,7 @@ current list for whichever binary you run):
   drivers behind `prop_Fuzz_BackendsAgree`, and the corpus-minus-fuzz construct
   exception lists, for that property and for the IR fuzz generator (see
   `fuzz-testing.md`, "Backend agreement" and "IR-level backend agreement")
-- `test/IRFuzz.hs` — the IR fuzz generator behind `prop_Fuzz_IRBackendsAgree`
+- `nest-ir/testkit/SPLL/TestKit/IRFuzz.hs` — the IR fuzz generator behind `prop_Fuzz_IRBackendsAgree`
   (Slow), with its filed refusal and disagreement families; its `IR fuzz
   generator` group is in the default suite (see `fuzz-testing.md`, "IR-level
   backend agreement")
@@ -100,7 +100,7 @@ current list for whichever binary you run):
   `.tst` parser, QuickCheck generators, shared numeric tolerances
 - `test/CorpusSweep.hs` — the registry every whole-corpus check is built
   through (see "Corpus sweeps" below)
-- `test/TestSamplingPrimitives.hs` — `SamplingPrimitives`: the scalar Python
+- `nest-ir/test/TestSamplingPrimitives.hs` — `SamplingPrimitives`: the scalar Python
   and Julia sampling primitives checked one at a time (see "Sampling
   primitives" below)
 
@@ -123,7 +123,7 @@ when it is on the PATH; the Julia checks are skipped with a note otherwise).
 slip shows. `rand` and `randn` are checked on 10^5 draws at a fixed seed:
 range, mean and variance within 5 standard errors, and a Kolmogorov-Smirnov
 distance below its 0.1% critical value. The cumsum check is skipped with a
-note when `python3` cannot import numpy. `test/prelude_numerics_probe.py`
+note when `python3` cannot import numpy. `nest-ir/test/prelude_numerics_probe.py`
 classifies all three as not on the float path, so the prelude probes leave
 them to this group.
 

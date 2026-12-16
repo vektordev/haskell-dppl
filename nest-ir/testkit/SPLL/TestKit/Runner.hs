@@ -11,11 +11,14 @@
 -- they are written per kind of case, and this module only needs the module
 -- sources and a driver.
 --
--- Every path is resolved against the current directory, which must be the
--- one holding @pythonLib.py@, @pythonLibBatched.py@ and @juliaLib.jl@.
+-- The runtimes (@pythonLib.py@, @pythonLibBatched.py@, @juliaLib.jl@) live in
+-- the @nest-ir@ package root; 'runtimeDir' finds that directory from the
+-- current one (the package root under @stack test@ of @nest-ir@, the
+-- repository root under the frontend's suites).
 module SPLL.TestKit.Runner
   ( -- * Toolchains
-    findJulia
+    runtimeDir
+  , findJulia
   , juliaTestFlags
   , findTorchPython
   , noTorch
@@ -38,7 +41,7 @@ import Data.IORef (newIORef, readIORef, modifyIORef')
 import Data.List (intercalate, isPrefixOf)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (pack, unpack, replace)
-import System.Directory (getCurrentDirectory, findExecutable)
+import System.Directory (getCurrentDirectory, findExecutable, doesFileExist)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
@@ -55,6 +58,20 @@ import SPLL.TestKit.Answer (Answer(..), parseAnswerLine, oneLine)
 
 -- ---------------------------------------------------------------------------
 -- Toolchains
+
+-- | The directory holding the runtime libraries: the current directory when
+-- it holds @pythonLib.py@ (the @nest-ir@ package root), else its @nest-ir@
+-- subdirectory (the repository root, where the frontend's suites run).
+-- Absolute. Fails when neither holds it.
+runtimeDir :: IO FilePath
+runtimeDir = do
+  cwd <- getCurrentDirectory
+  found <- filterM' (\d -> doesFileExist (d </> "pythonLib.py")) [cwd, cwd </> "nest-ir"]
+  case found of
+    (d : _) -> return d
+    [] -> ioError (userError ("runtimeDir: pythonLib.py is in neither " ++ cwd ++ " nor its nest-ir subdirectory"))
+  where
+    filterM' p = fmap concat . mapM (\x -> (\b -> [x | b]) <$> p x)
 
 -- | 'Nothing' when no @julia@ is on the PATH; the caller then skips the arm
 -- with a note, as the batched groups do for a missing torch.
@@ -214,7 +231,7 @@ runModuleBatch :: String                                   -- ^ the backend's na
                -> [Either String String]
                -> IO (Int -> Int -> Answer)
 runModuleBatch backend ext driver run sources = withSystemTempDirectory ("nest-" ++ backend) $ \dir -> do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let files = [ (i, dir </> ("prog" ++ show i ++ ext), s) | (i, Right s) <- zip [0 :: Int ..] sources ]
   sequence_ [ writeFile f s | (_, f, s) <- files ]
   let driverPath = dir </> ("driver" ++ ext)
