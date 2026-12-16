@@ -787,6 +787,22 @@ An `ANY` in the witnessing slot of an if-rooted program stays a runtime
 refusal: observation masks stop at an `if` root (`observation-masks.md`).
 Corpus `conditionals/witnessThroughDetIf*`, `distributions/ouChainRecursive`.
 
+## Point inversion through an alias
+
+A variable read only as the value of an alias, `draw t2 = t in (fst t2, snd
+t2)` (also `draw t2 = fst (t, 0.0)`, a projection of a literal pair), has one
+occurrence, and forward chaining reaches it through any one of the alias's
+reads. The first path found knows one field, `(s.fst, ANY)`, and the body
+factor's check against that `ANY` passes, so the other field went unmeasured
+(task `alias-of-tuple-component-before-helper-call-plus-vany-type-error`).
+`inversionSetup` therefore solves for `witnessOccurrences`: each read that is
+an alias's value (`fcAliasOccurrences`, non-function `let`s only) is replaced
+by the alias's own occurrences, transitively, and `mergeExpr` merges their
+fields as it does the variable's own. An alias that is never read keeps the
+read itself. A helper's parameter is not an alias here: a tuple passed whole
+to `h e = (fst e, snd e)` still loses a field (task
+`structured-draw-reread-through-binder-drops-field`).
+
 ## Forward chaining never re-derives a chain name it already has
 
 `ForwardChaining.solveHCSet` fulfils, per clause group, the first clause whose

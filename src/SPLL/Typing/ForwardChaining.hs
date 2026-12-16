@@ -89,6 +89,12 @@ data FCData = FCData
   -- seeding can make those foreign occurrences solvable, yielding an inverse
   -- built from another function's material.
   , lambdaVarOccurrences :: Map.Map ChainName [ChainName]
+  -- | Every alias (@draw y = x in b@: a non-function @let@ whose value is a
+  -- variable, bare or behind projections of a literal pair), by the chain
+  -- name of that variable read: the occurrences of @y@ in @b@. A witnessed
+  -- variable read only through an alias is recovered from those, merged as
+  -- its own occurrences would be ('witnessOccurrences').
+  , fcAliasOccurrences :: Map.Map ChainName [ChainName]
   -- | Every if-then-else node, by its chain name: what the point inverse
   -- needs to split the observation over the two arms ('toInvExprMaybeWith').
   , fcIfConds :: Map.Map ChainName IfCond
@@ -203,7 +209,7 @@ inversionSetupAt fcData resolvedCN info tag =
         -- invert through: not an invertible/witnessable lambda.
         []   -> Nothing
         occs ->
-          let toInvCNs = map (++ tag) occs
+          let toInvCNs = map (++ tag) (witnessOccurrences fcData occs)
               -- If the function being inverted is itself a function, strip the
               -- additional lambdas; those are re-added by the caller around the
               -- whole inference function (the inverse is only a part of it).
@@ -1437,6 +1443,42 @@ progToLambdaVarOccurrences Program{functions=fs} = concatMap (go . snd) fs
     varOccurrences n (Expr _ (Lambda m _)) | m == n = []  -- shadowed; don't descend
     varOccurrences n e = concatMap (varOccurrences n) (getSubExprs e)
 
+-- | Every alias in a program ('fcAliasOccurrences'): the chain name of the
+-- value's variable read (seen through @fst@/@snd@ of a literal pair), paired
+-- with the occurrences of the alias in the @let@'s body (shadowing-aware, as
+-- 'progToLambdaVarOccurrences').
+progToAliasOccurrences :: Program -> [(ChainName, [ChainName])]
+progToAliasOccurrences prog@Program{functions=fs} = concatMap (go . snd) fs
+  where
+    occsOf = Map.fromList (progToLambdaVarOccurrences prog)
+    go e@(Expr _ (Apply (Expr lamTI (Lambda _ _)) v))
+      | Just readCN <- aliasedRead v, not (isArrow (rType (getTypeInfo v))) =
+          (readCN, Map.findWithDefault [] (chainName lamTI) occsOf) : concatMap go (getSubExprs e)
+    go e = concatMap go (getSubExprs e)
+    -- The variable read a value is, also behind projections of a literal
+    -- pair (@fst (t, 0.0)@ is @t@, the pair-fst spelling of an alias).
+    aliasedRead (Expr ti (Var _)) = Just (chainName ti)
+    aliasedRead (Expr _ (InjF (Named "fst") [Expr _ (InjF (Named "TCons") [a, _])])) = aliasedRead a
+    aliasedRead (Expr _ (InjF (Named "snd") [Expr _ (InjF (Named "TCons") [_, b])])) = aliasedRead b
+    aliasedRead _ = Nothing
+    isArrow (TArrow _ _) = True
+    isArrow _ = False
+
+-- | The occurrences a variable's point inverse is solved for: its own,
+-- with each read that is only the value of an alias (@draw t2 = t in (fst
+-- t2, snd t2)@) replaced by the alias's occurrences, transitively. Forward
+-- chaining reaches the read through any one of them, and the first path
+-- found knows one field (@(s, ANY)@); recovered from every occurrence, the
+-- fields merge ('mergeExpr') as they do without the alias (task
+-- alias-of-tuple-component-before-helper-call-plus-vany-type-error). An
+-- alias that is never read keeps the read itself.
+witnessOccurrences :: FCData -> [ChainName] -> [ChainName]
+witnessOccurrences fcData = concatMap (expand Set.empty)
+  where
+    expand seen o = case Map.lookup o (fcAliasOccurrences fcData) of
+      Just inner@(_ : _) | not (o `Set.member` seen) -> concatMap (expand (Set.insert o seen)) inner
+      _ -> [o]
+
 -- Strip the expression of all wrapping lambdas. Return the chain name of the resulting expression and all names of the bound variables stripped away
 unwrapLambdas :: FCData -> ChainName -> (ChainName, [String])
 unwrapLambdas fcData cn = case Map.lookup cn (chainNameInfo fcData) of
@@ -1665,6 +1707,7 @@ progToFCData anchors prog =
          , chainNameInfo = firstWins cnInfo
          , fcAnchors = anchorInstances
          , lambdaVarOccurrences = firstWins (progToLambdaVarOccurrences prog)
+         , fcAliasOccurrences = firstWins (progToAliasOccurrences prog)
          , fcIfConds = Map.unions [ ifConds e | (_, e) <- functions prog ]
          , fcLetSteps = Map.unions [ letSteps e | (_, e) <- functions prog ]
          , fcEquivByConclusion = Map.fromListWith (flip (++))
