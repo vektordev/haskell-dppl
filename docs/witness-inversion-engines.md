@@ -783,6 +783,22 @@ They are not added to the clause set up front: that reorders it, which moves
 the slot a non-identifiable density is recovered through
 (`let-bindings/letWitnessedTupleFpUlp`'s warning).
 
+The walk does not enter a lambda nested in the body, whose body is copied
+where it is applied, and that copy stops at its own body. A `draw` whose
+value sits in the outer body and whose variable is read inside the nested
+lambda was then in neither copy: `\x -> draw x2 = x in \y -> x2 * y`, passed
+to `\f -> (f 2.0) Uniform`, had nothing tying `x2` to `2.0` under the call's
+tag. `bodyDependentGroups` adds those equivalences (`capturedLetGroups`) and
+what their values depend on. The callee of `(f 2.0) Uniform` resolves to a
+lambda through a chain of equivalences, here `f 2.0` to the `draw` to the
+inner lambda (`appliedLambda`); that crashed with "expected chain name ... to
+be a Lambda" before (task
+`alias-in-lambda-passed-to-nested-lambda-application-crashes-constructEquivalenceClauses`).
+A tagged copy drops an equivalence the clause set or the copy already holds,
+since the walk reaches a `draw`'s equivalence from both of its ends. Corpus
+`higher-order/aliasInLambdaPassedToNestedLambda`,
+`computedLetInLambdaPassedToNestedLambda`.
+
 An `ANY` in the witnessing slot of an if-rooted program stays a runtime
 refusal: observation masks stop at an `if` root (`observation-masks.md`).
 Corpus `conditionals/witnessThroughDetIf*`, `distributions/ouChainRecursive`.
