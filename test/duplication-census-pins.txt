@@ -21,6 +21,7 @@ adtNeuralCountingFlat countRed.prob=4
 affineChainEndpoint main.prob=3
 affineChainPartial main__m10.prob=3
 aliasChainOfStructuredDrawAnyMarginal main__m01.prob=3 main__m10.prob=9
+aliasInLambdaPassedToNestedLambda main.integ=3 main.prob=3
 aliasInOwnDrawSlotsSelfContained main.integ=3 main.prob=3
 aliasInTupleRoundtrip main.prob=25 main__m01.prob=6 main__m10.prob=6
 aliasInWitnessedChainAnyMarginal main__m011.prob=4
@@ -46,6 +47,7 @@ clevrSceneEnumAttrs color.prob=4 shape.prob=4
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
+computedLetInLambdaPassedToNestedLambda main.integ=3 main.prob=3
 constantListCdfComponentwise main.integ=4 main.prob=8
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=4 hit.prob=4 main.integ=10 main.prob=10

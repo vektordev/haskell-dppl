@@ -56,6 +56,7 @@ agreementBareEqualityLetBound O2=230/4.4M b0=230/4.4M
 agreementSharedLatent O2=210/6.3M b0=42/2.2M
 aliasChainOfStructuredDrawAnyMarginal O2=880/63M b0=880/63M
 aliasInDrawnArgumentChainInNamedCallee O2=540/22M b0=540/22M
+aliasInLambdaPassedToNestedLambda O2=100/6.7M b0=100/6.6M
 aliasInOwnDrawSlotsSelfContained O2=4.0K/130M b0=28/5.3M
 aliasInTupleRoundtrip O2=580/57M b0=580/57M
 aliasInWitnessedChainAnyMarginal O2=850/45M b0=850/45M
@@ -166,6 +167,7 @@ collapseProduct O2=76/5.9M b0=76/5.8M
 comparisonAgainstInnerWitnessedLatent O2=320/11M b0=320/11M
 comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M
 comparisonSiblingJacobian O2=320/12M b0=320/12M
+computedLetInLambdaPassedToNestedLambda O2=100/9.3M b0=100/9.3M
 conditionalApply O2=280/16M b0=670/27M
 consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M
