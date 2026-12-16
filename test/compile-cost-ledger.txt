@@ -423,7 +423,9 @@ listLiteralDeconstruction O2=200/13M b0=200/13M
 listOfFieldReads O2=7.2K/710M b0=7.2K/710M
 listSignatureEmptyArmFirst O2=220/41M b0=220/41M
 logNormal O2=93/1.6M b0=93/1.5M
+logNormalOfAliasedNormalHelper O2=170/4.4M b0=170/4.3M
 logNormalThroughFunction O2=410/7.0M b0=410/7.0M
+logNormalThroughFunctionAliased O2=280/9.3M b0=280/9.2M
 longListConstant O2=8.6K/440M b0=8.6K/440M
 ltEnumerateBoth O2=320/14M b0=320/14M
 ltPolyInt O2=540/34M b0=540/34M
