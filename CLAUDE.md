@@ -30,6 +30,7 @@ stack test --ta '-p "/End2End.Interpreter/ && /dice/"'    # select tests
 stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p ...'  # one binary
 TASTY_HIDE_SUCCESSES=false stack test                     # show every test + timings
 NEST_FULL_TESTS=1 stack test                              # execute every corpus check
+scripts/export-ir-fixtures.sh                             # add IR fixtures for nest-ir-test (rerun after changing IR types)
 ```
 
 - The corpus sweeps skip a program whose emitted code, `.tst` rows, runtime
@@ -200,6 +201,7 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 - `IRLeafTablePass` — batched only: a neural leaf decode a nested enumeration loop reads per world → one table bound ahead of the outer loop.
 - `IRUtil` — pure helpers over `IRExpr`: free variables, let-chain surgery, renaming, substitution, node counts.
 - `IROptimizer` — constant folding, CSE and let-in optimization.
+- `IRBackendPasses` — the passes from the handover to the backends (select, optimizer, batched post-passes), in their one order; `Prelude.compile` and the IR suite's fixture sweep both call it.
 - `IRReadoutGather` — scalar Python only: a reader's per-value readout over a contiguous domain → one slice of the network output (`docs/backends.md`).
 - `CodeGenPyTorch`, `CodeGenPyTorchBatched`, `CodeGenJulia` — the backends.
 - `PythonNesting` — CPython's per-line bracket and indentation limits, and the deep-line spill both Python backends share.

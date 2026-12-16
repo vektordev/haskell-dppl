@@ -79,6 +79,7 @@ module SPLL.Prelude
   , runProb
   , runInteg
   , runWriteLogits
+  , compileHandover
   , runGenC
   , runProbC
   , runIntegC
@@ -139,10 +140,7 @@ import SPLL.IR.Neural (oracleSignatures)
 import Control.Monad.Random (Rand, RandomGen, evalRand)
 import System.Random (mkStdGen)
 import SPLL.IRCompiler
-import SPLL.IROptimizer (optimizeEnvWith)
-import SPLL.IRSelectPass (selectPassEnv)
-import SPLL.IRGatherPass (gatherPassEnv)
-import SPLL.IRLeafTablePass (leafTablePassEnv)
+import SPLL.IRBackendPasses (backendPasses)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched, generateFunctionsBatchedWith)
 import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
@@ -540,6 +538,28 @@ compileRTyped conf = evalStaged . compileRTypedS conf
 
 compileRTypedS :: CompilerConfig -> Program -> Staged CheckedIR
 compileRTypedS conf rtypedWithSigs = do
+  checkedStripped <- handoverRTypedS conf rtypedWithSigs
+  -- The select pass, the optimizer and the batched post-passes, in the order
+  -- "SPLL.IRBackendPasses" fixes for every caller.
+  let (selected, compiled) = backendPasses (optimizerConfig conf) (batched conf)
+                               (Set.fromList [n | (n, _, _) <- neurals rtypedWithSigs]) checkedStripped
+  stageIR conf "After Select Pass" (checkedEnv selected)
+
+  printIfVerbose conf "\n=== Compiled Program ==="
+  pPrintIfMoreVerbose conf (checkedEnv compiled)
+  printIfVerbose conf (pPrintIREnv (checkedEnv compiled))
+  stageIR conf "After Optimization" (checkedEnv compiled)
+  return compiled
+
+-- | 'compile' stopped at the handover (design ir-package-boundary, C3): the
+-- checked IR before the select pass, the optimizer and the batched
+-- post-passes ("SPLL.IRBackendPasses"). What the IR suite's fixtures hold
+-- (design ir-self-contained-test-suite, S5).
+compileHandover :: CompilerConfig -> Program -> Either CompilerError CheckedIR
+compileHandover conf p0 = evalStaged (frontEndS conf p0 >>= handoverRTypedS conf)
+
+handoverRTypedS :: CompilerConfig -> Program -> Staged CheckedIR
+handoverRTypedS conf rtypedWithSigs = do
   -- Signatures are consumed here: checked against the inferred types, and
   -- each per-value function planned. Cleared before compiling, so the
   -- per-mask variants, which re-enter this function with a pruned program,
@@ -554,11 +574,6 @@ compileRTypedS conf rtypedWithSigs = do
   let stripped = installPerValue conf perValue
                    (if countBranches conf then unoptimized else stripBranchCount unoptimized)
 
-  -- Batched mode (design pytorch-tensorizer): retag elementwise-eligible ifs to
-  -- selects before the optimizer, which would otherwise fold the conditionals
-  -- away and obscure the transformation. Runs only under --batched; in M1 it is
-  -- a scalar no-op, so the default pipeline is byte-identical.
-  --
   -- A separate tensor-lowering stage used to sit here, rewriting the enum-sum
   -- family into 'BReduce'/'BMap'/'BTensor' (design ir-tensor-values). Task
   -- retire-irenumsum deleted the family, and 'SPLL.Semiring' now builds that
@@ -570,25 +585,7 @@ compileRTypedS conf rtypedWithSigs = do
   -- 'CheckedIR'. IR the checker rejects is a compile error.
   checkedStripped <- liftE (first (irContractViolation "after IR compilation")
                               (checkIR (oracleSignatures (programMockOracle rtyped)) stripped))
-  let selected = if batched conf then selectPassEnv checkedStripped else checkedStripped
-  stageIR conf "After Select Pass" (checkedEnv selected)
-
-  let optimized = optimizeEnvWith (optimizerConfig conf) (Set.fromList [n | (n, _, _) <- neurals rtyped]) selected
-      -- Batched only: a one-hot sum reading a logit tensor at a contiguous
-      -- key range becomes one guarded gather (task
-      -- batched-mask-variant-neural-read-nests-v-deep). After the optimizer,
-      -- so it sees the chains in their final form.
-      -- Batched only, likewise after the optimizer: a neural leaf decode an
-      -- enumeration loop re-evaluates once per world becomes one table read
-      -- (task batched-enumeration-rereads-neural-leaf-per-world).
-      compiled = if batched conf
-                   then leafTablePassEnv (Set.fromList [n | (n, _, _) <- neurals rtyped]) (gatherPassEnv optimized)
-                   else optimized
-  printIfVerbose conf "\n=== Compiled Program ==="
-  pPrintIfMoreVerbose conf (checkedEnv compiled)
-  printIfVerbose conf (pPrintIREnv (checkedEnv compiled))
-  stageIR conf "After Optimization" (checkedEnv compiled)
-  return compiled
+  return checkedStripped
 
 -- | IR compilation of an RType-inferred program, before the optimizer: the
 -- typed stages, 'envToIRUnoptimized', and the per-mask inference variants

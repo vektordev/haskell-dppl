@@ -30,6 +30,7 @@ module SPLL.IR.Serialize
   , IRFixture(..)
   , FixtureQuery(..)
   , QueryKind(..)
+  , ExpectedFailure(..)
   , TabulatedNeural(..)
   , fixtureOracle
   , fixtureFormatVersion
@@ -54,6 +55,17 @@ data Tree = Atom String
 
 width :: Int
 width = 100
+
+-- | The deepest indentation. Compiled IR nests hundreds of levels deep, and
+-- indenting every level made a fixture mostly spaces (13x its content on the
+-- corpus); below this column a level is still a line of its own, so a change
+-- is still a local diff.
+maxIndent :: Int
+maxIndent = 12
+
+-- | The indentation of a child.
+deeper :: Int -> Int
+deeper ind = min maxIndent (ind + 2)
 
 tokenize :: String -> [Tree]
 tokenize s = case parseSeq s of
@@ -121,9 +133,9 @@ layoutSeq ind ts
   | otherwise = case break isGroup ts of
       (atoms, g : rest) ->
         let headLine = replicate ind ' ' ++ flat atoms
-            groupLines = layoutTree (ind + 2) g
+            groupLines = layoutTree (deeper ind) g
         in (if null atoms then [] else [headLine]) ++ groupLines
-           ++ concatMap (layoutTree (ind + 2)) rest
+           ++ concatMap (layoutTree (deeper ind)) rest
       (atoms, []) -> [replicate ind ' ' ++ flat atoms]
   where
     one = flat ts
@@ -136,11 +148,15 @@ layoutTree ind t = case t of
   Group o items c
     | fits ind (flatT t) -> [replicate ind ' ' ++ flatT t]
     | otherwise ->
-        [replicate ind ' ' ++ [o]]
-        ++ concat (zipWith (\i item -> commaLast i item (layoutSeq (ind + 2) item)) [1 :: Int ..] items)
-        ++ [replicate ind ' ' ++ [c]]
+        glue (concat (zipWith (\i item -> commaLast i item (layoutSeq (deeper ind) item)) [1 :: Int ..] items))
     where
       n = length items
+      -- The opening bracket starts the first item's line and the closing one
+      -- ends the last's: a bracket on a line of its own made two thirds of
+      -- a compiled env's lines.
+      glue [] = [replicate ind ' ' ++ [o, c]]
+      glue (l : ls) = let ls' = (replicate ind ' ' ++ [o] ++ dropWhile (== ' ') l) : ls
+                      in init ls' ++ [last ls' ++ [c]]
       commaLast i _ ls | i < n = init ls ++ [last ls ++ ","]
                        | otherwise = ls
 
@@ -161,7 +177,7 @@ parseIR = readEither
 -- | Version of the on-disk format. Bump it when the layout (not the types)
 -- changes incompatibly.
 fixtureFormatVersion :: Int
-fixtureFormatVersion = 1
+fixtureFormatVersion = 2
 
 header :: String -> String
 header kind = "nest-ir " ++ kind ++ " v" ++ show fixtureFormatVersion ++ "\n"
@@ -182,18 +198,38 @@ parseEnv s = stripHeader "env" s >>= parseIR
 -- ---------------------------------------------------------------------------
 -- Fixtures
 
-data QueryKind = QGenerate | QProbability | QIntegrate
+-- | Which function of a group a query calls. 'QWriteLogits' is the group's
+-- writeLogits function.
+data QueryKind = QGenerate | QProbability | QIntegrate | QWriteLogits
   deriving (Show, Read, Eq, Ord)
 
 -- | One query point and the interpreter's answer to it. The query is the
 -- function group's variant of that kind applied to the arguments (the
--- arguments the variant takes, in order: for probability, the point and the
--- parameters; for generate, the theta tree and parameters).
+-- arguments the variant takes, in order: for probability and integrate, the
+-- point and the parameters; for generate and writeLogits, the parameters).
+--
+-- A generate or writeLogits query may draw. Its draws come from 'fqDraws'
+-- (uniforms, normals), replayed in order ('IRInterpreter.generateReplay'),
+-- and its answer is @VTuple (VInt draws) value@, the number of draws taken
+-- and the value. A query the interpreter raised on answers 'VError' with the
+-- message; a backend must raise there too.
 data FixtureQuery = FixtureQuery
   { fqGroup :: String
   , fqKind :: QueryKind
   , fqArgs :: [IRValue]
+  , fqDraws :: ([Double], [Double])
   , fqAnswer :: IRValue
+  } deriving (Show, Read, Eq)
+
+-- | A backend known to disagree with the interpreter on a fixture: the
+-- backend's name (@python@, @julia@, @batched@), the docs-repo ticket of the
+-- bug, and the queries (indices into 'fxQueries') it disagrees on, none
+-- meaning all of them. The sweep passes while that backend disagrees there
+-- and fails once it agrees ("may be fixed"), as a known-issues pin does.
+data ExpectedFailure = ExpectedFailure
+  { efBackend :: String
+  , efTicket :: String
+  , efQueries :: [Int]
   } deriving (Show, Read, Eq)
 
 -- | A neural network as data: its signature and its value at the inputs the
@@ -209,6 +245,7 @@ data IRFixture = IRFixture
   , fxEnv :: IREnv
   , fxNeurals :: [TabulatedNeural]
   , fxQueries :: [FixtureQuery]
+  , fxExpectedFailures :: [ExpectedFailure]
   } deriving (Show, Read, Eq)
 
 -- | The oracle a fixture's tables define.

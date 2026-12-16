@@ -1,0 +1,648 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "thetaMixtureExpNormalBatched",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "th"
+            (IRIf
+            (IRLetIn "l_3_l_0_a"
+            (IRSample IRUniform)
+            (IRLetIn "l_3_l_1_b"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IROp OpLessThan (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_10_l_7_a"
+            (IRLetIn "l_14_l_11_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_14_l_12_b"
+            (IRConst (VFloat 0.5))
+            (IROp OpMult (IRVar "l_14_l_11_a") (IRVar "l_14_l_12_b"))))
+            (IRLetIn "l_10_l_8_b"
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus (IRVar "l_10_l_7_a") (IRVar "l_10_l_8_b"))))
+            (IRUnaryOp OpExp (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_18_l_15_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_18_l_16_b"
+            (IRConst (VFloat 2.0))
+            (IROp OpMult (IRVar "l_18_l_15_a") (IRVar "l_18_l_16_b"))))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "th"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IROp OpDiv
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5)))))
+            (IRVar "sample"))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_10_pB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_10_pB")
+            (IROp OpPlus (IRVar "l_9_pA") (IRVar "l_10_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IROp OpDiv
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5)))))
+            (IRVar "sample"))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_12_dimB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_12_dimB")
+            (IRVar "l_11_dimA"))))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IROp OpDiv
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5)))))
+            (IRVar "sample"))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpAnd (IRVar "l_13_impA") (IRVar "l_14_impB"))))))))))))))))]])
+            (IRError "p(main): query value does not conform to return type TFloat"))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "th"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_10_pB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_10_pB")
+            (IROp OpPlus (IRVar "l_9_pA") (IRVar "l_10_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_12_dimB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_12_dimB")
+            (IRVar "l_11_dimA"))))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRDestruct (AcTheta 0) (IRVar "th"))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRUnaryOp OpLog (IRVar "sample"))
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 0.5)))
+            (IRConst (VFloat 1.0))))
+            (IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 0.5))))))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub (IRVar "sample") (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "sample") (IRConst (VFloat 0.0))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpAnd (IRVar "l_13_impA") (IRVar "l_14_impB"))))))))))))))))]])
+            (IRError "cdf(main): query value does not conform to return type TFloat"))),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries = [],
+  fxExpectedFailures = []}

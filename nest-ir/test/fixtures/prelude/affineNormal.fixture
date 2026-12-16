@@ -1,0 +1,101 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "affineNormal",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_7_l_4_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_7_l_5_b"
+            (IRConst (VFloat 2.0))
+            (IROp OpMult (IRVar "l_7_l_4_a") (IRVar "l_7_l_5_b"))))
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRVar "sample")
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 1.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 1))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRConst (VBool False)]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(main): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRVar "sample")
+            (IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 1.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0)))))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRConst (VBool False)]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "cdf(main): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRVar "main_normal"),
+            IRConstruct TgCons [IRDestruct AcSnd (IRVar "main_normal"), IRConst (VList EmptyList)]],
+            "WriteLogits function for main's own output type; PartitionPlan layout (2 logits)\nidx  constraint  meaning\n---  ----------  -------\n0    free        Gaussian mu\n1    > 0         Gaussian sigma"),
+          normalFun = Just
+            (IRConstruct TgTuple
+            [IROp OpPlus
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 1.0)),
+            IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 2.0)))],
+            "Returns (mu, sigma) normal distribution parameters for the main function"),
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries = [],
+  fxExpectedFailures = []}

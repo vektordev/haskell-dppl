@@ -55,12 +55,20 @@ internal-libraries:
     - tasty
     - tasty-hunit
     - tasty-quickcheck
+    - cryptohash-sha256
+    - bytestring
 
 tests:
   nest-ir-test:
     main:                Spec.hs
     source-dirs:         test
     ghc-options:
+    # Threaded on every core, as the frontend's suites: the fixture sweep
+    # parses and prepares its fixtures in parallel, and its backend shards
+    # run side by side.
+    - -threaded
+    - -rtsopts
+    - '"-with-rtsopts=-N -A64m -n4m"'
     - -Wall
     - -Wcompat
     - -Wincomplete-record-updates

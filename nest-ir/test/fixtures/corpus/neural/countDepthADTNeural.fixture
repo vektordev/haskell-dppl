@@ -1,0 +1,529 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "countDepthADTNeural",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "eitherNeural_auto",
+          genFun = Just
+            (IRLambda "l_x_neural_in"
+            (IRLetIn "l_x_neural_out"
+            (IRApply (IRVar "eitherNeural") (IRVar "l_x_neural_in"))
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)]))))
+            (IRApply
+            (IRVar "A")
+            (IRBuiltin (BCategoricalIndex 2 3) [IRSample IRUniform, IRVar "l_x_neural_out"]))
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)]))))
+            (IRApply
+            (IRVar "B")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)]))))
+            (IRApply
+            (IRVar "A")
+            (IRBuiltin (BCategoricalIndex 7 3) [IRSample IRUniform, IRVar "l_x_neural_out"]))
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)]))))
+            (IRApply
+            (IRVar "B")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 10)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 10)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 11)]))))
+            (IRApply
+            (IRVar "A")
+            (IRBuiltin (BCategoricalIndex 12 3) [IRSample IRUniform, IRVar "l_x_neural_out"]))
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 11)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 11)]))))
+            (IRApply
+            (IRVar "B")
+            (IRApply
+            (IRVar "A")
+            (IRBuiltin (BCategoricalIndex 15 3) [IRSample IRUniform, IRVar "l_x_neural_out"])))
+            (IRError "No element was sampled. There was an error calculating weights!"))))
+            (IRError "No element was sampled. There was an error calculating weights!"))))
+            (IRError "No element was sampled. There was an error calculating weights!")))),
+            "Wrapper for the neural network function"),
+          probFun = Just
+            (IRLambda "l_x_neural_out"
+            (IRLambda "sample"
+            (IRLetIn "l_dec_p"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "a1") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt 2])
+            (IRApply (IRVar "a1") (IRVar "sample")))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply (IRVar "indexOf") (IRApply (IRVar "a1") (IRVar "sample")))
+            (IRConst (VList (ListCont (VInt 0) (ListCont (VInt 1) (ListCont (VInt 2) EmptyList))))))
+            (IRConst (VInt 2))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isB") (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "b1") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRApply (IRVar "b1") (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt 2])
+            (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply (IRVar "indexOf") (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IRConst (VList (ListCont (VInt 0) (ListCont (VInt 1) (ListCont (VInt 2) EmptyList))))))
+            (IRConst (VInt 7))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isB") (IRApply (IRVar "b1") (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 10)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt 2])
+            (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply
+            (IRVar "indexOf")
+            (IRApply (IRVar "a1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IRConst (VList (ListCont (VInt 0) (ListCont (VInt 1) (ListCont (VInt 2) EmptyList))))))
+            (IRConst (VInt 12))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isB") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 11)])
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRApply
+            (IRVar "isA")
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "a1")
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt 2])
+            (IRApply
+            (IRVar "a1")
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply
+            (IRVar "indexOf")
+            (IRApply
+            (IRVar "a1")
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))))
+            (IRConst (VList (ListCont (VInt 0) (ListCont (VInt 1) (ListCont (VInt 2) EmptyList))))))
+            (IRConst (VInt 15))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))))
+            (IRLetIn "l_dec_dim"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRVar "sample"))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isB") (IRVar "sample"))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "b1") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRApply (IRVar "b1") (IRVar "sample")))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isB") (IRApply (IRVar "b1") (IRVar "sample")))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isB") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample"))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply
+            (IRVar "isA")
+            (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRApply (IRVar "b1") (IRVar "sample")))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRConstruct TgTuple
+            [IRVar "l_dec_p",
+            IRConstruct TgTuple
+            [IRVar "l_dec_dim",
+            IRIf
+            (IROp OpEq (IRVar "l_dec_dim") (IRConst (VInt 0)))
+            (IROp OpEq (IRVar "l_dec_p") (IRConst (VFloat 0.0)))
+            (IRConst (VBool False))]])))),
+            "Inference function for neural network function"),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "neural ReadLogits eitherNeural :: (Symbol -> Test)\nNN1 input Symbol (an opaque handle, passed to the network unchanged)\nNN1 required output PartitionPlan layout (18 logits)\nidx     constraint  meaning\n------  ----------  -------\n0..1    softmax     Test ctor flags: A|B\n2..4    softmax     A / f0 / enum TInt {0,1,2}\n5..6    softmax     B / f0 / Test ctor flags: A|B\n7..9    softmax     B / f0 / A / f0 / enum TInt {0,1,2}\n10..11  softmax     B / f0 / B / f0 / Test ctor flags: A|B\n12..14  softmax     B / f0 / B / f0 / A / f0 / enum TInt {0,1,2}\n15..17  softmax     B / f0 / B / f0 / B / f0 / A / f0 / enum TInt {0,1,2}",
+          refusedVariants = [],
+          sampleDomain = Just
+            (MultiADT
+            [("A", [MultiDiscretes [VInt 0, VInt 1, VInt 2]]),
+            ("B",
+            [MultiADT
+            [("A", [MultiDiscretes [VInt 0, VInt 1, VInt 2]]),
+            ("B",
+            [MultiADT
+            [("A", [MultiDiscretes [VInt 0, VInt 1, VInt 2]]),
+            ("B", [MultiADT [("A", [MultiDiscretes [VInt 0, VInt 1, VInt 2]])]])]])]])]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "sym"
+            (IRApply
+            (IRLambda "x"
+            (IRIf
+            (IRLetIn "l_2_l_0_a" (IRVar "x") (IRApply (IRVar "isA") (IRVar "l_2_l_0_a")))
+            (IRConst (VInt 0))
+            (IRApply
+            (IRLambda "x1"
+            (IRIf
+            (IRLetIn "l_5_l_3_a" (IRVar "x1") (IRApply (IRVar "isA") (IRVar "l_5_l_3_a")))
+            (IRConst (VInt 1))
+            (IRApply
+            (IRLambda "x2"
+            (IRIf
+            (IRLetIn "l_8_l_6_a" (IRVar "x2") (IRApply (IRVar "isA") (IRVar "l_8_l_6_a")))
+            (IRConst (VInt 2))
+            (IRApply
+            (IRLambda "x3"
+            (IRIf
+            (IRLetIn "l_11_l_9_a" (IRVar "x3") (IRApply (IRVar "isA") (IRVar "l_11_l_9_a")))
+            (IRConst (VInt 3))
+            (IRConst (VInt 4))))
+            (IRLetIn "l_14_l_12_a" (IRVar "x2") (IRApply (IRVar "b1") (IRVar "l_14_l_12_a"))))))
+            (IRLetIn "l_17_l_15_a" (IRVar "x1") (IRApply (IRVar "b1") (IRVar "l_17_l_15_a"))))))
+            (IRLetIn "l_20_l_18_a" (IRVar "x") (IRApply (IRVar "b1") (IRVar "l_20_l_18_a"))))))
+            (IRApply (IRVar "eitherNeural_auto_gen") (IRVar "sym"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRLetIn "l_24_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_0_nn_raw"
+            (IRApply (IRVar "eitherNeural") (IRVar "sym"))
+            (IRLetIn "l_23_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "x"
+            (IRDestruct AcFst
+            (IRLetIn "l_1_callNN"
+            (IRApply (IRApply (IRVar "eitherNeural_auto_prob") (IRVar "l_0_nn_raw")) (IRVar "x"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IROp OpPlus
+            (IRIf
+            (IRLetIn "l_4_l_2_a" (IRVar "x") (IRApply (IRVar "isA") (IRVar "l_4_l_2_a")))
+            (IRIf
+            (IROp OpEq (IRVar "sample") (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRLetIn "l_4_l_2_a" (IRVar "x") (IRApply (IRVar "isA") (IRVar "l_4_l_2_a"))))
+            (IRIf
+            (IROp OpEq
+            (IRVar "sample")
+            (IRApply
+            (IRLambda "x1"
+            (IRIf
+            (IRLetIn "l_7_l_5_a" (IRVar "x1") (IRApply (IRVar "isA") (IRVar "l_7_l_5_a")))
+            (IRConst (VInt 1))
+            (IRApply
+            (IRLambda "x2"
+            (IRIf
+            (IRLetIn "l_10_l_8_a" (IRVar "x2") (IRApply (IRVar "isA") (IRVar "l_10_l_8_a")))
+            (IRConst (VInt 2))
+            (IRApply
+            (IRLambda "x3"
+            (IRIf
+            (IRLetIn "l_13_l_11_a" (IRVar "x3") (IRApply (IRVar "isA") (IRVar "l_13_l_11_a")))
+            (IRConst (VInt 3))
+            (IRConst (VInt 4))))
+            (IRLetIn "l_16_l_14_a" (IRVar "x2") (IRApply (IRVar "b1") (IRVar "l_16_l_14_a"))))))
+            (IRLetIn "l_19_l_17_a" (IRVar "x1") (IRApply (IRVar "b1") (IRVar "l_19_l_17_a"))))))
+            (IRLetIn "l_22_l_20_a" (IRVar "x") (IRApply (IRVar "b1") (IRVar "l_22_l_20_a")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRVar "l_1_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VADT "A" [VInt 0]),
+            IRConst (VADT "A" [VInt 1]),
+            IRConst (VADT "A" [VInt 2]),
+            IRConst (VADT "B" [VADT "A" [VInt 0]]),
+            IRConst (VADT "B" [VADT "A" [VInt 1]]),
+            IRConst (VADT "B" [VADT "A" [VInt 2]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 0]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 1]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 2]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 0]]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 1]]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 2]]]])]]])
+            (IRConstruct TgTuple
+            [IRVar "l_23_enum_mass", IROp OpEq (IRVar "l_23_enum_mass") (IRConst (VFloat 0.0))]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_24_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRDestruct AcSnd (IRVar "l_24_any_shared")]]))
+            (IRError "p(main): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRLetIn "l_24_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_0_nn_raw"
+            (IRApply (IRVar "eitherNeural") (IRVar "sym"))
+            (IRLetIn "l_23_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "x"
+            (IRDestruct AcFst
+            (IRLetIn "l_1_callNN"
+            (IRApply (IRApply (IRVar "eitherNeural_auto_prob") (IRVar "l_0_nn_raw")) (IRVar "x"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IROp OpPlus
+            (IRIf
+            (IRLetIn "l_4_l_2_a" (IRVar "x") (IRApply (IRVar "isA") (IRVar "l_4_l_2_a")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VInt 0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRLetIn "l_4_l_2_a" (IRVar "x") (IRApply (IRVar "isA") (IRVar "l_4_l_2_a"))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRVar "sample")
+            (IRApply
+            (IRLambda "x1"
+            (IRIf
+            (IRLetIn "l_7_l_5_a" (IRVar "x1") (IRApply (IRVar "isA") (IRVar "l_7_l_5_a")))
+            (IRConst (VInt 1))
+            (IRApply
+            (IRLambda "x2"
+            (IRIf
+            (IRLetIn "l_10_l_8_a" (IRVar "x2") (IRApply (IRVar "isA") (IRVar "l_10_l_8_a")))
+            (IRConst (VInt 2))
+            (IRApply
+            (IRLambda "x3"
+            (IRIf
+            (IRLetIn "l_13_l_11_a" (IRVar "x3") (IRApply (IRVar "isA") (IRVar "l_13_l_11_a")))
+            (IRConst (VInt 3))
+            (IRConst (VInt 4))))
+            (IRLetIn "l_16_l_14_a" (IRVar "x2") (IRApply (IRVar "b1") (IRVar "l_16_l_14_a"))))))
+            (IRLetIn "l_19_l_17_a" (IRVar "x1") (IRApply (IRVar "b1") (IRVar "l_19_l_17_a"))))))
+            (IRLetIn "l_22_l_20_a" (IRVar "x") (IRApply (IRVar "b1") (IRVar "l_22_l_20_a")))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRVar "l_1_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VADT "A" [VInt 0]),
+            IRConst (VADT "A" [VInt 1]),
+            IRConst (VADT "A" [VInt 2]),
+            IRConst (VADT "B" [VADT "A" [VInt 0]]),
+            IRConst (VADT "B" [VADT "A" [VInt 1]]),
+            IRConst (VADT "B" [VADT "A" [VInt 2]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 0]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 1]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "A" [VInt 2]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 0]]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 1]]]]),
+            IRConst (VADT "B" [VADT "B" [VADT "B" [VADT "A" [VInt 2]]]])]]])
+            (IRConstruct TgTuple
+            [IRVar "l_23_enum_mass", IROp OpEq (IRVar "l_23_enum_mass") (IRConst (VFloat 0.0))]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_24_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRDestruct AcSnd (IRVar "l_24_any_shared")]]))
+            (IRError "cdf(main): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VInt 0, VInt 1, VInt 2, VInt 3, VInt 4]),
+          maskVariantOf = Nothing}]
+    [IRADTDecl
+        {irDataName = "Test",
+          irConstructors = [("A", [("a1", ITInt)]), ("B", [("b1", ITADT "Test")])]}]
+    [],
+  fxNeurals =
+    [TabulatedNeural
+        {tnName = "eitherNeural",
+          tnSignature = Just (ITArrow (ITVar 0) (ITList ITFloat)),
+          tnTable = []}],
+  fxQueries = [],
+  fxExpectedFailures = []}

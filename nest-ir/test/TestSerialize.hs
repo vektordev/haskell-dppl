@@ -132,8 +132,11 @@ genFixture :: G IRFixture
 genFixture = IRFixture <$> genName <*> genEnv
   <*> listOf 2 (TabulatedNeural <$> genName <*> oneOf [pure Nothing, Just <$> genType 2]
                                 <*> listOf 3 ((,) <$> genValue 1 <*> genValue 1))
-  <*> listOf 3 (FixtureQuery <$> genName <*> elems' [QGenerate, QProbability, QIntegrate]
-                             <*> listOf 3 (genValue 1) <*> genValue 1)
+  <*> listOf 3 (FixtureQuery <$> genName <*> elems' [QGenerate, QProbability, QIntegrate, QWriteLogits]
+                             <*> listOf 3 (genValue 1)
+                             <*> ((,) <$> listOf 3 genDouble <*> listOf 3 genDouble)
+                             <*> genValue 1)
+  <*> listOf 1 (ExpectedFailure <$> genName <*> genName <*> listOf 2 (pure 3))
 
 samples :: G a -> [a]
 samples g = [ fst (runG g (seed * 7919 + 13)) | seed <- [1 .. 150] ]
@@ -173,11 +176,11 @@ serializeTests = testGroup "Serialization"
       let txt = serializeEnv (IREnv [] [] [])
       assertBool "env as fixture" (either (const True) (const False) (parseFixture txt))
       assertBool "old version" (either (const True) (const False)
-                                  (parseEnv (replaceFirst "v1" "v0" txt)))
+                                  (parseEnv (replaceFirst ("v" ++ show fixtureFormatVersion) "v0" txt)))
       assertBool "no header" (either (const True) (const False) (parseEnv "IREnv [] [] []"))
   , testCase "a fixture's tabulated oracle answers its table and refuses other inputs" $ do
       let tn = TabulatedNeural "net" (Just (ITArrow ITInt ITFloat)) [(VInt 1, VFloat 0.5)]
-          fx = IRFixture "t" (IREnv [] [] []) [tn] []
+          fx = IRFixture "t" (IREnv [] [] []) [tn] [] []
       case lookupNeuralPrimitive "net" (fixtureOracle fx) of
         Nothing -> assertFailure "net missing from the oracle"
         Just p -> do

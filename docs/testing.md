@@ -1053,6 +1053,25 @@ generate), and the dense and topK checks in `BatchedPython (slow)`. `dense`
 keeps its row checks by decision: it is a corpus claim about the program, not
 backend testing.
 
+**IR fixtures** (docs-repo task `ir-self-contained-test-suite-s5-corpus-ir-fixtures`).
+`nest-ir/test/fixtures/` holds corpus programs' handover IR, exported with
+their interpreter answers (`scripts/export-ir-fixtures.sh`; one fixture per
+program for the programs a greedy cover over construct-pair features picks,
+plus the acceptance programs, the known-issues pins that declare `python`, and
+the `PythonPrelude` programs). `nest-ir-test`'s `Fixtures` group runs every
+fixture on Python, Julia and the batched backend against those answers, a
+replayed generate or writeLogits query against the interpreter on the IR the
+backend got. A fixture may list expected failures per backend and query,
+naming the ticket; the sweep fails when one starts to agree. Its manifest is
+`nest-ir/.stack-work/nest-ir-fixture-manifest`. A (backend, fixture) slot is
+skipped, without parsing the fixture, when its quick key (the fixture file's
+digest, the sources of `nest-ir/src`, the testkit modules the sweep runs on,
+and the toolchain: the executable's version and the runtime files) matches;
+otherwise the emitted module joins the key, and a slot whose module is
+unchanged is still not run. Fixtures are checked in and may go stale: a
+fixture the IR no longer parses or checks fails, and a re-export
+(`NEST_EXPORT_IR_FIXTURES_REWRITE=1`) replaces it.
+
 A census says nothing about effects or sharing either; for generate bodies
 that is `prop_Fuzz_BackendsAgree`'s generate arm and the replayed generate
 cases of `prop_Fuzz_IRBackendsAgree` (`docs/fuzz-testing.md`).

@@ -1,0 +1,94 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "normalTailBatched",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLetIn "l_3_l_0_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VFloat 3.7))
+            (IROp OpGreaterThan (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_0_fixed_bound"
+            (IRConst (VFloat 3.7))
+            (IRCumulative IRNormal Linear
+            (IROp OpMult
+            (IRIf (IRVar "sample") (IRConst (VFloat (-1.0))) (IRConst (VFloat 1.0)))
+            (IROp OpDiv
+            (IROp OpSub (IRVar "l_0_fixed_bound") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 1.0)))))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRConst (VBool False)]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(main): query value does not conform to return type TBool")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_0_fixed_bound"
+            (IRConst (VFloat 3.7))
+            (IRIf
+            (IRVar "sample")
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpMult
+            (IRIf (IRConst (VBool False)) (IRConst (VFloat (-1.0))) (IRConst (VFloat 1.0)))
+            (IROp OpDiv
+            (IROp OpSub (IRVar "l_0_fixed_bound") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 1.0))))))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf (IRVar "sample") (IRConst (VBool False)) (IRConst (VBool False)))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "cdf(main): query value does not conform to return type TBool")),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VBool True))),
+            IRConstruct TgCons
+            [IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VBool False))),
+            IRConst (VList EmptyList)]],
+            "WriteLogits function for main's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries = [],
+  fxExpectedFailures = []}

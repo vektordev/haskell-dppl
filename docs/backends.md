@@ -33,7 +33,7 @@ rather than by this suite (task `python-codegen-silent-precision-traps`):
   module must not change the dtype of the caller's own networks, and a tensor
   the caller passes keeps its dtype.
 
-`test/TestPythonPrelude.hs` (probes in `nest-ir/test/prelude_numerics_probe.py`) pins
+`nest-ir/test/TestPythonPrelude.hs` (probes in `nest-ir/test/prelude_numerics_probe.py`; its programs are fixtures in `nest-ir/test/fixtures/prelude/`) pins
 value, gradient and dtype for both runtimes, and **fails on any new public
 `pythonLib` function** that is not classified in the probe's tables — adding
 one means deciding whether a tensor can reach it. All but that classification

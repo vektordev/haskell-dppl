@@ -38,11 +38,11 @@ import End2EndTesting (costClaimTests, end2endTests, slowEnd2EndTests, evalCover
 import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests)
 import ScalingCheck (scalingCheckTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
-import TestPythonPrelude (pythonPreludeTests)
 import TestCLI (cliTests)
 import TestMemoRecursion (memoRecursionTests)
 import BackendCoverage (backendCoverageTests, irGeneratorCoverageTests)
 import ConstructCombinations (constructCombinationProbe)
+import ExportIRFixtures (exportIRFixtures)
 import GenerateCensus (generateCensusTests)
 import TestFuzz (fuzzTests, samplingCheckTests, aspirationalFuzzTests, shrinkerTests, superSlowFuzzTests, errorChannelTests,
                  neuralGeneratorTests, arrowGeneratorTests, paramMainGeneratorTests, fuzzScalingTests,
@@ -627,6 +627,8 @@ main = do
   generateCensus <- generateCensusTests corpus
   -- Opt-in measurement (NEST_COMBINATION_PROBE=<dir>), not a tier.
   combinationProbe <- constructCombinationProbe corpus
+  -- Opt-in (NEST_EXPORT_IR_FIXTURES=<dir>): writes the IR suite's fixtures.
+  irFixtureExport <- exportIRFixtures corpus
   runSlow <- lookupEnv "NEST_SLOW_TESTS"
   let slow = testGroup "Slow" $
         if isNothing runSlow then [] else [slowInternals, slowIrContract, slowE2e, slowBatchedPy, slowPlanDiff, slowVariants, juliaFreeNames, rewriteCorpus, rewriteSequences, rewriteIntegration, ofToggleCorpus, fuzzTests, backendCoverage, irGeneratorCoverage, generateCensus]
@@ -655,6 +657,7 @@ main = do
   flip finally (flushManifest manifest >> reportSweeps corpus >> finishEvalRun evalRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
     [ specTests
     , combinationProbe
+    , irFixtureExport
     , parserTests
     , internals
     , observationMaskTests
@@ -709,7 +712,6 @@ main = do
     , batchedNestedSelectTests
     , normalTailPrecisionTests
     , resultDimIsIntTests
-    , pythonPreludeTests
     , cliTests
     , memoRecursionTests
     , batchedEnumBucketingTests

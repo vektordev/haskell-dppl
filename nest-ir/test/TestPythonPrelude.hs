@@ -9,13 +9,18 @@
 -- trained through them. Three defects of one signature were each found by an
 -- experiment, months apart: emitted source that looks exact, runs without a
 -- warning, and answers a number that is silently wrong (a severed gradient, or
--- a constant truncated to float32). This group is the compiler-side check that
+-- a constant truncated to float32). This group is the runtime-side check that
 -- makes that class visible; the probes themselves live in
 -- @nest-ir/test/prelude_numerics_probe.py@.
 --
 -- Everything but the classification check needs a torch-enabled python
 -- ('findTorchPython', same lookup as the @BatchedPython@ group) and is skipped
 -- with a visible note without one.
+--
+-- The programs come as fixtures (@test/fixtures/prelude/@, written by the
+-- frontend's @scripts/export-ir-fixtures.sh@; design
+-- ir-self-contained-test-suite, S5): the IR at the handover, put through the
+-- backend passes here, so this suite needs nothing of the compiler.
 module TestPythonPrelude (pythonPreludeTests) where
 
 import Data.List (intercalate)
@@ -28,13 +33,11 @@ import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, testCaseInfo, assertFailure)
 
-import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
-import SPLL.Prelude (compile)
-import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.CodeGenPyTorch (generateFunctions)
 import qualified SPLL.CodeGenJulia as Julia
 import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
+import SPLL.TestKit.Fixtures (Fixture(..), loadFixture, fixtureChecked, scalarIR, batchedIR)
 import SPLL.IRTypeCheck (CheckedIR)
 
 pythonPreludeTests :: TestTree
@@ -58,12 +61,21 @@ pythonPreludeTests = testGroup "PythonPrelude (python-codegen-silent-precision-t
   , testCaseInfo "juliaLib and the Julia query guard pass a dual number through" juliaDualProbe
   ]
 
--- | Compile a program to a list of emitted source lines, failing the test on
--- any parse or compile error.
-emitted :: CompilerConfig -> (CheckedIR -> Either String [String]) -> String -> IO [String]
-emitted cfg gen src = do
-  p <- either (assertFailure . ("parse: " ++) . show) return (tryParseProgram "" src)
-  env <- either (assertFailure . ("compile: " ++) . show) return (compile cfg p)
+-- | Which backend family a fixture's IR is put through.
+data Family = Scalar | Batched
+
+-- | A prelude fixture's IR, through the given family's passes, emitted,
+-- failing the test on a fixture that does not parse or check or a codegen
+-- error.
+emitted :: Family -> (CheckedIR -> Either String [String]) -> String -> IO [String]
+emitted family gen name = do
+  root <- runtimeDir
+  f <- loadFixture (root </> "test" </> "fixtures") (root </> "test" </> "fixtures" </> "prelude" </> (name ++ ".fixture"))
+  fx <- either (assertFailure . (("fixture " ++ name ++ ": ") ++)) return (fxParsed f)
+  checked <- either (assertFailure . (("fixture " ++ name ++ " fails the checker: ") ++)) return (fixtureChecked fx)
+  let env = case family of
+        Scalar -> scalarIR fx checked
+        Batched -> batchedIR fx checked
   either (assertFailure . ("codegen: " ++)) return (gen env)
 
 -- | Run a python script (the emitted module's lines followed by checks) and
@@ -88,8 +100,7 @@ runPyScript py name srcLines checks = do
 -- still refused.
 scalarTensorSample :: FilePath -> IO ()
 scalarTensorSample py = do
-  srcLines <- emitted defaultCompilerConfig (Right . generateFunctions True)
-    "main th = if Uniform < (theta th @ 0) then exp (Normal * 0.5 + 1.0) else Normal * 2.0"
+  srcLines <- emitted Scalar (Right . generateFunctions True) "thetaMixtureExpNormal"
   runPyScript py "scalar_tensor_sample.py" srcLines
     [ "import torch"
     , "th = ([0.3], [])"
@@ -121,13 +132,7 @@ scalarTensorSample py = do
 -- indexing into a list of 0-d tensors used to carry.
 scalarAgreementTensors :: FilePath -> IO ()
 scalarAgreementTensors py = do
-  srcLines <- emitted defaultCompilerConfig (Right . generateFunctions True) $ unlines
-    [ "neural camNN   :: (Symbol -> Int) of [0, 1, 2, 3]"
-    , "neural depthNN :: (Symbol -> Int) of [0, 1, 2, 3]"
-    , "main img depth ="
-    , "  draw v = camNN img in"
-    , "  draw w = depthNN depth in"
-    , "  if v == w then right v else left ()" ]
+  srcLines <- emitted Scalar (Right . generateFunctions True) "agreementOfTwoNetworks"
   runPyScript py "scalar_agreement_tensors.py" srcLines
     [ "import torch"
     , "camNN = lambda x: x"
@@ -169,8 +174,7 @@ scalarAgreementTensors py = do
 -- diagnostic.
 batchedTorchExport :: FilePath -> IO ()
 batchedTorchExport py = do
-  srcLines <- emitted defaultCompilerConfig{batched = True} (either (Left . show) Right . generateFunctionsBatched True)
-    "main th = if Uniform < (theta th @ 0) then exp (Normal * 0.5 + 1.0) else Normal * 2.0"
+  srcLines <- emitted Batched (either (Left . show) Right . generateFunctionsBatched True) "thetaMixtureExpNormalBatched"
   runPyScript py "batched_torch_export.py" srcLines
     [ "class Wrap(torch.nn.Module):"
     , "    def forward(self, sample, th):"
@@ -202,7 +206,7 @@ juliaDualProbe :: IO String
 juliaDualProbe = findExecutable "julia" >>= \case
   Nothing -> return "skipped: no julia on the PATH"
   Just jl -> do
-    srcLines <- emitted defaultCompilerConfig (Right . Julia.generateFunctions) "main = Normal * 2.0 + 1.0"
+    srcLines <- emitted Scalar (Right . Julia.generateFunctions) "affineNormal"
     cwd <- runtimeDir
     (code, out, err) <- withSystemTempFile "julia_ad_probe_main.jl" $ \path h -> do
       hPutStr h (unlines srcLines)
@@ -234,9 +238,7 @@ probe py mode = do
 -- a float32 round-trip costs.
 batchedTailConstant :: FilePath -> IO ()
 batchedTailConstant py = do
-  p <- either (assertFailure . ("parse: " ++) . show) return (tryParseProgram "" "main = Normal > 3.7")
-  env <- either (assertFailure . ("compile: " ++) . show) return (compile defaultCompilerConfig{batched = True} p)
-  srcLines <- either (assertFailure . ("batched codegen: " ++) . show) return (generateFunctionsBatched True env)
+  srcLines <- emitted Batched (either (Left . show) Right . generateFunctionsBatched True) "normalTailBatched"
   cwd <- runtimeDir
   let script = unlines $
         [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")" ] ++ srcLines ++
@@ -268,17 +270,14 @@ batchedTailConstant py = do
 -- checked against the interpreter's value.
 batchedAnyTailList :: FilePath -> IO ()
 batchedAnyTailList py = mapM_ check
-  [ ( "data Pt = MkPt x::Float, b::Bool\n\
-      \main = head (if Uniform > 0.88 then [MkPt 0.05 True, MkPt 6.2 False] else [MkPt 1.0 (Uniform < 0.86)])"
+  [ ( "headOfAdtListBatched"
     , [("MkPt(0.05, True)", 0.12), ("MkPt('ANY', True)", 0.8768), ("MkPt(1.0, True)", 0.7568)] )
-  , ( "main = head (if Uniform < 0.5 then [left True, right False] else [left (Uniform < 0.5)])"
+  , ( "headOfEitherListBatched"
     , [("Left(True)", 0.75), ("Left(False)", 0.25)] ) ]
   where
     check :: (String, [(String, Double)]) -> IO ()
     check (src, pts) = do
-      p <- either (assertFailure . ("parse: " ++) . show) return (tryParseProgram "" src)
-      env <- either (assertFailure . ("compile: " ++) . show) return (compile defaultCompilerConfig{batched = True} p)
-      srcLines <- either (assertFailure . ("batched codegen: " ++) . show) return (generateFunctionsBatched True env)
+      srcLines <- emitted Batched (either (Left . show) Right . generateFunctionsBatched True) src
       cwd <- runtimeDir
       let script = unlines $
             [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")" ] ++ srcLines ++

@@ -1,0 +1,182 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "functionInTupleCdfWildcardSlot",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRApply
+            (IRLambda "y"
+            (IRLetIn "l_3_l_0_x"
+            (IRLambda "x" (IRVar "x"))
+            (IRLetIn "l_3_l_1_y"
+            (IRVar "y")
+            (IRConstruct TgTuple [IRVar "l_3_l_0_x", IRVar "l_3_l_1_y"]))))
+            (IRConst (VFloat 1.0)),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITTuple (ITArrow (ITVar 0) (ITVar 0)) ITFloat) (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRLetIn "l_4_det_app"
+            (IRApply
+            (IRLambda "y"
+            (IRLetIn "l_3_l_0_x"
+            (IRLambda "x" (IRVar "x"))
+            (IRLetIn "l_3_l_1_y"
+            (IRVar "y")
+            (IRConstruct TgTuple [IRVar "l_3_l_0_x", IRVar "l_3_l_1_y"]))))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_4_det_app"))
+            (IRConst (VBool True))
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "l_4_det_app")))
+            (IRConst (VBool True))
+            (IRError "p(): no probability is defined at a function value -- functions carry no equality to compare a query value against.")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "l_4_det_app")))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcSnd (IRVar "sample"))
+            (IRDestruct AcSnd (IRVar "l_4_det_app")))))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRLetIn "l_4_det_app"
+            (IRApply
+            (IRLambda "y"
+            (IRLetIn "l_3_l_0_x"
+            (IRLambda "x" (IRVar "x"))
+            (IRLetIn "l_3_l_1_y"
+            (IRVar "y")
+            (IRConstruct TgTuple [IRVar "l_3_l_0_x", IRVar "l_3_l_1_y"]))))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_4_det_app"))
+            (IRConst (VBool True))
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "l_4_det_app")))
+            (IRConst (VBool True))
+            (IRError "p(): no probability is defined at a function value -- functions carry no equality to compare a query value against.")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "l_4_det_app")))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcSnd (IRVar "sample"))
+            (IRDestruct AcSnd (IRVar "l_4_det_app"))))))))))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(main): query value does not conform to return type Tuple (TArrow (TVarR (TV \"j\")) (TVarR (TV \"j\"))) TFloat")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type Tuple (TArrow (TVarR (TV \"j\")) (TVarR (TV \"j\"))) TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITTuple (ITArrow (ITVar 0) (ITVar 0)) ITFloat) (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRError "cdf(): no cumulative distribution is defined over a function value -- functions carry no order to integrate along."))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRDestruct AcSnd (IRVar "sample"))
+            (IRDestruct AcSnd
+            (IRApply
+            (IRLambda "y"
+            (IRLetIn "l_3_l_0_x"
+            (IRLambda "x" (IRVar "x"))
+            (IRLetIn "l_3_l_1_y"
+            (IRVar "y")
+            (IRConstruct TgTuple [IRVar "l_3_l_0_x", IRVar "l_3_l_1_y"]))))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)),
+            IRConst (VBool False)]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "cdf(main): query value does not conform to return type Tuple (TArrow (TVarR (TV \"j\")) (TVarR (TV \"j\"))) TFloat")),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type Tuple (TArrow (TVarR (TV \"j\")) (TVarR (TV \"j\"))) TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries =
+    [FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VTuple VAny (VFloat 1.0)],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 1.0) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QIntegrate,
+          fqArgs = [VTuple VAny (VFloat 2.0)],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 1.0) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QIntegrate,
+          fqArgs = [VTuple VAny (VFloat 0.5)],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.0) (VTuple (VInt 0) (VBool False))}],
+  fxExpectedFailures = []}

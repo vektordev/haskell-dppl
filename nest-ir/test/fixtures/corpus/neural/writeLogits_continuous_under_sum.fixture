@@ -1,0 +1,5346 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "writeLogits_continuous_under_sum",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLetIn "l_3_l_0_f_x"
+            (IRLetIn "l_7_l_4_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_7_l_5_b"
+            (IRConst (VFloat 2.0))
+            (IROp OpMult (IRVar "l_7_l_4_a") (IRVar "l_7_l_5_b"))))
+            (IRLetIn "l_3_l_1_f_y"
+            (IRLetIn "l_11_l_8_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_11_l_9_b"
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b"))))
+            (IRApply (IRApply (IRVar "Pos") (IRVar "l_3_l_0_f_x")) (IRVar "l_3_l_1_f_y"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITADT "Pos") (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample"))))
+            (IROp OpMult
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "x") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRApply (IRVar "x") (IRVar "sample"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 2.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "y") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRApply (IRVar "y") (IRVar "sample"))
+            (IROp OpPlus (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0))))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample"))))
+            (IROp OpPlus
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "x") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "x") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "y") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "y") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 0.0))
+            (IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample"))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "x") (IRVar "sample")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "y") (IRVar "sample")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample"))))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPos") (IRVar "sample")))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(main): query value does not conform to return type TADT \"Pos\"")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TADT \"Pos\" (disable with --noTypeCheck)."),
+          integFun = Nothing,
+          writeLogitsFun = Just
+            (IRLetIn "l_wlarm_main_normal_Pos"
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VADT "Pos" [VAny, VAny]))))
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_main_normal_Pos") (IRConst (VFloat 0.0)))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons
+            [IRSample IRNormal,
+            IRConstruct TgCons [IRUnaryOp OpExp (IRSample IRNormal), IRConst (VList EmptyList)]]))
+            (IRConstruct TgCons
+            [IRSample IRNormal,
+            IRConstruct TgCons [IRUnaryOp OpExp (IRSample IRNormal), IRConst (VList EmptyList)]]))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRVar "main_normal_Pos_0"),
+            IRConstruct TgCons
+            [IRDestruct AcSnd (IRVar "main_normal_Pos_0"), IRConst (VList EmptyList)]]))
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRVar "main_normal_Pos_1"),
+            IRConstruct TgCons
+            [IRDestruct AcSnd (IRVar "main_normal_Pos_1"), IRConst (VList EmptyList)]]))),
+            "WriteLogits function for main's own output type; PartitionPlan layout (4 logits)\nidx  constraint  meaning\n---  ----------  -------\n0    free        Pos / f0 / Gaussian mu\n1    > 0         Pos / f0 / Gaussian sigma\n2    free        Pos / f1 / Gaussian mu\n3    > 0         Pos / f1 / Gaussian sigma"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants =
+            [("integ",
+            VariantRefusal
+            {refusalReason = "cdf(): no cumulative distribution is defined over the ADT 'Pos' -- its constructors carry no order to integrate along. Use p() for a point query on this program.",
+            refusalChainName = ""})],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "_component_main_normal_Pos_0",
+          genFun = Nothing,
+          probFun = Nothing,
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Just
+            (IRConstruct TgTuple
+            [IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 2.0)),
+            IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 2.0)))],
+            "Per-component normal extraction for output component: main_normal_Pos_0"),
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "_component_main_normal_Pos_1",
+          genFun = Nothing,
+          probFun = Nothing,
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Just
+            (IRConstruct TgTuple
+            [IROp OpPlus (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)), IRConst (VFloat 1.0)],
+            "Per-component normal extraction for output component: main_normal_Pos_1"),
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "side",
+          genFun = Just
+            (IRIf
+            (IRLetIn "l_3_l_0_a"
+            (IRSample IRUniform)
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VFloat 0.25))
+            (IROp OpLessThan (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_10_l_7_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_10_l_8_b"
+            (IRConst (VFloat 3.0))
+            (IROp OpMult (IRVar "l_10_l_7_a") (IRVar "l_10_l_8_b"))))
+            (IRConstruct TgLeft [IRVar "l_6_l_4_a"]))
+            (IRLetIn "l_13_l_11_a" (IRConst (VBool True)) (IRConstruct TgRight [IRVar "l_13_l_11_a"])),
+            "Generates a random sample of the side function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITEither ITFloat ITBool) (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IROp OpMult
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_13_pB")
+            (IRIf
+            (IRVar "l_16_impB")
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_13_pB")
+            (IROp OpPlus (IRVar "l_12_pA") (IRVar "l_13_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IROp OpMult
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_15_dimB")
+            (IRIf
+            (IRVar "l_16_impB")
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_15_dimB")
+            (IRVar "l_14_dimA"))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IROp OpMult
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))))
+            (IRConst (VBool True)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT")))))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IROp OpMult
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VEither (Right (VBool True)))))
+            (IRConst (VBool True))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpApprox
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))))))))))
+            (IRConst (VBool True)))
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_16_impB"))))))))))))))))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(side): query value does not conform to return type TEither TFloat TBool")),
+            "Calculates the probability of the sample parameter being returned from the sidefunction\nQuery-type guard active: rejects a query value not matching return type TEither TFloat TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITEither ITFloat ITBool) (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRCumulative IRNormal Linear
+            (IRUnaryOp OpNeg
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot (IRDestruct AcFromRight (IRVar "sample")))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_13_pB")
+            (IRIf
+            (IRVar "l_16_impB")
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_13_pB")
+            (IROp OpPlus (IRVar "l_12_pA") (IRVar "l_13_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRCumulative IRNormal Linear
+            (IRUnaryOp OpNeg
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot (IRDestruct AcFromRight (IRVar "sample")))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_15_dimB")
+            (IRIf
+            (IRVar "l_16_impB")
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_15_dimB")
+            (IRVar "l_14_dimA"))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRCumulative IRNormal Linear
+            (IRUnaryOp OpNeg
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot (IRDestruct AcFromRight (IRVar "sample")))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT")))))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.25))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_11_armT"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_10_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 1.0))
+            (IRCumulative IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0)))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRCumulative IRNormal Linear
+            (IRUnaryOp OpNeg
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromLeft (IRVar "l_10_b"))
+            (IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0))))
+            (IRUnaryOp OpAbs (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 3.0))))))))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_10_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_10_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_11_armT"))
+            (IRLetIn "l_13_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRConst (VEither (Right (VBool True)))))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRDestruct AcFromLeft (IRVar "sample"))
+            (IRDestruct AcFromLeft (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot (IRDestruct AcFromRight (IRVar "sample")))
+            (IRDestruct AcFromRight (IRConst (VEither (Right (VBool True))))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_armT")))
+            (IRLetIn "l_15_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_armT"))))
+            (IRVar "l_16_impB"))))))))))))))))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "cdf(side): query value does not conform to return type TEither TFloat TBool")),
+            "Calculates the probability of the sample parameter being less than or equal to the side function\nQuery-type guard active: rejects a query value not matching return type TEither TFloat TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLetIn "l_wlarm_side_normal_left"
+            (IRDestruct AcFst (IRApply (IRVar "side_prob") (IRConst (VEither (Left VAny)))))
+            (IRLetIn "l_wlarm_side_normal_right"
+            (IRDestruct AcFst (IRApply (IRVar "side_prob") (IRConst (VEither (Right VAny)))))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons [IRVar "l_wlarm_side_normal_left", IRConst (VList EmptyList)]))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_side_normal_left") (IRConst (VFloat 0.0)))
+            (IRConstruct TgCons
+            [IRSample IRNormal,
+            IRConstruct TgCons [IRUnaryOp OpExp (IRSample IRNormal), IRConst (VList EmptyList)]])
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRVar "side_normal_left"),
+            IRConstruct TgCons
+            [IRDestruct AcSnd (IRVar "side_normal_left"), IRConst (VList EmptyList)]])))
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_side_normal_right") (IRConst (VFloat 0.0)))
+            (IRLetIn "l_wlarm_side_normal_right_d_e0"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_side_normal_right_d_e1"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_side_normal_right_d_sum"
+            (IROp OpPlus
+            (IRVar "l_wlarm_side_normal_right_d_e0")
+            (IRVar "l_wlarm_side_normal_right_d_e1"))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_side_normal_right_d_e0")
+            (IRVar "l_wlarm_side_normal_right_d_sum"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_side_normal_right_d_e1")
+            (IRVar "l_wlarm_side_normal_right_d_sum"),
+            IRConst (VList EmptyList)]]))))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "side_prob") (IRConst (VEither (Right (VBool True))))))
+            (IRVar "l_wlarm_side_normal_right"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "side_prob") (IRConst (VEither (Right (VBool False))))))
+            (IRVar "l_wlarm_side_normal_right"),
+            IRConst (VList EmptyList)]]))))),
+            "WriteLogits function for side's own output type; PartitionPlan layout (5 logits)\nidx   constraint  meaning\n----  ----------  -------\n0     0..1        Either flag = P(left)\n1     free        L / Gaussian mu\n2     > 0         L / Gaussian sigma\n3..4  softmax     R / enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group side",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "_component_side_normal_left",
+          genFun = Nothing,
+          probFun = Nothing,
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Just
+            (IRConstruct TgTuple
+            [IROp OpMult (IRConst (VFloat 0.0)) (IRConst (VFloat 3.0)),
+            IROp OpMult (IRConst (VFloat 1.0)) (IRUnaryOp OpAbs (IRConst (VFloat 3.0)))],
+            "Per-component normal extraction for output component: side_normal_left"),
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "opt",
+          genFun = Just
+            (IRLambda "b"
+            (IRIf
+            (IRVar "b")
+            (IRVar "Absent")
+            (IRLetIn "l_4_l_2_f_w"
+            (IRLetIn "l_8_l_5_a"
+            (IRSample IRNormal)
+            (IRLetIn "l_8_l_6_b"
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus (IRVar "l_8_l_5_a") (IRVar "l_8_l_6_b"))))
+            (IRApply (IRVar "Present") (IRVar "l_4_l_2_f_w")))),
+            "Generates a random sample of the opt function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "b"
+            (IRIf
+            (IRConformsTo (ITADT "Opt") (IRVar "sample"))
+            (IRLetIn "l_18_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_2_condleafP"
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "b"))
+            (IRConst (VBool True))
+            (IROp OpEq (IRConst (VBool True)) (IRVar "b"))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_3_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_4_pB"
+            (IRVar "l_2_condleafP")
+            (IRLetIn "l_5_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_6_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_7_impB"
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "b"))
+            (IRConst (VBool True))
+            (IROp OpEq (IRConst (VBool True)) (IRVar "b")))))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_2_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IRVar "l_7_impB")
+            (IRVar "l_3_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_5_dimA") (IRVar "l_6_dimB"))
+            (IRVar "l_3_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_6_dimB") (IRVar "l_5_dimA"))
+            (IRVar "l_4_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_4_pB")))))
+            (IRLetIn "l_12_armF"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_11_b"
+            (IRVar "sample")
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IROp OpMult
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRApply (IRVar "w") (IRVar "l_11_b"))
+            (IROp OpPlus (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0))))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IRVar "l_7_impB")
+            (IRVar "l_5_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_5_dimA") (IRVar "l_6_dimB"))
+            (IRVar "l_5_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_6_dimB") (IRVar "l_5_dimA"))
+            (IRVar "l_6_dimB")
+            (IRVar "l_5_dimA"))))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "w") (IRVar "l_11_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)),
+            IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isPresent") (IRVar "l_11_b")))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_13_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "Absent"))
+            (IRConst (VBool True))
+            (IROp OpEq (IRVar "sample") (IRVar "Absent"))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_14_pB"
+            (IRDestruct AcFst (IRVar "l_12_armF"))
+            (IRLetIn "l_15_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_16_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_12_armF")))
+            (IRLetIn "l_17_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "b"))
+            (IRConst (VBool True))
+            (IROp OpEq (IRConst (VBool True)) (IRVar "b")))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "Absent"))
+            (IRConst (VBool True))
+            (IROp OpEq (IRVar "sample") (IRVar "Absent"))))))
+            (IRConst (VBool True)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_17_impA")
+            (IRVar "l_14_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_armF"))))
+            (IRVar "l_13_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimA") (IRVar "l_16_dimB"))
+            (IRVar "l_13_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_16_dimB") (IRVar "l_15_dimA"))
+            (IRVar "l_14_pB")
+            (IROp OpPlus (IRVar "l_13_pA") (IRVar "l_14_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_17_impA")
+            (IRVar "l_16_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_armF"))))
+            (IRVar "l_15_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimA") (IRVar "l_16_dimB"))
+            (IRVar "l_15_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_16_dimB") (IRVar "l_15_dimA"))
+            (IRVar "l_16_dimB")
+            (IRVar "l_15_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_armF"))))),
+            IROp OpAnd
+            (IRVar "l_17_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_armF"))))]]]))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_18_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_18_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_18_any_shared")))]]))
+            (IRError "p(opt): query value does not conform to return type TADT \"Opt\""))),
+            "Calculates the probability of the sample parameter being returned from the optfunction\nQuery-type guard active: rejects a query value not matching return type TADT \"Opt\" (disable with --noTypeCheck)."),
+          integFun = Nothing,
+          writeLogitsFun = Just
+            (IRLambda "b"
+            (IRLetIn "l_wlarm_opt_normal_Absent"
+            (IRDestruct AcFst
+            (IRApply (IRApply (IRVar "opt_prob") (IRConst (VADT "Absent" []))) (IRVar "b")))
+            (IRLetIn "l_wlarm_opt_normal_Present"
+            (IRDestruct AcFst
+            (IRApply (IRApply (IRVar "opt_prob") (IRConst (VADT "Present" [VAny]))) (IRVar "b")))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons
+            [IRVar "l_wlarm_opt_normal_Absent",
+            IRConstruct TgCons [IRVar "l_wlarm_opt_normal_Present", IRConst (VList EmptyList)]]))
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_opt_normal_Present") (IRConst (VFloat 0.0)))
+            (IRConstruct TgCons
+            [IRSample IRNormal,
+            IRConstruct TgCons [IRUnaryOp OpExp (IRSample IRNormal), IRConst (VList EmptyList)]])
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRApply (IRVar "opt_normal_Present_0") (IRVar "b")),
+            IRConstruct TgCons
+            [IRDestruct AcSnd (IRApply (IRVar "opt_normal_Present_0") (IRVar "b")),
+            IRConst (VList EmptyList)]]))))),
+            "WriteLogits function for opt's own output type; PartitionPlan layout (4 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     Opt ctor flags: Absent|Present\n2     free        Present / f0 / Gaussian mu\n3     > 0         Present / f0 / Gaussian sigma"),
+          normalFun = Nothing,
+          groupDoc = "Function group opt",
+          refusedVariants =
+            [("integ",
+            VariantRefusal
+            {refusalReason = "cdf(): no cumulative distribution is defined over the ADT 'Opt' -- its constructors carry no order to integrate along. Use p() for a point query on this program.",
+            refusalChainName = ""})],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "_component_opt_normal_Present_0",
+          genFun = Nothing,
+          probFun = Nothing,
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Just
+            (IRLambda "b"
+            (IRConstruct TgTuple
+            [IROp OpPlus (IRConst (VFloat 0.0)) (IRConst (VFloat 1.0)), IRConst (VFloat 1.0)]),
+            "Per-component normal extraction for output component: opt_normal_Present_0"),
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    [IRADTDecl {irDataName = "Pos", irConstructors = [("Pos", [("x", ITFloat), ("y", ITFloat)])]},
+      IRADTDecl
+        {irDataName = "Opt", irConstructors = [("Absent", []), ("Present", [("w", ITFloat)])]}]
+    [],
+  fxNeurals = [],
+  fxQueries =
+    [FixtureQuery
+        {fqGroup = "main",
+          fqKind = QWriteLogits,
+          fqArgs = [],
+          fqDraws =
+            ([0.6798015161290558,
+            0.40786276695473533,
+            2.9162149419774686e-3,
+            2.0342144799302297e-2,
+            0.5814602500607744,
+            7.705578694848281e-2,
+            0.9740666372129012,
+            6.989654845195803e-2,
+            0.4639368841972077,
+            0.5583959965782895,
+            0.49693335208992806,
+            0.19890696081599235,
+            0.13969948916726693,
+            0.13473392314553245,
+            2.2586262553032532e-2,
+            0.881857976550541,
+            5.207299803639387e-2,
+            0.8777893922918889,
+            0.559081349493502,
+            0.35198603197037326,
+            0.35925125671167035,
+            0.9032468493311482,
+            0.22855782269573333,
+            0.84100567634819,
+            0.36777539994704145,
+            0.628453535010896,
+            0.6169220183141966,
+            0.8526118196705075,
+            0.34684828802478607,
+            0.22288344305635044,
+            0.7351590709821128,
+            0.6714703476918634,
+            1.0655531375236116e-2,
+            0.6726570265947671,
+            0.19945875244225642,
+            0.3182058057988769,
+            3.204445660910715e-2,
+            0.5054280187612927,
+            0.5293951193791677,
+            0.20285780066034775,
+            0.9011757504123875,
+            0.7693669694948851,
+            0.6804404249498823,
+            0.6193242193273374,
+            0.37154539265828723,
+            0.4534074559770177,
+            0.18241283212191595,
+            0.2981548534515781,
+            0.835594578546542,
+            0.1012432899229656,
+            0.5983586888678014,
+            0.30578608558531184,
+            0.30574522872496857,
+            0.3762722451266166,
+            0.12072713700143556,
+            0.8234550346869893,
+            6.959884709364761e-2,
+            0.7842586389966616,
+            0.8596760019261473,
+            0.14101421438871686,
+            0.9706765508410932,
+            0.7332641650793205,
+            0.5898739187720046,
+            0.8264325614917872,
+            6.2009145445470204e-2,
+            0.24672694723263688,
+            0.9301602550312014,
+            0.3442236568586221,
+            0.41516921838740917,
+            0.9552289652527447,
+            0.9427403048362141,
+            0.48500122991633954,
+            0.7957517972791097,
+            0.4060097031637656,
+            0.952131331467508,
+            0.2526298002186197,
+            0.5812166368113914,
+            8.789899671477464e-2,
+            0.7631852686581035,
+            8.731810815891083e-2,
+            0.5995434900623711,
+            0.5337742021883793,
+            0.10041969887999525,
+            0.4836057314725897,
+            0.8578092540919958,
+            0.6696458288662328,
+            0.9328893549010506,
+            0.2796726851616018,
+            0.8937347533513755,
+            0.12901771748275814,
+            0.5101239697859992,
+            0.6012068079119004,
+            2.4937385657663236e-2,
+            0.26506532217685264,
+            0.7411205985660103,
+            0.5910283441031452,
+            0.8404130892245375,
+            0.707094532794632,
+            0.8804074341129415,
+            0.27729640698197466,
+            0.9868807334778449,
+            0.14611159689555864,
+            2.5717871489064237e-2,
+            0.2380333187966327,
+            0.22219867333052246,
+            0.5056798814103133,
+            0.5150738893336486,
+            8.614514243205751e-2,
+            0.44576957631363934,
+            0.1269465724140062,
+            0.2042714228840854,
+            0.9028072489507273,
+            0.8215122128839941,
+            7.359599646347359e-2,
+            0.5665356492957879,
+            0.6135422480213524,
+            0.921888289974337,
+            0.4860572597896523,
+            0.44749839721884954,
+            0.7865084011568625,
+            0.487483142495305,
+            0.22556361947629955,
+            9.789086439867811e-2,
+            0.4005256488124854,
+            0.7398603777510646,
+            0.10961779138815297,
+            0.578038596057787,
+            0.3121306298246288,
+            0.11102016681362858,
+            0.6246290102270482,
+            0.638149730416783,
+            5.7931311875958125e-2,
+            6.0287719031162035e-2,
+            0.8928628877923422,
+            0.5304054931336426,
+            0.18374285628519504,
+            0.37429894257588203,
+            0.5464657679141847,
+            0.5615821528215468,
+            0.17630000116304256,
+            0.8772241274689455,
+            0.9763866954860928,
+            0.37198476526162605,
+            0.17653433933496576,
+            0.2779504463395115,
+            0.16949566432473318,
+            0.5431189032162234,
+            0.9426995374263606,
+            0.338893053361473,
+            9.639570590646218e-2,
+            0.9850411792084275,
+            0.14565965944853598,
+            0.6499519183001592,
+            0.594339884124725,
+            8.962273399999199e-2,
+            0.10700373919993522,
+            0.533993961640175,
+            0.5785967450793916,
+            0.9459031360932341,
+            3.381448283566202e-2,
+            0.7015805849060315,
+            0.10364327698389053,
+            0.5944489235889372,
+            0.5783856520351347,
+            0.7796915778020832,
+            0.44191246741588797,
+            0.6416507401354865,
+            0.3649840946749803,
+            0.9196818530608167,
+            0.9621573929304684,
+            0.5837875330664475,
+            0.18916872809942853,
+            0.8919039497465764,
+            0.10837391791733852,
+            0.7835104091275362,
+            0.891462638742179,
+            0.9461894056178353,
+            0.7102064360652803,
+            0.27841974873125663,
+            0.45227916989879935,
+            0.5595280563069374,
+            0.9595538472540012,
+            0.22901496163302437,
+            0.6410425122337579,
+            0.6413470773941823,
+            2.7592043461772242e-2,
+            0.3569184410968411,
+            0.5557799115427667,
+            0.9773825858655767,
+            0.8386201955145927,
+            0.8528410234371706,
+            0.583735358277563,
+            0.5859152294212729,
+            0.5048551669392543,
+            0.6508088542795075,
+            0.3102446049350913,
+            0.8143588822964344,
+            6.572425849266783e-2,
+            0.7553018523371511,
+            0.1717077139585016,
+            0.22065724263762798,
+            0.41564620694456567,
+            0.36637389637755924,
+            0.2631431700046918,
+            0.48358629946721776,
+            0.3086609201852152,
+            9.108351684044103e-2,
+            0.22552430636040977,
+            0.808874626174583,
+            0.7556708481447358,
+            0.7756155302981426,
+            0.9200709775135919,
+            0.5063808618686925,
+            9.552486331026522e-2,
+            9.408038033580135e-2,
+            0.8607941081015045,
+            0.21047272317410626,
+            0.7438762715223658,
+            0.3317657020047181,
+            0.2786516761971113,
+            0.37124617859244724,
+            3.313826685695742e-2,
+            0.6190851577259815,
+            0.4980017078724476,
+            0.6537057356834082,
+            0.9205805805808286,
+            0.969847647845409,
+            0.536009364437581,
+            1.218836341986207e-2,
+            0.21919519535232457,
+            0.9404413883791539,
+            0.4990621545092895,
+            0.714720542805173,
+            0.5572127577356502,
+            0.3426478025183416,
+            0.25248250713586906,
+            3.437598974826239e-2,
+            0.34123916763879303,
+            0.26986113596303307,
+            6.519107111757416e-2,
+            0.49519023124837214,
+            0.1908056731331189,
+            0.4450277263519057,
+            1.5352774431321992e-3,
+            5.802496463505247e-2,
+            0.38804031859717714,
+            0.9109872954394447,
+            0.129834575132606,
+            3.922849413266971e-2,
+            0.3858064800095512,
+            0.4234097384435733,
+            0.938623856860946,
+            0.6121685250646312,
+            0.1286794350242374,
+            0.8308666764057049,
+            0.1212548072052958],
+            [0.18332869854376221,
+            -1.3435937824335444,
+            0.4956017274862997,
+            -1.7000441150439856,
+            -1.0812192022369198,
+            -0.12937745320699207,
+            -0.4346839373030241,
+            -0.4710183774604035,
+            -4.109580314058274e-2,
+            -0.9314235047255811,
+            0.7704104288423156,
+            0.38825813597115166,
+            0.4577245886658967,
+            8.214349212967086e-2,
+            2.3567480298417833,
+            0.3644335373000129,
+            -1.0903788822585023,
+            -0.7089761348590675,
+            -1.0620550086394764,
+            0.47202124729083517,
+            -0.38196590229827726,
+            0.19804681814703787,
+            0.3446683261061704,
+            -0.2866238700499507,
+            -0.7407332683195105,
+            -0.2848996344498181,
+            0.4972245176347172,
+            0.18954379171575564,
+            -1.0075162624154106,
+            1.1234544465366565,
+            1.1305385791230758,
+            -0.4540738040771329,
+            0.38288045320753467,
+            1.6425730367255686,
+            0.3329756871792692,
+            1.0080579276110413,
+            -2.202091874127112,
+            0.20976582143092212,
+            1.0487052871487585,
+            0.4042111070186353,
+            -0.38074997739587535,
+            -0.4551550673868264,
+            1.093940478967748,
+            0.48913751719325305,
+            -0.6066210421487164,
+            -0.5563236142416789,
+            1.1713857056203059,
+            -1.0283780303925993,
+            0.2364051983185699,
+            -0.3153183004083458,
+            0.2536400489195145,
+            0.8412135197470465,
+            0.28625042169183645,
+            0.486743227739399,
+            0.5187335156440906,
+            1.2051825520984858,
+            -0.9923286065581967,
+            8.607545180797006e-2,
+            -0.7103539632858299,
+            0.20711677664469857,
+            -0.20689021796150636,
+            0.9869332928129229,
+            -5.207724099569738e-2,
+            -1.2002902783082425,
+            -0.6785826427081715,
+            1.0326721148443119,
+            1.0443695507464401,
+            0.8524910927572865,
+            0.264569590811938,
+            -0.24233042678230587,
+            -0.40632774348545136,
+            1.4741112350201273,
+            1.9297935379165057,
+            -0.6128729652460597,
+            1.3241394274055,
+            -1.4674289828312828,
+            -1.7410082138985452,
+            1.8405826174792599,
+            -1.7076149626804296,
+            0.18033922445415992,
+            0.1615575779133232,
+            1.5020727765484048,
+            2.008387865596759,
+            -0.5966241358906998,
+            -0.9764594560405254,
+            1.1250762260825642,
+            0.5372348884422142,
+            5.616459818000695e-2,
+            -1.120999331007098,
+            -1.982429726118731,
+            -0.7086486129529251,
+            -0.49566590770623103,
+            0.409944761020554,
+            -1.3754705943367629,
+            1.8547275734808797,
+            -0.15159593051939987,
+            0.7268087612074966,
+            -0.7512283588691842,
+            3.816792961162671e-2,
+            0.8354996418445536,
+            0.6717080407803449,
+            6.754158949994933e-2,
+            -0.6630918782809362,
+            -0.5498474060394242,
+            1.4093204622060003,
+            -0.8345347670085678,
+            -4.293203842325773e-2,
+            0.21403437650492593,
+            1.0325317021232714,
+            -0.871955823206041,
+            0.9086394899643369,
+            0.24725242075849904,
+            -0.2585140706706013,
+            -1.5519166831325446,
+            1.498440436756857,
+            1.2417747293426675,
+            0.2910172316138194,
+            0.4675188888370809,
+            -0.44031925306829933,
+            -0.17355642596874746,
+            1.493539574818381,
+            2.157536381353362,
+            1.0575976894745043,
+            -1.2286479602965816,
+            0.6038292122146391,
+            -1.0740296458650662,
+            -0.3636390085602713,
+            0.9649781488475787,
+            -0.2251606433663743,
+            -0.6068609608365485,
+            -1.6126426435989987,
+            0.5590132328757418,
+            -1.8380728324838343e-2,
+            0.12608543227026026,
+            -0.4902786209698982,
+            -0.14213829288390634,
+            -0.21939216029126704,
+            1.711226022383818,
+            0.9038051968897104,
+            1.4327927513821492,
+            7.388607607631956e-2,
+            -3.0403762815433746,
+            0.28387750950935836,
+            0.5825287185232186,
+            0.9272935756931804,
+            -0.47799001934918295,
+            1.0635076988208445,
+            3.399567015189766e-2,
+            0.9754597564221617,
+            2.5466545761035193,
+            -1.290576656009855,
+            0.8086921157241116,
+            -1.4687125276962902,
+            -0.5074052613389813,
+            -1.0827573226001344,
+            -0.6742403264357048,
+            -2.362746780664103,
+            -0.2580118441429979,
+            -0.5447102090387351,
+            -1.296432742546169,
+            1.9096925161525107,
+            -1.3330410492023852,
+            -1.272827008255577,
+            0.23594087925323257,
+            -0.20054166097849263,
+            -1.6233018104030865,
+            -0.3344546485810477,
+            0.7314447472956701,
+            -0.6861200366779773,
+            -1.618864356405382,
+            0.3681959661328973,
+            -1.3011563086170481,
+            -7.78466077180877e-2,
+            -0.2230567683937309,
+            0.48790693478667596,
+            -0.5189659653778994,
+            0.997710766782196,
+            1.1490954244213831,
+            -0.49623308674093425,
+            -2.1400701338030332,
+            -0.4620359864965914,
+            -1.648227443208706,
+            2.1426279924264575,
+            0.2708494009336953,
+            -0.765518357939655,
+            -0.3701529113788822,
+            -1.7991944390010468e-2,
+            1.102661279093549,
+            0.5740368302268831,
+            0.1453290269908393,
+            -4.475844298836259e-2,
+            1.0334687313104152,
+            1.177311985926788,
+            1.268394325041261,
+            0.11055441568168127,
+            -0.19492164079258453,
+            -0.4765921229147681,
+            -1.1654816757036248,
+            -0.6727142875018659,
+            -0.6195062928039666,
+            5.748043974797577e-2,
+            0.6263630989186395,
+            -1.6202415508115975,
+            -7.575565823360311e-2,
+            0.35786261509018097,
+            -0.4496323057014327,
+            1.4481684466759615,
+            -0.9733657642774242,
+            1.6233024689755822,
+            -0.15146458228440074,
+            -0.9318055242312516,
+            0.3210208318109444,
+            0.4186026403177626,
+            -6.197589616514633e-2,
+            0.3050894046585729,
+            0.5790121805302174,
+            0.8493483247949986,
+            -0.815487976812565,
+            -0.45900054278115504,
+            -2.9032467623644673e-2,
+            -0.675348493491415,
+            -0.3888266840829466,
+            -0.8307059449008951,
+            0.8276953255548795,
+            2.3923491412860534,
+            0.6816990961205199,
+            -0.24525554133117178,
+            0.2530851216359456,
+            1.3626347475818466,
+            1.1714542652275928,
+            0.5516111022954054,
+            -4.1260789735132496e-2,
+            1.440135836730436,
+            1.5964828545100156,
+            2.304776169000879,
+            -0.7371014790401701,
+            -0.20717335548972943,
+            -0.31287847975201755,
+            -0.9176517370997693,
+            9.315125230787391e-3,
+            1.4912387019026123,
+            -0.2614240680896462,
+            -0.10113597098952233,
+            -0.4264607517800218,
+            0.45190788048153824,
+            0.26991025647503386,
+            0.12900098727655226,
+            0.2097257629150278,
+            -1.0633048937124607,
+            -0.28151018037431264,
+            0.22738131480612606,
+            1.2745303317410932,
+            1.13236818487547,
+            1.2627904445994098,
+            -4.2978742029124384e-2,
+            -0.6616526814006906]),
+          fqAnswer = VTuple
+            (VInt 0)
+            (VList
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat 2.0) (ListCont (VFloat 1.0) (ListCont (VFloat 1.0) EmptyList)))))},
+      FixtureQuery
+        {fqGroup = "side",
+          fqKind = QWriteLogits,
+          fqArgs = [],
+          fqDraws =
+            ([0.6049825178450856,
+            0.8429162483396243,
+            0.7938571088125902,
+            0.31957108234085685,
+            0.9916575115847207,
+            0.9982932419331136,
+            0.764950669304597,
+            0.9198229682978797,
+            0.4474170357185576,
+            0.37746658734886096,
+            0.9204044449173043,
+            8.820321319827229e-2,
+            5.584141065912995e-2,
+            0.19766330616729977,
+            0.3823442908636179,
+            0.8029076441484464,
+            0.5486444975993746,
+            0.24858853124073,
+            0.1439193944590874,
+            0.8056289823169547,
+            0.5937841225847522,
+            0.7322266280567307,
+            0.24238891266289708,
+            2.4784872589073248e-2,
+            0.5167963801741637,
+            0.9954414063370137,
+            0.5657275138026119,
+            0.3374025982738865,
+            0.14907817278724256,
+            0.8768853449410763,
+            0.42072503704435893,
+            0.853959459121229,
+            0.41999357033145235,
+            0.4332992051516431,
+            0.7467568390164013,
+            0.9987536446006567,
+            7.275274577347579e-2,
+            8.180199889855333e-2,
+            0.697410348586798,
+            0.8811938393353879,
+            0.2177049254783927,
+            0.7881732791030078,
+            0.8976953653306262,
+            0.11539252774223352,
+            0.7458202765298898,
+            0.5843321385979845,
+            0.3952760644816642,
+            0.18166719019705624,
+            0.16020374325133502,
+            0.35465404190348715,
+            0.4691749440281897,
+            0.6924458222432841,
+            6.671121302467287e-2,
+            0.2651093081346697,
+            0.7529362256020371,
+            0.2263123338626487,
+            0.38639033733384665,
+            7.989769819455739e-2,
+            0.14570062508534976,
+            0.5683174098995949,
+            0.37611518758482165,
+            3.310934500135798e-2,
+            0.3204108391776631,
+            0.11905419286678087,
+            2.9608820241782796e-2,
+            0.15695350519576734,
+            0.779508113400941,
+            0.5509158778103116,
+            0.5051546952287657,
+            0.5819427075829071,
+            0.6277193002130592,
+            0.7538405650506851,
+            0.6652504977142633,
+            0.2383053007029836,
+            0.8701310054695408,
+            0.7301079537663298,
+            0.5351227794087781,
+            0.7838314635589456,
+            0.3278885579141997,
+            0.2919334887567161,
+            3.076395828036238e-2,
+            0.39746581459359476,
+            0.39151703308423746,
+            0.5768003798583689,
+            0.5412046911901782,
+            9.210796103085894e-2,
+            0.5478355874932246,
+            0.6657830464670365,
+            0.3447506169232547,
+            0.8422283447226067,
+            0.4712451769906535,
+            0.6290782740266272,
+            0.3769277805845346,
+            0.15186415498276917,
+            0.5791235418609955,
+            0.6287272234720884,
+            0.43028004262433694,
+            1.6064339106433012e-3,
+            3.9831950484117806e-2,
+            0.5128193859648529,
+            0.11068998275893238,
+            0.6647192026263369,
+            8.458305327983173e-2,
+            0.9538741386934247,
+            0.6588604614072874,
+            0.5471712567472276,
+            0.7614127728166177,
+            0.9252367461117406,
+            0.3598006616222136,
+            0.5846445203914283,
+            0.20390510011116425,
+            0.7418469404470498,
+            0.9651689072627062,
+            0.4836157740150324,
+            0.6101420325180196,
+            0.8451332216571653,
+            0.5183345707283467,
+            0.9658307681368485,
+            0.675924237687421,
+            0.579053165836243,
+            1.1038660613107654e-2,
+            0.10140197090585212,
+            5.15995067285866e-2,
+            0.747610795539847,
+            0.7674107224807208,
+            0.6700547641750833,
+            0.49479034836552616,
+            0.34864135213620917,
+            1.1967378461877454e-2,
+            0.4729701125294047,
+            0.3873177207933617,
+            0.5045799375375837,
+            6.076591674003862e-2,
+            0.2927280143240244,
+            1.742439247274885e-2,
+            0.9072081919994546,
+            0.5198069054392627,
+            0.7197923213688893,
+            0.8169931242517885,
+            0.1023948430571644,
+            0.5825819745576402,
+            0.6667414365821733,
+            0.39965337967753,
+            9.441696521842435e-2,
+            0.49372284228498864,
+            0.3256088996210682,
+            0.4782536352898312,
+            0.9736273337838006,
+            0.17162135294196912,
+            4.705926591699172e-2,
+            6.052956579964075e-3,
+            0.43584225334839766,
+            6.172351225865513e-2,
+            0.4160989267006395,
+            0.13632076074823485,
+            0.3916117741022528,
+            6.209939066881465e-2,
+            0.2971926952772104,
+            0.7271998947732995,
+            0.1040815538946187,
+            0.13523869480368989,
+            0.3743864871778374,
+            0.8314118301662629,
+            0.7067301208257243,
+            0.11658241988771434,
+            0.480176705979278,
+            0.9250240649635981,
+            0.17324151692411272,
+            0.27276122635456823,
+            3.334103445278669e-2,
+            0.8581482439365864,
+            0.9219980535903827,
+            0.4323661752719318,
+            0.3594235130544249,
+            0.6356903366304946,
+            0.8481057455496702,
+            0.584427951069838,
+            0.9896635037952273,
+            0.16116742477140644,
+            0.41913120969748197,
+            0.3421950458490509,
+            0.953626490394776,
+            0.802612833834065,
+            0.9208254206282701,
+            0.7539165595578012,
+            0.20906795011321755,
+            0.2447659616938025,
+            0.771912696028339,
+            0.36951918046138044,
+            2.6660761883501416e-2,
+            0.8140290667041817,
+            0.17406278925060248,
+            0.2660954084874063,
+            0.9289813901030985,
+            0.7428920474948976,
+            9.674855997008802e-2,
+            0.9761007806771292,
+            0.35856039675547857,
+            0.6809562507045306,
+            0.8629330162515987,
+            0.8399373534577371,
+            0.13863351732469642,
+            0.16429116384999765,
+            0.513169836356664,
+            0.3542799775954083,
+            0.5819724069979102,
+            0.6156795320262702,
+            0.20059504014464735,
+            0.8813785456455527,
+            3.5567145206580886e-2,
+            0.884075151457822,
+            0.4161661096095032,
+            0.2324380886252797,
+            0.1358783888843833,
+            0.6120263869125431,
+            0.9560635202758682,
+            0.8514043355179638,
+            0.5202581083422487,
+            0.5848688066566219,
+            5.465931059224105e-3,
+            0.8577915533834634,
+            0.39091636171158606,
+            0.9722839496061162,
+            0.3347170481182139,
+            0.18251294205707658,
+            0.39181907533297633,
+            0.535221990829952,
+            0.7381919550495106,
+            0.7598320462156621,
+            0.2577580912082684,
+            0.5340480309931286,
+            0.583278576383605,
+            0.16241523084959486,
+            6.29387904909916e-2,
+            0.31992371622693394,
+            0.3084014965319485,
+            0.19475081396629446,
+            0.1490821003493814,
+            0.1521488393481465,
+            0.1017524840689975,
+            0.4920119824333694,
+            0.7290159396853363,
+            0.6429947094927082,
+            0.1716709763083294,
+            0.8112561036664762,
+            0.2192190437243663,
+            0.30217923934258517,
+            0.7046491687015086,
+            0.9491630680006169,
+            0.34968464010067,
+            0.1286844728023686,
+            0.5313508577602875,
+            0.2038726127684094,
+            0.8878715326865948,
+            0.3135063690738539,
+            0.844538451643509],
+            [-2.9308494123475897,
+            0.8451582370650733,
+            1.183592602814843,
+            -0.4578826851528749,
+            0.15320133407179734,
+            0.18343032225603803,
+            1.43338053731747,
+            1.4674550110794988,
+            -1.7768008886054527,
+            0.5182234359904742,
+            0.32355581183925786,
+            -0.7642497004667799,
+            -0.16986777478457124,
+            1.4730006944970129,
+            0.8102482321545532,
+            0.1791183921664929,
+            0.43465056473371166,
+            0.21586138792259238,
+            0.14504861209139297,
+            -1.876070002968606,
+            -1.2894958698528354,
+            -0.33857032580550345,
+            0.22098417200615514,
+            -1.6855590946572718,
+            1.2646195369740225,
+            2.08328274372201,
+            -1.8381928045349532,
+            -0.47093374602657195,
+            1.0637533556796757,
+            0.3330368764639307,
+            -0.35186986194711173,
+            -0.16246244653782213,
+            -2.598416935308661e-2,
+            -1.5798939100185854,
+            -0.11644185114036212,
+            -1.569967509271982e-2,
+            -0.6605297736087916,
+            0.7675009157930566,
+            0.6837233059195581,
+            0.7655731989199475,
+            0.5342704822493544,
+            3.8739957938907214e-2,
+            -2.0155736779942033,
+            -1.3898883782805926,
+            -8.48617885555386e-2,
+            -0.8381174179804693,
+            0.18107872816343004,
+            -2.4075594356495453,
+            0.3128792022567328,
+            -1.1348584646705084,
+            -0.5099586784579562,
+            0.38633404888850165,
+            -0.25314623097486705,
+            1.8907698030886504,
+            0.19113117936671473,
+            -5.103337134738174e-2,
+            -0.5453215786115287,
+            2.0741112872767373,
+            -0.16377162205302312,
+            0.5035692674850232,
+            2.238825313011342e-3,
+            0.21044337302176183,
+            -0.2045853827927645,
+            1.2111736500105796,
+            1.1397064704591424,
+            1.1137604601859454,
+            -0.5967238066830077,
+            -1.7726778121368185,
+            -0.6676495188564688,
+            1.455425659198957,
+            -1.6087335820377335,
+            0.8544846491595439,
+            0.4381650793148611,
+            -0.5776889962543319,
+            1.3343914493482856,
+            1.4100980171263273,
+            0.21955693909958113,
+            -1.2817916912921625,
+            1.0261164744228153,
+            1.9497126235905353,
+            -0.9839097006476029,
+            -0.23915625984923736,
+            -0.8437408185511106,
+            1.79430636667957,
+            -1.5550777983557065,
+            -1.361659660074302,
+            -0.4138850691847002,
+            -1.487903981069934,
+            -0.23766185186714675,
+            0.48251087914242446,
+            1.1510652652049724,
+            0.6119122780299446,
+            0.16251696704006474,
+            0.6257084288227936,
+            0.4115116060964815,
+            -0.3194980683810075,
+            0.42646581239130704,
+            -4.0506788686211985e-2,
+            0.9618184688940613,
+            -0.24625539752972272,
+            1.666963666271754,
+            -0.5444866953090179,
+            0.4952169739411431,
+            2.3647830258030127,
+            -0.2807347171931502,
+            0.5838077432150189,
+            -1.190294571038402,
+            -1.5247391731444439e-2,
+            8.912040399388227e-2,
+            0.35925343771111223,
+            -0.1659883446227688,
+            1.3249421221492104,
+            1.03023673356322,
+            -0.5992478150402253,
+            1.0476912086480805,
+            0.24660770532911216,
+            -0.2975127806871325,
+            1.2166537396799062,
+            -4.838380842110656e-2,
+            0.6795789801421682,
+            0.22667069012800484,
+            -0.5675852876842571,
+            -1.8167006445890017,
+            -1.2985683932571122,
+            -0.2978914169354293,
+            0.3047695268205698,
+            -0.4008286573349429,
+            0.49340541320276365,
+            0.10721359863309775,
+            0.5038092660580246,
+            -0.24788329291525865,
+            -0.18311130389271452,
+            -1.6634247332106078,
+            0.45713908652579305,
+            -1.338833536073387,
+            1.6243299574347516,
+            0.13144817668834508,
+            -1.2803013232302245,
+            -0.4117407031992162,
+            -0.4388084914318303,
+            6.011841471542987e-2,
+            1.3902596338182578,
+            -4.3586925197166004e-2,
+            -0.5217575594213875,
+            0.9497532451153233,
+            -0.87638975743611,
+            8.205172617622218e-4,
+            1.160712217187382,
+            -1.418848300953257,
+            1.1917972210704684,
+            0.31817129943016514,
+            -0.5277616661552691,
+            0.5017457783733915,
+            1.2605755548331177,
+            -1.0599638777537221,
+            -0.6041602416114359,
+            -1.8717645141901442,
+            0.9653017766212716,
+            -1.3991414533176667,
+            0.13976240193870096,
+            -1.412939346089286,
+            0.6417522385390307,
+            0.19632885447287812,
+            0.17862369116719207,
+            0.46596270481181545,
+            -1.0886101824879277,
+            0.6417888927028376,
+            0.24103537015750787,
+            2.097293963224715,
+            -0.15925112654798873,
+            -0.3006900496488008,
+            2.5674862510404797,
+            2.3008296427589607e-2,
+            1.275334946502441,
+            0.3435648372493095,
+            -1.4325518861477118,
+            -4.2679911285237486e-3,
+            1.8952192802807413,
+            -0.3014061495688668,
+            1.1772376811752432,
+            -6.492546880809025e-2,
+            1.626664305361449,
+            -0.49507982933985195,
+            1.053101200501276,
+            -0.8743032186260766,
+            0.5606655205947222,
+            2.1623188327951817,
+            0.3487607420568488,
+            -0.7492605318806953,
+            1.910731901560966,
+            -0.7882688926377451,
+            0.5525232962833584,
+            1.3629340297192178,
+            0.6376876409849057,
+            0.3768409600792748,
+            0.20976072974556906,
+            1.287689840315791,
+            -1.4280461893637346,
+            -2.2442326369088352,
+            -1.641851057420808,
+            -0.4373833932164743,
+            -0.2243625887293475,
+            0.1311169375640899,
+            -5.350725486414611e-2,
+            -0.22770483911804723,
+            -0.311483409994358,
+            -0.33689199412499804,
+            0.20471623936422434,
+            -1.0676058894246725,
+            9.358038252102688e-2,
+            -0.2978353793691936,
+            0.128503695985872,
+            -1.8430606792440598,
+            -0.10903691754568917,
+            -1.1435915206783902,
+            -2.2828326344413886e-2,
+            -1.5923659939309536,
+            -1.3418495936756993,
+            -0.4434664289957105,
+            0.5704189641601243,
+            -0.4750178839357734,
+            -1.4493180007276165,
+            -0.7844233102876291,
+            -0.4574012388827656,
+            -0.5052555173088612,
+            0.5880021928250622,
+            0.7561524203007912,
+            2.580633113922226,
+            0.40323785067101814,
+            -0.9251950041020356,
+            1.1884977119561497,
+            1.3556617691726913,
+            -1.9380797334624915,
+            -2.50896888249571,
+            -0.8025700232463425,
+            -0.5801405007964983,
+            0.5027475715499766,
+            1.2348677697120622,
+            -0.2687644696375821,
+            -0.23034283864759275,
+            -0.5558419081720682,
+            0.750091130054701,
+            0.9510860865281856,
+            -0.6227115659984758,
+            0.3583933339516156,
+            0.7948979148694678,
+            0.2687856610499885,
+            -0.7769390652510961,
+            -0.21339012283099487,
+            -0.3217175720990133,
+            1.856714671832265e-2,
+            0.4415308305884959,
+            -0.17601474392207064,
+            -0.40067631570047446,
+            -0.8028682356300456,
+            -0.7596977582255013]),
+          fqAnswer = VTuple
+            (VInt 0)
+            (VList
+            (ListCont
+            (VFloat 0.25)
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat 3.0) (ListCont (VFloat 1.0) (ListCont (VFloat 0.0) EmptyList))))))},
+      FixtureQuery
+        {fqGroup = "side",
+          fqKind = QWriteLogits,
+          fqArgs = [],
+          fqDraws =
+            ([0.2983257011492443,
+            0.6507111825599994,
+            0.31492415690842535,
+            0.1514837890934484,
+            0.9535372179603556,
+            0.7153384382169974,
+            0.7061155186750995,
+            0.9309751943930453,
+            0.11882374449428035,
+            0.7372595980947805,
+            0.5016899013064064,
+            0.11851763411135141,
+            0.6250060556347028,
+            0.3664566786359291,
+            0.6712864106233976,
+            0.9036095583995981,
+            6.834188304893696e-2,
+            0.17554177511236724,
+            0.9705439137864657,
+            0.738559346122051,
+            0.32388282993842266,
+            0.5990690563985599,
+            0.6411133096463892,
+            0.21559551769432606,
+            0.20358561303852463,
+            0.8794674077142334,
+            0.8839235009786031,
+            0.22212712729725093,
+            0.11723527476597595,
+            0.8368889476178001,
+            0.183159650948457,
+            0.12359835191006496,
+            8.865846565322522e-2,
+            0.9644611191780443,
+            0.27810033346125373,
+            6.947962898914395e-2,
+            0.3934057005548439,
+            0.9540219091718215,
+            0.1091776654068668,
+            0.9098888134351693,
+            0.5924241865682558,
+            0.8996844661521929,
+            0.44863554645690495,
+            0.7430620032471869,
+            0.18145486751339734,
+            1.7183568743969646e-2,
+            0.5979750576539279,
+            0.4319567994268577,
+            0.6378952582577821,
+            0.6607088549627486,
+            0.5559344193224786,
+            3.333433496395832e-2,
+            0.5554644476081405,
+            0.8734121353987829,
+            0.2594072970769673,
+            0.7316139452630565,
+            0.8902799511152804,
+            0.5043745688426992,
+            1.528455569918774e-2,
+            0.38609775247886124,
+            0.3879909144189062,
+            0.39946945903052156,
+            0.9018543270843169,
+            0.20436348172722918,
+            0.7296191494780964,
+            0.9118042469568601,
+            0.36221055655061585,
+            0.8078696006120542,
+            0.7591656372173817,
+            0.11541074297051912,
+            0.9684864369400975,
+            0.34077946510529544,
+            0.3929646164203393,
+            0.15694857547727037,
+            0.23316593219416348,
+            0.4662031979078981,
+            0.4300255493991426,
+            0.6175243711714251,
+            0.34955275194885194,
+            0.4657844374524598,
+            0.28208982922776205,
+            0.19635055256289002,
+            0.755133524940294,
+            0.6467035316764562,
+            0.8390281977819277,
+            0.6893625157293912,
+            0.4205305807188662,
+            5.34388149312095e-2,
+            0.6522643064117493,
+            0.6769957428041908,
+            0.24973787256897673,
+            4.549427559298125e-2,
+            0.5820292542762129,
+            0.3994417278964124,
+            0.433483213926278,
+            0.47965535843023377,
+            0.3452065517416937,
+            0.9638250398411377,
+            0.3430607896506903,
+            0.7109254255765941,
+            0.7899438529153132,
+            0.3620763527599832,
+            0.6719003884665897,
+            0.8076899035694112,
+            0.6249841419265643,
+            0.44972247251676245,
+            3.757198427275088e-2,
+            1.9187435183546486e-2,
+            0.7383952270922947,
+            0.5867416504178595,
+            0.7669976582083036,
+            0.4375751545909232,
+            0.6096174445261124,
+            0.5721301271225172,
+            0.11162063475610562,
+            0.9387132060081765,
+            0.12077363167347044,
+            0.43060294952832334,
+            0.6767083366353959,
+            0.9571424213475642,
+            0.4647543805891645,
+            0.7977463456565586,
+            0.9602943722860632,
+            0.3160008322257115,
+            0.7503840733075577,
+            0.2452112448817343,
+            0.82915904883192,
+            0.7107435693362527,
+            0.7437010694446813,
+            0.8266538733056477,
+            0.15954061474333447,
+            0.31191549608521474,
+            0.9865722576600371,
+            7.673994675645901e-2,
+            0.7515776886891545,
+            0.10065649053826031,
+            0.43290449862331115,
+            0.15281453845217963,
+            0.3054708209126582,
+            0.5887912784475671,
+            0.62509661271024,
+            0.27308137447051983,
+            0.18209057371370274,
+            0.18122016260301277,
+            0.42435352836780527,
+            0.19360632856229854,
+            0.9627927892743855,
+            0.673632055501687,
+            0.4908057025052832,
+            0.5806617459212154,
+            0.5785044183733448,
+            0.16317406968019965,
+            0.8248234460984754,
+            0.743635060842613,
+            0.17054382003684276,
+            8.570048048448298e-3,
+            0.9010824968566776,
+            0.3295767192124779,
+            4.883985650059908e-2,
+            0.2510448925451094,
+            0.32799968326568085,
+            0.3702802044334421,
+            0.6160077615984019,
+            0.24740253716699345,
+            0.1514191059884269,
+            0.788430466813371,
+            0.7267024222919798,
+            0.6632927555465173,
+            0.9546389631503235,
+            0.5788001294101681,
+            0.6433876814606037,
+            0.9249778465999788,
+            0.1571884230261461,
+            0.3140422201597024,
+            0.22008281818499664,
+            0.8812476367431827,
+            0.5270276948060983,
+            3.8977090129527214e-3,
+            0.1735153749813193,
+            0.6674180918240391,
+            0.20393649998183716,
+            0.828242639460033,
+            0.9171133940165213,
+            0.6339619561712269,
+            0.2880880472868015,
+            0.8460106929172926,
+            0.9677442729659754,
+            0.15560233063799267,
+            0.20683692203205362,
+            0.29218866622589323,
+            0.9380092067250654,
+            0.8705092402627507,
+            0.7130368267544549,
+            0.7130905123961315,
+            0.20305416371834473,
+            0.2805220637889665,
+            0.7151223310976913,
+            0.8590352724573327,
+            0.1823419270316683,
+            3.960217697729451e-2,
+            0.8468604628538104,
+            0.4160546299760982,
+            0.2371426212780674,
+            3.3054091637612304e-2,
+            0.2812146010872607,
+            0.6609281379574479,
+            6.1995277477188804e-2,
+            0.5057580614251638,
+            0.6827546164845235,
+            0.8401450316236545,
+            0.16939348318902925,
+            0.7173220899670675,
+            0.4819207501538798,
+            0.8978365829900552,
+            0.47528726781199604,
+            0.47971577594888815,
+            0.7465110981188194,
+            0.2748145376346798,
+            9.736201170360181e-2,
+            0.3541701933033411,
+            5.772473963787239e-2,
+            0.2219087747942805,
+            0.810405291028834,
+            0.4729782717840044,
+            5.381698423404924e-2,
+            0.38781227413626485,
+            0.31080065280032443,
+            0.4958440699376149,
+            0.7771707603010891,
+            0.5216264093440888,
+            0.5266289770119943,
+            0.6759988450437198,
+            0.8607088539152445,
+            0.8515312813494899,
+            8.943668015257211e-2,
+            0.8885411462467311,
+            0.13556535848308437,
+            0.7780145632548348,
+            0.8756970856565099,
+            0.4674245522615531,
+            0.8539946036913677,
+            0.842684171422326,
+            0.4419897056144223,
+            0.16289375505167503,
+            0.9324372691752009,
+            0.7283039759755812,
+            0.975376144280777,
+            0.2631035323904958,
+            0.13773605073627282,
+            0.26285070287236867,
+            0.21237984205353244,
+            9.441550103343443e-2,
+            0.6098807100020058,
+            0.5554668955393514,
+            0.6052204653456114,
+            0.6996973439483933],
+            [0.677803223834446,
+            -7.30322806154897e-2,
+            -0.16430772182599526,
+            -0.4259845428878329,
+            -2.5571852575008993,
+            -1.5511766107149318,
+            -1.5981821019695712,
+            -0.518307837226563,
+            -1.4430659083979742,
+            -0.33676894619985687,
+            -0.8021793296846131,
+            -2.9597777770578707e-2,
+            0.457778519835859,
+            0.35837554271346467,
+            -0.5087785085347756,
+            0.3809578818943505,
+            0.8103491085603932,
+            -0.36525855736770063,
+            1.2212216754085912,
+            -4.5779090489040095e-2,
+            0.8392338971843116,
+            -0.8459285942893393,
+            -0.31791578306914337,
+            0.7624722451708075,
+            0.7041700058895262,
+            2.141190874474575,
+            -7.280515586719112e-3,
+            -0.8389603731621404,
+            -0.25859339658625624,
+            -0.8700952821589075,
+            0.7936289341359258,
+            1.0280294608898022,
+            -0.4890560937805065,
+            -0.5208965295348532,
+            1.2366119614458773,
+            0.9776712020779287,
+            -0.49587115343744237,
+            9.595045756253255e-2,
+            1.2428001902689383,
+            -0.847552505089365,
+            0.5669794016980109,
+            1.4430768581569848,
+            2.1921121830270054,
+            -6.186745712178906e-2,
+            0.26161248424872935,
+            -0.5716474706843393,
+            2.4690476098498553,
+            -0.7494102207309038,
+            -0.8087161551640798,
+            0.5421185875551174,
+            0.2372818367814195,
+            -1.8130816416988136,
+            1.4484440688178595,
+            -2.0112093880644912,
+            1.1486017425162032,
+            -0.1916341279067881,
+            -0.3205347452740747,
+            -0.1085563940245733,
+            -1.355472944262545,
+            1.3015510631108609,
+            2.125974450617965,
+            0.7859396861349122,
+            0.6596036982108023,
+            0.29106837257995455,
+            -4.5739856855637216e-2,
+            0.9675898526030495,
+            1.660537469002377,
+            -0.44851882190259845,
+            1.2062889318069419,
+            0.1908740602448775,
+            -1.030812084781141,
+            0.8799005424988636,
+            0.8737517132869269,
+            1.6421985768759944,
+            -0.49175724353080685,
+            0.9430168704820147,
+            0.7104688925377409,
+            -1.1226651279428606,
+            -1.5274537090294373,
+            -0.8386318405963027,
+            0.8843087705408977,
+            0.41190117117709024,
+            0.9701234366787342,
+            0.5385056061026441,
+            0.17153247884997547,
+            -1.443361557262413,
+            1.2515465487422346,
+            0.32100397276371684,
+            -0.2459673084132188,
+            -0.35361406606482276,
+            -1.5520044302750269,
+            -0.28350744342365447,
+            4.359572881854062e-2,
+            -1.5521963468426945,
+            0.30299650705078773,
+            1.53206683064782,
+            -0.9359422647335803,
+            -0.5509439534114307,
+            1.5138195510569243,
+            0.268930018950494,
+            0.1714666467288731,
+            2.383043499678994,
+            0.24401289092303027,
+            -0.3927478133138094,
+            -0.27974985792875895,
+            -0.7492483388108504,
+            1.623252094909126,
+            -0.4683392410321906,
+            -0.3497973794507575,
+            -7.822403216450399e-2,
+            0.7272341027064662,
+            -1.484463793874095,
+            -2.001783702410566,
+            0.2703857651907577,
+            -0.5871390203465474,
+            -1.0756248980237344,
+            0.24715013922098247,
+            -0.3986421247383976,
+            -0.777781631238623,
+            -2.0668802065335563,
+            -1.6614530070021327,
+            0.4758250716269811,
+            -1.097637464261714,
+            -0.5759632336132664,
+            -0.7935717627184893,
+            6.533156451807197e-2,
+            -0.11947761415555663,
+            -1.2394470194060174,
+            0.6515390477382966,
+            0.13964851550070254,
+            0.42796193729534177,
+            -0.267145670804584,
+            0.8656996244290551,
+            -0.12089657445831667,
+            0.8051050297006012,
+            0.36772029719947763,
+            1.1631039874524038,
+            -0.8378889137091369,
+            -1.3798073737558247,
+            -1.238920142882097,
+            0.3787973480418266,
+            1.4871057989863483,
+            -0.39699968971301974,
+            0.648991436151019,
+            1.5080084332473669e-2,
+            -0.9376802453600728,
+            1.5666094370495391,
+            -0.5078705682302544,
+            2.5663191137451444,
+            -1.2602003122749286,
+            -0.7949735511554356,
+            0.13658404482819828,
+            -1.7594255175504558,
+            0.6050079066878394,
+            0.22656908641751947,
+            -0.31928791445968013,
+            9.107261023138788e-2,
+            7.454549045358912e-4,
+            0.9962160937012134,
+            -1.631402175718283,
+            -1.4923728267112986,
+            0.20961045195789166,
+            0.6646146954255674,
+            -0.5069836896597237,
+            -1.031004233064431,
+            -0.46552104939319716,
+            1.061782733815174,
+            7.801344788320187e-2,
+            -1.363388945162985,
+            -1.2860584534394137,
+            -0.7946030477707592,
+            1.456212790640418,
+            -0.13190473508533834,
+            -2.4015001003998595,
+            -1.6847691506750453,
+            1.1164171137398244,
+            -0.31718779396400343,
+            1.3005871692518804,
+            0.7950172480008599,
+            2.035179564907089,
+            0.3468057894609637,
+            -0.33747664745383565,
+            1.2532764367007925,
+            1.3915999379451847,
+            -1.8962129055272738,
+            -0.37350085181993237,
+            0.3211628362311455,
+            -2.179299001781355,
+            0.6313376059899215,
+            -2.044012407451078,
+            -0.5404735277207113,
+            1.2923263047055555,
+            -1.208162361019624,
+            -1.2994428367334936,
+            0.3263168417214554,
+            0.9106439301622238,
+            0.3657457290223995,
+            1.378787029896112,
+            -1.3857097366670836,
+            0.22819973926902495,
+            7.22714371099826e-2,
+            -1.0702495209524228,
+            -1.6708085751815571,
+            0.5400278316530978,
+            0.33094101799507464,
+            -0.9544282269172314,
+            7.697285439240703e-2,
+            -0.5708180479896185,
+            1.3083646247898932,
+            -1.5710206752214084,
+            -0.16217347936812068,
+            0.21800475126858826,
+            9.983773779517993e-2,
+            -0.8478485035014647,
+            1.131732676494846,
+            -1.4853850047309236,
+            -0.5993687977295576,
+            0.9155689464030026,
+            1.7748065810141496,
+            -0.2531340558217288,
+            -0.23870068909264955,
+            0.3927319378861878,
+            -9.891060411942665e-2,
+            -1.9338859933694523,
+            0.7856657061601329,
+            1.013911835625352,
+            1.2097166389361618,
+            0.746633868343815,
+            -0.31193542959729403,
+            0.2829717329426055,
+            5.3709993076302184e-2,
+            0.5196034528889485,
+            -0.5002252190472105,
+            0.33739909897061676,
+            1.5317993842470388,
+            0.9397549633046549,
+            -1.1942551020720036,
+            0.8060831821049177,
+            -0.15414328436455874,
+            -0.8523664613315771,
+            0.41429049496766096,
+            0.403127875734326,
+            -1.0563413569927507,
+            8.499029688765214e-2,
+            0.6162768652074573,
+            -0.8397883900854584,
+            0.683952729249246,
+            2.130267325638807,
+            1.3223080572591714,
+            0.5151789098678634,
+            2.637723183570324,
+            -1.3479403871142273,
+            1.2394575207213925e-2,
+            1.6857220490455906,
+            -0.445388942199463,
+            -0.445361628508381]),
+          fqAnswer = VTuple
+            (VInt 0)
+            (VList
+            (ListCont
+            (VFloat 0.25)
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat 3.0) (ListCont (VFloat 1.0) (ListCont (VFloat 0.0) EmptyList))))))},
+      FixtureQuery
+        {fqGroup = "side",
+          fqKind = QWriteLogits,
+          fqArgs = [],
+          fqDraws =
+            ([0.4101611431743871,
+            0.5836496260410291,
+            8.398124727024558e-2,
+            0.13290694812700854,
+            0.49782150557977745,
+            0.880555049301268,
+            0.4823190091639603,
+            0.7450286248825557,
+            0.6540372266774426,
+            0.6055459710777961,
+            0.1452952908050491,
+            6.740343783545655e-2,
+            0.1873753419207983,
+            9.179805172426347e-2,
+            0.19768114122895486,
+            0.37654605824803244,
+            0.48818510268855997,
+            0.5636260902666637,
+            0.3688156114696336,
+            0.7567476161667983,
+            2.5670472645740294e-2,
+            0.47402445924666925,
+            4.5118230308892615e-2,
+            0.2541982077511892,
+            0.8953064169695732,
+            5.223012007841588e-3,
+            0.451137229476138,
+            0.49520527371759093,
+            0.14357609568988716,
+            0.5224039298310688,
+            0.11339547968458141,
+            0.43950381486706025,
+            0.7060124767605249,
+            0.8217327359008463,
+            1.959396272661007e-2,
+            0.6858839444579327,
+            0.8510980549885453,
+            0.8801799500045417,
+            0.6757664049279635,
+            0.9220909017003478,
+            0.601893582402898,
+            0.9262258392883465,
+            0.8383792117788444,
+            9.707866919965691e-2,
+            0.3976005844830123,
+            0.9867925048213864,
+            0.14331639484633574,
+            0.9350456924831339,
+            0.5024867102318492,
+            0.13603393323332935,
+            0.7883327601532724,
+            0.11722852875576384,
+            8.773737458871356e-2,
+            0.8574389645527629,
+            1.9223972458863647e-2,
+            0.843310770340967,
+            0.6279915759744876,
+            0.43676878707339195,
+            6.853023993167318e-2,
+            0.8452993499916821,
+            5.3967638004359664e-5,
+            0.6371793328306543,
+            0.41134033127049385,
+            0.5138830568787598,
+            0.813041022358851,
+            0.7748327051829369,
+            0.5622444384880179,
+            0.5641072375830127,
+            0.19524142873668582,
+            5.299088522786599e-2,
+            0.3222736799829735,
+            4.147867672394767e-2,
+            0.9262188930021862,
+            0.589391799477589,
+            0.7120623747836967,
+            0.23012509381680635,
+            0.21180266416602211,
+            0.44499207308078714,
+            0.9578322727993014,
+            0.673714584033249,
+            0.1736755503515489,
+            0.10950723662080963,
+            0.5802502252457927,
+            0.9005507119575406,
+            0.6548830837413981,
+            0.6889365126902369,
+            0.7972997218553448,
+            1.961352564183838e-3,
+            0.4450574320475217,
+            0.22039877014107134,
+            0.4599296677722078,
+            1.8411519309964763e-2,
+            0.35869820543416053,
+            0.3653613656131728,
+            0.12764464208929993,
+            3.5296868953063165e-2,
+            9.369479985315232e-3,
+            0.28614061306813954,
+            7.692154018583797e-2,
+            0.3528732263149794,
+            0.7846116146110498,
+            0.29880263187605816,
+            0.11253968107901846,
+            0.7081415149159975,
+            0.10310081325342257,
+            0.8594926209471883,
+            0.553439051238386,
+            0.3248947207946953,
+            0.38957234807118757,
+            0.2641439948978552,
+            3.448016119337127e-2,
+            0.7138435415647296,
+            0.7767862246644509,
+            0.9686146475103992,
+            0.15433798442205537,
+            0.9240898367534764,
+            0.6650228955835493,
+            0.9872510646094945,
+            0.8439047572501996,
+            0.8048277924353101,
+            0.2110576511674188,
+            2.746904510631598e-2,
+            0.7077655821217694,
+            0.548734187878201,
+            0.334538316412173,
+            0.5856441686470963,
+            0.812239219794021,
+            0.7395344731591436,
+            4.159628823020134e-2,
+            0.9644854494190865,
+            0.26505617364466205,
+            0.4997101084907698,
+            0.1763030161696747,
+            0.8411369873581626,
+            0.5169066392918878,
+            0.1397379648307382,
+            0.703085757603175,
+            0.5849234802330711,
+            0.8256030586580507,
+            0.6254939733905693,
+            0.7354823698737794,
+            0.6816382540844717,
+            0.9242151812258858,
+            0.3426243398866844,
+            1.719113972951225e-2,
+            0.5804507895461967,
+            0.21776232324414768,
+            0.7281276015682929,
+            0.5677989829976031,
+            0.404847368549507,
+            0.2625997963901968,
+            0.5193567245674243,
+            0.311298590468568,
+            0.14415097276693178,
+            0.6447462088924962,
+            0.7854114936967944,
+            0.6256274352123569,
+            5.7508888340600195e-2,
+            0.8427245594454634,
+            0.9859643921635667,
+            0.10985230310082472,
+            5.444016840108368e-2,
+            0.5962246103810724,
+            1.4150300000265403e-2,
+            0.9433853751152754,
+            0.6098670718779753,
+            0.5369537314735946,
+            0.9474033271911084,
+            0.7152967788324116,
+            0.6160853151540632,
+            0.4911301270999274,
+            6.579397971411005e-2,
+            0.606716392368219,
+            0.11095432931388072,
+            8.014903720033684e-2,
+            0.9407441879481573,
+            0.20081695023724666,
+            0.8629697078829209,
+            0.20354425204798277,
+            0.6622174812698844,
+            2.9096894098206816e-2,
+            0.30302667524914606,
+            0.4682264831498436,
+            0.3442795237256503,
+            0.5412169986855675,
+            0.5614750813311786,
+            0.46240830932802324,
+            0.9983086663445574,
+            0.15172851552544708,
+            0.6686589054783589,
+            0.16873362433829575,
+            0.48615687486318415,
+            0.9294362938154574,
+            0.4791975576445301,
+            0.5782540944912204,
+            0.3207501146290136,
+            0.4936378915589841,
+            0.14269644975797058,
+            0.28247557380811106,
+            0.7858126265503225,
+            0.18141355326808772,
+            0.47195327964914513,
+            0.21820569330337014,
+            0.5933040503843818,
+            0.42332847756443515,
+            7.501666787549999e-2,
+            0.31336162584885385,
+            0.4732556413447554,
+            0.5764212420065524,
+            0.7368447189019997,
+            0.8886056543296444,
+            0.4216897118153148,
+            0.2209411723932322,
+            0.6893732277499398,
+            3.4792868080394945e-2,
+            0.662462913096397,
+            0.3637555468853466,
+            0.5667997584129559,
+            0.5750424893347081,
+            0.217306321475488,
+            2.4787131936719886e-3,
+            0.444363911203295,
+            0.7333467286646889,
+            7.469531340051927e-2,
+            0.8817175810255049,
+            0.7719420247287887,
+            0.15840895252410947,
+            0.8321626649495685,
+            0.2977412954578854,
+            0.5356385764379822,
+            3.8496765736626304e-2,
+            0.8252405664139346,
+            0.5999289618873459,
+            0.670838585672743,
+            0.6828472557360783,
+            0.1739009344146042,
+            3.3852922385045336e-2,
+            0.10347604200857197,
+            0.6619111123160264,
+            0.5058015759162894,
+            0.2591456970708331,
+            0.46106881660251775,
+            0.24645416190864777,
+            0.9087425978393396,
+            0.15189267597456324,
+            0.6150659623875885,
+            0.10922206015045255,
+            0.9089784801178298,
+            0.6966949809830287,
+            0.6070678233615765,
+            0.8465799213600576,
+            0.23029942121151425,
+            0.8765918733175853,
+            6.152741056077393e-2,
+            0.7007357411438401,
+            0.1901505740021977],
+            [0.18192528990340665,
+            -1.9977997546254185,
+            -0.5110743029663725,
+            0.797165116125787,
+            1.5543385757112924,
+            -1.0435207738441163,
+            -0.10255758985913382,
+            2.356723109293974,
+            -1.3282898377406356,
+            -8.500287621268608e-2,
+            0.2880599575977534,
+            -0.44861793489728713,
+            -0.5985502565780081,
+            -1.0380835077376813,
+            0.6086140113325809,
+            0.6336690315636937,
+            0.16313208623763778,
+            -0.9579713912407486,
+            1.092842607392565,
+            0.8818638179937479,
+            -1.1473236265637867,
+            -0.5421029031380549,
+            -0.7247226927703133,
+            1.8555147055743737,
+            -0.7534195173482955,
+            1.2014249889072954,
+            0.5137280300470719,
+            -2.0116174779050326,
+            -9.384266643705225e-2,
+            -0.16345020749115385,
+            -0.9053238641237037,
+            0.430530351065917,
+            -0.4400491926838121,
+            -3.05977999635695,
+            -0.2015066596163996,
+            0.2686513619707295,
+            -1.202698732520066,
+            -0.6203692867213938,
+            -1.0788098049387103,
+            2.218735419000073,
+            -0.4659719256800723,
+            2.1088161960518645,
+            0.18914202024164134,
+            -0.5968073700689069,
+            -0.49201133598643865,
+            -0.2301103917612298,
+            -3.3078369884363865,
+            -3.2037023053578854e-2,
+            0.6184114683602618,
+            5.6316443889927036e-2,
+            -0.33196948753075683,
+            0.9557358594973759,
+            -8.212419758401988e-2,
+            1.6261107238839383,
+            -0.6405364269889644,
+            0.21948871270441828,
+            0.1654724871693339,
+            -0.365571118909583,
+            1.6375784674592033,
+            1.7734002217066863e-2,
+            2.4017455595374293,
+            -1.7479453786258399,
+            -0.6086823511979111,
+            -0.695666786573378,
+            3.6072378150265356,
+            -0.5855839734622533,
+            -1.261097040221086,
+            -3.106820861019353,
+            0.42541710490828566,
+            1.3218694086771414,
+            -0.9621413549338415,
+            1.2199155871414509,
+            1.4559802623911005,
+            0.7157496810806423,
+            0.8798950273766013,
+            -1.3615776159967243,
+            0.8834627167881532,
+            -0.5321945730923008,
+            2.0553204511177747,
+            -0.6001169881056467,
+            -1.0549833038192695,
+            -1.7413734175287632e-2,
+            1.153260776488054,
+            -1.6236357313118068,
+            -0.8983775892379209,
+            1.3118458494166358,
+            -0.28484267077350767,
+            1.8664617336594806,
+            -0.5882671172640334,
+            -0.918538590745828,
+            0.16175335402214158,
+            -0.4487788784456233,
+            -0.4110599733686589,
+            1.23834998759091,
+            -1.8369090716686187,
+            -0.12239764721983475,
+            0.4266183453597694,
+            -0.7686427637410387,
+            -0.19284352909011945,
+            -5.723672447441143e-2,
+            0.44560577027501064,
+            -0.3165487272880539,
+            3.60466232339153e-2,
+            -2.0059484559681042,
+            -0.3886207169846016,
+            -1.7392262369577705,
+            -0.20479006511908637,
+            -0.49198482406689237,
+            0.10775739270878162,
+            1.3171047407914698,
+            -3.937654510057992e-2,
+            -1.2713110459493961,
+            -0.29547374335902954,
+            -1.0135983626650795,
+            -1.5277794310849913,
+            -1.81400223393336,
+            -1.2358128133927455,
+            -0.48445897866752696,
+            0.2873451371314074,
+            0.6031588359101155,
+            0.5673869265655987,
+            1.6524992147570339,
+            0.326412378916311,
+            -1.3001596659919685,
+            1.29776076647681,
+            8.259859933462146e-3,
+            1.677057703087226,
+            -0.6002411732393751,
+            0.8586325341987059,
+            0.4225976465522548,
+            0.652220231261352,
+            -0.11496680239596686,
+            -0.6144928953337242,
+            -0.8748645609186982,
+            -0.3923171322315433,
+            -0.49026455454458395,
+            -1.6844595103139188,
+            0.3424069224041345,
+            0.35009179855265965,
+            -0.6754696644457551,
+            0.46198902503357064,
+            0.1797179967600802,
+            1.5086694402841867,
+            1.2305428224265371,
+            -2.0002394553622436,
+            6.315340823418986e-2,
+            -0.966948425840513,
+            1.4242845853251396,
+            -0.6966663451922513,
+            -0.8505177643752683,
+            -0.43121637822124276,
+            -2.2771562897536195,
+            0.37335388012914217,
+            0.151009916986743,
+            1.3429065943029233,
+            -2.096320799103114,
+            -0.3324002071734933,
+            1.5704099041149038,
+            -0.19999920426504472,
+            0.39494333555348593,
+            -0.9897078842852491,
+            0.6011039843022652,
+            -0.36029326740709955,
+            -0.5588788792086272,
+            -1.7802933913759307,
+            -3.4475517683759276e-2,
+            0.6367393628301806,
+            -1.2092296157620512,
+            -0.7822936735892284,
+            0.7535240643359904,
+            0.6560269281153734,
+            0.483216816154978,
+            -0.688033283332377,
+            0.42474291419299487,
+            1.3924868454701376,
+            -0.7819042155616874,
+            -0.3830617513562329,
+            5.6689294175862416e-2,
+            0.19598997505548219,
+            -0.5856666659226164,
+            1.2136453237424718,
+            -2.2619925556418545,
+            -0.5710688413879517,
+            0.5849192779940657,
+            1.0737287929466346,
+            0.5121254193217057,
+            0.6361657979522245,
+            -0.2091310842691738,
+            -0.28816433462892654,
+            9.900576193664605e-2,
+            -6.558566570547017e-2,
+            0.6312256288571337,
+            0.5102389917531213,
+            -0.9390080547679046,
+            -0.8713233550127253,
+            -0.5684667710338341,
+            0.81697425460118,
+            1.370932423375194,
+            -1.9553144393323727,
+            -0.3474925469777759,
+            -0.1624342693153699,
+            -0.823345446679023,
+            -0.5078904221125978,
+            -0.9921734837678201,
+            -0.545410483871732,
+            -1.4612764879292646,
+            -0.7441160242265393,
+            -0.36706959009042006,
+            1.173968664188613,
+            0.1270707372465799,
+            0.537875648804158,
+            -0.48964987328011816,
+            1.5306001294515734,
+            1.69198665760196,
+            -0.26835182042569716,
+            -1.382771586075728,
+            0.2331276852498499,
+            -2.3862076060149166e-2,
+            0.8303483025246928,
+            -1.3425412453873948,
+            0.43603189761603434,
+            0.12365178095911489,
+            -1.091551047246965,
+            -0.2705154983344509,
+            -1.6979560150779638,
+            0.2601496929549885,
+            1.348654510658056,
+            -1.6170204703936584,
+            -2.4996426823751156e-2,
+            0.6991619395040987,
+            0.17054437391806168,
+            0.7941982959191046,
+            1.453403263753425,
+            -0.11518608000536329,
+            -0.1376281508319871,
+            -1.0985827087812998,
+            -1.5232099155424472,
+            1.0477204106573819,
+            -1.1234089273372692,
+            -0.37513639774855156,
+            0.14297372949311016,
+            -0.21838857022608135,
+            0.5969280203695455,
+            -0.2247988101781452,
+            0.5953998208616271,
+            -0.894760327839609,
+            0.9091681550151659,
+            0.45075953499218024,
+            1.454960920809984,
+            0.926453641255808,
+            -0.6547427497741759,
+            -0.8045473380626263,
+            -0.7859170768505348,
+            -1.0071595435969625,
+            0.8878138052180251,
+            -1.1874089440144862]),
+          fqAnswer = VTuple
+            (VInt 0)
+            (VList
+            (ListCont
+            (VFloat 0.25)
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat 3.0) (ListCont (VFloat 1.0) (ListCont (VFloat 0.0) EmptyList))))))},
+      FixtureQuery
+        {fqGroup = "opt",
+          fqKind = QWriteLogits,
+          fqArgs = [VBool True],
+          fqDraws =
+            ([0.9411099955998248,
+            0.195423856432427,
+            0.7113804859309885,
+            0.5893015779010063,
+            0.957156519366862,
+            0.1304251431295148,
+            0.4228792066367052,
+            0.4555166409635041,
+            0.8718338765880729,
+            0.5814383314635431,
+            0.4505814588641214,
+            0.42249311786031896,
+            2.397295599843252e-3,
+            0.8313154263103147,
+            0.593560778702155,
+            0.5993885119468274,
+            0.1121073439588327,
+            0.3009796581643095,
+            0.6073032534526581,
+            0.34018878864724167,
+            0.9378334913810196,
+            0.31160556387656846,
+            0.534837572309272,
+            0.5668235956619662,
+            0.6558164099031685,
+            0.8174449634353137,
+            0.9925482705292765,
+            0.9615609183973852,
+            0.36457896338203855,
+            7.885280977604792e-2,
+            0.7180081297821583,
+            0.9867588431547979,
+            0.4133369784500618,
+            0.6889075627033495,
+            0.9597308184054882,
+            0.14204244382516396,
+            4.476758656877555e-2,
+            0.8784104565068529,
+            0.2674110872524813,
+            0.8064253320767324,
+            0.24584514785960976,
+            0.22707303574475834,
+            0.8689873321480029,
+            0.1995984192866782,
+            0.3472520055877987,
+            0.5127965124570291,
+            3.8626986311891542e-3,
+            3.828481110741577e-2,
+            0.8505264188873591,
+            3.511745533517252e-2,
+            0.865478394395157,
+            0.6523678758603617,
+            0.21213372239487005,
+            0.8905452128874053,
+            0.5761769377489323,
+            0.7225422929534441,
+            0.1392488688256408,
+            0.28137724309888434,
+            0.6716201241073603,
+            0.5172036440437999,
+            0.15636394354327077,
+            0.4877702695943421,
+            0.8135967709241405,
+            0.674509868402483,
+            0.1493345743524972,
+            0.7866281921404242,
+            0.19659880134722363,
+            0.1921929981117778,
+            0.13963495654198965,
+            0.5004028857940133,
+            0.9153057293606448,
+            0.6883124019701877,
+            0.16633228500523278,
+            0.22984207493472486,
+            0.14875784058278918,
+            0.19024395714033582,
+            0.40808741179470764,
+            0.8671974059102259,
+            4.751636215912225e-2,
+            0.7802265113083908,
+            0.7341434871535646,
+            0.14015317281611372,
+            0.14932723435726625,
+            0.4843102038524457,
+            0.4656627569460645,
+            0.8518800837418287,
+            0.9151734138681302,
+            0.6609793470144886,
+            0.5333134619950824,
+            5.0258575101923775e-2,
+            0.5831816299879816,
+            0.6177341120908955,
+            4.344115194175002e-2,
+            0.3047182492934273,
+            0.5837220216789829,
+            0.6910545933210499,
+            0.34936386864226743,
+            0.8857616795207849,
+            0.7732598239965058,
+            0.7822433027198181,
+            0.4808345036326642,
+            0.1891788591919622,
+            0.12513941070637546,
+            0.31225904811363137,
+            0.8802580422920295,
+            0.1467504414990063,
+            0.8822250900717303,
+            0.42860448418700026,
+            0.28537105982095423,
+            0.33058773102077155,
+            0.42400410993622173,
+            6.639194547752447e-2,
+            0.5413405104312257,
+            5.2461824437068816e-2,
+            0.8191693889447149,
+            8.019226614747288e-2,
+            0.9949539688680948,
+            0.6108763827910217,
+            0.32714707908207685,
+            0.5863789142926157,
+            0.8901024306373458,
+            0.302228456238378,
+            0.9090329414668165,
+            0.16177170877977132,
+            0.186518882919954,
+            0.7664660465674171,
+            0.5740563647016134,
+            0.5379727032740962,
+            0.44052601576274397,
+            4.155426192128153e-2,
+            0.1671452081369289,
+            0.3597479620791042,
+            0.5096956696147017,
+            0.35404155037106666,
+            0.4543276988399684,
+            3.436999862611145e-2,
+            0.5730840441800982,
+            0.4112189725652561,
+            0.12420704844133978,
+            0.9479673119800551,
+            0.3591543116570305,
+            0.2483820439128004,
+            0.6375657151979339,
+            0.3525468823887318,
+            8.799708995133015e-2,
+            0.47767740473623477,
+            0.8256330018363531,
+            2.1205074271648305e-2,
+            0.44077402646267216,
+            0.8283521455968543,
+            0.4172584593829167,
+            0.2003036240730729,
+            0.8874615103851269,
+            0.38354711452216217,
+            0.15034145101114837,
+            9.231042660771105e-2,
+            0.4461273649895252,
+            0.27793448618621974,
+            0.39815560067138234,
+            0.4389612778234908,
+            0.4106706141416291,
+            0.6395891836369811,
+            0.6435135545000115,
+            0.824181915578559,
+            0.15328056865458262,
+            0.3641476569482951,
+            7.2669356853507505e-3,
+            0.16114691166968398,
+            0.9979321059800093,
+            0.7291885500930515,
+            0.8979892047079048,
+            0.17599185406542395,
+            4.909357659740876e-3,
+            0.20875483398461303,
+            0.17450839275317587,
+            6.65002727222459e-2,
+            0.8453447972701678,
+            0.3911238106096623,
+            0.7590112680492891,
+            0.27140237645593224,
+            0.669415206834523,
+            0.49369204733233496,
+            0.9015155987259844,
+            0.8836958337834625,
+            0.824959252751089,
+            0.5430199721094742,
+            0.7735670737600763,
+            0.7426297687856305,
+            0.4503975392903423,
+            0.5144441927410509,
+            0.7350547946078902,
+            0.3900764041717445,
+            0.9073980805516932,
+            0.2546285181771998,
+            0.77310814973766,
+            0.9396282220135748,
+            0.6920868264948405,
+            0.6955330163379545,
+            0.43217942625289807,
+            0.6730651403024319,
+            1.6411258831263376e-2,
+            0.2272805916805294,
+            0.7805237082837391,
+            2.1141589974368435e-2,
+            0.9529691700023405,
+            0.1337521377915052,
+            0.7151661432460492,
+            0.48273422789053455,
+            0.9339337550451946,
+            0.6015593971310189,
+            0.8808782306467391,
+            0.689919738180361,
+            0.5751088201658797,
+            0.9264826780391917,
+            0.7982254533266891,
+            0.3169769351614137,
+            0.42875013232856163,
+            5.3381422730903516e-2,
+            8.687627171000856e-2,
+            4.937887453737644e-2,
+            0.5426017780332145,
+            0.13134881275517885,
+            0.5376259188021636,
+            0.39843878065536265,
+            0.8627526082142282,
+            0.2076187011437428,
+            0.5937883540138644,
+            0.9033534566538162,
+            0.17502867729832372,
+            0.6306416478313681,
+            0.9870321741696294,
+            0.6667331324842114,
+            0.5478566860237281,
+            0.3988725035165406,
+            0.36552274663541606,
+            0.4440228752516745,
+            1.2418893429191113e-2,
+            0.6370258639843085,
+            0.24891610967205657,
+            0.3793298050424837,
+            0.8090894737510845,
+            0.4930232882795703,
+            8.049652025202803e-2,
+            0.9342235508601735,
+            0.9385943905506952,
+            0.9054099412752402,
+            3.124581151600403e-2,
+            0.45913687428414507,
+            0.9962584041753525,
+            0.9833967604107001,
+            0.2013677688444402,
+            0.18210445812813736,
+            0.7084736575361776,
+            0.7774634355457348,
+            0.686111580250529,
+            0.15525573498278877],
+            [1.6085377789814814,
+            -1.0646222315369511,
+            0.9842228277420298,
+            -0.23583766006002507,
+            -0.5078859602664311,
+            6.976897683673766e-2,
+            0.384097231105355,
+            -1.4853554369423398,
+            0.5940067429032977,
+            9.537149720896783e-2,
+            0.5957245137592385,
+            1.6237844424453989,
+            0.35057754239534006,
+            1.014120297258586,
+            1.070021165278637,
+            -0.4676580170089385,
+            0.1294487625736904,
+            0.12785726763139138,
+            -0.23918819292145604,
+            1.009524933642912,
+            0.6604696920389206,
+            -0.9308945577775237,
+            0.6866859741047244,
+            0.5139575013660764,
+            -1.0508933917411998,
+            -1.2550410731761183,
+            0.7037777220864173,
+            -1.1348776664412783,
+            1.104903121337434,
+            0.3101912932829245,
+            0.6465987176638627,
+            -0.6063471884471212,
+            0.39226246558478384,
+            -0.6731369777593356,
+            -0.11096855259516629,
+            -1.7544509987735577,
+            -0.3692523168355126,
+            -1.9872373315356946,
+            -0.9846059516266065,
+            1.7077157618885679,
+            -0.3468682611136412,
+            -0.5860166622186455,
+            -1.2638764963219082,
+            -0.31492149370764405,
+            5.1807684621998196e-2,
+            1.7025381416098673,
+            -0.831524056069074,
+            0.10086999725948466,
+            -1.6073909866970626,
+            0.2331545679782177,
+            -0.49690907162259934,
+            -0.40517836897545173,
+            -4.913000333734965e-2,
+            -1.043876723747341,
+            0.8830931125672814,
+            0.6962357059930717,
+            -0.3562699844259912,
+            3.84485033824994e-2,
+            -1.4940819501306402,
+            1.3027524435340427e-3,
+            -0.24778454202244335,
+            0.20844433766799111,
+            -0.9321891068713295,
+            0.42234159861490417,
+            -0.11140184770564475,
+            1.3543103409258819,
+            -4.276970378802267e-2,
+            -0.3693679073211079,
+            1.3362673413708588,
+            8.714422779703017e-3,
+            -0.3375117141053978,
+            1.0270155438307385,
+            -0.9064526684373763,
+            -0.10988121078668264,
+            -1.040996791687982,
+            0.7693767533761632,
+            -1.447210139607613,
+            1.5312026048688259,
+            0.8605675366940553,
+            -1.5661124290921702,
+            -1.8595883306136347,
+            0.5740970680578836,
+            -0.19204006539148083,
+            0.6346446875983079,
+            0.5483323117101087,
+            -0.4757043527386447,
+            -1.1321334530055025,
+            6.298089092278825e-2,
+            -0.16174755995552684,
+            1.3362174447114983,
+            -0.24692756519161543,
+            0.8895812837535336,
+            0.47262702243668986,
+            -2.1063469310473644,
+            -0.501278294648688,
+            -0.13082933546800488,
+            2.3255119944246707,
+            -0.3072102382067965,
+            1.6061492846440442,
+            -0.41232854315549833,
+            0.6299127989828255,
+            7.929869791708033e-2,
+            0.883729820015457,
+            -0.7938790466607069,
+            7.894082648913335e-2,
+            -1.2025715654969062,
+            1.1180982039425915,
+            1.775729530426828,
+            0.24686093349887808,
+            -0.282821044393239,
+            -0.8897679971129276,
+            0.7039232579659925,
+            -0.8279755941375243,
+            2.0488019083357614,
+            1.5815484394114092,
+            -0.5230624790483482,
+            0.5836554763415446,
+            1.765504557101263,
+            -2.9500064794270517e-2,
+            -0.4119977396466737,
+            1.2959487424272034,
+            -0.7455581387080757,
+            0.30969786225219853,
+            -0.41327533303405606,
+            0.42863647274660244,
+            -0.4033765796092458,
+            -0.8311808405835791,
+            0.9077806461284293,
+            0.4283530869535169,
+            -0.7727689971304372,
+            -0.4133833909367801,
+            -0.6609051959476624,
+            0.6713033879399941,
+            -0.7890469709518837,
+            -2.0457912178286244,
+            -1.3128089919121895,
+            1.0955356998678656,
+            0.345106357303072,
+            0.40364632543556644,
+            -2.080395991558081,
+            -0.35273140552260945,
+            -1.0008434826007242,
+            0.4854577926038363,
+            -0.2487374213060714,
+            1.5130942699192278,
+            0.3446734342495359,
+            1.1632592462410798,
+            -2.126347723590369,
+            0.1047134905123088,
+            6.924825737703086e-2,
+            -1.3002227767783192,
+            0.7903402771660745,
+            -0.5241564626378277,
+            0.32934014943345724,
+            0.8355357494083395,
+            -0.6595631664730166,
+            -0.6580420211352321,
+            0.3938869315445811,
+            -1.2545170401707544,
+            1.0749945786034105,
+            0.43020499257391326,
+            0.17093287943339913,
+            0.21999473943211895,
+            1.2117457532921592,
+            1.11890629690122,
+            -2.8061893596965735e-3,
+            -0.6880653924323802,
+            0.8835142467490668,
+            -0.27684451215443,
+            -0.1641089750851953,
+            6.1252921184143404e-2,
+            -0.8740391517138104,
+            -0.898391300630473,
+            2.0094725620739355,
+            -0.39210995235556184,
+            -1.7467066187133249,
+            -0.8030927122092373,
+            0.8223071865481085,
+            -5.560794881494563e-2,
+            1.8371958099492192,
+            1.350740688553385,
+            -6.911910377576472e-3,
+            2.0307590778104916,
+            0.4359745797840558,
+            -0.6106520460890957,
+            -2.92442007568518,
+            -1.182403504658777,
+            0.44081546178499975,
+            0.528425069022165,
+            0.9617669848345473,
+            0.9795116269697431,
+            0.21857112646690263,
+            -0.40347084287446594,
+            -1.627951354438833,
+            0.19744514709422706,
+            1.2351167529780962,
+            -1.823507382485223,
+            2.056715221184659e-2,
+            1.2480830642895853,
+            -0.17739027258894244,
+            1.114352885636286,
+            0.2205372433830825,
+            -0.6966251905585074,
+            0.904086999886004,
+            -0.7547172396407018,
+            -0.5217922073095407,
+            -1.2829729790859206,
+            1.1690637998851368,
+            -0.2655213783139775,
+            -0.4644617561461358,
+            -0.25574477153750613,
+            1.3724071171794607,
+            -0.6175696127801246,
+            -0.10583271181929266,
+            1.7660442278246056,
+            -7.29887983028478e-3,
+            0.9348955768926387,
+            -1.849865422108688,
+            0.4860339632304329,
+            -0.9446184015186019,
+            -0.3653528855828474,
+            -0.8552450529777296,
+            -0.7230704972913843,
+            0.376305219680744,
+            0.20959083009749022,
+            0.22385416856219997,
+            -1.002639283131051,
+            -2.0961906170157865,
+            -1.059693488315502,
+            1.7308844895121647,
+            -0.6073674256900621,
+            -0.8650233948664152,
+            -0.3655746570609801,
+            1.1271042721570914,
+            8.439702897494775e-3,
+            -0.5532245902446183,
+            -0.2852119023169871,
+            0.14054070914230177,
+            -3.684104470403424e-2,
+            -1.3146455862112467,
+            -1.25246783237841,
+            -0.8893882068134205,
+            2.19455806921996,
+            -1.2486932942304891,
+            0.4994197288369969,
+            0.39080820184393056,
+            0.5468079350459242,
+            -0.27945722115915045,
+            -1.9163963340537717,
+            0.6128231315643687,
+            -0.4937874060743171,
+            0.9636287261092782,
+            1.3880735821848738,
+            0.18228996511275183,
+            -0.39678689186698474,
+            -1.0772181401909176]),
+          fqAnswer = VTuple
+            (VInt 2)
+            (VList
+            (ListCont
+            (VFloat 1.0)
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat (-1.0646222315369511)) (ListCont (VFloat 4.995501357729853) EmptyList)))))},
+      FixtureQuery
+        {fqGroup = "opt",
+          fqKind = QWriteLogits,
+          fqArgs = [VBool False],
+          fqDraws =
+            ([0.15346981218611844,
+            0.3238213472186299,
+            0.3359987702173143,
+            0.3468157612630782,
+            0.6118416967717124,
+            0.9460237626541768,
+            0.9648967865656647,
+            0.9096011370086068,
+            9.051056554961057e-2,
+            0.4741176829394145,
+            0.334902871559534,
+            0.7944292624896139,
+            0.8408301743771763,
+            0.6015542604084461,
+            0.14103061214162116,
+            0.19290090060263054,
+            0.5060777513964004,
+            0.9832046169086092,
+            0.8233900822287396,
+            0.9639596762807443,
+            8.864380246209069e-2,
+            0.21931827091807665,
+            3.668138673246413e-2,
+            0.760089189550421,
+            9.64361702650568e-2,
+            0.4592677148600205,
+            0.2122065400968972,
+            0.40971555238260193,
+            0.1474238818312099,
+            0.44423290217202793,
+            4.069035249556163e-2,
+            0.1317718529200803,
+            0.8915292112527845,
+            0.9972041698655497,
+            0.6456874072599228,
+            0.3777736651642861,
+            9.927339507825494e-2,
+            0.33353454086720025,
+            0.3019886153611695,
+            0.5710346941145554,
+            0.18130671090736006,
+            0.7604375237421718,
+            9.708164037501432e-2,
+            0.26493756383818867,
+            0.5607320477914186,
+            0.21099637280102657,
+            0.5924394581765536,
+            0.8921526529505213,
+            0.24783794799748182,
+            0.15088925559333122,
+            0.8293329563780778,
+            3.7853995366999404e-2,
+            0.8991954035557022,
+            0.3041661644036301,
+            0.9551513649030255,
+            5.9386501562535e-2,
+            0.9261620837308312,
+            0.8873990617606093,
+            0.9141993224363466,
+            0.5188469228624062,
+            0.11216521990934036,
+            0.8087330738554763,
+            0.1603778782633608,
+            0.9989205942296998,
+            0.9593212130543837,
+            0.893770423754717,
+            0.37401228875408876,
+            0.44733354969345995,
+            0.6952698049751189,
+            0.6470015073597075,
+            7.938832249324945e-2,
+            0.7237299493260083,
+            0.21912608636052744,
+            0.8789807307916349,
+            0.40281437307894064,
+            0.6181102695215241,
+            0.9959670635410302,
+            0.3177983543934686,
+            0.27365562153692624,
+            0.8133412937028768,
+            0.43007839855808794,
+            0.9519458100265706,
+            0.6100081987099646,
+            0.6350373174617747,
+            0.5204194437238854,
+            0.8248454979645947,
+            0.9997510994610512,
+            0.5293357294152596,
+            0.6832278230281266,
+            0.7549416336947862,
+            0.7672627385070286,
+            0.7606792456283662,
+            0.5790877990785488,
+            0.2642094518379029,
+            0.8771338555830231,
+            0.9836796386487914,
+            0.7317388612655784,
+            0.9648308121517125,
+            0.15595250955172757,
+            3.75037885541194e-2,
+            0.21436032544157113,
+            0.5608505850635963,
+            0.2460383841349878,
+            0.32959077717017915,
+            0.6660965063300781,
+            0.6520984445099853,
+            0.1784920189035868,
+            0.2644950379467166,
+            0.46255420598250685,
+            0.876884783024528,
+            0.7627268976436836,
+            0.9332669947424431,
+            9.756827862968542e-2,
+            0.6019841591866146,
+            0.8979056884326132,
+            0.9026887654331477,
+            0.7881500890324147,
+            0.1593266827474903,
+            0.6365595060585629,
+            0.84339906763501,
+            4.638484696533096e-2,
+            0.431223818044018,
+            0.2952025998847495,
+            0.9179665567259698,
+            0.47440174916578315,
+            0.910383556237762,
+            0.8227417047952457,
+            0.6663867229180634,
+            8.377985805827903e-2,
+            0.2368170331984356,
+            0.5819143126775228,
+            0.4000007818367709,
+            0.2474581083388635,
+            6.755165303922173e-4,
+            9.207829679007362e-2,
+            0.8025686148876741,
+            0.9721785769349459,
+            0.9998212586928924,
+            0.43085822978505994,
+            4.791572625068463e-2,
+            7.887690121337121e-2,
+            0.7722604459069833,
+            0.31711008570943533,
+            0.11178575590007267,
+            0.8694077109259994,
+            3.3957265912779255e-2,
+            0.9667997983429292,
+            0.8043901625896539,
+            0.24370644229967675,
+            4.147761273679251e-2,
+            8.690378735050874e-2,
+            0.3155063760800424,
+            0.5549226377580179,
+            0.6620977774483918,
+            0.10306463888574702,
+            0.12751610268592906,
+            0.7443406298250912,
+            0.9991307759445455,
+            0.17280501392046577,
+            0.504146272583798,
+            0.5819183065002034,
+            0.4957527694396574,
+            0.41736936309398187,
+            0.8097841803242665,
+            0.6347919103074064,
+            0.15951100705071475,
+            0.67644830132383,
+            0.1657167339024529,
+            5.132838625443004e-3,
+            0.6375250562476844,
+            0.19971482624057046,
+            0.7950965196349403,
+            0.1253515084836596,
+            0.9705086978172958,
+            0.8765346376364436,
+            0.7222394958378315,
+            0.1104186679049447,
+            0.10381120970422353,
+            0.9899612187992199,
+            0.5845794871176653,
+            9.001293632383511e-2,
+            0.338149444695093,
+            0.8818284635602808,
+            0.5512874227695459,
+            0.3698649732017195,
+            0.5560014033789591,
+            0.582303409242366,
+            0.5983419777922356,
+            0.29827734469764344,
+            0.6433046962046884,
+            0.714692028656706,
+            0.5786746413143182,
+            0.7033234012328128,
+            0.4770253923487836,
+            0.15078490745105289,
+            0.5930314674159053,
+            0.7508033599683225,
+            0.5654033468431492,
+            0.3750303083005131,
+            1.3316610176723365e-2,
+            0.8838966949540034,
+            0.7324646507255416,
+            0.12033789775406878,
+            0.5339195432347204,
+            0.26167804738243183,
+            0.8802046346439871,
+            0.7790971951727981,
+            0.5747170315873662,
+            0.12924812069108427,
+            0.6571118923037471,
+            0.9355790957879397,
+            0.7815977978401529,
+            1.5261720148787794e-2,
+            0.1301096758716207,
+            0.8251292015642034,
+            1.1142427161137114e-4,
+            0.47259058576760304,
+            0.5696468014058453,
+            0.7398488344124474,
+            0.7763546896712431,
+            0.7544925941932965,
+            0.22537517874698432,
+            0.9895654439534051,
+            4.996713781523099e-2,
+            0.1914951442964703,
+            0.1160849835181973,
+            0.9591991123524127,
+            0.43208168902796595,
+            0.48501875258364546,
+            0.5711561350460953,
+            0.490863889617586,
+            0.9261816604200807,
+            0.2868683520093184,
+            4.3778682893361065e-2,
+            0.7729051770423072,
+            0.36210300752877855,
+            0.9578503863108291,
+            9.786579092627001e-2,
+            2.363984548302489e-2,
+            0.9271309589240891,
+            0.4975578302424759,
+            0.793279771168806,
+            3.6253579577570916e-2,
+            0.9725991491610119,
+            0.37022752625921396,
+            0.15682292429710176,
+            0.8008010179670003,
+            0.5870426340445949,
+            0.9924380876033095,
+            0.9354958109159794,
+            0.3104242408020701,
+            5.629855531853678e-2,
+            0.30105411221293354,
+            1.5912939238790114e-2,
+            0.22078824941008945,
+            0.8608468842377645],
+            [1.8082545278493583,
+            -1.0532961744886515,
+            -1.5608752055864654,
+            -0.15499553094743443,
+            0.10543990730452511,
+            -1.0287867707887788,
+            6.617029723056543e-2,
+            0.5730952154611872,
+            -1.3992034183533133,
+            0.7321681247393161,
+            1.8372967922313814,
+            5.045278607683075e-2,
+            -0.2980857034988729,
+            1.8609281636561532,
+            -1.1166975170931668,
+            0.5175082756332724,
+            0.37507215972507985,
+            1.7416152453716225,
+            -0.43853198843017444,
+            0.7596427346228453,
+            -1.3510169089866897,
+            -0.7163564711103261,
+            -0.3013802155835186,
+            0.2932936809205496,
+            0.13723319825811042,
+            1.0345551773852681,
+            0.39561199522614204,
+            -1.7467722660673375,
+            -1.3372302357420038,
+            1.2428638363288076,
+            -0.38888964570052276,
+            -0.8815148566203143,
+            -0.7583475127825053,
+            0.9824898282934507,
+            0.4133509472231455,
+            -0.6223964236954239,
+            -3.212121533872663e-2,
+            1.9702952019205147,
+            0.30969993426422215,
+            0.6621594100696176,
+            0.43582513903559805,
+            1.0564944235996268,
+            -1.0885349361807892,
+            -0.461415971866269,
+            -1.3752947175112301e-2,
+            0.1806832562036675,
+            1.5258615174619863,
+            2.34995153338047,
+            0.35656402798584225,
+            -1.2194087534412998,
+            0.2539162950255236,
+            -0.2323751659650944,
+            0.7414835343616843,
+            -1.9194663556176141,
+            1.3683265660694788,
+            -0.9703496611197109,
+            -1.3943698238533202,
+            -1.652795558785463,
+            -1.092650528984101,
+            1.2804859830480573,
+            -1.5035593735866783,
+            -0.23919860167076923,
+            1.384078821366949,
+            1.3395684707359465,
+            -0.41187959661990037,
+            0.1265285903333005,
+            0.8254825599334543,
+            0.47123574491480574,
+            0.684075060435082,
+            1.76798408810226,
+            -1.0138189520468393,
+            -0.484505002222353,
+            0.5047286776668152,
+            -2.116350384686984,
+            -0.1903427503878213,
+            0.9308256497700004,
+            -1.4237319157492505,
+            -0.9733413950558808,
+            0.3520045222821842,
+            0.36455903285968017,
+            -1.943933666163124,
+            -1.0521847966251463,
+            -0.3578736754984476,
+            0.4512721445198842,
+            -0.7199158210326145,
+            0.6216521630310384,
+            5.4749936661987485e-2,
+            -0.1560983583083434,
+            3.344345375476508e-2,
+            -0.4477397835417338,
+            1.1930167255016562,
+            -1.1929393777388089,
+            0.2662202434566784,
+            0.13965607253572454,
+            -1.1318389605243162,
+            -2.2380803826247666,
+            0.9688921543753036,
+            1.1004886417541953,
+            1.2376653652648208,
+            2.0584428459499704,
+            -1.1152587610020386,
+            0.9097106069647707,
+            1.604084386515372,
+            -0.8762567223184973,
+            0.396256532976945,
+            0.27257643297770884,
+            0.4412651727430434,
+            0.868429055936323,
+            -0.7389211176849236,
+            -0.46103543293521193,
+            -1.364260593387385,
+            1.071840981876316,
+            -0.45191569668455067,
+            -5.1956240802875614e-2,
+            -0.8537194801628715,
+            -1.3534834354063274,
+            0.4592022242960536,
+            -2.24919182172444,
+            0.2904106472363019,
+            0.6059672830141086,
+            0.6386804037035965,
+            -0.9854472865700886,
+            2.0390738795054872,
+            0.8524189790847233,
+            -0.8591439569347409,
+            2.23867682217787,
+            0.29614562415425,
+            4.502374651690953e-2,
+            0.320703250645242,
+            -0.32042544203910467,
+            -0.9264047613996534,
+            -0.975768598244084,
+            1.4218378764172203e-2,
+            -0.3384000573218854,
+            -3.50868487605865,
+            0.8225842874208916,
+            -1.3737707836888868,
+            -9.304824600036694e-4,
+            0.8251251456095863,
+            1.1867718406760444,
+            0.7350303279892618,
+            -0.662880375140694,
+            1.331810977132026,
+            -0.4552482507969378,
+            4.6872253475757235e-2,
+            0.535298798674278,
+            -0.9622930371163965,
+            0.11858526578870195,
+            -2.2628614351844142e-2,
+            0.27608768441065606,
+            -1.2192683390706498,
+            0.28201043829221073,
+            -7.163306040462933e-2,
+            -0.9705805848389986,
+            -1.264910908975653,
+            -0.5374199645176716,
+            0.8260872142843049,
+            0.30909065377926154,
+            0.33629124242968683,
+            -3.451678303274064e-2,
+            0.22011192396540594,
+            -0.213706246196235,
+            -1.9030030549585353,
+            2.1346610677963156,
+            -1.0672345553377274,
+            -0.9634267736367287,
+            -0.9947889406823953,
+            2.5145406890990474,
+            0.5361121618690151,
+            -0.5038839442754675,
+            0.3602283507263241,
+            3.914777805809246e-2,
+            -1.0564036645189894,
+            0.521184076922954,
+            2.3120053227303345,
+            -0.1783832517557168,
+            -6.665800103981667e-2,
+            -1.1362759094719934,
+            -2.336926096349088,
+            4.8520288605945164e-2,
+            -0.9829527635780781,
+            0.508244823303459,
+            -0.8932871716014562,
+            -9.075487741020136e-2,
+            -0.5889105137618187,
+            -0.2906915264906864,
+            0.3557694880541773,
+            -0.37623819623378585,
+            -0.4357780086111891,
+            -0.483803408947843,
+            0.25487201409742444,
+            -0.9327569606364637,
+            -0.8749341688571722,
+            -0.4588566924954459,
+            -0.9568457254816689,
+            -0.4247458581024379,
+            -2.010330641064578,
+            0.5101900817922015,
+            1.1063548988957776,
+            0.9920134648408834,
+            -1.9238687725619286,
+            1.60636465942203,
+            0.15274248663163234,
+            0.5053476739389153,
+            -0.8483027666743439,
+            -0.990323729328337,
+            1.0948417207319945,
+            0.3512807771404313,
+            0.8128195054479054,
+            -0.775935382884331,
+            1.47330263947862,
+            -0.6544348755515171,
+            -1.3919803009567078,
+            -0.6766442530253522,
+            -0.9884152840086472,
+            -0.3461404098341306,
+            -0.8544732000810917,
+            6.575757519261394e-2,
+            -0.5674658315262285,
+            0.6587025283953315,
+            -0.23662361651003966,
+            -0.32085321698621483,
+            0.30012623151339496,
+            -0.47926360061258494,
+            0.4559080664115009,
+            -0.29743054975623917,
+            0.5662309454088503,
+            -0.678115120728808,
+            -0.5282096823744152,
+            1.8380619131932707,
+            1.5991235916274698,
+            1.4895132338975596,
+            -0.29143514298608225,
+            -1.622794610905596,
+            0.1333787109548847,
+            -0.7120679783571754,
+            0.7990183707891202,
+            -0.38985841632499707,
+            -2.476971768784212e-2,
+            -0.48576660433599045,
+            -0.8625373046007105,
+            -4.100623242909625e-2,
+            1.606488247763032,
+            -0.9900126791252893,
+            2.174821753135667,
+            -0.1008746774244316,
+            -0.5134574562233815,
+            0.43327015698950144,
+            0.6310347229923323,
+            0.5430040311059604,
+            -0.5889439469885753,
+            -2.363588159785414,
+            -0.8466044987979701,
+            -0.7207335731257549,
+            -0.8495394159160399,
+            1.0603662285046438]),
+          fqAnswer = VTuple
+            (VInt 0)
+            (VList
+            (ListCont
+            (VFloat 0.0)
+            (ListCont (VFloat 1.0) (ListCont (VFloat 1.0) (ListCont (VFloat 1.0) EmptyList)))))}],
+  fxExpectedFailures =
+    [ExpectedFailure {efBackend = "python", efTicket = "interpreter-cons-evaluates-its-tail-before-its-head", efQueries = [4]}, ExpectedFailure {efBackend = "julia", efTicket = "interpreter-cons-evaluates-its-tail-before-its-head", efQueries = [4]}]}

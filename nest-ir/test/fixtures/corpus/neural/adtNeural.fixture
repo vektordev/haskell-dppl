@@ -1,0 +1,251 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "adtNeural",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "adtNeural_auto",
+          genFun = Just
+            (IRLambda "l_x_neural_in"
+            (IRLetIn "l_x_neural_out"
+            (IRApply (IRVar "adtNeural") (IRVar "l_x_neural_in"))
+            (IRApply
+            (IRApply
+            (IRVar "A")
+            (IRBuiltin (BCategoricalIndex 0 3) [IRSample IRUniform, IRVar "l_x_neural_out"]))
+            (IROp OpPlus
+            (IRBuiltin (BCategoricalIndex 3 3) [IRSample IRUniform, IRVar "l_x_neural_out"])
+            (IRConst (VInt 3))))),
+            "Wrapper for the neural network function"),
+          probFun = Just
+            (IRLambda "l_x_neural_out"
+            (IRLambda "sample"
+            (IRLetIn "l_dec_p"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRApply (IRVar "isA") (IRVar "sample"))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "i1") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt 2])
+            (IRApply (IRVar "i1") (IRVar "sample")))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply (IRVar "indexOf") (IRApply (IRVar "i1") (IRVar "sample")))
+            (IRConst (VList (ListCont (VInt 0) (ListCont (VInt 1) (ListCont (VInt 2) EmptyList))))))
+            (IRConst (VInt 0))])
+            (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "i2") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VInt 3, VInt 4, VInt 5])
+            (IRApply (IRVar "i2") (IRVar "sample")))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply (IRVar "indexOf") (IRApply (IRVar "i2") (IRVar "sample")))
+            (IRConst (VList (ListCont (VInt 3) (ListCont (VInt 4) (ListCont (VInt 5) EmptyList))))))
+            (IRConst (VInt 3))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))
+            (IRLetIn "l_dec_dim"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isA") (IRVar "sample"))
+            (IROp OpPlus (IRConst (VInt 0)) (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConstruct TgTuple
+            [IRVar "l_dec_p",
+            IRConstruct TgTuple
+            [IRVar "l_dec_dim",
+            IRIf
+            (IROp OpEq (IRVar "l_dec_dim") (IRConst (VInt 0)))
+            (IROp OpEq (IRVar "l_dec_p") (IRConst (VFloat 0.0)))
+            (IRConst (VBool False))]])))),
+            "Inference function for neural network function"),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "neural ReadLogits adtNeural :: (Symbol -> MyADT)\nNN1 input Symbol (an opaque handle, passed to the network unchanged)\nNN1 required output PartitionPlan layout (6 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..2  softmax     A / f0 / enum TInt {0,1,2}\n3..5  softmax     A / f1 / enum TInt {3,4,5}",
+          refusedVariants = [],
+          sampleDomain = Just
+            (MultiADT
+            [("A",
+            [MultiDiscretes [VInt 0, VInt 1, VInt 2], MultiDiscretes [VInt 3, VInt 4, VInt 5]])]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "sym"
+            (IRLetIn "l_2_l_0_a"
+            (IRApply (IRVar "adtNeural_auto_gen") (IRVar "sym"))
+            (IRApply (IRVar "i1") (IRVar "l_2_l_0_a"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRLetIn "l_5_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_1_b"
+            (IRVar "sample")
+            (IRLetIn "l_4_guarded"
+            (IRIf
+            (IRConst (VBool True))
+            (IRLetIn "l_2_nn_raw"
+            (IRApply (IRVar "adtNeural") (IRVar "sym"))
+            (IRLetIn "l_3_callNN"
+            (IRApply
+            (IRApply (IRVar "adtNeural_auto_prob") (IRVar "l_2_nn_raw"))
+            (IRApply (IRApply (IRVar "A") (IRVar "l_1_b")) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_3_callNN"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_3_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_3_callNN"))]]])))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_4_guarded"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_guarded"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_guarded")))
+            (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_guarded"))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_guarded"))))
+            (IRConst (VBool True))]]]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_5_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_5_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_any_shared")))]]))
+            (IRError "p(main): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRLetIn "l_7_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_1_b"
+            (IRVar "sample")
+            (IRLetIn "l_6_guarded"
+            (IRIf
+            (IRConst (VBool True))
+            (IRLetIn "l_3_nn_raw"
+            (IRApply (IRVar "adtNeural") (IRVar "sym"))
+            (IRLetIn "l_5_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_2_nn_cdf_value"
+            (IRLetIn "l_4_callNN"
+            (IRApply
+            (IRApply (IRVar "adtNeural_auto_prob") (IRVar "l_3_nn_raw"))
+            (IRVar "l_2_nn_cdf_value"))
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_4_callNN"))
+            (IRError "cdf(): no cumulative distribution is defined over the ADT 'MyADT' -- its constructors carry no order to integrate along. Use p() for a point query on this program."))),
+            IRBuiltin
+            (BTensor [EFixed 9])
+            [IRConst (VADT "A" [VInt 0, VInt 3]),
+            IRConst (VADT "A" [VInt 0, VInt 4]),
+            IRConst (VADT "A" [VInt 0, VInt 5]),
+            IRConst (VADT "A" [VInt 1, VInt 3]),
+            IRConst (VADT "A" [VInt 1, VInt 4]),
+            IRConst (VADT "A" [VInt 1, VInt 5]),
+            IRConst (VADT "A" [VInt 2, VInt 3]),
+            IRConst (VADT "A" [VInt 2, VInt 4]),
+            IRConst (VADT "A" [VInt 2, VInt 5])]]])
+            (IRConstruct TgTuple
+            [IRVar "l_5_enum_mass",
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IROp OpEq (IRVar "l_5_enum_mass") (IRConst (VFloat 0.0))]]])))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_6_guarded"))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRDestruct AcFst (IRVar "l_6_guarded"))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_6_guarded"))))
+            (IRConst (VBool True))]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_7_any_shared"),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRConst (VBool True))
+            (IRIf (IRConst (VBool True)) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0))),
+            IRDestruct AcSnd (IRVar "l_7_any_shared")]]))
+            (IRError "cdf(main): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VInt 0, VInt 1, VInt 2]),
+          maskVariantOf = Nothing}]
+    [IRADTDecl {irDataName = "MyADT", irConstructors = [("A", [("i1", ITInt), ("i2", ITInt)])]}]
+    [],
+  fxNeurals =
+    [TabulatedNeural
+        {tnName = "adtNeural",
+          tnSignature = Just (ITArrow (ITVar 0) (ITList ITFloat)),
+          tnTable = []}],
+  fxQueries = [],
+  fxExpectedFailures = []}
