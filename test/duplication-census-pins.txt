@@ -21,6 +21,8 @@ adtNeuralCountingFlat countRed.prob=4
 affineChainEndpoint main.prob=3
 affineChainPartial main__m10.prob=3
 aliasChainOfStructuredDrawAnyMarginal main__m01.prob=3 main__m10.prob=9
+aliasInOwnDrawSlotsSelfContained main.integ=3 main.prob=3
+aliasInWitnessedChainAnyMarginal main__m011.prob=4
 aliasReadTwice main__m10.prob=6
 aliasedDrawThroughScalingHelper main.integ=6 main.prob=6
 aliasedParameterPlusZeroMarginalDim main.integ=5 main.prob=6

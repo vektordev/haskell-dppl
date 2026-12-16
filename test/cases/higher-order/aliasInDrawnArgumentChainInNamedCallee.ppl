@@ -1,0 +1,2 @@
+f s1 = (s1, draw s2 = s1 + Normal in draw s3 = s2 in (s3, s3 + Normal))
+main = draw s1 = Normal in f s1
