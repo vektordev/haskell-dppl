@@ -1344,7 +1344,8 @@ memoSweepExceptions =
 -- is no corpus program. Universal admission makes every row a bug; there is
 -- no principled exception class.
 batchedAdmissionExceptions :: [(String, String)]
-batchedAdmissionExceptions = []
+batchedAdmissionExceptions =
+  [ ("ctorRebuildUnderIntFieldComparison", "batched-refuses-ctor-rebuild-under-int-field-comparison") ]
 
 -- | Batched-eligible corpus programs whose batched kernel is unaffordable to
 -- run: the Slow group's topK differentials ('topKEntries') leave them out.

@@ -186,6 +186,7 @@ countFoldRelateDigitEncoded O2=5.1K/430M b0=5.1K/430M eval-O2=420K eval-O0=1.1M
 crossLatentSideOperandJacobian O2=200/8.8M b0=200/8.8M eval-O2=15K eval-O0=17K
 crossSlotConditionalSceneEditExceedsParserNesting O2=6.5K/310M b0=capped@2.0G eval-O2=22G eval-O0=89G
 crossSlotIntFieldSwapSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=69M eval-O0=540M
+ctorRebuildUnderIntFieldComparison O2=380/16M b0=520/38M eval-O2=150K eval-O0=210K
 ctorTestBesideFstOfPairedDraw O2=960/34M b0=960/34M eval-O2=320K eval-O0=1.0M
 ctorTestFalseBesideValue O2=1.5K/91M b0=1.5K/91M eval-O2=260K eval-O0=1.6M
 ctorTestFalseOfCtorApplication O2=78/10M b0=78/10M eval-O2=29K eval-O0=840K

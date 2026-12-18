@@ -1,0 +1,3 @@
+data PR = Fail | Ok pos::Int
+main = finish (if Uniform < 0.5 then Ok 1 else Ok 2)
+finish a = if isFail a then Fail else (if pos a == 1 then a else Fail)
