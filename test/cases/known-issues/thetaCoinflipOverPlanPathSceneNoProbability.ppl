@@ -1,0 +1,6 @@
+data Col = Red | Green | Blue
+data Object = Nil | Obj c1::Col
+data Scene = Scene ob1::Object, ob2::Object, ob3::Object, ob4::Object, ob5::Object, ob6::Object, ob7::Object, ob8::Object
+neural extractCLEVR :: (Symbol -> Scene)
+hit o = if isNil o then 0 else 1
+main ts sym = draw sc = extractCLEVR sym in (if Uniform < theta ts @ 0 then (hit (ob1 sc) + hit (ob2 sc) + hit (ob3 sc) + hit (ob4 sc) + hit (ob5 sc) + hit (ob6 sc) + hit (ob7 sc) + hit (ob8 sc)) == 0 else False)
