@@ -882,6 +882,7 @@ zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 # Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.
 checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G
+crossSlotSwapThirdSlotQueryEnumeratesPair@D=1 pin=12K/710M
 discreteCdfPmfEnumerationTwin pin=20K/3.4G
 gaussianTrajectoryUnprunedModuleSize pin=3.2K/170M
 intAccumulatorFoldCompileTimeGrowth@N=3 pin=1.8K/280M
