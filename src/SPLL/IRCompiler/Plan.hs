@@ -1975,10 +1975,51 @@ sameTerm (Expr _ n1) (Expr _ n2) =
 
 -- | Canonical (outcome-True, outcome-False) worlds of a Bool-valued node.
 planInvertBool :: CompilerMetadata -> PlanEnv -> Expr -> PlanM (Either String ([PlanWorld], [PlanWorld]))
-planInvertBool meta env e = do
-  t <- planInvert meta env e (PTPoint constTrueIR)
-  f <- planInvert meta env e (PTPoint (IRConst (VBool False)))
-  return ((,) <$> t <*> f)
+--
+-- Both outcomes come from ONE traversal of a connective's operands. Inverted
+-- once per outcome, a @&&@, @||@ or @not@ inverted each operand once per
+-- outcome too, so a chain of @n@ connectives was traversed @2^n@ times: the
+-- 18-conjunct Latin-square constraint of neural/gridLatinNet made 5.7 million
+-- 'planInvert' calls (5 s) at budget 0 before declining (task
+-- budget-zero-default-tier-compiles-take-minutes). The worlds are the ones
+-- 'planInvert' builds for each outcome ('planBoolWorlds' of the same pair).
+planInvertBool meta env e
+  | not (subtreeHasOcc (planEnvOccs env) e) || isJust (planEvalRef meta env e) = perOutcome (planInvert meta env e)
+  | otherwise = do
+      -- 'planInvert''s split on a shared value, tagging each world with its
+      -- outcome so that one traversal per value serves both.
+      shared <- planShareSplit meta env e (\m' env' e' -> fmap tagged <$> planInvertBool m' env' e')
+      case shared of
+        Just r -> return (byOutcome <$> r)
+        Nothing -> case e of
+          Expr _ (InjF (Named "not") [a]) -> do
+            ab <- planInvertBool meta env a
+            return ((\(t, f) -> outcomes f t) <$> ab)
+          Expr _ (InjF (Named "and") [a, b]) -> do
+            ab <- planInvertBool meta env a
+            bb <- planInvertBool meta env b
+            return $ do
+              (at, af) <- ab
+              (bt, bf) <- bb
+              return (outcomes (liveIntersects at bt) (af ++ liveIntersects at bf))
+          Expr _ (InjF (Named "or") [a, b]) -> do
+            ab <- planInvertBool meta env a
+            bb <- planInvertBool meta env b
+            return $ do
+              (at, af) <- ab
+              (bt, bf) <- bb
+              return (outcomes (at ++ liveIntersects af bt) (liveIntersects af bf))
+          _ -> perOutcome (planInvertNode meta env e)
+  where
+    true = PTPoint constTrueIR
+    false = PTPoint (IRConst (VBool False))
+    perOutcome inv = do
+      t <- inv true
+      f <- inv false
+      return ((,) <$> t <*> f)
+    outcomes tw fw = (planBoolWorlds true tw fw, planBoolWorlds false tw fw)
+    tagged (ts, fs) = map ((,) True) ts ++ map ((,) False) fs
+    byOutcome ps = ([ w | (True, w) <- ps ], [ w | (False, w) <- ps ])
 
 -- | The milestone-4 value-grouped DP ('planGroupValues') applied to the Bool
 -- path. A predicate's (True-worlds, False-worlds) pair is already a partition
@@ -2203,9 +2244,83 @@ planFieldProduct wss = do
           let indexed = zip [0 :: Int ..] wss'
               readsOf i = nub (concat [ concatMap pwLeaves ws | (j, ws) <- indexed, j /= i ])
               isolated i ws = not (any (`elem` readsOf i) (residualLeaves ws))
-          collapsed <- mapM (\(i, ws) -> if isolated i ws then collapseField ws else return ws) indexed
-          return (foldl liveIntersects [pw1 []] collapsed)
+          let (iso, crossed) = partitionEithers
+                [ if isolated i ws then Left ws else Right ws | (i, ws) <- indexed ]
+          sizes <- gets psRegionSlots
+          case pinShared sizes wss' crossed of
+            Just pins -> do
+              isoC <- mapM collapseField iso
+              pinned <- concat <$> mapM (pinnedWorlds crossed) pins
+              return (foldl liveIntersects pinned isoC)
+            Nothing -> do
+              collapsed <- mapM (\(i, ws) -> if isolated i ws then collapseField ws else return ws) indexed
+              return (foldl liveIntersects [pw1 []] collapsed)
   where
+    -- Fields that cannot be collapsed because they read each other's leaves
+    -- are crossed, and the cross product's size is the product of their
+    -- world counts: six Bool answers over three shared fields of one split
+    -- read (neural/splitReadFieldChain, @pab = a f && b f@ and the like)
+    -- crossed into 512 worlds at budget 0 (task
+    -- budget-zero-default-tier-compiles-take-minutes). Where the leaves they
+    -- share are few discrete regions, they are pinned instead: one world per
+    -- joint slot assignment of the shared leaves, under which each field's
+    -- worlds constrain only leaves no sibling reads, so each field collapses
+    -- ('collapseField'). Exact by distributivity: a crossed world's mass on
+    -- a shared leaf is the sum over the slots every member allows, and
+    -- summing over the pinned slot outside instead of inside the product is
+    -- the same sum. The assignments, of the regions' own slot counts, cover
+    -- each region's whole softmax, so a leaf a world leaves unconstrained
+    -- still sums to 1. Nothing (cross as before) when a shared leaf is not a
+    -- plain discrete constraint in every world (a continuous leaf, a pair, a
+    -- baked leaf), or when pinning would not make fewer worlds than the
+    -- cross product.
+    pinShared sizes allFields crossed
+      | length crossed < 2 = Nothing
+      | null shared = Nothing
+      | not (all pinnable (concat crossed)) = Nothing
+      | otherwise = do
+          ns <- mapM (`Map.lookup` sizes) shared
+          let assignments = product ns
+          if assignments > 0 && assignments < product (map length crossed)
+            then Just (mapM (\(b, n) -> [ (b, k) | k <- [0 .. n - 1] ]) (zip shared ns))
+            else Nothing
+      where
+        readers b = length (filter (any (elem b . pwLeaves)) allFields)
+        shared = filter ((>= 2) . readers) (nub (concatMap (concatMap pwLeaves) crossed))
+        pinnable w = not (any (`elem` shared) (wBaked w))
+                     && not (any (\(a, b) -> a `elem` shared || b `elem` shared) (leafPairs w))
+                     && all discreteOrUnshared (leafCons w)
+        discreteOrUnshared c = plcBase c `notElem` shared || case c of
+          PLeafCon{} -> True
+          PLeafEq{}  -> True
+          _          -> False
+    -- The worlds under one assignment of the shared leaves: the pinned slots'
+    -- own masses, times each field restricted to the assignment and
+    -- collapsed. A field none of whose worlds allows the assignment makes it
+    -- impossible.
+    pinnedWorlds crossed pin = do
+      let pinW = pw1 [ PLeafCon b [(k, constTrueIR)] | (b, k) <- pin ]
+          fields = map (mapMaybe (restrictTo pin)) crossed
+      if any null fields
+        then return []
+        else do
+          collapsed <- mapM collapseField fields
+          return (foldl liveIntersects [pinW] collapsed)
+    -- A world under pinned slots: its constraint on a pinned region becomes
+    -- the guard of the pinned slot, or the world is dropped when it does not
+    -- allow that slot.
+    restrictTo pin w = foldl step (Just (withLeafCons [] w)) (leafCons w)
+      where
+        step acc c = acc >>= \w' -> case lookup (plcBase c) pin of
+          Nothing -> Just (withLeafCons (leafCons w' ++ [c]) w')
+          Just k -> case expandLeafEq c of
+            PLeafCon _ slots -> case lookup k slots of
+              Just g | g == constTrueIR -> Just w'
+                     | otherwise -> Just (planAddGuard g w')
+              Nothing -> Nothing
+            -- Invariant: 'pinShared' admits only discrete constraints on a
+            -- pinned region.
+            _ -> error "planFieldProduct: a pinned leaf region carries a continuous constraint"
     -- A field's leaf constraints minus those all its worlds share
     -- ('planCommonDiscreteCons'), which a collapse keeps live.
     residuals ws = let common = planCommonDiscreteCons ws
@@ -2228,11 +2343,23 @@ planFieldProduct wss = do
               lift (setVariables [(mv, sumAllSR sr (map (planWorldMass sr raws) rs))])
               return [planWorld [] common [] [WMass (IRVar mv)] baked clash]
             else do
-              -- Measured in its own scope, its bindings carried by the
-              -- factor, so whichever world it joins binds them under that
-              -- world's guards ('measureWorlds').
+              -- Measured in its own scope and bound once here, as the
+              -- mergeable arm binds its @field_mass@: the factor carries only
+              -- the result's variables. Carried with its bindings, every
+              -- world the collapsed field is crossed into re-bound the whole
+              -- block under that world's guards ('measureWorlds'): a field
+              -- left out of a cross product of its siblings was compiled once
+              -- per product world (512 copies on neural/splitReadFieldChain
+              -- at budget 0, task budget-zero-default-tier-compiles-take-
+              -- minutes). The block needs no guard of a sibling or an
+              -- enclosing world: its own worlds keep their guards inside it,
+              -- and its sub-observation is a total projection
+              -- ('planSafeField'), so it is as safe to evaluate here as the
+              -- field alone is.
               o <- lift (scoped (measureWorlds sr (planReader raws) rs))
-              return [planWorld [] common [] [WFactor o] baked clash]
+              mv <- lift (mkVariable "field_factor")
+              lift (setVariables [(mv, closeExpr o packResult)])
+              return [planWorld [] common [] [WFactor (openWith [] (unpackResult mv))] baked clash]
     mergeable w = null (leafPairs w) && null (pwSubFactors w) && not (any isPt (leafCons w))
     isPt PLeafPt{} = True
     isPt _         = False
