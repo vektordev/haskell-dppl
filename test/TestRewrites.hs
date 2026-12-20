@@ -109,7 +109,12 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 --   interpreter type errors), so both stay log-only. Re-measured at dd88cb9
 --   with both promoted (flip kept as tag
 --   proto/promote-draw-intro-and-linear-inline-rewrite-families-to-hard-failure-flip-1):
---   83 of 798 /Rewrite/ tests red, owned by draw-intro-of-gaussian-read-by-syntax-rules-refuses,
+--   83 of 798 /Rewrite/ tests red, owned by draw-intro-of-gaussian-read-by-syntax-rules-refuses
+--   (closed: the Gaussian and log-normal extractors and collapse's moments
+--   enter a binding read once in place, and a collapse's operand is no
+--   draw-intro site; its 20 programs and seed 20261017 pass promoted,
+--   affineChainPartial's toIRNormalParams row stays with
+--   admitted-binding-refused-by-engine-construction),
 --   draw-intro-of-constant-or-gaussian-binding-no-engine-applies,
 --   draw-intro-of-enumerable-in-enumerated-branch-generate-fallback (closed:
 --   a recursive call that is a constructor field is delegated, not refused;
@@ -248,7 +253,7 @@ compileTimedWith conf p = do
   return $ case r of
     Nothing -> Left "timeout (20s)"
     Just (Left ex) -> Left (crashLine ex)
-    Just (Right (Left err)) -> Left ("refused: " ++ shorten (takeWhile (/= '\n') err))
+    Just (Right (Left err)) -> Left ("refused: " ++ refusalLine err)
     Just (Right (Right env)) -> Right env
 
 -- | Answer every query on a compile from 'compileTimed', under a 20 s timeout.
@@ -324,8 +329,17 @@ firstLine = shorten . takeWhile (/= '\n')
 shorten :: String -> String
 shorten m = if length m > 160 then take 160 m ++ "..." else m
 
+-- | A refusal's log line: its first line, and when that only introduces the
+-- reason ("NeST refused to compile it:"), the reason's first line too, so a
+-- logged refusal names the engine that refused.
+refusalLine :: String -> String
+refusalLine err = case lines err of
+  (l : r : _) | not (null l), last l == ':' -> shorten l ++ " " ++ shorten r
+  (l : _) -> shorten l
+  [] -> ""
+
 answer :: Program -> CheckedIR -> [Query] -> Outcome
-answer p env qs = either (Refused . ("refused: " ++) . shorten . takeWhile (/= '\n')) Answered
+answer p env qs = either (Refused . ("refused: " ++) . refusalLine) Answered
                     (mapM (\(s, params) -> runProbC p env params s >>= probDim) qs)
   where
     probDim (VProbDim pr d) = Right (pr, d)
@@ -650,6 +664,13 @@ unitTests = testGroup "Units"
         @?= ["main: draw-intro Normal", "main: draw-intro 1.0"]
   , testCase "draw intro: the callee of an application is not bound" $
       sitesOf DrawIntro "f x = x\nmain = f 1.0" @?= ["main: draw-intro 1.0"]
+  -- A collapse's operand draws are its own: bound outside, they would be
+  -- given, and the collapse of a given value is that value.
+  , testCase "draw intro: a collapse's operand is not bound, its subterms are" $
+      sitesOf DrawIntro "main = collapse (Normal * 2.0)"
+        @?= ["main: draw-intro Normal", "main: draw-intro 2.0"]
+  , testCase "linear inline: a use under a collapse is not linear" $
+      isJust (linearInline (mainOf "main = draw x = Normal * 2.0 in collapse x")) @?= False
   -- If-flip: the condition is negated and the arms swap.
   , testCase "if flip: negates the condition and swaps the arms" $
       sitesOf IfFlip "main = if Uniform < 0.5 then Normal else Uniform"

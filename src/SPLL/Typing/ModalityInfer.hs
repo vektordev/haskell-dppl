@@ -80,7 +80,7 @@ import Data.Graph (SCC(..), stronglyConnComp)
 import SPLL.Lang.Types
   ( Expr(..), ExprF(..), Program(..), TypeInfo(..), InjFName(..), ChainName, ADTDecl, CompilerError, FnDecl
   , Value, GenericValue(..), GenericList(..), Tag(..), MultiValue, GenericMultiValue(..) )
-import SPLL.Lang.Lang (getTypeInfo, getSubExprs, containedVars, varsOfExpr, isZeroValue, freeVarsExpr, readOnceInPlace)
+import SPLL.Lang.Lang (getTypeInfo, getSubExprs, containedVars, varsOfExpr, isZeroValue, freeVarsExpr, readOnceInPlace, substituteVar)
 import SPLL.Analysis (enumerableDomain, enumerableApplication)
 import SPLL.AutoNeural (planReadOf, planProjectedReadOf)
 import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
@@ -962,7 +962,8 @@ inferE ctx env expr = case expr of
 -- 'IRCompiler.momentsOf'; keep the two in step. A part drawing nothing of its
 -- own is a point; a mixture needs a condition with a probability and
 -- momentable arms; a sum, product or negation needs momentable operands
--- (independent: every draw in one is fresh); a Gaussian is read from its
+-- (independent: every draw in one is fresh); a binding read once in place
+-- is its body with the value written in; a Gaussian is read from its
 -- (mu, sigma). @isTop@ names the top-level declarations, which are calls
 -- (fresh draws), not given values.
 collapseMomentable :: (String -> Bool) -> Expr -> Bool
@@ -972,6 +973,9 @@ collapseMomentable isTop e@(Expr ti nd)
       IfThenElse c a b -> pType (getTypeInfo c) `elem` [Deterministic, Integrate] && go a && go b
       InjF (Named n) [a, b] | n `elem` ["plus", "mult"] -> go a && go b
       InjF (Named "neg") [a] -> go a
+      -- A binding read once in place is the body with the value written in
+      -- (the twin of 'IRCompiler.Gaussian.inPlaceRedex').
+      Apply (Expr _ (Lambda y b)) a | readOnceInPlace y a b -> go (substituteVar y a b)
       _ -> pType ti == PNormal
   where go = collapseMomentable isTop
 

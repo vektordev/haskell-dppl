@@ -1,0 +1,5 @@
+-- A projection of a tuple built under a draw that binds its Normal field:
+-- the Gaussian extractor enters the binding in place before projecting (task
+-- draw-intro-of-gaussian-read-by-syntax-rules-refuses; the draw-intro twin of
+-- let-bindings/sndOutOfLambdaRedexNormal).
+main = snd (draw z = Normal in ((0, False), z))

@@ -160,6 +160,11 @@ toIRNormalParams meta (Expr ti (InjF f@(Named n) [Expr _ (Var name)]))
   | n `elem` ["fst", "snd"]
   , Just expr <- lookup name (functions (compilingProgram meta)) =
       toIRNormalParams meta (Expr ti (InjF f [expr]))
+-- A projection of a binding read once in place: @snd (draw z = Normal in
+-- ((0, False), z))@ ('inPlaceRedex').
+toIRNormalParams meta (Expr ti (InjF f@(Named n) [r]))
+  | n `elem` ["fst", "snd"], Just r' <- inPlaceRedex r =
+      toIRNormalParams meta (Expr ti (InjF f [r']))
 toIRNormalParams meta (Expr _ (Var name))
   | Just expr <- lookup name (functions (compilingProgram meta)) = toIRNormalParams meta expr
 toIRNormalParams meta e@(Expr _ (ReadNN _ _)) = readNNSlotNormal meta 0 e
@@ -167,6 +172,9 @@ toIRNormalParams meta e | Just act <- normalParamsViaCall meta PNormal e = act
 -- A call or redex with constant arguments, entered ('viaConstantCall'):
 -- @exp (f 1.0)@ with @f m = draw y = m in Normal + y@.
 toIRNormalParams meta e | Just act <- viaConstantCall meta toIRNormalParams e = act
+-- A binding read once in place, entered: @exp (draw r = Normal in r)@
+-- ('inPlaceRedex').
+toIRNormalParams meta e | Just e' <- inPlaceRedex e = toIRNormalParams meta e'
 toIRNormalParams _ e = refuse (chainName (getTypeInfo e)) $ "toIRNormalParams: cannot extract Normal params from " ++ show (pType (getTypeInfo e)) ++ " | expr: " ++ show e
 
 -- | The mean and standard deviation of a 'collapse' operand's law, over its
@@ -189,6 +197,10 @@ momentsOf meta e@(Expr ti nd)
   | ModalityInfer.collapsePoint isTop e = do
       v <- toIRGenerate meta e
       return (v, IRConst (VFloat 0))
+  -- A binding inside the operand read once in place: its draws are the
+  -- operand's own, so the operand is the body with the value written in
+  -- ('inPlaceRedex'; the static twin is 'ModalityInfer.collapseMomentable').
+  | Just e' <- inPlaceRedex e = momentsOf meta e'
   | IfThenElse c a b <- nd, ModalityInfer.collapseMomentable isTop e = do
       let sr = semiringOf meta
       -- The condition's False weight is its True weight's complement in the
@@ -234,6 +246,18 @@ momentsOf meta e@(Expr ti nd)
       setVariables [(v, x)]
       return (IRVar v)
     bindPair (m, s) = (,) <$> bind "collapse_m" m <*> bind "collapse_s" s
+
+-- | A lambda redex (a @draw@, a @let@) whose body reads its variable once in
+-- place ('readOnceInPlace'), as the body with the bound value written in:
+-- @draw r = e in C[r]@ is @C[e]@, which evaluates @e@ once, so the syntax
+-- rules (the scalar extractors, 'momentsOf') read it as they read the
+-- unbound spelling (task draw-intro-of-gaussian-read-by-syntax-rules-refuses).
+-- The bound value keeps its annotations, so the substituted body is typed as
+-- the binding was.
+inPlaceRedex :: Expr -> Maybe Expr
+inPlaceRedex (Expr _ (Apply (Expr _ (Lambda y b)) a))
+  | readOnceInPlace y a b = Just (substituteVar y a b)
+inPlaceRedex _ = Nothing
 
 -- | True if the expression reads a variable marginalised as an affine form
 -- ('affineVars').
@@ -765,11 +789,16 @@ toIRLogNormalParams meta (Expr ti (InjF f@(Named n) [Expr _ (Var name)]))
   | n `elem` ["fst", "snd"]
   , Just expr <- lookup name (functions (compilingProgram meta)) =
       toIRLogNormalParams meta (Expr ti (InjF f [expr]))
+toIRLogNormalParams meta (Expr ti (InjF f@(Named n) [r]))
+  | n `elem` ["fst", "snd"], Just r' <- inPlaceRedex r =
+      toIRLogNormalParams meta (Expr ti (InjF f [r']))
 toIRLogNormalParams meta (Expr _ (Var name))
   | Just expr <- lookup name (functions (compilingProgram meta)) = toIRLogNormalParams meta expr
 toIRLogNormalParams meta e | Just act <- normalParamsViaCall meta PLogNormal e = act
 -- A call or redex with constant arguments, entered ('viaConstantCall').
 toIRLogNormalParams meta e | Just act <- viaConstantCall meta toIRLogNormalParams e = act
+-- A binding read once in place, entered ('inPlaceRedex').
+toIRLogNormalParams meta e | Just e' <- inPlaceRedex e = toIRLogNormalParams meta e'
 toIRLogNormalParams _ e = refuse (chainName (getTypeInfo e)) $ "toIRLogNormalParams: cannot extract LogNormal params from " ++ show (pType (getTypeInfo e))
 
 -- | The Gaussian a @PNormal@ node's codegen law certifies it as, which the

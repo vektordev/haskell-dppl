@@ -1,0 +1,6 @@
+-- collapseMixture with the coin bound by a draw inside the operand: its draws
+-- are the operand's own, so the moments are those of the mixture (task
+-- draw-intro-of-gaussian-read-by-syntax-rules-refuses; momentsOf and its
+-- static twin collapseMomentable enter the binding in place).
+-- Same rows as distributions/collapseMixture.
+main = collapse (draw c = Uniform < 0.25 in if c then Normal * 2.0 else Normal + 4.0)

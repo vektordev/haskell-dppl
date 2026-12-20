@@ -166,6 +166,7 @@ collapseConditionThroughCall O2=550/23M b0=550/23M eval-O2=140K eval-O0=170K
 collapseGaussianNoOp O2=72/8.3M b0=72/8.3M eval-O2=47K eval-O0=81K
 collapseGivenParam O2=340/15M b0=340/15M eval-O2=86K eval-O0=140K
 collapseMixture O2=72/24M b0=72/24M eval-O2=77K eval-O0=220K
+collapseMixtureDrawBoundCondition O2=72/24M b0=72/24M eval-O2=77K eval-O0=220K
 collapseProduct O2=76/5.9M b0=76/5.8M eval-O2=48K eval-O0=68K
 comparisonAgainstInnerWitnessedLatent O2=320/11M b0=320/11M eval-O2=47K eval-O0=75K
 comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M eval-O2=97K eval-O0=200K
@@ -792,11 +793,13 @@ showcase_poe_with_prior O2=620/52M b0=260/42M eval-O2=420K eval-O0=1.4M
 singleCtorTestFalseLetFree O2=130/5.8M b0=130/5.7M eval-O2=29K eval-O0=400K
 singleCtorTestFalseWitness O2=150/6.0M b0=150/5.9M eval-O2=31K eval-O0=430K
 sndCall O2=280/5.3M b0=280/5.3M eval-O2=92K eval-O0=100K
+sndOfDrawBoundTupleNormal O2=60/1.9M b0=60/1.8M eval-O2=27K eval-O0=27K
 sndOfPairWrapperStructuredDraw O2=430/31M b0=430/31M eval-O2=40K eval-O0=140K
 sndOutOfLambdaRedexNormal O2=60/1.6M b0=60/1.5M eval-O2=13K eval-O0=13K
 splitReadFieldChain O2=1.1K/39M b0=capped@2.0G eval-O2=6.3M eval-O0=14M
 sqLogNormal O2=100/1.7M b0=100/1.7M eval-O2=57K eval-O0=59K
 sqrtLogNormal O2=100/1.7M b0=100/1.7M eval-O2=56K eval-O0=57K
+sqrtLogNormalOfDrawBound O2=100/1.9M b0=100/1.9M eval-O2=56K eval-O0=57K
 strictGreaterThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
 strictLessThanChainShared O2=410/8.9M b0=45/1.9M eval-O2=1.6M eval-O0=4.9M
 strictLessThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K

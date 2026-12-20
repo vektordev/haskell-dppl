@@ -89,6 +89,7 @@ import qualified Data.Set as Set
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (freeVarsExpr, allNamesExpr, substituteVar, renameFreeVar, getSubExprs, setSubExprs, resolveNeuralAnnotation, neuralValueType)
 import SPLL.Typing.RType (RType(..))
+import PredefinedFunctions (isCollapse)
 import SPLL.Typing.RInfer (tryAddRTypeInfo)
 import SPLL.ReservedNames (destructBinderPrefix, observeBinderPrefix, etaBinderPrefix)
 
@@ -310,6 +311,11 @@ drawIntroSites ctx z arity p =
 
 strictPositions :: Expr -> [Int]
 strictPositions p = case node p of
+  -- 'collapse' takes its operand's moments over the operand's own draws,
+  -- given the variables it reads (docs/neural.md): bound outside, the
+  -- operand's draws would be given, and the collapse of a given value is that
+  -- value, not the Gaussian of its moments.
+  InjF (Named n) [_] | isCollapse n -> []
   InjF _ args -> [0 .. length args - 1]
   IfThenElse {} -> [0]
   Apply _ _ -> [1]
@@ -351,6 +357,9 @@ linearOccurrence x b = occurrences False b == [False]
       | otherwise = occurrences True body
     occurrences under (Expr _ (Apply (Expr _ (Lambda y body)) arg)) =
       (if y == x then [] else occurrences under body) ++ occurrences under arg
+    -- Under a 'collapse' the value would move into the operand's own draws
+    -- ('strictPositions').
+    occurrences _ (Expr _ (InjF (Named n) [a])) | isCollapse n = occurrences True a
     occurrences under e = concatMap (occurrences under) (getSubExprs e)
 
 -- | @draw x = e in b@ to @b[x := e]@, where 'linearOccurrence' holds.
