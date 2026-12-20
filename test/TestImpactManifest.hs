@@ -18,6 +18,7 @@ import Test.Tasty.HUnit (testCase, assertBool, assertEqual, (@?=))
 import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig)
 import ImpactManifest
+import CompileStore (okDigest)
 import End2EndTesting (interpreterKey, pythonKey, juliaKey, loadCorpusPair, networkMocks)
 import TestCaseParser (corpusPplPath, isProbTestCase, isCumulTestCase)
 
@@ -86,7 +87,7 @@ corpusKeys m pair = do
   (p, (_, _, _, tcs)) <- loadCorpusPair pair
   let c = compile defaultCompilerConfig p
       queries = filter (\x -> isProbTestCase x || isCumulTestCase x) tcs
-  i  <- interpreterKey m p c tcs
+  i  <- interpreterKey m p tcs (okDigest c)
   py <- pythonKey m (networkMocks p) c queries
   jl <- juliaKey m c queries (networkMocks p)
   return [i, py, jl]

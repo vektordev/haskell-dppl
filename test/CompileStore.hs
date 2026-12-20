@@ -34,11 +34,30 @@ module CompileStore
   , newCompileRegistry
   , registryStore
   , compileDigest
+  , compileDigestOk
+  , keyedCompile
+  , flushCompileRegistry
+  , verifyCompileRegistry
+  , okDigest
+  , compileDigestCacheFile
+  , compilerFingerprint
   ) where
 
+import qualified Crypto.Hash.SHA256 as SHA256
+import qualified Data.ByteString as BS
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar)
 import Control.Exception (SomeException, evaluate, mask, throwIO, try)
+import Control.Monad (filterM, forM, unless)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (intercalate, isSuffixOf, sort)
 import qualified Data.Map as Map
+import Data.Version (showVersion)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, listDirectory, renameFile)
+import System.Environment (lookupEnv)
+import System.Exit (ExitCode(..), exitWith)
+import System.FilePath ((</>), takeDirectory)
+import System.IO (hPutStrLn, stderr)
+import System.Info (compilerVersion)
 import System.Mem.Weak (Weak, deRefWeak, mkWeakPtr)
 import Test.QuickCheck (Property, ioProperty)
 
@@ -101,15 +120,126 @@ withCompile store name prog k = ioProperty (k <$> fetchCompile store name prog)
 -- executes may compile again, as before.
 data CompileRegistry = CompileRegistry
   (MVar (Map.Map String CompileStore))
-  (MVar (Map.Map (String, String) (MVar (Maybe String))))
+  (MVar (Map.Map (String, String) (MVar (Maybe (Bool, String)))))
+  DigestCache
 
-newCompileRegistry :: IO CompileRegistry
-newCompileRegistry = CompileRegistry <$> newMVar Map.empty <*> newMVar Map.empty
+-- | The persistent compile-digest cache (prototype, branch
+-- proto-compile-digest-cache): per (compiler fingerprint, configuration,
+-- program) the digest 'compileDigest' computes, so that a check impact
+-- analysis is going to skip need not compile at all when nothing the compile
+-- reads has changed since the digest was recorded.
+--
+-- What a compile reads: the compiler ('compilerFingerprint': every module of
+-- @src/@ and @nest-ir/src/@, both @package.yaml@s, @stack.yaml@ and its lock,
+-- the GHC version), the configuration (its 'Show') and the program (the
+-- 'Show' of the parsed 'Program' handed to 'compile', source spans
+-- included). The compile is pure (no @unsafePerformIO@, no environment read
+-- in either package's source), so nothing else enters it.
+--
+-- The file holds one fingerprint's entries: a run under another compiler
+-- starts it afresh. Each binary has its own file, since the two may run at
+-- once and each writes its file back whole.
+data DigestCache = DigestCache
+  { dcFile        :: FilePath
+  , dcFingerprint :: String
+  , dcLookup      :: Bool                                   -- ^ off under NEST_FULL_TESTS
+  , dcVerify      :: Bool                                   -- ^ NEST_VERIFY_COMPILE_CACHE: compile on a hit too, and compare
+  , dcOld         :: Map.Map String (Bool, String)          -- ^ as loaded
+  , dcNew         :: MVar (Map.Map String (Bool, String))   -- ^ computed this run
+  , dcStats       :: MVar (Int, Int)                        -- ^ hits, misses
+  , dcMismatches  :: MVar [String]
+  }
+
+-- | Beside the impact manifest, one per binary (the suffix tells them apart).
+compileDigestCacheFile :: String -> FilePath
+compileDigestCacheFile suffix = ".stack-work" </> ("nest-compile-digest-cache" ++ suffix)
+
+cacheHeader :: String
+cacheHeader = "nest-compile-digest-cache v1"
+
+-- | A registry whose digests persist in @file@ ('DigestCache').
+newCompileRegistry :: FilePath -> IO CompileRegistry
+newCompileRegistry file = do
+  fp <- compilerFingerprint
+  full <- envFlag "NEST_FULL_TESTS"
+  verify <- envFlag "NEST_VERIFY_COMPILE_CACHE"
+  exists <- doesFileExist file
+  old <- if not exists then return Map.empty else do
+    r <- try (readFile file >>= \s -> evaluate (length s) >> return s) :: IO (Either SomeException String)
+    return $ case r of
+      Right s | (h : rows) <- lines s, h == cacheHeader ++ "\t" ++ fp
+              , Just es <- mapM parseRow rows -> Map.fromList es
+      _ -> Map.empty
+  cache <- DigestCache file fp (not full) verify old <$> newMVar Map.empty <*> newMVar (0, 0) <*> newMVar []
+  CompileRegistry <$> newMVar Map.empty <*> newMVar Map.empty <*> pure cache
+  where
+    parseRow row = case splitOn row of
+      [k, ok, d] | ok `elem` ["R", "L"], length d == 64 -> Just (k, (ok == "R", d))
+      _ -> Nothing
+    splitOn s = case break (== '\t') s of
+      (a, []) -> [a]
+      (a, _ : rest) -> a : splitOn rest
+
+envFlag :: String -> IO Bool
+envFlag v = (`elem` [Just "1", Just "true", Just "yes"]) <$> lookupEnv v
+
+-- | The compiler's sources: every @.hs@ under @src/@ and @nest-ir/src/@, both
+-- @package.yaml@s, @stack.yaml@ (and @stack.yaml.lock@), and the GHC version.
+-- Read from the working directory, the repository root under @stack test@.
+compilerFingerprint :: IO String
+compilerFingerprint = do
+  hsFiles <- concat <$> mapM hsUnder ["src", "nest-ir/src"]
+  let files = sort hsFiles ++ ["package.yaml", "nest-ir/package.yaml", "stack.yaml", "stack.yaml.lock"]
+  hs <- forM files $ \f -> do
+    r <- try (BS.readFile f) :: IO (Either SomeException BS.ByteString)
+    return (f ++ ":" ++ either (const "missing") (show . SHA256.hash) r)
+  return (hashKey ("compiler" : showVersion compilerVersion : hs))
+  where
+    hsUnder dir = do
+      isDir <- doesDirectoryExist dir
+      if not isDir then return [] else do
+        names <- sort <$> listDirectory dir
+        let paths = map (dir </>) names
+        subdirs <- filterM doesDirectoryExist paths
+        deeper <- concat <$> mapM hsUnder subdirs
+        return (filter (".hs" `isSuffixOf`) paths ++ deeper)
+
+-- | Write the cache back (this run's entries over the loaded ones) and print
+-- its summary line, with the mismatch count under NEST_VERIFY_COMPILE_CACHE
+-- ('verifyCompileRegistry' fails the run on one).
+flushCompileRegistry :: CompileRegistry -> IO ()
+flushCompileRegistry (CompileRegistry _ _ dc) = do
+  new <- readMVar (dcNew dc)
+  (hits, misses) <- readMVar (dcStats dc)
+  bad <- readMVar (dcMismatches dc)
+  unless (Map.null new) $ do
+    let merged = Map.union new (dcOld dc)
+        tmp = dcFile dc ++ ".tmp"
+        body = unlines ((cacheHeader ++ "\t" ++ dcFingerprint dc)
+                        : [ intercalate "\t" [k, if ok then "R" else "L", d] | (k, (ok, d)) <- Map.toList merged ])
+    r <- try (do createDirectoryIfMissing True (takeDirectory (dcFile dc))
+                 writeFile tmp body
+                 renameFile tmp (dcFile dc)) :: IO (Either SomeException ())
+    either (\e -> hPutStrLn stderr ("compile digest cache: could not write " ++ dcFile dc ++ ": " ++ show e)) return r
+  unless (hits + misses == 0) $
+    putStrLn ("Compile digest cache -- " ++ show hits ++ " hits, " ++ show misses ++ " misses"
+              ++ (if dcLookup dc then "" else " (NEST_FULL_TESTS: not read)")
+              ++ (if dcVerify dc then " (NEST_VERIFY_COMPILE_CACHE: " ++ show (length bad) ++ " mismatches)" else ""))
+
+-- | Under NEST_VERIFY_COMPILE_CACHE, fail the run (exit code 3) when a cached
+-- digest differed from a fresh compile's: the cache key misses an input. Call
+-- it last, after every other finaliser.
+verifyCompileRegistry :: CompileRegistry -> IO ()
+verifyCompileRegistry (CompileRegistry _ _ dc) = do
+  bad <- readMVar (dcMismatches dc)
+  unless (null bad) $ do
+    hPutStrLn stderr (unlines ("COMPILE DIGEST CACHE MISMATCH: a cached digest differs from a fresh compile's (the cache key misses an input):" : map ("  " ++) bad))
+    exitWith (ExitFailure 3)
 
 -- | The registry's store for a configuration, made on first request.
 -- Configurations are told apart by their 'Show'.
 registryStore :: CompileRegistry -> CompilerConfig -> IO CompileStore
-registryStore (CompileRegistry stores _) conf = modifyMVar stores $ \m ->
+registryStore (CompileRegistry stores _ _) conf = modifyMVar stores $ \m ->
   case Map.lookup (show conf) m of
     Just st -> return (m, st)
     Nothing -> do
@@ -118,7 +248,38 @@ registryStore (CompileRegistry stores _) conf = modifyMVar stores $ \m ->
 
 -- | The digest of the program's compile under the configuration: the hash of
 -- the compile as shown, a refusal included. Computed once and remembered for
--- the run.
+-- the run, and read from the persistent cache ('DigestCache') when the
+-- compiler, the configuration and the program are those it was recorded for.
+compileDigest :: CompileRegistry -> CompilerConfig -> String -> Program -> IO String
+compileDigest reg conf name prog = snd <$> digestOf reg Nothing conf name prog
+
+-- | The digest of a compile that succeeded; 'Nothing' for a refusal. The
+-- interpreter checks have no key for a refused compile (they then execute and
+-- report it).
+compileDigestOk :: CompileRegistry -> CompilerConfig -> String -> Program -> IO (Maybe String)
+compileDigestOk reg conf name prog = do
+  (ok, d) <- digestOf reg Nothing conf name prog
+  return (if ok then Just d else Nothing)
+
+-- | A check's two reads of one compile: its key's digest ('compileDigestOk')
+-- and, should it execute, the compile itself. When the digest had to compile,
+-- the fetch hands that compile on rather than compiling again; on a cache hit
+-- it fetches from the registry's store. Call it inside the test's own action,
+-- so the tree keeps neither.
+keyedCompile :: CompileRegistry -> CompilerConfig -> String -> Program
+             -> IO (IO (Maybe String), IO (Either CompilerError CheckedIR))
+keyedCompile reg conf name prog = do
+  held <- newIORef Nothing
+  let digest = do
+        (ok, d) <- digestOf reg (Just held) conf name prog
+        return (if ok then Just d else Nothing)
+      fetch = readIORef held >>= \h -> case h of
+        Just c -> writeIORef held Nothing >> return c
+        Nothing -> registryStore reg conf >>= \st -> fetchCompile st name prog
+  return (digest, fetch)
+
+-- | The (succeeded, digest) of a compile, from the run's memo, the persistent
+-- cache, or a compile. With @held@, a compile made here is left in it.
 --
 -- The first request claims the (configuration, program) slot with an empty
 -- cell and computes; a request that arrives meanwhile waits on the cell
@@ -128,8 +289,8 @@ registryStore (CompileRegistry stores _) conf = modifyMVar stores $ \m ->
 -- fuzz-tier-blackhole-deadlock-at-property-start). If the computation fails
 -- or its thread is killed (a timeout), the slot is cleared and the cell
 -- answers 'Nothing', so the waiters compute it themselves.
-compileDigest :: CompileRegistry -> CompilerConfig -> String -> Program -> IO String
-compileDigest reg@(CompileRegistry _ digests) conf name prog = mask $ \restore -> do
+digestOf :: CompileRegistry -> Maybe (IORef (Maybe (Either CompilerError CheckedIR))) -> CompilerConfig -> String -> Program -> IO (Bool, String)
+digestOf reg@(CompileRegistry _ digests dc) held conf name prog = mask $ \restore -> do
   let k = (show conf, name)
   (cell, mine) <- modifyMVar digests $ \m -> case Map.lookup k m of
     Just c -> return (m, (c, False))
@@ -137,18 +298,47 @@ compileDigest reg@(CompileRegistry _ digests) conf name prog = mask $ \restore -
       c <- newEmptyMVar
       return (Map.insert k c m, (c, True))
   if not mine
-    then restore (readMVar cell) >>= maybe (restore (compileDigest reg conf name prog)) return
+    then restore (readMVar cell) >>= maybe (restore (digestOf reg held conf name prog)) return
     else do
       r <- try $ restore $ do
-        st <- registryStore reg conf
-        c <- fetchCompile st name prog
-        d <- evaluate (hashKey [show c])
-        _ <- evaluate (length d)
-        return d
+        ck <- evaluate (cacheKey conf prog)
+        let cached = if dcLookup dc then Map.lookup ck (dcOld dc) else Nothing
+        case cached of
+          Just d | not (dcVerify dc) -> do
+            modifyMVar_ (dcStats dc) (\(h, mi) -> evaluate (h + 1, mi))
+            return d
+          _ -> do
+            st <- registryStore reg conf
+            c <- fetchCompile st name prog
+            d <- evaluate (digestOfCompile c)
+            maybe (return ()) (\ref -> writeIORef ref (Just c)) held
+            case cached of
+              Just d' -> do
+                modifyMVar_ (dcStats dc) (\(h, mi) -> evaluate (h + 1, mi))
+                unless (d' == d) $ modifyMVar_ (dcMismatches dc)
+                  (\xs -> return ((name ++ " under " ++ show conf) : xs))
+              Nothing -> modifyMVar_ (dcStats dc) (\(h, mi) -> evaluate (h, mi + 1))
+            modifyMVar_ (dcNew dc) (evaluate . Map.insert ck d)
+            return d
       case r of
         Right d -> putMVar cell (Just d) >> return d
         Left ex -> do
           modifyMVar_ digests (return . Map.delete k)
           putMVar cell Nothing
           throwIO (ex :: SomeException)
-{-# NOINLINE compileDigest #-}
+{-# NOINLINE digestOf #-}
+
+-- | The digest 'compileDigestOk' answers for a compile in hand.
+okDigest :: Either CompilerError CheckedIR -> Maybe String
+okDigest c = let (ok, d) = digestOfCompile c in if ok then Just d else Nothing
+
+-- | Whether the compile succeeded, and the hash of its 'Show'.
+digestOfCompile :: Either CompilerError CheckedIR -> (Bool, String)
+digestOfCompile c =
+  let d = hashKey [show c]
+  in length d `seq` (either (const False) (const True) c, d)
+
+-- | The persistent cache's key: the configuration and the program as
+-- 'compile' receives them (the compiler is the file's fingerprint).
+cacheKey :: CompilerConfig -> Program -> String
+cacheKey conf prog = hashKey [show conf, show prog]

@@ -55,7 +55,7 @@ import qualified SPLL.CodeGenJulia
 import Data.List (isInfixOf)
 import Control.Exception (finally)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested, manifestFile)
-import CompileStore (newCompileRegistry)
+import CompileStore (newCompileRegistry, flushCompileRegistry, verifyCompileRegistry, compileDigestCacheFile)
 import TestImpactManifest (impactManifestTests)
 import TestDuplicationCensus (duplicationCensusUnitTests, duplicationGrowthTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
@@ -573,7 +573,9 @@ main = do
   corpus <- loadCorpus
   -- The compiles the corpus sweeps share, by configuration, and the digests
   -- their impact keys hash (CompileStore.CompileRegistry).
-  compiles <- newCompileRegistry
+  -- Their digests persist across runs (CompileStore's DigestCache), so a
+  -- check that is going to be skipped need not compile at all.
+  compiles <- newCompileRegistry (compileDigestCacheFile "")
   internals <- internalsTests corpus
   modalityInfer <- modalityInferTests corpus
   -- The interpreter sweeps' query-allocation figures in the compile-cost
@@ -599,7 +601,7 @@ main = do
   detTests <- determinismTests corpus
   showcase <- showcaseTests
   writeLogitsRoundtrip <- writeLogitsRoundtripTests corpus
-  knownIssues <- knownIssuesTests manifest
+  knownIssues <- knownIssuesTests compiles manifest
   irContract <- irContractTests corpus
   -- Names corpus members, but reads only the front end (0.1 s for the whole
   -- corpus), so it runs by default rather than in Slow.
@@ -731,5 +733,5 @@ main = do
   runSlow <- lookupEnv "NEST_SLOW_TESTS"
   let slow = testGroup "Slow" $
         if isNothing runSlow then [] else [slowInternals, slowIrContract, slowE2e, slowLiveAgreement, memoSweep, slowBatchedPy, batchedLogSpace, backendUnits, slowPlanDiff, slowVariants, juliaFreeNames, rewriteCorpus, rewriteSequences, rewriteIntegration, ofToggleCorpus, fuzzTests, backendCoverage, irGeneratorCoverage, generateCensus]
-  flip finally (flushManifest manifest >> closeFixtureRun fixtureRun >> reportSweeps corpus >> finishEvalRun evalRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
+  flip finally (flushManifest manifest >> flushCompileRegistry compiles >> closeFixtureRun fixtureRun >> reportSweeps corpus >> finishEvalRun evalRun >> verifyCompileRegistry compiles) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
     (defaultTrees ++ [ slow, aspirational, superSlow ]))
