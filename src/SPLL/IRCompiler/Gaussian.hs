@@ -767,6 +767,11 @@ toIRLogNormalParams meta (Expr ti (InjF f@(Named n) [Expr _ (Var name)]))
       toIRLogNormalParams meta (Expr ti (InjF f [expr]))
 toIRLogNormalParams meta (Expr _ (Var name))
   | Just expr <- lookup name (functions (compilingProgram meta)) = toIRLogNormalParams meta expr
+-- An arithmetic identity (@e + 0.0@, @neg (neg e)@, ...) over a log-normal is
+-- that log-normal ('ModalityInfer.identityOperand', which keeps the family).
+toIRLogNormalParams meta e
+  | Just inner <- ModalityInfer.identityOperand e, pType (getTypeInfo inner) == PLogNormal =
+      toIRLogNormalParams meta inner
 toIRLogNormalParams meta e | Just act <- normalParamsViaCall meta PLogNormal e = act
 -- A call or redex with constant arguments, entered ('viaConstantCall').
 toIRLogNormalParams meta e | Just act <- viaConstantCall meta toIRLogNormalParams e = act
@@ -845,6 +850,8 @@ logNormalExtractable meta (Expr ti nd)
   | isTArrowType (rType ti) = False
   | otherwise = case nd of
       InjF (Named "exp") [a] -> pType (getTypeInfo a) == PNormal
+      InjF (Named n) _ | n `elem` ["plus", "neg"], Just inner <- ModalityInfer.identityOperand (Expr ti nd) ->
+        pType (getTypeInfo inner) == PLogNormal && logNormalExtractable meta inner
       InjF (Named "mult") [a, b] -> any ((== PLogNormal) . pType . getTypeInfo) [a, b]
       InjF (Named n) [a] | n `elem` ["sqrt", "sq", "recip"] -> pType (getTypeInfo a) == PLogNormal
       InjF (Named n) [Expr _ (InjF (Named "TCons") _)] | n `elem` ["fst", "snd"] -> True
