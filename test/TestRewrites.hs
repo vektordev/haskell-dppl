@@ -111,7 +111,13 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 --   proto/promote-draw-intro-and-linear-inline-rewrite-families-to-hard-failure-flip-1):
 --   83 of 798 /Rewrite/ tests red, owned by draw-intro-of-gaussian-read-by-syntax-rules-refuses,
 --   draw-intro-of-constant-or-gaussian-binding-no-engine-applies,
---   draw-intro-of-enumerable-in-enumerated-branch-generate-fallback,
+--   draw-intro-of-enumerable-in-enumerated-branch-generate-fallback (closed:
+--   a recursive call that is a constructor field is delegated, not refused;
+--   recursiveAdtMultiCtor and nestedIfEmptyList{Int,Adt}Cdf pass promoted,
+--   its six list-of-reals/real-field rows, gaussList, gaussListTheta,
+--   adtGaussList, adtFloatChainDeep, clevrSceneEnumAttrs and
+--   drawBoundListElementGuardsEmptyTail, wait on
+--   enumerated-sum-over-list-of-reals-density-raises),
 --   draw-intro-around-recursive-callee-argument-floored (closed: a `let` of a
 --   closed constant no longer stops Analysis unrolling a recursion on
 --   constants; its 4 rows pass promoted),
