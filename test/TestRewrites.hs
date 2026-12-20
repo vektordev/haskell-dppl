@@ -31,7 +31,9 @@ import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.QSem (newQSem, signalQSem, waitQSem)
 import Control.Exception (AllocationLimitExceeded(..), SomeException, bracket_, evaluate, finally, fromException, throwIO, try)
 import Control.Monad (forM, replicateM)
-import Control.Monad.Random.Lazy (evalRandIO)
+import Control.Monad.Random.Lazy (evalRand, mkStdGen)
+import Data.Bits (xor)
+import Data.Word (Word64)
 import Data.Int (Int64)
 import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import Data.Maybe (isJust, isNothing)
@@ -398,25 +400,57 @@ judgeWith hardRefusal known site origOut rewritten compiled qs = do
 -- query point where a window estimate is meaningful (a scalar or a tuple of
 -- scalars, with dim 0 or dim equal to the continuous coordinate count, and at
 -- most 1 -- a higher-dimensional estimate needs prohibitively many draws).
+--
+-- The check is deterministic and its false-positive rate is stated (docs task
+-- rewrite-integration-sampling-check-flaky):
+--
+-- * Each attempt draws from a generator seeded by the program (which names
+--   the rewrite and its site), the query row and the draw count, so a full
+--   run and a lone rerun see the same draws.
+-- * An attempt passes within @max samplingTolerance (z * se)@, where @se@ is
+--   the binomial standard error of the window estimate if the compiled answer
+--   is right (@q = pr * eps^d@ the window's mass, @se = sqrt (q (1-q) / n) /
+--   eps^d@). A fixed 0.1 alone failed a correct row at density 2 about once
+--   in 1600 over all four attempts (se 0.13 at 2000 draws, 0.047 at 16000),
+--   and the sweep checks thousands of rows.
+--   With 'samplingZ' = 4 an attempt fails a correct row with probability
+--   below 7e-5 (normal approximation), and a row fails only when all four
+--   independent attempts (2000 to 16000 draws) do: below 1e-16 per row.
 samplingCheck :: Program -> CheckedIR -> [(Query, (Double, Int))] -> IO Verdict
 samplingCheck p env rows = do
     results <- forM rows $ \((s, params), (pr, d)) ->
       if not (estimable s d) then return Nothing
-      else Just <$> estimateAgrees (runGenC p env params) s pr d (2000 :: Int) (3 :: Int)
+      else Just <$> estimateAgrees (runGenC p env params) (show (s, params)) s pr d (2000 :: Int) (3 :: Int)
     return $ case [r | Just r <- results] of
       [] -> SampleUnchecked "no query point with a sampleable shape"
       rs | all fst rs -> SampledOk
          | otherwise -> SampleMismatch (intercalate "; " [m | (False, m) <- rs])
   where
     estimable s d = sampleable s && (d == 0 || (d == 1 && floatCoords s == 1))
-    estimateAgrees gen s pr d n retries = do
-      drawn <- evalRandIO (replicateM n gen)
-      let eps = if d == 0 then 1e-9 else 0.05
+    progKey = show p
+    estimateAgrees gen rowKey s pr d n retries = do
+      let drawn = evalRand (replicateM n gen) (mkStdGen (stableHash (progKey ++ rowKey ++ show n)))
+          eps = if d == 0 then 1e-9 else 0.05
+          w = eps ^ d
           inside = length (filter (within eps s) drawn)
-          est = fromIntegral inside / fromIntegral n / (eps ^ d)
-      if abs (est - pr) <= samplingTolerance then return (True, "")
-      else if retries > 0 then estimateAgrees gen s pr d (2 * n) (retries - 1 :: Int)
-      else return (False, "sampled " ++ show est ++ ", compiled " ++ show pr ++ " at " ++ show s)
+          est = fromIntegral inside / fromIntegral n / w
+          q = min 1 (max 0 (pr * w))
+          se = sqrt (q * (1 - q) / fromIntegral n) / w
+          tol = max samplingTolerance (samplingZ * se)
+      if abs (est - pr) <= tol then return (True, "")
+      else if retries > 0 then estimateAgrees gen rowKey s pr d (2 * n) (retries - 1 :: Int)
+      else return (False, "sampled " ++ show est ++ ", compiled " ++ show pr ++ " at " ++ show s
+                          ++ " (" ++ show n ++ " draws, tolerance " ++ show tol ++ ")")
+
+-- | Standard errors an attempt of 'samplingCheck' may deviate by.
+samplingZ :: Double
+samplingZ = 4
+
+-- | FNV-1a over a string: a seed that is stable across runs and builds
+-- (unlike 'Data.Hashable', whose salt may differ).
+stableHash :: String -> Int
+stableHash = fromIntegral . foldl step (14695981039346656037 :: Word64)
+  where step h c = (h `xor` fromIntegral (fromEnum c)) * 1099511628211
 
 sampleable :: IRValue -> Bool
 sampleable (VFloat _) = True
