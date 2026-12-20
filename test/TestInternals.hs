@@ -6,7 +6,7 @@ module TestInternals (
   slowInternalsTests
 ) where
 
-import SPLL.IRTypeCheck (CheckedIR, pattern CheckedEnv)
+import SPLL.IRTypeCheck (CheckedIR, pattern CheckedEnv, inferIRExpr)
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
 
@@ -4069,6 +4069,21 @@ optimizerPurityTests = testGroup "optimizer purity (ir-effectful-var-purity)"
           expr = IROp OpPlus sub sub
           opt  = postProcess defaultOptimizerConfig expr
       assertEqual "x read once through the shared binding" 1 (countIRVar "x" opt)
+  -- Task ir-type-error-int-float-in-optimized-prob-variant: two equal copies
+  -- of a subexpression whose type the subexpression leaves open (here the
+  -- other side of an Either) can be checked at different types, and the IR's
+  -- let is monomorphic. CSE must keep them apart; a repeat whose type is fixed
+  -- by its own leaves is still shared.
+  , testCase "CSE does not share a repeat whose type the subexpression leaves open" $ do
+      let sub  = IRIf (IRVar "b") (IRConst (VEither (Left VAny))) (IRConst (VEither (Right VAny)))
+          useAt c = IRDensity IRUniform Linear (IROp OpPlus (IRDestruct AcHead (IRDestruct AcFromRight sub)) c)
+          expr = IROp OpPlus (IRDestruct AcHead (IRDestruct AcFromRight sub)) (IRConst (VInt 1))
+                 `pairWith` useAt (IRConst (VFloat 1))
+          pairWith x y = IRConstruct TgTuple [x, y]
+          opt  = postProcess defaultOptimizerConfig expr
+      assertEqual "the open-typed repeat keeps both copies" 2 (countIRVar "b" opt)
+      assertEqual "the optimized expression still checks" True
+        (either (const False) (const True) (inferIRExpr [] [] (IRLambda "b" opt)))
   ]
 
 -- ---------------------------------------------------------------------------
