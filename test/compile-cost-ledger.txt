@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=600K/35G b0=580K/37G
+# total O2=600K/35G b0=590K/37G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -819,6 +819,7 @@ thetaAnchorThroughAliasInSetWitnessedCallee O2=340/7.6M b0=340/7.6M eval-O2=32K 
 thetaAnchorThroughCalleeLocalBinding O2=160/5.1M b0=160/5.1M eval-O2=23K eval-O0=44K
 thetaAnchorThroughHelperOfCallee O2=220/5.3M b0=220/5.3M eval-O2=24K eval-O0=35K
 thetaArgumentNotCallerNamesake O2=150/4.7M b0=150/4.7M eval-O2=32K eval-O0=55K
+thetaCoinflipOverPlanPathScene O2=3.1K/420M b0=3.1K/420M eval-O2=340K eval-O0=560K
 thetaParameterRenamedAcrossCurriedCall O2=140/4.6M b0=140/4.6M eval-O2=30K eval-O0=53K
 thetaParameterRenamedDrawFedRecursion O2=500/37M b0=500/37M eval-O2=94K eval-O0=180K
 thetaTree O2=69/1.5M b0=69/1.5M eval-O2=8.0K eval-O0=9.7K

@@ -1908,9 +1908,19 @@ complementWorlds meta occs side b target = do
 -- unreachable end-to-end today (every enclosing random binding of the shapes
 -- tried is refused by the outer engine first), so a white-box test is the only
 -- way to pin its behaviour. See 'planFactorExternalsTests' in TestInternals.
+--
+-- A parameter read (@ThetaI@/@Subtree@) is not descended into: the node is
+-- Deterministic by ModalityInfer's anchor rule (and 'Determinism.detExpr's),
+-- whatever its theta-tree source is, and that source -- typically a parameter
+-- of the function -- is left unannotated by ModalityInfer, so its default
+-- pType would read as a shared random binding. @Uniform < theta ts \@ 0@ is a
+-- fresh coinflip, not a second use of a draw (task
+-- theta-coinflip-over-plan-path-scene-no-probability).
 planFactorExternals :: TypeEnv -> [String] -> Expr -> [String]
 planFactorExternals env recovered = nub . go
   where
+    go (Expr _ (ThetaI _ _))  = []
+    go (Expr _ (Subtree _ _)) = []
     go e = self e ++ concatMap go (getSubExprs e)
     self (Expr ti (Var n))
       | Just (_, False) <- lookup n env

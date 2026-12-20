@@ -3969,6 +3969,14 @@ planFactorExternalsTests = testGroup "plan factorization independence guard"
       -- toIRInference call that models its sharing itself
       assertEqual "internal binding is the sub-compile's business" []
         (planFactorExternals scope [] (cmp (vr "w" Integrate)))
+  , testCase "a parameter read's theta-tree source is not (theta ts @ 0 is Deterministic)" $ do
+      -- ModalityInfer leaves the source of ThetaI/Subtree unannotated, so the
+      -- parameter 'ts' carries a non-Deterministic pType there (task
+      -- theta-coinflip-over-plan-path-scene-no-probability)
+      assertEqual "theta ts @ 0 reads no shared draw" []
+        (planFactorExternals scope [] (cmp (ti Deterministic `wrap` ThetaI (vr "ts" Integrate) 0)))
+      assertEqual "subtree ts 0 reads no shared draw" []
+        (planFactorExternals scope [] (ti Deterministic `wrap` ThetaI (ti Deterministic `wrap` Subtree (vr "ts" Integrate) 0) 1))
   , testCase "every offending variable is reported, deduplicated" $
       assertEqual "both shared draws named once each" ["z", "y"]
         (planFactorExternals scope [] (ti Integrate `wrap` InjF (Named "plus")
@@ -3978,7 +3986,8 @@ planFactorExternalsTests = testGroup "plan factorization independence guard"
     -- ambient scope: two enclosing local bindings, one deterministic
     -- parameter, one top-level function. 'Normal'/'w' are deliberately absent.
     scope = [ ("z", (TFloat, False)), ("y", (TFloat, False))
-            , ("theta", (TFloat, False)), ("g", (TFloat, True)) ]
+            , ("theta", (TFloat, False)), ("g", (TFloat, True))
+            , ("ts", (TThetaTree, False)) ]
     ti p = makeTypeInfo { pType = p }
     wrap t n = Expr t n
     vr n p = Expr (ti p) (Var n)

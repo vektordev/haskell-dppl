@@ -95,7 +95,11 @@ the *eager* form, `Apply (Lambda x body) expr`; the lazy/substituting `let~` is
 only proposed). The traversal cannot descend into such a `let` itself, but one
 enclosing the whole plan-bound binding puts its variable in scope, so
 `planFactorExternals` refuses any factor that reads a non-`Deterministic` local
-of the ambient scope. The check is deliberately local to the factor rather than
+of the ambient scope. It does not look inside a parameter read
+(`theta ts @ i`, `subtree ts i`): the read is `Deterministic` whatever its
+theta-tree source, and that source is left unannotated by ModalityInfer, so a
+coinflip `Uniform < theta ts @ 0` beside a plan-path test was refused as a
+read of a shared draw (corpus `neural/thetaCoinflipOverPlanPathScene`). The check is deliberately local to the factor rather than
 tracking which factors share a world: the "same world" relation depends on how
 worlds combine, which is the part a future change could alter silently.
 

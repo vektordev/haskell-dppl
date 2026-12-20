@@ -3006,13 +3006,18 @@ batchGroups enumOf isNeural tcs = mapM build grouped
     -- every *other* point of that program out of the differential either.
     keyed = [ q | t <- tcs, Just q@(_, _, sm, _, _, _) <- [asQuery t], not (containsAnyExceptV sm) ]
     grouped
-      | isNeural  = groupBy ((==) `on` (\(c, ps, _, _, _, _) -> (c, map listLength ps))) keyed
+      | isNeural  = groupBy ((==) `on` (\(c, ps, _, _, _, _) -> (c, map listLength ps, map thetaKey ps))) keyed
       | otherwise = groupBy ((==) `on` (\(c, ps, _, _, _, _) -> (c, show ps))) keyed
     -- A list argument's length is structure, like a list sample's: the
     -- batched runtime's cons spine is uniform within a call, so points whose
     -- lists differ in length go to separate groups ('batchSymColumn').
     listLength (VList ls) = Just (length ls)
     listLength _          = Nothing
+    -- A theta tree argument is a model parameter, not a per-point input:
+    -- points that share it form one group and it is broadcast
+    -- ('batchSymColumn'), as a non-neural program's parameters are.
+    thetaKey v@(VThetaTree _) = Just (show v)
+    thetaKey _                = Nothing
     build g@((c, _, _, _, _, _):_) =
       let samples = [s | (_, _, s, _, _, _) <- g]
           paramRows = [ps | (_, ps, _, _, _, _) <- g]
@@ -3064,6 +3069,9 @@ batchSymColumn vs@(v0 : _)
   -- of a neural main) is a @[B]@ column; the network's batched mock reads it
   -- as a @[B, 1]@ block ('batchedMockExpr').
   | Just xs <- mapM asFloat vs = Just (column (map show xs))
+  -- A theta tree (a parameter of the model, shared by the group's points:
+  -- 'batchGroups' keys neural groups on it) is broadcast unbatched.
+  | VThetaTree _ <- v0, all (== v0) vs = Just (pyVal v0)
   | Just rows <- mapM envelope vs = Just (column (map renderRow rows))
   -- A shaped tensor input ('shapeNeuralParams') of any rank: the @[B, ...]@
   -- stack of the points' tensors, fed to that network's batched projection
@@ -3876,6 +3884,10 @@ generateDriver whole nonNeuralProbes neuralProbes = unlines $
   , "        return T(_row(x.t1, i, n), _row(x.t2, i, n))"
   , "    if isinstance(x, InferenceList):"
   , "        return toList([_row(e, i, n) for e in x])"
+  -- A broadcast parameter (a theta tree, 'batchSymColumn') is shared by
+  -- every row as it stands.
+  , "    if not torch.is_tensor(x):"
+  , "        return x"
   , "    return x[i:i + 1].expand(n, *x.shape[1:])"
   , "TOL = " ++ show samplingTolerance
   , "failures = []"
