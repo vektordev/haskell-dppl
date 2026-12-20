@@ -1,0 +1,9 @@
+-- mapPartialApplicationRandomList with the bound argument re-bound by an alias
+-- between the curried parameters. `scale` returns a function past its one
+-- parameter, and the call site applies it to one argument only; the alias
+-- draws nothing, so the declaration is eta-expanded into `scale c x` anyway.
+-- Before that, its probability variant compiled the closure as the density of
+-- a value and broke the IR contract. Task
+-- alias-between-curried-params-of-mapped-partial-application-violates-ir-contract.
+scale c = draw c2 = c in \x -> x * c2
+main = map (scale 2.0) [Uniform, Uniform]

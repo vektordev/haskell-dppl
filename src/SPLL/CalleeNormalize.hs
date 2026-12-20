@@ -139,6 +139,14 @@ etaExpandAliases decls = [ (n, expand body) | (n, body) <- decls ]
 -- expansion can make a callee fully applied (@main = pick@ becomes @main p =
 -- pick p@), so the check is repeated until nothing more expands. A shadowing
 -- binder of the same name is counted as a use, which only ever blocks.
+--
+-- The use check is skipped where the body past the spine draws nothing on
+-- its way to the function it returns ('drawFree'): @scale c = draw c2 = c in
+-- \x -> x * c2@ re-binds a parameter, so sharing its value between calls
+-- and re-reading it in each are the same thing, and @map (scale 2.0) xs@ may
+-- expand it. Left alone, its probability variant compiled the closure as
+-- the density of a value (task
+-- alias-between-curried-params-of-mapped-partial-application-violates-ir-contract).
 etaExpandArrowResults :: Program -> Program -> Maybe Program
 etaExpandArrowResults typed untyped
   | null wanted = Nothing
@@ -152,7 +160,8 @@ etaExpandArrowResults typed untyped
     go done decls =
       case [ n | (n, m) <- wanted, n `Set.notMember` done
                , Just body <- [lookup n decls]
-               , all (>= spineLength body + m) (concatMap (usesOf n . snd) decls) ] of
+               , drawFree (spineBinders body) (pastSpine body)
+                 || all (>= spineLength body + m) (concatMap (usesOf n . snd) decls) ] of
         [] -> untyped { functions = decls }
         ns -> go (Set.union done (Set.fromList ns))
                  [ (n, if n `elem` ns then maybe body (expand body) (lookup n wanted) else body)
@@ -175,6 +184,20 @@ etaExpandArrowResults typed untyped
     pastSpine e = case node e of
       Lambda _ b -> pastSpine b
       _          -> e
+    spineBinders e = case node e of
+      Lambda x b -> Set.insert x (spineBinders b)
+      _          -> Set.empty
+    -- Evaluating the expression (to the function it returns, not applying
+    -- that) draws nothing: a lambda, a literal, a name bound by the
+    -- declaration's own binders, or a redex (a @draw@) of such an argument
+    -- whose body is such an expression. A top-level name is not admitted:
+    -- @Uniform@ is one, and so is a function a caller may already expand.
+    drawFree locals e = case node e of
+      Lambda{}   -> True
+      Constant _ -> True
+      Var x      -> x `Set.member` locals
+      Apply (Expr _ (Lambda x b)) a -> drawFree locals a && drawFree (Set.insert x locals) b
+      _          -> False
     spineLength e = case node e of
       Lambda _ b -> 1 + spineLength b
       _          -> 0 :: Int
