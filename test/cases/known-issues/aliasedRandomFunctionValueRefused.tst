@@ -1,0 +1,11 @@
+-- arrowApplyLetBoundRandomFunction with its function value passed through an
+-- alias binder, (\g -> g 3.0) f. The program without the alias is answered
+-- (p(4) = p(6) = 0.5); the alias counts as a second use of `f`, so the
+-- selection is refused ("used other than as the whole result of one call
+-- with deterministic arguments"). This is what the AliasIntro rewrite
+-- produces on arrowApplyLetBoundRandomFunction, arrowApplyIfSelectedProjected
+-- and arrowApplyLetBoundCurriedRandomFunction, and it blocks promoting the
+-- alias family to a hard failure (task
+-- promote-alias-intro-rewrite-family-to-hard-failure). Idealized answer:
+-- p(4.0) = p(6.0) = 0.5. Task alias-of-random-function-value-refused-as-second-use.
+expect-failure: refused "used other than as the whole result of one call"
