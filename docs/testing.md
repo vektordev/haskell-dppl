@@ -1143,8 +1143,22 @@ them (above); the generators' own coverage of effects and sharing is
 `prop_Fuzz_BackendsAgree`'s generate arm and the replayed generate cases of
 `prop_Fuzz_IRBackendsAgree` (`docs/fuzz-testing.md`).
 
-**What is never skipped.** The compile always runs: the key is computed from
-its output. A compile that fails, or crashes while the key is rendered, has
+**The compile-digest cache** (prototype, branch `proto-compile-digest-cache`).
+A key needs the compile's digest, not the compile: `CompileStore`'s registry
+keeps each digest on disk, keyed by the compiler fingerprint (every `.hs`
+under `src/` and `nest-ir/src/`, both `package.yaml`s, `stack.yaml` and its
+lock, the GHC version: the file holds one fingerprint's entries), `show` of
+the `CompilerConfig` and `show` of the parsed `Program`. On a hit a check
+that is skipped compiles nothing; one that executes compiles in its body. The
+file is `.stack-work/nest-compile-digest-cache` (the corpus binary's
+`-corpus`). The keyed sweeps above read it, `KnownIssues` included; a summary
+line `Compile digest cache -- N hits, M misses` follows the impact line.
+`NEST_FULL_TESTS=1` does not read it. `NEST_VERIFY_COMPILE_CACHE=1` compiles
+on a hit too and fails the run (exit 3) if a cached digest differs from the
+fresh one: the cache key misses an input.
+
+**What is never skipped.** A check whose digest is not cached compiles: the
+key is computed from its output. A compile that fails, or crashes while the key is rendered, has
 no key, so the check executes and reports the failure. A failing check is not
 recorded. A failing Julia shard records none of its programs, because the
 failure cannot be attributed to one of them.
