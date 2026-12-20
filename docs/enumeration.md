@@ -281,6 +281,16 @@ one (follow-up `repeated-neural-read-not-shared`). Pinned by
 `Internals.drawProductReadFactorizesPerField` (cost),
 `Internals.productReadSplitConditions` (each condition) and the
 `neural/drawProductRead*` / `drawMultiConstructorReadStaysJoint` corpus pairs.
+Fields read together are not split past the dense budget (task
+`cross-slot-scene-edit-third-slot-query-enumerates-pair`): per-field draws
+left stacked over one body once they have sunk (`jointGroups`, factorized only
+by a constructor's operand groups) become nested loops, each within the budget
+while their joint is not, where the read unsplit is over it and takes the plan
+engine. So the fields of such a group of two or more, with a joint domain over
+`materializationCardinality`, keep one draw of the whole read and only the
+other fields are split off; with none left, the read is not split. A third, pass-through object beside a swapped pair
+of CLEVR objects (`193^2` worlds a query) is the case
+(`neural/crossSlotIntFieldSwapPassThroughSlot`).
 
 **A drawn constructor application is split the same way** (task
 `draw-bound-scene-intermediate-loses-probability`). An edit chain through a

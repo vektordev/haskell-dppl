@@ -6492,7 +6492,7 @@ test_productReadSplitConditions = testGroup "productReadSplitConditions"
       let parsed = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "split" src)
           rtyped = either (\e -> error ("rtype inference failed: " ++ show e)) id (tryAddRTypeInfo parsed)
           annotated = annotateEnumsProg rtyped
-      in fromMaybe annotated (sinkEnumerableDraws annotated)
+      in fromMaybe annotated (sinkEnumerableDraws defaultMaterializationCardinality annotated)
 
 -- | The largest dense enumeration domain a compiled body materializes: the
 -- element count of its widest 'BTensor' literal. A dense enumeration emits its

@@ -59,29 +59,34 @@ import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Set as Set
 
 import SPLL.Analysis (enumerableDomain)
-import SPLL.Lang.Lang (freeVarsExpr, getSubExprs, getTypeInfo, setSubExprs)
+import SPLL.Lang.Lang (freeVarsExpr, getSubExprs, getTypeInfo, multiValueCardinality, setSubExprs)
 import SPLL.Lang.Types
 import SPLL.Typing.RType (RType (TADT, TArrow))
 
 -- | Sink every enumerable binding in every declaration body. 'Nothing' when
 -- nothing moved, so the caller has no new stage to report.
-sinkEnumerableDraws :: Program -> Maybe Program
-sinkEnumerableDraws prog
+--
+-- @budget@ is the materialization budget ('materializationCardinality'), the
+-- largest domain IRCompiler enumerates densely: a split never leaves fields
+-- that one operand group reads together as per-field draws whose joint domain
+-- is over it (see 'splitProductDraw').
+sinkEnumerableDraws :: Int -> Program -> Maybe Program
+sinkEnumerableDraws budget prog
   | rewritten == prog = Nothing
   | otherwise         = Just rewritten
   where
-    rewritten = prog { functions = [ (n, sinkIn (adts prog) (namesIn body) body) | (n, body) <- functions prog ] }
+    rewritten = prog { functions = [ (n, sinkIn budget (adts prog) (namesIn body) body) | (n, body) <- functions prog ] }
 
 -- | @adtDecls@ to recognise a product read, @taken@ every name the declaration
 -- body already uses, so the per-field names 'splitProductDraw' invents are fresh.
-sinkIn :: [ADTDecl] -> Set.Set String -> Expr -> Expr
-sinkIn adtDecls taken e = case e of
+sinkIn :: Int -> [ADTDecl] -> Set.Set String -> Expr -> Expr
+sinkIn budget adtDecls taken e = case e of
   Expr ti (Apply (Expr _ (Lambda x b)) v)
-    | Just split <- splitProductDraw adtDecls taken x v ti b ->
-        sinkIn adtDecls (taken `Set.union` namesIn split) split
+    | Just split <- splitProductDraw budget adtDecls taken x v ti b ->
+        sinkIn budget adtDecls (taken `Set.union` namesIn split) split
     | isEnumerableValue v
-    , Just moved <- sinkDraw x v ti b -> sinkIn adtDecls taken moved
-  _ -> setSubExprs e (map (sinkIn adtDecls taken) (getSubExprs e))
+    , Just moved <- sinkDraw x v ti b -> sinkIn budget adtDecls taken moved
+  _ -> setSubExprs e (map (sinkIn budget adtDecls taken) (getSubExprs e))
 
 -- | A binding worth moving: its value is enumerable (IRCompiler would loop
 -- over it) and may be random. The second half is syntactic, because this runs
@@ -195,28 +200,45 @@ namesIn e = Set.unions (map namesIn (getSubExprs e))
 -- so the plan engine's accessor descent still sees them (@planEnumInlineADT@
 -- at budget 0 is one).
 --
+-- __Joint groups over the budget stay whole.__ Per-field draws that end up
+-- stacked over one body once they have sunk are enumerated jointly, one loop
+-- nested in the other (factorized only into the groups of the constructor the
+-- stack ends in, 'jointGroups'), and each loop passes the dense budget on its
+-- own although their joint does not. Unsplit, the read is over the budget and
+-- goes to the plan engine, which inverts the observation onto the fields one
+-- plan leaf at a time. So for a neural read, the fields of such a group of two
+-- or more whose joint domain is over @budget@ keep one draw of the whole read
+-- (its other fields unread), and only the remaining fields are split off (task
+-- cross-slot-scene-edit-third-slot-query-enumerates-pair: a pass-through third
+-- object split a swapped pair of 193-value objects into two nested loops,
+-- @193^2@ worlds a query, where the two-object scene took the plan engine). If
+-- that leaves no field to split, the read is not split. The groups are found
+-- by sinking the full split and reading off its stacks, only for a read whose
+-- fields together are over the budget.
+--
 -- The read's argument is evaluated once in the original, so unless it is a
 -- variable or a constant it is bound first (@draw a = arg in .. see a ..@)
 -- rather than copied into every field's read, which would draw it again per
 -- field if it is random. Only fields whose own domain is wholly discrete are
 -- split (an accessor of a continuous field would turn into a continuous
 -- @draw@); one such field anywhere leaves the whole binding alone.
-splitProductDraw :: [ADTDecl] -> Set.Set String -> String -> Expr -> TypeInfo -> Expr -> Maybe Expr
-splitProductDraw adtDecls taken x v letTi b = do
+splitProductDraw :: Int -> [ADTDecl] -> Set.Set String -> String -> Expr -> TypeInfo -> Expr -> Maybe Expr
+splitProductDraw budget adtDecls taken x v letTi b = do
   source <- productSource adtDecls v
   let fieldNames = map fst (sourceFields source)
   uses <- accessorReads fieldNames x b
-  let fieldsRead = [ f | f <- fieldNames, f `elem` map fst uses ]
-  if null fieldsRead || not (all (hasEnumerableTag . snd) uses) then Nothing else do
+  let fieldsRead0 = [ f | f <- fieldNames, f `elem` map fst uses ]
+  if null fieldsRead0 || not (all (hasEnumerableTag . snd) uses) then Nothing else do
     let fresh used base = head [ n | n <- base : [base ++ "_" ++ show i | i <- [(1 :: Int) ..]]
                                    , not (n `Set.member` used) ]
         -- one fresh name per field read, then one for the argument, each
         -- avoiding the names already handed out
-        (names, used') = foldl (\(acc, used) f -> let n = fresh used (x ++ "_" ++ f)
+        nameFields fs = foldl (\(acc, used) f -> let n = fresh used (x ++ "_" ++ f)
                                                    in (acc ++ [(f, n)], Set.insert n used))
-                               ([], taken) fieldsRead
-        argName = fresh used' (x ++ "_arg")
+                              ([], taken) fs
         accessorTi f = head [ ati | (g, ati) <- uses, g == f ]
+        (allNames, usedAll) = nameFields fieldsRead0
+        argName = fresh usedAll (x ++ "_arg")
         (fieldValue, wrapArg) = case source of
           ProductRead readTi net arg _ ->
             let argIsAtomic = case arg of
@@ -224,10 +246,31 @@ splitProductDraw adtDecls taken x v letTi b = do
                   Expr _ (Constant _) -> True
                   _ -> False
                 argRef = if argIsAtomic then arg else Expr (getTypeInfo arg) (Var argName)
+                wholeRead = if null keptWhole then id
+                            else bindAs letTi x (Expr readTi (ReadNN net argRef))
             in ( \f -> Expr (accessorTi f) (InjF (Named f) [Expr readTi (ReadNN net argRef)])
-               , if argIsAtomic then id else bindAs letTi argName arg )
+               , (if argIsAtomic then id else bindAs letTi argName arg) . wholeRead )
           ProductCtor fieldArgs _ ->
             (\f -> head [ a | (g, a) <- fieldArgs, g == f ], id)
+        -- Fields read together, jointly over the budget: they keep one draw
+        -- of the whole read (see above). Neural reads only, where the plan
+        -- engine takes the whole read; a constructor application has no such
+        -- engine to go back to. Which fields end up read together is
+        -- whatever the full split leaves stacked once it has sunk
+        -- ('jointGroups').
+        keptWhole = case source of
+          ProductRead{}
+            | maybe False (> toInteger budget) (product <$> mapM (fieldCardinality . accessorTi) fieldsRead0) ->
+            let fullSplit = foldr (\(f, n) inner -> bindAs letTi n (fieldValue f) inner)
+                                  (substAccessors x allNames b) allNames
+                sunk = sinkIn budget adtDecls (taken `Set.union` namesIn fullSplit) fullSplit
+            in [ f | grp <- jointGroups adtDecls (Set.fromList (map snd allNames)) sunk
+                   , let fs = [ f | (f, n) <- allNames, n `Set.member` grp ]
+                   , length fs >= 2
+                   , maybe False (> toInteger budget) (product <$> mapM (fieldCardinality . accessorTi) fs)
+                   , f <- fs ]
+          _ -> []
+        names = filter ((`notElem` keptWhole) . fst) allNames
         body' = substAccessors x names b
         bindings = [ (n, fieldValue f) | (f, n) <- names ]
         withFields = foldr (\(n, rhs) inner -> bindAs letTi n rhs inner) body' bindings
@@ -239,12 +282,30 @@ splitProductDraw adtDecls taken x v letTi b = do
         -- factor prunes every other class's slots, and then enumerated the
         -- whole record, 2^(2N) worlds, to read two fields).
         unreadFields = case source of
-          ProductRead{} -> length fieldsRead < length fieldNames
+          ProductRead{} -> length fieldsRead0 < length fieldNames
           ProductCtor{} -> False
-    if not (any sinks bindings || splitsIntoGroups adtDecls fieldVars body' || unreadFields) then Nothing else
+    if null names || not (any sinks bindings || splitsIntoGroups adtDecls fieldVars body' || unreadFields) then Nothing else
       return (wrapArg withFields)
   where
     hasEnumerableTag ti = isJust (enumerableDomain (tags ti))
+    fieldCardinality ti = enumerableDomain (tags ti) >>= multiValueCardinality
+
+-- | The per-field draws of a split that IRCompiler enumerates jointly, after
+-- sinking: each run of bindings holding some of @fieldVars@ is one nest of
+-- loops, which 'drawStack' factorizes into the groups of the constructor it
+-- ends in ('fieldGroups'); under any other body the run is one group.
+jointGroups :: [ADTDecl] -> Set.Set String -> Expr -> [Set.Set String]
+jointGroups adtDecls fieldVars = go
+  where
+    go e@(Expr _ (Apply (Expr _ (Lambda _ _)) _)) =
+      let (binds, body) = peel e
+          vars = Set.fromList [ n | (n, _) <- binds, n `Set.member` fieldVars ]
+          here | Set.null vars = []
+               | otherwise = filter (not . Set.null) (fromMaybe [vars] (fieldGroups adtDecls vars e))
+      in here ++ concatMap (go . snd) binds ++ go body
+    go e = concatMap go (getSubExprs e)
+    peel (Expr _ (Apply (Expr _ (Lambda n b)) v)) = let (bs, body) = peel b in ((n, v) : bs, body)
+    peel e = ([], e)
 
 -- | Does a split pay because the body is a constructor whose operands read the
 -- per-field draws in two independent groups or more (task
@@ -262,14 +323,32 @@ splitProductDraw adtDecls taken x v letTi b = do
 -- IRCompiler's grouping (which also links through random enclosing locals);
 -- an over-estimate only splits a draw IRCompiler then enumerates as before.
 splitsIntoGroups :: [ADTDecl] -> Set.Set String -> Expr -> Bool
-splitsIntoGroups adtDecls fieldVars = go []
+splitsIntoGroups adtDecls fieldVars body =
+  maybe False ((>= 2) . length) (operandGroups adtDecls fieldVars (const id) body)
+
+-- | The groups of a constructor body under bindings, each as the per-field
+-- draws it reads, or 'Nothing' when the body is no such constructor. Unlike
+-- 'splitsIntoGroups', two operands are linked only through a field or a
+-- binding on the way to the constructor, not through any free name they share
+-- (every operand calling one top-level helper is not one group).
+fieldGroups :: [ADTDecl] -> Set.Set String -> Expr -> Maybe [Set.Set String]
+fieldGroups adtDecls fieldVars =
+  operandGroups adtDecls fieldVars (\stack -> Set.intersection (Set.union fieldVars (Set.fromList (map fst stack))))
+
+-- | The operands of the constructor under the bindings, as what each reads
+-- (narrowed by @restrict@, given the bindings), grouped into connected
+-- components and projected onto @fieldVars@.
+operandGroups :: [ADTDecl] -> Set.Set String -> ([(String, Set.Set String)] -> Set.Set String -> Set.Set String)
+              -> Expr -> Maybe [Set.Set String]
+operandGroups adtDecls fieldVars restrict = go []
   where
     go stack (Expr _ (Apply (Expr _ (Lambda y b)) v)) = go ((y, freeVarsExpr v) : stack) b
     go stack (Expr _ (InjF (Named c) ops))
       | [n] <- [ length fs | d <- adtDecls, (c', fs) <- constructors d, c' == c ], n >= 2 =
-          countGroups [ r | op <- ops, let r = closure stack (freeVarsExpr op)
-                          , not (Set.null (r `Set.intersection` fieldVars)) ] >= 2
-    go _ _ = False
+          Just (map (`Set.intersection` fieldVars)
+                    (components [ restrict stack r | op <- ops, let r = closure stack (freeVarsExpr op)
+                                    , not (Set.null (r `Set.intersection` fieldVars)) ]))
+    go _ _ = Nothing
     -- what an operand reads, through the bindings between the split and the
     -- constructor: a binding read brings in what its value reads
     closure stack rs =
@@ -278,13 +357,13 @@ splitsIntoGroups adtDecls fieldVars = go []
       in if r' == rs then rs else closure stack r'
     -- connected components of the operands, two linked when they read a
     -- common field or binding
-    countGroups [] = 0 :: Int
-    countGroups (s : rest) =
+    components [] = []
+    components (s : rest) =
       let grow acc pending =
             let (touch, others) = partition (not . Set.null . Set.intersection acc) pending
             in if null touch then (acc, others) else grow (Set.unions (acc : touch)) others
-          (_, remaining) = grow s rest
-      in 1 + countGroups remaining
+          (grp, remaining) = grow s rest
+      in grp : components remaining
 
 -- | Where the fields of a split draw come from.
 data ProductSource

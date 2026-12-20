@@ -629,7 +629,7 @@ typedStagesS conf rtyped = do
   -- per operand rather than jointly. It needs the DiscreteValues tags just
   -- computed to know which bindings are enumerable, and the moved bindings'
   -- new nodes carry none, so a rewritten program is annotated again.
-  preAnnotated <- case sinkEnumerableDraws enumAnnotated of
+  preAnnotated <- case sinkEnumerableDraws (materializationCardinality conf) enumAnnotated of
     Nothing -> return enumAnnotated
     Just sunk -> do
       let reannotated = annotateEnumsProg sunk
