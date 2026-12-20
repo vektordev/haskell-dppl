@@ -1,2 +1,0 @@
-h e = (fst e, snd e)
-main = draw e = (Normal, Uniform) in h e
