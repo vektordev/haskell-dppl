@@ -1,0 +1,1 @@
+main = draw f = (if Uniform < 0.5 then (\x -> 1.0) else (draw z = (2.0, \y -> 3.0) in snd z)) in f True

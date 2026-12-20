@@ -328,13 +328,31 @@ strictPositions p = case node p of
 -- For an application spine the argument positions are those of the
 -- outermost 'Apply' only; the callee side is its own spine and is reached by
 -- the traversal only in callee position, where 'DrawIntro' does nothing.
+--
+-- The validator refuses an application whose callee and argument both bind
+-- one name ("possibly declared multiple times"), so a binder of the child
+-- that the rest of @p@ also binds is renamed in the child: in
+-- @((\\x -> ..) fl) ++ ((\\x -> ..) fl)@ the two lambdas were siblings under
+-- @++@, and binding one of them around the other made the variant an invalid
+-- program (task draw-intro-wildcard-slot-interpreter-type-errors).
 drawIntroAt :: String -> Int -> Expr -> Maybe Expr
 drawIntroAt z i p
   | i `notElem` strictPositions p = Nothing
   | otherwise =
       let c = getSubExprs p !! i
           p' = setSubExprs p (replaceAt i (mkExpr (Var z)) (getSubExprs p))
-      in Just (mkExpr (Apply (mkExpr (Lambda z p')) c))
+          clashes = nub (filter (`elem` lambdaBinders p') (lambdaBinders c))
+          avoid0 = Set.insert z (allNamesExpr p)
+          rename (e, avoid) x = let x' = freshName (z ++ "b") avoid
+                                in (renameBinder x x' e, Set.insert x' avoid)
+          c' = fst (foldl rename (c, avoid0) clashes)
+      in Just (mkExpr (Apply (mkExpr (Lambda z p')) c'))
+  where
+    -- Every binder of @x@ in @e@ (the validator forbids shadowing, so each
+    -- scopes its own occurrences) renamed to @x'@.
+    renameBinder x x' (Expr t (Lambda y b))
+      | y == x = Expr t (Lambda x' (renameFreeVar x x' (renameBinder x x' b)))
+    renameBinder x x' (Expr t f) = Expr t (fmap (renameBinder x x') f)
 
 -- ---------------------------------------------------------------------------
 -- Linear inlining

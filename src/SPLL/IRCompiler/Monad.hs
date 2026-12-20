@@ -46,6 +46,7 @@ module SPLL.IRCompiler.Monad (
   atomAbove,
   symbolCdfMessage,
   equalityGuard,
+  equalityGuardBound,
   equalityGuardBody,
   leafEqIR,
   uniqueify
@@ -954,14 +955,38 @@ equalityGuard rt v sample =
       IROp OpAnd (equalityGuard ft (wrap a) (IRDestruct AcFst sample))
                  (equalityGuard st (wrap b) (IRDestruct AcSnd sample))
     _ -> IRIf (IRUnaryOp OpIsAny v) constTrueIR (equalityGuardBody equalityGuard rt v sample)
+
+-- | A tuple @v@ builds syntactically under its let-bindings: the wrapper that
+-- puts a field back under them (the ones it reads), and the two fields. A
+-- result that is a let-bound variable is followed to its binding, so a nested
+-- tuple's field is its own let-bound construction, and so is the unoptimized
+-- spelling @let z = (let a = .. in let b = .. in (a, b)) in let r = z in r@.
+-- An applied lambda (a generated @draw@) is read as the let it denotes.
+constructedTuple :: IRExpr -> Maybe (IRExpr -> IRExpr, IRExpr, IRExpr)
+constructedTuple = go []
   where
-    constructedTuple (IRConstruct TgTuple [a, b]) = Just (id, a, b)
-    -- A nested tuple's field is its own let-bound construction.
-    constructedTuple (IRLetIn n e (IRVar n')) | n == n' = constructedTuple e
-    constructedTuple (IRLetIn n e inner) = do
-      (wrap, a, b) <- constructedTuple inner
-      return (pruneDeadLetIns . IRLetIn n e . wrap, a, b)
-    constructedTuple _ = Nothing
+    -- The enclosing bindings, innermost first.
+    go env (IRConstruct TgTuple [a, b]) = Just (wrapUnder env, a, b)
+    go env (IRLetIn n e inner) = go ((n, e) : env) inner
+    -- A @draw@ in the value is a redex: the let it denotes.
+    go env (IRApply (IRLambda n inner) e) = go ((n, e) : env) inner
+    go env (IRVar v) = case break ((== v) . fst) env of
+      (_, (_, e) : outer) -> go outer e
+      _ -> Nothing
+    go _ _ = Nothing
+    wrapUnder env x = pruneDeadLetIns (foldl (\acc (n, e) -> IRLetIn n e acc) x env)
+
+-- | 'equalityGuard' of a value computed once: bound to @name@ ahead of the
+-- guard, which reads it per field, unless it is a tuple built syntactically
+-- ('constructedTuple'), which the guard compares field by field without
+-- evaluating a field whose query slot is a wildcard. Binding such a tuple
+-- first evaluated every field: @draw z = 1.0 in ((log x, 2.0), z)@ in a
+-- residue factor at @x = ANY@ computed @log ANY@ (task
+-- draw-intro-wildcard-slot-interpreter-type-errors).
+equalityGuardBound :: String -> RType -> IRExpr -> IRExpr -> IRExpr
+equalityGuardBound name rt v sample = case (rt, constructedTuple v) of
+  (Tuple _ _, Just _) -> equalityGuard rt v sample
+  _ -> IRLetIn name v (equalityGuard rt (IRVar name) sample)
 
 equalityGuardBody :: (RType -> IRExpr -> IRExpr -> IRExpr) -> RType -> IRExpr -> IRExpr -> IRExpr
 equalityGuardBody _    TFloat    v sample = leafEqIR TFloat sample v

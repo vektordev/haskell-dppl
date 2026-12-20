@@ -51,6 +51,7 @@ import SPLL.IntermediateRepresentation (IRValue, IRFunGroup(..), lookupIREnv)
 import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.Parser (tryParseProgram)
+import SPLL.Validator (validateProgram)
 import SPLL.Prelude (compile, compileStages, runProbC, runGenC, rtypedProgram, StageSnapshot(..), StageValue(..))
 import TestCaseParser (TestCase(..), Backend(..), parseTestCasesFromString, expectationProb, expectationDim)
 import CorpusSweep
@@ -664,6 +665,14 @@ unitTests = testGroup "Units"
   , testCase "draw intro: a local variable is left to alias introduction" $
       sitesOf DrawIntro "main = draw x = Normal in x + 1.0"
         @?= ["main: draw-intro Normal", "main: draw-intro 1.0"]
+  -- The validator refuses an application whose callee and argument bind one
+  -- name, so a sibling's binder is renamed in the bound value (task
+  -- draw-intro-wildcard-slot-interpreter-type-errors; corpus
+  -- applyEnumInlineLambda).
+  , testCase "draw intro: a binder the rest also binds is renamed in the bound value" $ do
+      let vs = variants DrawIntro (parseSrc "u" "fl = Uniform < 0.5\nmain = ((\\x -> if x then 1 else 0) fl) ++ ((\\x -> if x then 1 else 0) fl)")
+      assertBool "expected a site" (not (null vs))
+      mapM_ (\v -> validateProgram (variantProgram v) @?= Right ()) vs
   , testCase "draw intro: the callee of an application is not bound" $
       sitesOf DrawIntro "f x = x\nmain = f 1.0" @?= ["main: draw-intro 1.0"]
   -- A collapse's operand draws are its own: bound outside, they would be
@@ -1089,15 +1098,13 @@ data KnownConfig = KnownConfig { kcProg :: String, kcFam :: Family, kcSite :: St
 knownConfigDivergences :: [KnownConfig]
 knownConfigDivergences =
   -- A set-witness residue factor fixes the bound variable at a wildcard
-  -- witness, and where the spine reaches it through a draw or a call the
-  -- factor evaluates the variable's arithmetic (x + 0.0, log x) on the
-  -- wildcard at -O0; -O2 folds the comparison against the ANY slot first.
-  [ KnownConfig "anySlotThroughPlusInverse" DrawIntro "draw-intro (plus x 0.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughPlusInverse" DrawIntro "draw-intro 1.0" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughPlusInverse" HelperExtract "extract (TCons (plus x 0.0) 1.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughPlusInverseTupleSplit" DrawIntro "draw-intro (plus h 0.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughInverseNested" DrawIntro "draw-intro (log x)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughInverseNested" DrawIntro "draw-intro 2.0" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic" ]
+  -- witness, and where the spine reaches it through a call (or, in the
+  -- tuple-split shape, a draw) the factor evaluates the variable's
+  -- arithmetic (x + 0.0) on the wildcard at -O0; -O2 folds the comparison
+  -- against the ANY slot first. A draw whose body builds the tuple is
+  -- compared field by field (task draw-intro-wildcard-slot-interpreter-type-errors).
+  [ KnownConfig "anySlotThroughPlusInverse" HelperExtract "extract (TCons (plus x 0.0) 1.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
+  , KnownConfig "anySlotThroughPlusInverseTupleSplit" DrawIntro "draw-intro (plus h 0.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic" ]
 
 knownConfigDivergence :: String -> Family -> String -> String -> Maybe KnownConfig
 knownConfigDivergence prog fam site cfg =

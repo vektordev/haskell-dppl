@@ -92,6 +92,8 @@ anyLeafReadAgainThroughAlias O2=880/57M b0=880/57M eval-O2=94K eval-O0=260K
 anyLeafReadAgainThroughHelper O2=1.1K/43M b0=1.1K/43M eval-O2=110K eval-O0=340K
 anyMarkPassedAsRecursiveState O2=1.4K/90M b0=1.4K/90M eval-O2=660K eval-O0=2.4M
 anySlotThroughInverseNested O2=490/15M b0=490/15M eval-O2=140K eval-O0=220K
+anySlotThroughInverseNestedDrawBoundConstant O2=490/16M b0=490/16M eval-O2=140K eval-O0=220K
+anySlotThroughInverseNestedDrawBoundTuple O2=490/17M b0=490/17M eval-O2=140K eval-O0=220K
 anySlotThroughPlusInverse O2=380/13M b0=380/13M eval-O2=100K eval-O0=150K
 anySlotThroughPlusInverseTupleSplit O2=480/14M b0=480/14M eval-O2=78K eval-O0=110K
 applyEnumComparison O2=480/21M b0=790/30M eval-O2=90K eval-O0=120K

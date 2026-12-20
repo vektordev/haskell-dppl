@@ -1,0 +1,1 @@
+main = draw x = Uniform in if x > 0.5 then (draw z = (log x, 2.0) in (z, 1.0)) else ((x, 2.0), 0.0)

@@ -769,39 +769,42 @@ toIRInference meta cumulative (Expr t (Lambda name subExpr)) sample = do
   irTuple <- scoped (toIRInference newMeta cumulative subExpr sample) <&> generateLetInBlock meta
   return (detP (IRLambda name irTuple))
 -- Deterministic lambda and bound expression PDF
-toIRInference meta False (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic = do
+--
+-- Not for a function-valued result: the generated closure is a forward
+-- function, not the inference closure (an argument to a packed result) a
+-- consumer of a function's probability applies, and an arrow-typed if
+-- mixing it as one read a float as a packed result (@draw f = if .. else
+-- (draw z = (2.0, \y -> 3.0) in snd z) in f True@, an IR contract violation;
+-- task draw-intro-wildcard-slot-interpreter-type-errors). The deterministic
+-- bound expression arm below compiles the callee's inference closure.
+toIRInference meta False (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt) = do
   vIR <- toIRGenerate meta v
   lIR <- toIRGenerate meta l -- Dim and BC are irrelevant here
-  -- The result is not a tuple if the return value is a closure
-  case rt of
-    TArrow _ _ -> return (detP (IRApply lIR vIR))
-    _ ->
-      -- A leaf resolution: a deterministically-known value compared against the
-      -- sample, exactly as the 'Constant'/'ThetaI' cases do, so it counts as one
-      -- branch like they do ('indicatorP', not 'detP' -- which is reserved for
-      -- results that produce no value at all, i.e. closures). See the leaf-anchor
-      -- note on the 'Var'-is-a-local-variable case below.
-      --
-      -- Compared by 'equalityGuard', as every other deterministic leaf is: a
-      -- bare 'OpEq' compared a float leaf bit-exactly and read a nested ANY
-      -- (@(3.0, (ANY, 2.0))@ against @draw z = (1.0, 2.0) in (3.0, z)@) as a
-      -- mismatch. Rare while a @draw@ over a recovered variable kept its
-      -- stale random type; common once re-inference types it Deterministic
-      -- (task reinfer-body-under-recovered-bindings). Bound once, since the
-      -- guard reads the value per field.
-      do
-        applied <- mkVariable "det_app"
-        return (indicatorP (semiringOf meta)
-                  (IRLetIn applied (IRApply lIR vIR) (equalityGuard rt (IRVar applied) sample)))
+  -- A leaf resolution: a deterministically-known value compared against the
+  -- sample, exactly as the 'Constant'/'ThetaI' cases do, so it counts as one
+  -- branch like they do ('indicatorP', not 'detP' -- which is reserved for
+  -- results that produce no value at all, i.e. closures). See the leaf-anchor
+  -- note on the 'Var'-is-a-local-variable case below.
+  --
+  -- Compared by 'equalityGuard', as every other deterministic leaf is: a
+  -- bare 'OpEq' compared a float leaf bit-exactly and read a nested ANY
+  -- (@(3.0, (ANY, 2.0))@ against @draw z = (1.0, 2.0) in (3.0, z)@) as a
+  -- mismatch. Rare while a @draw@ over a recovered variable kept its
+  -- stale random type; common once re-inference types it Deterministic
+  -- (task reinfer-body-under-recovered-bindings). Bound once, since the
+  -- guard reads the value per field, unless it builds a tuple (a @draw@'s
+  -- body, read through the let the application denotes): then
+  -- 'equalityGuardBound' compares it field by field and leaves a field under
+  -- a wildcard slot unevaluated (task
+  -- draw-intro-wildcard-slot-interpreter-type-errors).
+  applied <- mkVariable "det_app"
+  return (indicatorP (semiringOf meta) (equalityGuardBound applied rt (IRApply lIR vIR) sample))
 -- Deterministic lambda and bound expression CDF
-toIRInference meta True (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic = do
+-- Not for a function-valued result, as in the PDF equation above.
+toIRInference meta True (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt) = do
   vIR <- toIRGenerate meta v
   lIR <- toIRGenerate meta l -- Dim and BC are irrelevant here
-  -- The result is not a tuple if the return value is a closure
-  case rt of
-    TArrow _ _ -> return (detP (IRApply lIR vIR))
-    _ ->
-      return (mass (compareValueExpr (semiringOf meta) rt (IRApply lIR vIR) sample))
+  return (mass (compareValueExpr (semiringOf meta) rt (IRApply lIR vIR) sample))
 -- Enumerable conditional lambda applied to a probabilistic discrete argument:
 -- enumerate the argument's discrete support and weight each value by its probability,
 -- compiling the body via toIREnumerate. The body need not be deterministic given the
