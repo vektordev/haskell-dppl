@@ -1,0 +1,6 @@
+-- normalShiftedLessNormal with the left Normal bound by a draw: the Gaussian
+-- comparison reads each side's (mu, sigma), and the extractor enters a
+-- binding read once in place (task
+-- draw-intro-of-gaussian-read-by-syntax-rules-refuses). Same rows as
+-- distributions/normalShiftedLessNormal: P(N + 1 < N') = Phi(-1 / sqrt 2).
+main = (draw r = Normal in r + 1.0) < Normal

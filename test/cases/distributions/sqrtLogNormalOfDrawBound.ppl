@@ -1,5 +1,7 @@
 -- sqrtLogNormal with the Normal bound by a draw first: the log-normal
 -- extractor reads a binding read once in place as its body with the value
 -- written in (task draw-intro-of-gaussian-read-by-syntax-rules-refuses).
--- Same rows as distributions/sqrtLogNormal.
+-- Same rows as distributions/sqrtLogNormal, and slow like it: a non-slow
+-- log-normal program joins rewrite-integration-injf-identity-drops-lognormal-ptype's
+-- Slow.RewriteIntegration rows.
 main = sqrt (exp (draw r = Normal in r))

@@ -556,6 +556,7 @@ normalLessNormal O2=45/1.4M b0=45/1.4M eval-O2=14K eval-O0=16K
 normalMult O2=68/1.6M b0=68/1.5M eval-O2=89K eval-O0=93K
 normalMultPlus O2=74/1.7M b0=74/1.7M eval-O2=15K eval-O0=15K
 normalShiftedLessNormal O2=54/1.7M b0=54/1.7M eval-O2=26K eval-O0=28K
+normalShiftedLessNormalOfDrawBound O2=54/1.9M b0=54/1.9M eval-O2=26K eval-O0=28K
 normalThroughFunction O2=180/2.9M b0=180/2.9M eval-O2=110K eval-O0=110K
 normalThroughFunctionNested O2=220/6.0M b0=220/6.0M eval-O2=49K eval-O0=61K
 normalThroughFunctionParam O2=220/5.6M b0=220/5.5M eval-O2=64K eval-O0=75K
