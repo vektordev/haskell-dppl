@@ -52,6 +52,8 @@ pythonPreludeTests = testGroup "PythonPrelude (python-codegen-silent-precision-t
       withTorch "batched tail constant" batchedTailConstant
   , testCase "a batched ANY list tail matches a longer constant list" $
       withTorch "batched ANY list tail" batchedAnyTailList
+  , testCase "a batched select over list-valued arms selects element by element" $
+      withTorch "batched list select" batchedListSelect
   , testCase "the scalar query guard admits a 0-d float tensor sample, and its gradient" $
       withTorch "scalar tensor sample" scalarTensorSample
   , testCase "the scalar agreement product runs on network tensors, and its gradient" $
@@ -298,3 +300,28 @@ batchedAnyTailList py = mapM_ check
       case code of
         ExitSuccess -> return ()
         ExitFailure _ -> assertFailure (src ++ ":\n" ++ out ++ err)
+
+-- | Task batched-select-over-list-arms-raises: a select whose arms are python
+-- lists (a Tensor[n] value) used to reach torch.where and raise; it now
+-- selects per element, as the interpreter does.
+batchedListSelect :: FilePath -> IO ()
+batchedListSelect py = do
+  cwd <- runtimeDir
+  let script = unlines
+        [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")"
+        , "import torch"
+        , "from pythonLibBatched import *"
+        , "r = where_anchored(True, [-0.8388], [-0.8388])"
+        , "if not (isinstance(r, list) and len(r) == 1 and abs(float(r[0]) + 0.8388) < 1e-15):"
+        , "    raise SystemExit('static select answered %r' % (r,))"
+        , "r = where_anchored(torch.tensor([True, False]), [1.0, 2.0], [3.0, 4.0])"
+        , "if [x.tolist() for x in r] != [[1.0, 3.0], [2.0, 4.0]]:"
+        , "    raise SystemExit('batched select answered %r' % (r,))"
+        ]
+  (code, out, err) <- withSystemTempFile "batched_list_select.py" $ \path h -> do
+    hPutStr h script
+    hClose h
+    readProcessWithExitCode py [path] ""
+  case code of
+    ExitSuccess -> return ()
+    ExitFailure _ -> assertFailure (out ++ err)

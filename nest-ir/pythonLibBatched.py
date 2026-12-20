@@ -396,6 +396,9 @@ def where_anchored(c, t, f):
   if isinstance(t, T) and isinstance(f, T):
     m = asmask(c)
     return T(where_anchored(m, t.t1, f.t1), where_anchored(m, t.t2, f.t2))
+  if isinstance(t, list) and isinstance(f, list) and len(t) == len(f):
+    # A list-valued (Tensor[n]) arm: select element by element.
+    return [where_anchored(c, a, b) for a, b in zip(t, f)]
   if isinstance(c, bool):
     picked = _pick_static(c, t, f)
     if picked is not None:
