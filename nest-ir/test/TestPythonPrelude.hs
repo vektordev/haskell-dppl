@@ -56,7 +56,7 @@ pythonPreludeTests = testGroup "PythonPrelude (python-codegen-silent-precision-t
       withTorch "scalar tensor sample" scalarTensorSample
   , testCase "the scalar agreement product runs on network tensors, and its gradient" $
       withTorch "scalar agreement on tensors" scalarAgreementTensors
-  , testCase "a batched module exports under torch.export and keeps its NaN check" $
+  , testCase "a batched module exports under torch.export and keeps its poison check, returning a genuine NaN" $
       withTorch "batched torch.export" batchedTorchExport
   , testCaseInfo "juliaLib and the Julia query guard pass a dual number through" juliaDualProbe
   ]
@@ -170,8 +170,9 @@ scalarAgreementTensors py = do
 -- NaN test is a data-dependent branch, which torch.export refuses
 -- (GuardOnDataDependentSymNode). While tracing it is recorded as a graph
 -- assertion instead, so the module exports, the export agrees with eager
--- exactly, and a NaN reaching the export's return still raises the same
--- diagnostic.
+-- exactly, and an unmasked poison reaching the export's return still raises
+-- the same diagnostic. A genuine NaN is returned by both, as the interpreter
+-- answers it (task batched-normal-params-nan-guard-raises-where-interpreter-answers).
 batchedTorchExport :: FilePath -> IO ()
 batchedTorchExport py = do
   srcLines <- emitted Batched (either (Left . show) Right . generateFunctionsBatched True) "thetaMixtureExpNormalBatched"
@@ -185,14 +186,18 @@ batchedTorchExport py = do
     , "ep = torch.export.export(Wrap(), (s, th))"
     , "if not torch.equal(ep.module()(s, th), eager):"
     , "    raise SystemExit('export %r != eager %r' % (ep.module()(s, th), eager))"
-    , "bad = torch.tensor([0.5, float('nan'), -0.3], dtype=torch.float64)"
+    , "nan = torch.tensor([0.5, float('nan'), -0.3], dtype=torch.float64)"
+    , "bad = torch.stack([torch.tensor(0.5, dtype=torch.float64), poison(), torch.tensor(-0.3, dtype=torch.float64)])"
     , "for name, f in [('eager', Wrap()), ('exported', ep.module())]:"
+    , "    r = f(nan, th)"
+    , "    if not (torch.isnan(r[1]) and torch.equal(r[0::2], eager[0::2])):"
+    , "        raise SystemExit(name + ' module at a genuine NaN: %r, want NaN at [1] and %r elsewhere' % (r, eager))"
     , "    try:"
     , "        f(bad, th)"
     , "    except Exception as e:"
-    , "        if 'main.forward: result is NaN' not in str(e): raise"
+    , "        if 'main.forward: result is an unmasked poison()' not in str(e): raise"
     , "    else:"
-    , "        raise SystemExit(name + ' module returned a NaN without raising')"
+    , "        raise SystemExit(name + ' module returned a poison without raising')"
     ]
 
 -- | Task emitted-runtime-differentiability-gaps, item 3 (and the Julia twin of

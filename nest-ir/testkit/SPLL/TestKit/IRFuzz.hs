@@ -2064,13 +2064,14 @@ knownDisagreement d = do
           InterpRefusal _ -> False
           _ -> either (const False) (const True) (judgeOn (idBackend d) o (idAnswer d))
 
--- | 'judge', for the given backend: on the batched arm, a NaN result raises
--- by design (every return goes through @check_result@), so that raise agrees
--- with an interpreter answer holding a NaN.
+-- | 'judge', for the given backend. The batched arm used to be let off a
+-- raise on an interpreter answer holding a NaN, when its @check_result@
+-- raised on every NaN; it now raises only on an unmasked @poison()@ and
+-- returns a genuine NaN as the interpreter does (task
+-- batched-normal-params-nan-guard-raises-where-interpreter-answers), so it is
+-- judged as every other backend is.
 judgeOn :: String -> InterpOutcome -> Answer -> Either String Bool
-judgeOn backend o a = case (o, a) of
-  (Interpreted v, Raised m) | backend == "batched", "result is NaN" `isInfixOf` m, valueHasNaN v -> Right False
-  _ -> judge o a
+judgeOn _ = judge
 
 valueHasNaN :: IRValue -> Bool
 valueHasNaN v = case v of
@@ -2262,10 +2263,11 @@ runIRCasesJulia julia cases = runCases "julia" emit ".jl" juliaIRDriver
 -- argument vector, the other parameters taken from the first vector and
 -- broadcast. The batch literal is float64, so no point is rounded. Every
 -- point the interpreter answers with a value is compared, value against
--- value. Every batched return goes through @check_result@, which raises on a
--- NaN by design: such a raise agrees with an interpreter answer holding a NaN
--- ('judgeOn'), and when the whole batch raises each point is called alone, so
--- one point's NaN does not take the others with it. A case the batched
+-- value, a NaN against a NaN. Every batched return goes through
+-- @check_result@, which raises on an unmasked @poison()@ (a refusal nothing
+-- selected away) but returns a genuine NaN; when the whole batch raises each
+-- point is called alone, so one point's raise does not take the others with
+-- it. A case the batched
 -- backend refuses is tabulated by reason ('batchedRefusalReason'), not
 -- failed, as the typed fuzzer's batched arm does. Value and generate bodies
 -- have no batched counterpart compared here: the batched backend emits no

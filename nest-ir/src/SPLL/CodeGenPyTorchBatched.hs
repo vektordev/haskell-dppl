@@ -2334,10 +2334,13 @@ reason e = case e of
 -- away: 'SPLL.IRCompiler.compareValueExpr's @TADT@ case answers @IRError@
 -- unconditionally, so a @cdf()@ query on an ADT-valued program has *no* select
 -- to hide behind and the poison reaches the return as-is (task
--- batched-adt-cdf-refusal-becomes-nan). @check_result@ turns that NaN into a
+-- batched-adt-cdf-refusal-becomes-nan). @check_result@ turns that poison into a
 -- raised diagnostic instead of a silently wrong number, without teaching this
 -- guard a static reachability analysis of which 'IRError's are dominated by a
--- select and which are not.
+-- select and which are not. It recognises a poison by its NaN payload and
+-- returns any other NaN: a genuine NaN (a NaN argument or literal) is a value
+-- the interpreter answers with (task
+-- batched-normal-params-nan-guard-raises-where-interpreter-answers).
 batchedBlock :: Maybe String -> SEnv -> IRExpr -> [String]
 batchedBlock ctx env e = evalSupply (blockM ctx env e)
 
@@ -2840,7 +2843,8 @@ batchedExpr env (IRDestruct (AcSubtree i) e) = "(" ++ batchedExpr env e ++ ")[1]
 -- cdf() body is one unconditionally (task batched-adt-cdf-refusal-becomes-nan)
 -- -- so 'batchedBlock' additionally routes the top-level return through
 -- 'check_result' (pythonLibBatched.py), turning a poison that reaches it
--- unmasked into a raised diagnostic instead of a silent NaN.
+-- unmasked into a raised diagnostic instead of a silent NaN. The poison is a
+-- NaN with a payload of its own, so the guard leaves a genuine NaN alone.
 batchedExpr _env (IRError _) = "poison()"
 batchedExpr _ e = error ("batched PyTorch codegen: unexpected node " ++ irPrintFlat e)
 

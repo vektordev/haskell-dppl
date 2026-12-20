@@ -78,11 +78,16 @@ changing any answer (task `emitted-runtime-differentiability-gaps`):
   function without `--noTypeCheck`. A batch-shaped or integer tensor is still
   refused. The Julia guard tests `isa Real && !(isa Integer)` rather than
   `isa AbstractFloat`, which a ForwardDiff `Dual` is not.
-- **`pythonLibBatched.check_result`** raises a `ValueError` on a NaN eagerly.
-  That test is a data-dependent branch, which `torch.export` refuses, so while
-  tracing (`torch.compiler.is_compiling()`) it records the same check as
-  `torch._assert_async(no NaN, message)` instead: the exported module raises a
-  `RuntimeError` with the same message. The eager path stays a `ValueError`,
+- **`pythonLibBatched.check_result`** raises a `ValueError` eagerly on an
+  unmasked `poison()` (a refusal arm nothing selected away) reaching a return.
+  It recognises the poison by its NaN payload (`_POISON_BITS`, high mantissa
+  bits: it survives `torch.where`, a float32 round trip and NaN-propagating
+  arithmetic; `torch.maximum`/`torch.logsumexp` make a fresh NaN and drop it).
+  A genuine NaN (a NaN argument or literal) is returned, as the interpreter
+  answers it. That test is a data-dependent branch, which `torch.export`
+  refuses, so while tracing (`torch.compiler.is_compiling()`) it records the
+  same check as `torch._assert_async(no poison, message)` instead: the
+  exported module raises a `RuntimeError` with the same message. The eager path stays a `ValueError`,
   because `_assert_async` on an accelerator is a device-side assert.
 - **`juliaLib`'s `cumulative_IRNormal`** keeps the libm `erfc` call for the
   types that convert to `Float64` losslessly (IEEE floats, integers,

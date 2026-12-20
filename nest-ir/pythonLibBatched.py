@@ -12,6 +12,7 @@
 # with the scalar lib.
 
 import math
+import struct
 import functools
 import torch
 
@@ -154,8 +155,32 @@ def elem_max(a, b):
 # selection into the output shows up as NaN there, caught by the value
 # differential (design pytorch-tensorizer, M3).
 
+#
+# The poison NaN carries a payload of its own (_POISON_BITS), so the runtime
+# NaN guard below can tell an unmasked refusal from a genuine NaN. A genuine
+# NaN is an IEEE value the interpreter answers with (a NaN argument, a NaN
+# literal, 0/0; principle interpreter-is-the-total-reference-semantics), and
+# the batched backend must answer with it too rather than raise (task
+# batched-normal-params-nan-guard-raises-where-interpreter-answers). The
+# payload sits in the high mantissa bits, so it survives torch.where, a cast
+# to float32 and back, negation, and the arithmetic that propagates a NaN
+# operand (+, *, /, exp, log, sqrt, pow, sum). Ops that produce a fresh NaN
+# instead (torch.maximum, torch.logsumexp) drop it, and a poison through one
+# of them comes out as a plain NaN: returned, not raised.
+_POISON_BITS = 0x7FFCA00000000000
+_POISON_MASK = 0x7FFFF00000000000  # sign ignored, low mantissa bits ignored
+_POISON = struct.unpack('<d', struct.pack('<Q', _POISON_BITS))[0]
+
 def poison():
-  return torch.tensor(float('nan'), dtype=DTYPE)
+  return torch.tensor(_POISON, dtype=DTYPE)
+
+def _poison_mask(t):
+  # Elementwise: which entries of a floating tensor carry the poison payload.
+  bits = t.to(torch.float64).view(torch.int64)
+  return torch.bitwise_and(bits, _POISON_MASK) == _POISON_BITS
+
+def _is_poison_float(x):
+  return math.isnan(x) and (struct.unpack('<Q', struct.pack('<d', x))[0] & _POISON_MASK) == _POISON_BITS
 
 # --- throw (task batched-adt-accessor-unguarded) ----------------------------
 # The scalar pythonLib.py's `throw`, defined here for the same reason and with
@@ -178,37 +203,34 @@ def poison():
 def throw(e):
   raise Exception(e)
 
-# --- runtime NaN guard (task batched-adt-cdf-refusal-becomes-nan) -----------
+# --- runtime poison guard (task batched-adt-cdf-refusal-becomes-nan) --------
 # A poison is meant to be selected away by an enclosing torch.where before it
 # reaches a caller. That invariant does not always hold: an ADT-valued
 # program's cdf() body (SPLL.IRCompiler.compareValueExpr's TADT case -- an ADT
 # has no order to integrate along) is an IRError with nothing above it to
 # select from, so the poison reaches the top-level return unmasked. Without
 # this guard that surfaces as a plain NaN, indistinguishable from a genuine
-# floating-point bug.
+# floating-point result.
 #
 # The compiler routes every emitted forward/integrate/generate return through
 # this function (SPLL.CodeGenPyTorchBatched.batchedBlock's 'ctx' parameter),
-# so a NaN reaching any of them raises here instead. The message cannot say
-# *which* of the two causes fired -- that would need the provenance an already
-# NaN-valued float has lost -- but it gives the two live possibilities: a
-# malformed floating-point operation upstream, or an unmasked poison(), most
-# commonly a cdf() query on an ADT-valued program (compareValueExpr has no
-# case for an ADT's order because there isn't one -- use p() instead).
-def _has_nan(x):
+# so a poison reaching any of them raises here instead. Only the poison
+# payload raises: a genuine NaN is a value the interpreter answers with, so it
+# is returned (task
+# batched-normal-params-nan-guard-raises-where-interpreter-answers).
+def _has_poison(x):
   if torch.is_tensor(x):
-    return bool(torch.isnan(x).any())
+    return x.is_floating_point() and bool(_poison_mask(x).any())
   if isinstance(x, T):
-    return _has_nan(x.t1) or _has_nan(x.t2)
+    return _has_poison(x.t1) or _has_poison(x.t2)
   if isinstance(x, float):
-    return math.isnan(x)
-  # int/bool/ADT instances/etc. carry no float to be NaN.
+    return _is_poison_float(x)
+  # int/bool/ADT instances/etc. carry no float to be a poison.
   return False
 
 def _nan_message(ctx):
-  return (ctx + ": result is NaN. This is either a malformed floating-point "
-    "operation, or an unmasked poison() -- a refused computation (most "
-    "commonly cdf() on an ADT-valued program, which has no order to "
+  return (ctx + ": result is an unmasked poison() -- a refused computation "
+    "(most commonly cdf() on an ADT-valued program, which has no order to "
     "integrate along; use p() instead) reaching the output because nothing "
     "selected it away.")
 
@@ -216,29 +238,30 @@ def _nan_message(ctx):
 # branch (`bool(tensor)`), which export refuses outright
 # (GuardOnDataDependentSymNode; task emitted-runtime-differentiability-gaps).
 # While tracing, the same check is therefore recorded as a graph assertion
-# instead: torch._assert_async(no NaN, message) traces to aten._assert_async,
+# instead: torch._assert_async(no poison, message) traces to aten._assert_async,
 # and the exported or compiled module raises a RuntimeError carrying the same
-# message when a NaN reaches the return. Eagerly the ValueError path stays:
+# message when a poison reaches the return. Eagerly the ValueError path stays:
 # on an accelerator _assert_async is a device-side assert, which would take
 # down the context rather than raise a catchable error.
 def _tracing():
   is_compiling = getattr(getattr(torch, "compiler", None), "is_compiling", None)
   return is_compiling is not None and bool(is_compiling())
 
-def _assert_no_nan_traced(x, msg):
+def _assert_no_poison_traced(x, msg):
   if torch.is_tensor(x):
-    torch._assert_async(torch.logical_not(torch.isnan(x).any()), msg)
+    if x.is_floating_point():
+      torch._assert_async(torch.logical_not(_poison_mask(x).any()), msg)
   elif isinstance(x, T):
-    _assert_no_nan_traced(x.t1, msg)
-    _assert_no_nan_traced(x.t2, msg)
-  elif isinstance(x, float) and math.isnan(x):
+    _assert_no_poison_traced(x.t1, msg)
+    _assert_no_poison_traced(x.t2, msg)
+  elif isinstance(x, float) and _is_poison_float(x):
     # A python float is a trace-time constant, so this is no data-dependent guard.
     raise ValueError(msg)
 
 def check_result(x, ctx):
   if _tracing():
-    _assert_no_nan_traced(x, _nan_message(ctx))
-  elif _has_nan(x):
+    _assert_no_poison_traced(x, _nan_message(ctx))
+  elif _has_poison(x):
     raise ValueError(_nan_message(ctx))
   return x
 

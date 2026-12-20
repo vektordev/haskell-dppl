@@ -415,7 +415,7 @@ pythonRuntimeValueNames =
   , "math", "modf", "nan", "nest_build", "nest_memo", "nest_memo_scope", "nextafter", "nn_gather", "perm", "pi", "poison"
   , "pow", "prod", "radians", "rand", "randn", "random", "remainder"
   , "safe_div", "safe_exp", "safe_intdiv", "safe_log", "safe_mod", "sign", "signature", "sin", "sinh"
-  , "split_branch", "split_retry", "split_uniform"
+  , "split_branch", "split_retry", "split_uniform", "struct"
   , "sqrt", "sumprod", "sys", "table_select", "tan", "tanh", "tau", "tensor_index"
   , "tensor_logsumexp", "tensor_sum", "throw", "toList", "torch", "trunc"
   , "ulp", "vec_is_torch", "vec_logsumexp", "vec_max", "vec_slice", "vec_sum"
