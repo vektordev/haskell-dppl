@@ -571,13 +571,12 @@ pointChain v cov g ra = InvChain v cov g ra v g
 toInvExpr :: FCData -> [ADTDecl] -> ChainName -> InvChain
 toInvExpr fcData adtsDecls lambdaCN = merged
   where
-    clauseSet = hornClauses fcData
     (toInvVarName, toInvCNs, paramClause) = case inversionSetup fcData lambdaCN of
       Just x  -> x
       Nothing -> error $ "toInvExpr: chain name does not resolve to an invertible lambda: " ++ lambdaCN
     -- Create the expression that calculates each occurrence; merge those that
     -- carry complementary information.
-    valueExprs = informative (mapMaybe (toValueExpr clauseSet [paramClause] adtsDecls) toInvCNs)
+    valueExprs = informative (occurrenceValueExprs fcData [paramClause] adtsDecls toInvCNs)
     merged = mergeExpr toInvVarName lambdaCN toInvCNs valueExprs
 
 -- | 'toInvExpr' with a recoverable outcome: Nothing when no occurrence of the
@@ -607,7 +606,7 @@ toInvExprMaybeKnowing tag known fcData adtsDecls lambdaCN = do
   (resolvedCN, info, _) <- findEquivalentExpression fcData lambdaCN
   (toInvVarName, toInvCNs, paramClause) <- inversionSetupAt fcData resolvedCN info tag
   let seeds = ParameterHornClause (conclusion paramClause) : map ParameterHornClause known
-  case informative (mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls) toInvCNs) of
+  case informative (occurrenceValueExprs fcData seeds adtsDecls toInvCNs) of
     [] -> Nothing
     ves -> mfilter (not . hasAnyExceptExpr . invValue) (Just (mergeExpr toInvVarName lambdaCN toInvCNs ves))
 
@@ -650,7 +649,7 @@ directPointInverse :: FCData -> [ADTDecl] -> ChainName -> Maybe (Maybe InvChain)
 directPointInverse fcData adtsDecls lambdaCN = case inversionSetup fcData lambdaCN of
   Nothing -> Just Nothing
   Just (toInvVarName, toInvCNs, paramClause) ->
-    case informative (mapMaybe (toValueExpr (hornClauses fcData) [ParameterHornClause (conclusion paramClause)] adtsDecls) toInvCNs) of
+    case informative (occurrenceValueExprs fcData [ParameterHornClause (conclusion paramClause)] adtsDecls toInvCNs) of
       [] -> Nothing
       ves -> Just (mfilter (not . hasAnyExceptExpr . invValue) (Just (mergeExpr toInvVarName lambdaCN toInvCNs ves)))
 
@@ -682,7 +681,7 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
     splitting = mfilter (not . hasAnyExceptExpr . invValue) $ do
       (toInvVarName, toInvCNs, paramClause) <- inversionSetup fcData lambdaCN
       let seeded occs seed =
-            case informative (mapMaybe (toValueExpr (hornClauses fcData) [ParameterHornClause seed] adtsDecls) occs) of
+            case informative (occurrenceValueExprs fcData [ParameterHornClause seed] adtsDecls occs) of
               []  -> throughIf occs seed
               ves -> Just (mergeExpr toInvVarName lambdaCN occs ves)
           throughIf occs seed = splitIf occs seed <|> throughLet occs seed
@@ -761,6 +760,91 @@ informative chains = case filter (not . certainHole . invValue) chains of
   where
     certainHole (IRLetIn _ _ e) = certainHole e
     certainHole e = isHoleConst e
+
+-- | The value chains of a bound variable's occurrences, seeded at @seeds@,
+-- for 'mergeExpr'. An occurrence whose path runs through the value another
+-- binder binds -- an alias (@draw s = t in (fst s, snd s)@), a helper's
+-- argument (@h e@ with @h q = (fst q, snd q)@), either behind a structural
+-- wrapper (@draw s = fst (t, 0.0)@) -- has that value recovered from the
+-- binder's occurrences, each on its own path, merged as the occurrences of
+-- one variable are, and the rest of its path continued from there. Forward
+-- chaining concludes such a value through ONE of the binder's occurrences
+-- (each equivalence concludes the same node, and the first solved wins), so
+-- the chain carried one read's information only: @s@'s @fst@ recovered @t@
+-- as @(s0, ANY)@ and the Uniform behind @snd s@ went unconstrained (task
+-- structured-draw-reread-through-binder-drops-field).
+--
+-- Each reader is solved without the equivalences from the bound value to the
+-- readers, so its path is its own read and not a sibling's through the
+-- value. Only a value some binder at or below it reads more than once is
+-- expanded, the first on the path from the seed that determines the
+-- occurrence alone; each expansion solves the clause set again, so a program
+-- with no such binder solves nothing extra.
+-- Where no reader recovers anything, the occurrence's own chain stands.
+occurrenceValueExprs :: FCData -> [HornClause] -> [ADTDecl] -> [ChainName] -> [InvChain]
+occurrenceValueExprs fcData seeds adtsDecls
+  | anyBranching = chains Set.empty (hornClauses fcData)
+  | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
+  where
+    -- The value the occurrences themselves are read from is not expanded:
+    -- its readers are these occurrences, already merged by the caller (a
+    -- sibling's path runs through it, @y@ in @(x + y, (x, y))@).
+    chains seen0 clauses occs =
+      let pathTo = toValuePath clauses seeds
+          direct = toValueExpr clauses seeds adtsDecls
+          seen = foldr Set.insert seen0 (concatMap boundTo occs)
+      in mapMaybe (occChain seen clauses pathTo direct) occs
+    occChain seen clauses pathTo direct o = (<|> direct o) $ do
+      path <- pathTo o
+      -- The value must determine the occurrence on its own (a wrapper around
+      -- it), not merely lie on its path: @x@ in @x + y@ is recovered through
+      -- @y@'s value, which says nothing about how @x@ is read.
+      (n, rest) <- listToMaybe
+        [ (n, rest) | EquivalenceHornClause [_] n (VariableEquivalence _) 0 <- neededClauses path
+                    , n `Set.notMember` seen, branches (Set.insert n seen) n
+                    , rest <- if n == o then [Nothing]
+                              else maybeToList (Just <$> toValueExpr clauses [ParameterHornClause n] adtsDecls o) ]
+      merged <- expandAt (Set.insert n seen) clauses n
+      Just (maybe merged (composeChain n merged) rest)
+    expandAt seen clauses n =
+      let rs = readers n
+          intoReader c = case c of
+            EquivalenceHornClause [p] r (VariableEquivalence _) 1 -> p == n && r `elem` rs
+            _ -> False
+          cut = filter (not . null) (map (filter (not . intoReader)) clauses)
+      in case informative (chains seen cut rs) of
+           [] -> Nothing
+           ves -> Just (mergeExpr "" n rs ves)
+    -- The occurrences of the binder a node is the value of.
+    readers n = [ p | EquivalenceHornClause [p] _ (VariableEquivalence _) 0
+                        <- Map.findWithDefault [] n (fcEquivByConclusion fcData) ]
+    -- The value an occurrence is read from.
+    boundTo o = [ p | EquivalenceHornClause [p] _ (VariableEquivalence _) 1
+                        <- Map.findWithDefault [] o (fcEquivByConclusion fcData) ]
+    -- Whether some binder at or below the value reads it more than once.
+    branches seen n = case readers n of
+      [] -> False
+      [r] -> r `Set.notMember` seen && branches (Set.insert r seen) r
+      _ -> True
+    anyBranching = any ((> 1) . length . filter isReader) (Map.elems (fcEquivByConclusion fcData))
+    isReader c = case c of
+      EquivalenceHornClause [_] _ (VariableEquivalence _) 0 -> True
+      _ -> False
+
+-- | A chain to the node @n@ followed by a chain from @n@ (its free variable)
+-- on to an occurrence: the second runs on the first's value, its Jacobian
+-- multiplies, and it is evaluated only where the first is ('pointChain').
+-- The first's let prefix is hoisted, so 'exposeConstructIR' still sees
+-- through the result.
+composeChain :: ChainName -> InvChain -> InvChain -> InvChain
+composeChain n outer inner = pointChain (at invValue)
+  (IROp OpMult (invCoV outer) (at invCoV))
+  (IRIf (invGuard outer) (at invGuard) (IRConst (VBool False)))
+  (IRIf (invReadsAny outer) (IRConst (VBool True)) (at invReadsAny))
+  where
+    at field = bindAs (invValue outer) (field inner)
+    bindAs (IRLetIn a v b) e = IRLetIn a v (bindAs b e)
+    bindAs v e = IRLetIn n v e
 
 -- | Point-inversion of the chain from an arbitrary observed node (@seedCN@)
 -- down to one occurrence of a witnessed variable (@occCN@). The returned

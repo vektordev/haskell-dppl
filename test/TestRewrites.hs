@@ -141,48 +141,19 @@ data Known = Known { kProg :: String, kFam :: Family, kSite :: String, kDoc :: S
 -- the list cannot rot. Each tracking document carries the minimal pair.
 knownDivergences :: [Known]
 knownDivergences =
-  -- A structured random value read through a second binder -- an alias, or
-  -- a helper's parameter -- loses a field's constraint.
-  -- (A helper projecting one field, `h q = fst q` beside `snd e`, is fixed:
-  -- task fst-of-pair-wrapper-loses-structured-draw-constraint.) What is left:
-  -- an alias, a helper taking the whole tuple (`h e = (fst e, snd e)`), and a
-  -- projecting helper behind a second one (`g x = h x`).
-  [ Known "drawDestructuredShared" DrawIntro "" structuredReread
-  , Known "drawDestructuredShared" AliasIntro "" structuredReread
-  , Known "drawDestructuredShared" HelperExtract "extract (draw a" structuredReread
-  , Known "setWitnessTupleDisjointFields" HelperExtract "extract (TCons (fst e) (snd e))" structuredReread
-  , Known "fstOfPairWrapperStructuredDraw" DrawIntro "" structuredReread
-  , Known "fstOfPairWrapperStructuredDraw" AliasIntro "" structuredReread
-  , Known "fstOfPairWrapperStructuredDraw" HelperExtract "extract (TCons" structuredReread
-  , Known "fstOfPairWrapperNestedStructuredDraw" DrawIntro "" structuredReread
-  , Known "fstOfPairWrapperNestedStructuredDraw" AliasIntro "" structuredReread
-  , Known "fstOfPairWrapperNestedStructuredDraw" HelperExtract "extract (TCons" structuredReread
-  , Known "sndOfPairWrapperStructuredDraw" DrawIntro "" structuredReread
-  , Known "sndOfPairWrapperStructuredDraw" AliasIntro "" structuredReread
-  , Known "sndOfPairWrapperStructuredDraw" HelperExtract "extract (TCons" structuredReread
-  , Known "structuredDrawHelperProjectsField" DrawIntro "" structuredReread
-  , Known "structuredDrawHelperProjectsField" AliasIntro "" structuredReread
-  , Known "structuredDrawHelperProjectsField" HelperExtract "" structuredReread
-  -- An ADT draw read by a constructor test and whole, through an alias or a
-  -- helper: 1.0 at every True first slot. Present at 831c3d6, where a crash
-  -- on the False row made these variants refusals; the crash's fix
-  -- (point-inversion-vanyexcept-witness-crashes) exposed the answers.
-  -- Pinned by known-issues/ctorTestOfAliasedAdtDrawDropsFields; its
-  -- pair-fst twin ctorTestBesideFstOfPairedDraw diverges the same way.
-  , Known "tupleCtorTestOfSharedDraw" DrawIntro "" structuredReread
-  , Known "tupleCtorTestOfSharedDraw" AliasIntro "" structuredReread
-  , Known "tupleCtorTestOfSharedDraw" HelperExtract "" structuredReread
-  , Known "ctorTestBesideFstOfPairedDraw" DrawIntro "" structuredReread
-  , Known "ctorTestBesideFstOfPairedDraw" AliasIntro "" structuredReread
-  , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" structuredReread
-  -- The swapped wrapper re-read through a second binder: before per-mask
-  -- variants the concrete query refused ("binding 'x' is unobserved"); f's
-  -- variants now answer the split sub-queries, so p((0.7, 0.6)) is 1.0
-  -- instead of impossible.
-  , Known "maskSwappedWrapper" DrawIntro "" variantsSilenceReread
-  , Known "maskSwappedWrapper" AliasIntro "" variantsSilenceReread
-  -- (The helper-extract and pair-fst sites of maskSwappedWrapper no longer
-  -- diverge; the IgnoreSlow sweep showed their entries stale.)
+  -- A structured random value read through a helper still loses a field's
+  -- constraint where the helper's own read sits behind a second call (a
+  -- per-invocation copy stops at the call), or where the set-witness engine
+  -- answers the binding (a constructor test in the helper). The alias, the
+  -- whole-tuple helper and a projecting helper beside a sibling read are
+  -- fixed (tasks structured-draw-reread-through-binder-drops-field,
+  -- fst-of-pair-wrapper-loses-structured-draw-constraint).
+  [ Known "setWitnessTupleDisjointFields" HelperExtract "extract (TCons (fst e) (snd e))" helperReread
+  , Known "structuredDrawHelperProjectsField" HelperExtract "" helperReread
+  , Known "structuredDrawHelperReadsWholeTuple" HelperExtract "" helperReread
+  , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
+  , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
+  , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
   -- The M3 families (task transformation-differential-testing-m3-catalog-expansion).
   -- The if-flip's `not` is swapped back into the arms, but a negation behind
   -- a binding, a helper or a projection still reaches the IfThenElse
@@ -205,8 +176,7 @@ knownDivergences =
   ]
   where
     hiddenNegation = "if-complement-drops-hidden-negation-density"
-    structuredReread = "structured-draw-reread-through-binder-drops-field"
-    variantsSilenceReread = "mask-variants-silence-reread-refusal-into-wrong-result"
+    helperReread = "structured-draw-reread-through-helper-still-drops-field"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
@@ -222,7 +192,16 @@ knownSequenceDivergences =
   -- of the same list: p([0.3, 1.3]) is impossible. Pinned by
   -- known-issues/listHelperReadBesideAffineSibling; reached by seed 20261016
   -- once the null-set-negation corpus additions moved what it draws.
-  [ KnownSeq "witnessThroughDetIfNamed" [InjFIdentity, HelperExtract] "list-parameter-helper-read-beside-affine-sibling-impossible" ]
+  [ KnownSeq "witnessThroughDetIfNamed" [InjFIdentity, HelperExtract] "list-parameter-helper-read-beside-affine-sibling-impossible"
+  -- Two helper extractions that leave one helper calling another, the
+  -- structured draw's read inside the inner one: a per-invocation copy stops
+  -- at the call, and a field's constraint is lost (1.0 at dim 1 for 0.3814 at
+  -- dim 2). Pinned by known-issues/structuredDrawProjectingHelperBehindHelper;
+  -- reached by seeds 20261016 and 20261017 once the single-step entries of
+  -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
+  , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  , KnownSeq "sndOfPairWrapperStructuredDraw" [AliasIntro, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known
 knownDivergence prog fam site =

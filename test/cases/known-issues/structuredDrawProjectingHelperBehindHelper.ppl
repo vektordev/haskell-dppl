@@ -1,0 +1,3 @@
+h q = fst q
+g x = h x
+main = draw e = (Normal, Uniform) in (g e, snd e)

@@ -973,6 +973,7 @@ chartWarnedCorpus =
   , "maskComplementSlot"          -- (x, 1.0 - x)
   , "maskSummedSlot"              -- (x+y, (x, y))
   , "maskSwappedWrapper"          -- f = (x, 1.0 - x); main reads f, a drawing function, and is skipped
+  , "maskSwappedWrapperDrawIntro" -- the same f, its call bound by `draw z = f`
   , "overDeterminedSharedLatent"  -- (x, (x+y+3.0, x+y+2.0))
   ]
 

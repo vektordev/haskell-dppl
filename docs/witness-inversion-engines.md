@@ -886,9 +886,42 @@ construction, and an `if` whose arms both resolve, down to the construction
 (recursively in its fields, which stay the let-bound names, so nothing is
 recomputed). Corpus: `data-structures/fstOfPairWrapperStructuredDraw`,
 `sndOfPairWrapperStructuredDraw`, `structuredDrawHelperProjectsField`.
-Not covered: a structured variable re-read through an alias (`draw s = t`),
-through a helper taking the whole tuple, or through a projecting helper
-behind a second helper (task structured-draw-reread-through-binder-drops-field).
+
+A read can also be the value a second binder binds: an alias (`draw s = t in
+(fst s, snd s)`) or a helper's argument (`h e` with `h q = (fst q, snd q)`),
+also behind a structural wrapper (`draw s = fst (t, 0.0)`). Forward chaining
+concludes that value through one of the binder's reads, since each of its
+equivalences concludes the same node and the first solved wins, so the
+chain carried that read's field only (`t` as `(s0, ANY)`, and the alias
+answered 0.5 where `(fst t, snd t)` answers 0.25).
+`ForwardChaining.occurrenceValueExprs` finds, on an occurrence's path, the
+first bound value that some binder at or below it reads more than once and
+that determines the occurrence on its own, recovers it from the binder's
+reads, each solved without the equivalences from the value to the reads (so
+a read's path is its own, not a sibling's through the value), merges them
+as above, and continues the occurrence's path from there (`composeChain`).
+The value the inverted variable's own occurrences are read from is never
+expanded (`y` in `(x + y, (x, y))`: a sibling's path runs through it). Each
+expansion solves the clause set again, so a program with no binder read
+twice solves nothing extra. Corpus:
+`let-bindings/structuredDrawAliasReadsBothFields`,
+`structuredDrawAliasCorrelatedFields`, `maskSwappedWrapperDrawIntro`,
+`data-structures/structuredDrawHelperReadsWholeTuple`,
+`ctorTestOfAliasedAdtDraw`.
+
+Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
+
+- A read behind a second call (`h q = fst q; g x = h x` with `(g e, snd
+  e)`). A per-invocation copy of `g`'s body stops at the call to `h`
+  (`getDependentGroups`), so the read inside `h` has no clauses in that copy
+  and only `snd e` witnesses `e`. Pin:
+  `known-issues/structuredDrawProjectingHelperBehindHelper`.
+- A helper whose read has no point inverse (`h q = isFace q` beside the
+  whole draw): the set-witness engine answers the binding, and its merge
+  (`IRCompiler.Worlds.mergeWitnessValue`) loses the fields.
+- A marginal query through a helper taking the whole tuple (`h e` at `(0.3,
+  ANY)`) refuses: the merged witness reads the wildcard, and a call at the
+  root has no per-mask variants (`docs/observation-masks.md`).
 
 ## A wildcard leaf the body reads again is summed out
 
