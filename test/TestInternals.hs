@@ -18,7 +18,7 @@ import SPLL.Typing.RType (RType(..))
 import SPLL.Prelude
 import SPLL.Parser (tryParseProgram)
 import SPLL.DrawSinking (sinkEnumerableDraws)
-import SPLL.Analysis (annotate, annotateEnumsProg, definitelyUntagged, materializationDomain, withinMaterializationBudget, structuralTag, listedTag)
+import SPLL.Analysis (annotate, annotateEnumsProg, definitelyUntagged, closedConstant, materializationDomain, withinMaterializationBudget, structuralTag, listedTag)
 import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
 import SPLL.Typing.Infer (addTypeInfo, addModalityLaws)
@@ -7112,7 +7112,7 @@ untaggedCorpusCase entries =
           Right rtyped -> do
             let funEnv = functions rtyped
                 annotated = annotateEnumsProg rtyped
-                refuted = [e | e <- allNodes annotated, definitelyUntagged funEnv [] e]
+                refuted = [e | (e, judged) <- concatMap (asJudged id . snd) (functions annotated), definitelyUntagged funEnv [] judged]
                 wrong = [e | e <- refuted, not (null [() | DiscreteValues _ <- tags (getTypeInfo e)])]
             case wrong of
               [] -> return (length refuted)
@@ -7122,6 +7122,17 @@ untaggedCorpusCase entries =
       assertBool "definitelyUntagged never answered True over the corpus" (sum judged > 0)
   where
     tryAddRTypeInfo' p = either (Left . show) Right (tryAddRTypeInfo p)
+    -- Each node, beside the node the real pass judged in its place. The body
+    -- of a `let` of a closed constant is annotated with the constant
+    -- substituted and its tags carried back onto the body as written
+    -- ('annotateIn'), so the pass judged the substituted node: @rollout k@
+    -- under @draw k = 3 in ..@ was judged as @rollout 3@, which may unroll
+    -- (task draw-intro-around-recursive-callee-argument-floored).
+    asJudged subst e = (e, subst e) : case e of
+      Expr _ (Apply l@(Expr _ (Lambda param lamBody)) v)
+        | closedConstant (subst v) ->
+            (l, subst l) : asJudged subst v ++ asJudged (substituteVar param (subst v) . subst) lamBody
+      _ -> concatMap (asJudged subst) (getSubExprs e)
 
 -- | No `of`, `of _`, a partly written clause and the fully written clause
 -- denote one resolved annotation, so they must compile to the same module,

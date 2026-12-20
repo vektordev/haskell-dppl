@@ -112,7 +112,9 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 --   83 of 798 /Rewrite/ tests red, owned by draw-intro-of-gaussian-read-by-syntax-rules-refuses,
 --   draw-intro-of-constant-or-gaussian-binding-no-engine-applies,
 --   draw-intro-of-enumerable-in-enumerated-branch-generate-fallback,
---   draw-intro-around-recursive-callee-argument-floored,
+--   draw-intro-around-recursive-callee-argument-floored (closed: a `let` of a
+--   closed constant no longer stops Analysis unrolling a recursion on
+--   constants; its 4 rows pass promoted),
 --   draw-intro-wildcard-slot-interpreter-type-errors,
 --   admitted-binding-refused-by-engine-construction, arrow-lifted-mixture-for-function-values,
 --   drawn-isright-test-reads-fromright-of-left-at-o0, collapse-moments-through-calls

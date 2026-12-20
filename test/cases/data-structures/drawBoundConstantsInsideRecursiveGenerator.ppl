@@ -1,0 +1,3 @@
+len xs = if isNull xs then 0 else 1 + len (tail xs)
+rollout k = if (draw z = 0 in k == z) then [] else (if Uniform < 0.5 then [] else 1 : rollout (draw d = 1 in k - d))
+main = len (rollout 3) < 2

@@ -148,6 +148,12 @@ Two refusals remain, each answering "no tag":
   constants for the parameters and annotates the body without marking the
   function visited, and inside such an unrolled body a closed-constant
   condition selects its arm (`liveArm`), so the base case ends the unrolling.
+  A `let` (`draw`) of a closed constant counts as the constant it binds: in
+  an unrolled body it is substituted, and elsewhere its body is annotated
+  with the constant substituted and the tags carried back onto the body as
+  written (`carryDiscreteTags`), so `draw k = 3 in len (rollout k)` and
+  `rollout (draw d = 1 in k - d)` unroll like their literal forms (task
+  `draw-intro-around-recursive-callee-argument-floored`).
   `unrollFuel` (64) bounds the total number of unrolled calls. A callee with
   one call that can lead back into it unrolls as a chain, 64 calls deep; one
   with `r > 1` such calls (`recursiveCallCount`) unrolls as a tree whose

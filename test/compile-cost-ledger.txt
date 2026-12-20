@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=600K/35G b0=590K/37G
+# total O2=600K/36G b0=590K/37G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -222,6 +222,8 @@ discreteFloats O2=240/15M b0=240/15M eval-O2=160K eval-O0=840K
 doubleAliasedDrawParameterScaledSibling O2=410/20M b0=410/20M eval-O2=38K eval-O0=72K
 drawBoundAffineStep O2=64/2.1M b0=64/2.1M eval-O2=42K eval-O0=43K
 drawBoundBranchIntoDecreasingRecursion O2=840/36M b0=730/32M eval-O2=81K eval-O0=130K
+drawBoundConstantRecursiveGeneratorArgument O2=1.2K/56M b0=1.0K/57M eval-O2=210K eval-O0=420K
+drawBoundConstantsInsideRecursiveGenerator O2=1.2K/58M b0=1.0K/63M eval-O2=210K eval-O0=420K
 drawBoundFloatTimesNegativeAtomCdf O2=240/25M b0=240/25M eval-O2=38K eval-O0=170K
 drawBoundIntChainMixedSignsCdf O2=430/96M b0=430/96M eval-O2=68K eval-O0=670K
 drawBoundIntPlusThenNegativeCdf O2=320/44M b0=320/44M eval-O2=44K eval-O0=340K

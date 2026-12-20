@@ -3,6 +3,7 @@ module SPLL.Analysis (
   annotate,
   annotateEnumsProg,
   definitelyUntagged,
+  closedConstant,
   enumerableApplication,
   headIsConditional,
   enumerableDomain,
@@ -125,6 +126,17 @@ annotateIn adtsParam funEnv fuel visited env e = withNewTypeInfo
       Expr _ (Apply l@(Expr _ (Lambda param lamBody)) v)
         | fuel < unrollFuel, closedConstant v ->
             setSubExprs e [setSubExprs l [rec (substituteVar param v lamBody)], rec v]
+      -- Outside an unrolled body the annotated tree is kept, so the `let`
+      -- stays as written. Its body is annotated with the constant
+      -- substituted all the same, and the tags are carried back onto the
+      -- body as written ('carryDiscreteTags'): a recursive call on the bound
+      -- name (@draw k = 3 in len (rollout k)@) unrolls as @rollout 3@ does
+      -- ('applyTags'), which needs its arguments closed by shape (task
+      -- draw-intro-around-recursive-callee-argument-floored).
+      Expr _ (Apply l@(Expr _ (Lambda param lamBody)) v)
+        | closedConstant v ->
+            let substituted = rec (substituteVar param v lamBody)
+            in setSubExprs e [setSubExprs l [carryDiscreteTags lamBody substituted], rec v]
       Expr _ (Apply l@(Expr _ (Lambda param lamBody)) v) ->
         let annotatedV = rec v
             bodyEnv = (param, tags (getTypeInfo annotatedV)) : env
@@ -152,6 +164,24 @@ annotateIn adtsParam funEnv fuel visited env e = withNewTypeInfo
     newTags = valueTgs ++ filter (not . isDiscreteValues) oldTags
     isDiscreteValues (DiscreteValues _) = True
     withNewTypeInfo = setTypeInfo withNewSubExpr (setTags (getTypeInfo withNewSubExpr) newTags)
+
+-- | @carryDiscreteTags e a@: @e@ with each node's 'DiscreteValues' tag
+-- replaced by that of the node at the same position in @a@, which is @e@
+-- annotated with a closed constant substituted for a variable. The two have
+-- the same shape apart from the variable's occurrences, which are leaves in
+-- both ('substituteVar' renames nothing when the substituted term is closed),
+-- so the walk pairs children positionally; a node whose child count differs
+-- keeps its own subtree.
+carryDiscreteTags :: Expr -> Expr -> Expr
+carryDiscreteTags e a = setTypeInfo e' (setTags (getTypeInfo e') newTags)
+  where
+    es = getSubExprs e
+    as = getSubExprs a
+    e' | length es == length as = setSubExprs e (zipWith carryDiscreteTags es as)
+       | otherwise = e
+    newTags = [t | t@(DiscreteValues _) <- tags (getTypeInfo a)]
+           ++ [t | t <- tags (getTypeInfo e), not (isDV t)]
+    isDV (DiscreteValues _) = True
 
 discretesTags :: [ADTDecl] -> FunEnv -> Int -> [String] -> TagEnv -> Expr -> [Tag]
 -- A tag may carry continuous leaves (see neuralEnv above): it is then the
@@ -527,12 +557,24 @@ unrollFuel = 64
 -- deterministic 'InjF' of closed constants. Decided without reading any tag, so
 -- 'definitelyUntagged' can ask it too. ('Uniform' and 'Normal' are 'Var's,
 -- so they are not closed; 'collapse' is a Gaussian, not a function.)
+--
+-- A @let@ of a closed constant whose body is closed once the bound name is
+-- (@draw z = 1 in k - z@ inside an unrolled @rollout 3@, where @k@ is already
+-- @3@) is closed too: the unrolled body substitutes it ('annotateIn'), and
+-- its tag is its body's ('applyTags'), so it decides an arm or closes a
+-- recursive call's argument like the literal it denotes (task
+-- draw-intro-around-recursive-callee-argument-floored).
 closedConstant :: Expr -> Bool
-closedConstant e = case e of
-  Expr _ (Constant VAny) -> False
-  Expr _ (Constant _) -> True
-  Expr _ (InjF (Named name) params) -> not (isCollapse name) && all closedConstant params
-  _ -> False
+closedConstant = closedUnder Set.empty
+  where
+    closedUnder bound e = case e of
+      Expr _ (Constant VAny) -> False
+      Expr _ (Constant _) -> True
+      Expr _ (Var x) -> x `Set.member` bound
+      Expr _ (InjF (Named name) params) -> not (isCollapse name) && all (closedUnder bound) params
+      Expr _ (Apply (Expr _ (Lambda param lamBody)) v) ->
+        closedUnder bound v && closedUnder (Set.insert param bound) lamBody
+      _ -> False
 
 -- | The arm a closed-constant condition selects, when its tag says it is one
 -- Bool. Only a condition that is closed by shape counts, so that
