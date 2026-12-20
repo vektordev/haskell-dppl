@@ -34,6 +34,8 @@ impactManifestTests = testGroup "ImpactManifest"
   , testCase "the interpreter closure is the interpreter, not the compiler" closureIsNarrow
   , testCase "a batch checked item by item records only the items that passed" itemsRecordedPerItem
   , testCase "the compile-digest cache hits on a return to a recent compiler, and keeps the last three" digestCacheFlipFlop
+  , testCase "a slot hits on a return to a recent key, and keeps the last three" manifestFlipFlop
+  , testCase "a v1 manifest is read as one key per slot" manifestV1Accepted
   ]
 
 -- | Run a property once, quietly, and report whether it passed.
@@ -197,6 +199,47 @@ actionPassThenSkip = withManifest $ \file -> do
   readIORef ran >>= (@?= 3)
   manifestStats m2 >>= (@?= Map.fromList [("A", (1, 1))])
 
+-- | A slot keeps the keys of its last three passes, most recent first: going
+-- A -> B -> A (a revert, a branch switch and back) hits on the return, a hit
+-- makes its key the most recent, and a key pushed out by three newer ones
+-- misses. Each step is a run of its own (opened, checked, written back).
+manifestFlipFlop :: IO ()
+manifestFlipFlop = withManifest $ \file -> do
+  let step k = do
+        m <- openManifest file False
+        r <- cachedAction m "A" "prog" (return (Just (hashKey [k]))) (return ())
+        writeManifest m
+        return (either (const True) (const False) r)
+      expectHit k = step k >>= assertBool ("key " ++ k ++ " hits")
+      expectMiss k = step k >>= assertBool ("key " ++ k ++ " misses") . not
+  expectMiss "A"
+  expectMiss "B"
+  expectHit "A"
+  expectHit "B"
+  expectMiss "C"
+  -- kept now: C, B, A
+  expectHit "A"
+  -- kept now: A, C, B
+  expectMiss "D"
+  -- kept now: D, A, C (B was pushed out)
+  expectMiss "B"
+  -- kept now: B, D, A
+  expectHit "A"
+  expectHit "D"
+  expectMiss "C"
+  rows <- drop 1 . lines <$> readFile file
+  length rows @?= 3
+
+manifestV1Accepted :: IO ()
+manifestV1Accepted = withManifest $ \file -> do
+  writeFile file (unlines ["nest-impact-manifest v1", "A/prog\t" ++ hashKey ["a"] ++ "\tabc1234"])
+  m <- openManifest file False
+  r <- cachedAction m "A" "prog" (return (Just (hashKey ["a"]))) (return ())
+  r @?= Left "abc1234"
+  writeManifest m
+  header <- takeWhile (/= '\n') <$> readFile file
+  header @?= "nest-impact-manifest v2"
+
 corruptManifest :: IO ()
 corruptManifest = withManifest $ \file -> do
   writeFile file "not a manifest\n"
@@ -216,11 +259,16 @@ corruptManifest = withManifest $ \file -> do
 -- through the emitted IR, which is in the key already).
 closureIsNarrow :: IO ()
 closureIsNarrow = do
-  files <- interpreterClosure
+  let files = interpreterClosure
   assertBool "IRInterpreter is in its closure" ("nest-ir/src/IRInterpreter.hs" `elem` files)
-  assertBool "Prelude (the run*C entry points) is in it" ("src/SPLL/Prelude.hs" `elem` files)
+  assertBool "RunCompiled (the run*C entry points) is in it" ("src/SPLL/RunCompiled.hs" `elem` files)
   assertBool "MockNN is in it" ("src/MockNN.hs" `elem` files)
-  forM_ ["src/SPLL/IRCompiler.hs", "nest-ir/src/SPLL/IROptimizer.hs", "src/SPLL/Parser.hs", "nest-ir/src/SPLL/CodeGenPyTorch.hs"] $ \f ->
+  assertBool "PartitionPlan (the mock's slot layout) is in it" ("src/SPLL/PartitionPlan.hs" `elem` files)
+  -- The compile driver and the compiler's semiring machinery are not: their
+  -- effect on a check is the emitted IR, which the key holds already.
+  forM_ [ "src/SPLL/IRCompiler.hs", "nest-ir/src/SPLL/IROptimizer.hs", "src/SPLL/Parser.hs", "nest-ir/src/SPLL/CodeGenPyTorch.hs"
+        , "src/SPLL/Prelude.hs", "src/SPLL/AutoNeural.hs", "src/SPLL/Semiring.hs", "nest-ir/src/SPLL/IR/Semiring.hs"
+        , "nest-ir/src/SPLL/IR/PResult.hs", "src/SPLL/CompilerConfig.hs" ] $ \f ->
     assertBool (f ++ " is not in the interpreter closure") (f `notElem` files)
 
 -- | The persistent compile-digest cache (CompileStore) keeps the entries of

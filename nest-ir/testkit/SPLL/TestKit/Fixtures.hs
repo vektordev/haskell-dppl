@@ -26,9 +26,10 @@
 --   backend disagrees and fails once it agrees.
 -- * Impact analysis: a (backend, fixture) pair runs only when its key, a
 --   hash of the fixture's text, the emitted module, the runtime, the
---   toolchain's version and this harness, differs from the key of its last
---   pass (@.stack-work/nest-ir-fixture-manifest@ under the @nest-ir@ root;
---   @NEST_FULL_TESTS=1@ runs everything).
+--   toolchain's version and this harness, differs from the keys of its last
+--   three passes (@.stack-work/nest-ir-fixture-manifest@ under the @nest-ir@
+--   root; @NEST_FULL_TESTS=1@ runs everything), so a revert or a branch
+--   switch back hits.
 module SPLL.TestKit.Fixtures
   ( Fixture(..)
   , loadFixture
@@ -470,13 +471,22 @@ data Manifest = Manifest
   , mSource :: String    -- ^ 'sourceFingerprint'
   , mFile :: FilePath
   , mFull :: Bool
-  , mOld :: Map.Map String String
+  , mOld :: Map.Map String [String]   -- ^ slot -> its kept keys, most recent first
   , mNew :: MVar (Map.Map String String)
   , mStats :: MVar (Map.Map String (Int, Int))   -- ^ backend -> (run, unchanged)
   }
 
+-- | v2 holds up to 'keptKeys' rows per slot, most recent first. A v1 file
+-- (one row per slot, the same row format) is read as one key per slot.
 manifestHeader :: String
-manifestHeader = "nest-ir-fixture-manifest v1"
+manifestHeader = "nest-ir-fixture-manifest v2"
+
+acceptedHeaders :: [String]
+acceptedHeaders = [manifestHeader, "nest-ir-fixture-manifest v1"]
+
+-- | How many passing keys a slot keeps.
+keptKeys :: Int
+keptKeys = 3
 
 -- | The manifest of the checked-in fixtures' sweep.
 fixtureManifestFile :: IO FilePath
@@ -494,39 +504,43 @@ openFixtureManifest label file = do
   source <- sourceFingerprint
   return (Manifest label harness source file full old newVar statsVar)
 
-readManifestFile :: FilePath -> IO (Map.Map String String)
+readManifestFile :: FilePath -> IO (Map.Map String [String])
 readManifestFile file = do
   exists <- doesFileExist file
   if not exists then return Map.empty else do
     r <- try (readFile file >>= \s -> evaluate (length s) >> return s)
     return $ case r of
-      Right s | (h : rows) <- lines s, h == manifestHeader ->
-        Map.fromList [ (slot, key) | row <- rows, (slot, '\t' : key) <- [break (== '\t') row] ]
+      Right s | (h : rows) <- lines s, h `elem` acceptedHeaders ->
+        -- rows of a slot are in recency order; keep it
+        Map.map (take keptKeys) (Map.fromListWith (flip (++))
+          [ (slot, [key]) | row <- rows, (slot, '\t' : key) <- [break (== '\t') row] ])
       Right _ -> Map.empty
       Left (_ :: SomeException) -> Map.empty
 
 -- | Record the passes of this run on top of what the file holds now (another
--- sweep sharing the file may have written since this one opened it), and
--- print the per-backend summary.
+-- sweep sharing the file may have written since this one opened it), each
+-- the most recent key of its slot, and print the per-backend summary.
 flushFixtureManifest :: Manifest -> IO ()
 flushFixtureManifest m = do
   new <- readMVar (mNew m)
   stats <- readMVar (mStats m)
   when (not (Map.null new)) $ do
     current <- readManifestFile (mFile m)
-    let merged = Map.union new current
+    let merged = Map.foldrWithKey (\slot key -> Map.alter (Just . promote key . concat) slot) current new
+        promote key old = take keptKeys (key : filter (/= key) old)
         tmp = mFile m ++ ".tmp"
     createDirectoryIfMissing True (takeDirectory (mFile m))
-    writeFile tmp (unlines (manifestHeader : [ slot ++ "\t" ++ key | (slot, key) <- Map.toList merged ]))
+    writeFile tmp (unlines (manifestHeader : [ slot ++ "\t" ++ key | (slot, keys) <- Map.toList merged, key <- keys ]))
     renameFile tmp (mFile m)
   when (not (Map.null stats)) $
     hPutStrLn stderr ("Impact analysis -- " ++ mLabel m ++ ": " ++ intercalate "; "
       [ b ++ ": " ++ show u ++ " unchanged, " ++ show r ++ " run" | (b, (r, u)) <- Map.toList stats ])
 
--- | Has this slot this key from an earlier pass (and is the run not a full
--- one)?
+-- | Has this slot this key from one of its kept passes (and is the run not a
+-- full one)? A hit is recorded again ('record'; an unchanged pair passes), so
+-- its key becomes the slot's most recent.
 unchanged :: Manifest -> String -> String -> Bool
-unchanged m slot key = not (mFull m) && Map.lookup slot (mOld m) == Just key
+unchanged m slot key = not (mFull m) && key `elem` Map.findWithDefault [] slot (mOld m)
 
 record :: Manifest -> [(String, String)] -> IO ()
 record m kvs = modifyMVar_ (mNew m) (\new -> return (foldr (uncurry Map.insert) new kvs))

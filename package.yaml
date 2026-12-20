@@ -147,6 +147,7 @@ tests:
     - TestPythonLimits
     - CompileStore
     - CompilerFingerprint
+    - SourceFingerprints
     - CompileCap
     - TestCompileCost
     ghc-options:

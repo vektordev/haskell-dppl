@@ -1019,11 +1019,23 @@ its own key (`sourcesFingerprint`), so editing it reruns that sweep only.
 | `Slow.RewriteInvarianceCorpus` | the rows, and for the original and every variant (family and site) its program fields and its compile, a refusal's message included, and the interpreter fingerprint; `TestRewrites.hs` and `Rewrites.hs` join the harness. A variant whose compile timed out, or whose shown environment crashed or timed out, leaves the program unkeyed |
 
 The **interpreter fingerprint** (M1 of the task) is the source of every
-`src/` module that `IRInterpreter` or `MockNN` (which builds the neural oracle
-the interpreter is handed) transitively imports (read off the import lines at
-run time), plus `SPLL/Prelude.hs` (the `run*C` entry points),
-`stack.yaml` and the GHC version. The compiler proper (`IRCompiler`, the
-optimizer, the parser, the typing passes, codegen) is outside it. A compiler
+`src/` and `nest-ir/src/` module that `IRInterpreter`, `MockNN` (which builds
+the neural oracle the interpreter is handed) or `SPLL.RunCompiled` (the
+`run*C` entry points the checks call) transitively imports, plus `stack.yaml`
+and the GHC version. The closure is read off the import lines, and every file
+hashed, when the test binary is compiled (`test/SourceFingerprints.hs`, a
+Template Haskell splice that registers each file with `addDependentFile`, as
+`CompilerFingerprint` does), so it describes the binary, not the sources on
+disk at run time; the harness fingerprint is taken the same way. The compiler
+proper (`IRCompiler`, the optimizer, the parser, the typing passes, codegen,
+the compile driver `SPLL.Prelude`, the readLogits/writeLogits generator
+`SPLL.AutoNeural` and the semiring machinery it builds on) is outside it, and
+must stay so: `MockNN` reads plans from `SPLL.PartitionPlan`, not
+`AutoNeural`, and `SPLL.RunCompiled` imports nothing of the compile driver.
+An import that pulls compiler modules into the closure makes every compiler
+edit rerun every interpreter check (`ImpactManifest` test "the interpreter
+closure is the interpreter, not the compiler" names the ones that must stay
+out). A compiler
 change reaches an interpreter check through the emitted `IREnv`, which is in
 the key already, so a commit that leaves a program's IR unchanged reruns
 nothing for it.
@@ -1172,9 +1184,15 @@ failure cannot be attributed to one of them.
 **The manifest** is `.stack-work/nest-impact-manifest`, one per checkout and
 so one per worktree. The corpus binary keeps its own,
 `.stack-work/nest-impact-manifest-corpus`, since the two processes may run at
-once and each writes its manifest back whole. It is never committed. It maps each slot to its last
-passing key, so it does not grow without bound, and a `-p` run leaves the
-other slots alone. A missing or unreadable manifest means a full run.
+once and each writes its manifest back whole. It is never committed. It maps each slot to the keys of its last
+three passes, most recent first (format `nest-impact-manifest v2`; a v1 file,
+one key per slot, is read as it stands). A revert or a switch to another
+branch and back therefore hits on the key the slot passed with before the
+detour. A hit makes its key the most recent; a pass under a fourth key pushes
+out the oldest. So the file does not grow without bound, and a `-p` run leaves
+the other slots alone. The test kit's manifests (the live sweep's and the
+fixture sweep's) keep three keys per slot the same way
+(`nest-ir-fixture-manifest v2`). A missing or unreadable manifest means a full run.
 `NEST_FULL_TESTS=1` ignores the manifest, executes every check, and records
 each pass. Neither the pre-merge `Slow` run nor the timings need it (see
 below); use it when a change touches the manifest keys or the harness that

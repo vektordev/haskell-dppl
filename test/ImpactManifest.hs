@@ -20,9 +20,11 @@
 --   per check ("End2End.Interpreter: 412 unchanged, 9 run") so a skip never reads
 --   as a fresh pass.
 -- * The manifest is per checkout (@.stack-work/nest-impact-manifest@, so each
---   worktree has its own), never committed. It maps a slot to the key of its
---   last pass, so it holds at most one entry per (check, program) and a run
---   filtered with @-p@ leaves every other slot alone.
+--   worktree has its own), never committed. It maps a slot to the keys of its
+--   last 'keptKeys' passes, most recent first, so a revert or a branch switch
+--   back hits on the key the slot passed with before the detour. A hit makes
+--   its key the most recent; a pass under a new key pushes out the oldest. A
+--   run filtered with @-p@ leaves every other slot alone.
 -- * @NEST_FULL_TESTS=1@ ignores the manifest for lookups, executes every
 --   check, and overwrites the slot of every check that passes. A missing or
 --   unreadable manifest is an empty one, i.e. a full run.
@@ -70,10 +72,10 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, modifyMVar_, readMVar)
 import Control.Exception (SomeException, evaluate, try)
-import Control.Monad (filterM, forM, when, unless)
-import Data.Char (isSpace, isUpper)
-import Data.List (intercalate, sort)
-import Data.Maybe (isJust, listToMaybe, mapMaybe)
+import Control.Monad (forM, when, unless)
+import Data.Char (isSpace)
+import Data.List (intercalate)
+import Data.Maybe (isJust)
 import System.Directory (createDirectoryIfMissing, doesFileExist, renameFile)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
@@ -83,6 +85,7 @@ import System.Info (compilerVersion)
 import Data.Version (showVersion)
 import System.Process (readProcessWithExitCode)
 import SPLL.TestKit.Runner (runtimeDir)
+import SourceFingerprints (interpreterClosureFiles, interpreterSourceHashes, harnessSourceHashes)
 import Test.QuickCheck (Property, ioProperty, label, property)
 import Test.QuickCheck.Property (callback, Callback(PostTest), CallbackKind(NotCounterexample), ok, expect)
 
@@ -91,8 +94,8 @@ data Manifest = Manifest
   { mFile   :: FilePath
   , mFull   :: Bool                                 -- ^ NEST_FULL_TESTS: never skip
   , mCommit :: String                               -- ^ HEAD of the checkout, for the log
-  , mOld    :: Map.Map String (String, String)      -- ^ slot -> (key, commit), as loaded
-  , mNew    :: MVar (Map.Map String (String, String))   -- ^ slots passed this run
+  , mOld    :: Map.Map String [(String, String)]    -- ^ slot -> [(key, commit)], most recent first, as loaded
+  , mNew    :: MVar (Map.Map String (String, String))   -- ^ slots passed or hit this run
   , mStats  :: MVar (Map.Map String (Int, Int))     -- ^ check -> (executed, skipped)
   , mHarness, mInterpreter, mPython, mJulia :: IO String  -- ^ fingerprints, each computed once
   , mSources :: MVar (Map.Map [FilePath] String)     -- ^ 'sourcesFingerprint', per file list
@@ -103,8 +106,17 @@ data Manifest = Manifest
 manifestFile :: FilePath
 manifestFile = ".stack-work" </> "nest-impact-manifest"
 
+-- | v2 holds up to 'keptKeys' rows per slot, most recent first. A v1 file
+-- (one row per slot, the same row format) is read as one key per slot.
 manifestHeader :: String
-manifestHeader = "nest-impact-manifest v1"
+manifestHeader = "nest-impact-manifest v2"
+
+acceptedHeaders :: [String]
+acceptedHeaders = [manifestHeader, "nest-impact-manifest v1"]
+
+-- | How many passing keys a slot keeps.
+keptKeys :: Int
+keptKeys = 3
 
 fullTestsRequested :: IO Bool
 fullTestsRequested = (`elem` [Just "1", Just "true", Just "yes"]) <$> lookupEnv "NEST_FULL_TESTS"
@@ -117,8 +129,10 @@ openManifest file full = do
   old <- if not exists then return Map.empty else do
     r <- try (readFile file >>= \s -> evaluate (length s) >> return s) :: IO (Either SomeException String)
     case r of
-      Right s | (h : rows) <- lines s, h == manifestHeader
-              , Just entries <- mapM parseRow rows -> return (Map.fromList entries)
+      Right s | (h : rows) <- lines s, h `elem` acceptedHeaders
+              , Just entries <- mapM parseRow rows ->
+                -- rows of a slot are in recency order; keep it
+                return (Map.map (take keptKeys) (Map.fromListWith (flip (++)) [ (slot, [e]) | (slot, e) <- entries ]))
       _ -> do
         hPutStrLn stderr ("impact analysis: ignoring unreadable manifest " ++ file ++ " (full run)")
         return Map.empty
@@ -149,8 +163,8 @@ headCommit = do
     Right (ExitSuccess, out, _) | not (null (trim out)) -> trim out
     _ -> "unknown"
 
--- | Write this run's passes back (merged over the loaded slots, this run's
--- winning), then print one summary line per cached check. A no-op when no
+-- | Write this run's passes and hits back (each the most recent key of its
+-- slot, over the loaded ones), then print one summary line per cached check. A no-op when no
 -- cached check ran. Call once, after the test tree has finished.
 flushManifest :: Manifest -> IO ()
 flushManifest m = do
@@ -165,9 +179,10 @@ flushManifest m = do
 writeManifest :: Manifest -> IO ()
 writeManifest m = do
   new <- readMVar (mNew m)
-  let merged = Map.union new (mOld m)
+  let merged = Map.foldrWithKey promote (mOld m) new
+      promote slot e@(key, _) = Map.alter (\old -> Just (take keptKeys (e : filter ((/= key) . fst) (concat old)))) slot
       tmp = mFile m ++ ".tmp"
-      body = unlines (manifestHeader : [ intercalate "\t" [slot, key, commit] | (slot, (key, commit)) <- Map.toList merged ])
+      body = unlines (manifestHeader : [ intercalate "\t" [slot, key, commit] | (slot, es) <- Map.toList merged, (key, commit) <- es ])
   r <- try (do createDirectoryIfMissing True (takeDirectory (mFile m))
                writeFile tmp body
                renameFile tmp (mFile m)) :: IO (Either SomeException ())
@@ -180,13 +195,21 @@ manifestStats = readMVar . mStats
 slotOf :: String -> String -> String
 slotOf check prog = check ++ "/" ++ prog
 
--- | The commit a slot's current key passed at, if it did.
+-- | The commit a slot passed at under this key, if it did (under any of the
+-- keys the slot keeps).
 lookupPass :: Manifest -> String -> String -> String -> Maybe String
 lookupPass m check prog key
   | mFull m = Nothing
-  | otherwise = case Map.lookup (slotOf check prog) (mOld m) of
-      Just (k, commit) | k == key -> Just commit
-      _ -> Nothing
+  | otherwise = lookup key (Map.findWithDefault [] (slotOf check prog) (mOld m))
+
+-- | 'lookupPass', and on a hit make the key the slot's most recent, so the
+-- keys a slot keeps are the ones it was last checked under.
+hitPass :: Manifest -> String -> String -> Maybe String -> IO (Maybe String)
+hitPass m check prog mk = case mk >>= \key -> (,) key <$> lookupPass m check prog key of
+  Nothing -> return Nothing
+  Just (key, commit) -> do
+    update (mNew m) (Map.insert (slotOf check prog) (key, commit))
+    return (Just commit)
 
 recordPass :: Manifest -> String -> String -> String -> IO ()
 recordPass m check prog key = update (mNew m) (Map.insert (slotOf check prog) (key, mCommit m))
@@ -217,11 +240,12 @@ forceKey mk = do
 cachedProperty :: Manifest -> String -> String -> IO (Maybe String) -> Property -> Property
 cachedProperty m check prog mkKey prop = ioProperty $ do
   mk <- forceKey mkKey
-  case mk of
-    Just key | Just commit <- lookupPass m check prog key -> do
+  hit <- hitPass m check prog mk
+  case hit of
+    Just commit -> do
       bump m check 0 1
       return (label ("skipped: unchanged since " ++ commit) (property True))
-    _ -> do
+    Nothing -> do
       bump m check 1 0
       return $ case mk of
         Nothing  -> prop
@@ -237,10 +261,9 @@ cachedBatch :: Manifest -> String -> [(String, IO (Maybe String), a)] -> ([a] ->
 cachedBatch m check items runBatch = ioProperty $ do
   keyed <- forM items $ \(prog, mkKey, x) -> do
     k <- forceKey mkKey
-    return (prog, k, x)
-  let hit (prog, Just k, _) = isJust (lookupPass m check prog k)
-      hit _ = False
-      todo = filter (not . hit) keyed
+    h <- hitPass m check prog k
+    return (prog, k, x, isJust h)
+  let todo = [ (prog, k, x) | (prog, k, x, False) <- keyed ]
       skipped = length keyed - length todo
   bump m check (length todo) skipped
   if null todo
@@ -257,11 +280,12 @@ cachedBatch m check items runBatch = ioProperty $ do
 cachedAction :: Manifest -> String -> String -> IO (Maybe String) -> IO a -> IO (Either String a)
 cachedAction m check prog mkKey act = do
   mk <- forceKey mkKey
-  case mk of
-    Just key | Just commit <- lookupPass m check prog key -> do
+  hit <- hitPass m check prog mk
+  case hit of
+    Just commit -> do
       bump m check 0 1
       return (Left commit)
-    _ -> do
+    Nothing -> do
       bump m check 1 0
       r <- act
       maybe (return ()) (recordPass m check prog) mk
@@ -276,10 +300,9 @@ cachedItems :: Manifest -> String -> [(String, IO (Maybe String), a)] -> r -> ([
 cachedItems m check items none run = do
   keyed <- forM items $ \(prog, mkKey, x) -> do
     k <- forceKey mkKey
-    return (prog, k, x)
-  let hit (prog, Just k, _) = isJust (lookupPass m check prog k)
-      hit _ = False
-      todo = filter (not . hit) keyed
+    h <- hitPass m check prog k
+    return (prog, k, x, isJust h)
+  let todo = [ (prog, k, x) | (prog, k, x, False) <- keyed ]
       skipped = length keyed - length todo
   bump m check (length todo) skipped
   if null todo then return (skipped, none) else do
@@ -317,14 +340,19 @@ once' act = do
 
 -- | The harness: the test modules a corpus check's logic lives in. Any edit to
 -- them invalidates every cached check -- the backstop for a change to a
--- check's logic that its per-check version constant was not bumped for.
+-- check's logic that its per-check version constant was not bumped for. The
+-- sources are hashed when the test binary is compiled ("SourceFingerprints").
 harnessFingerprint :: Manifest -> IO String
 harnessFingerprint = mHarness
 
 computeHarness :: IO String
-computeHarness = do
-  hs <- mapM fileHash [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "CompileStore.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
-  return (hashKey ("harness" : hs))
+computeHarness = return (hashKey ("harness" : map renderHash harnessSourceHashes))
+
+-- | A source file's entry in a fingerprint: its path and hash, or a marker
+-- for a file that was missing.
+renderHash :: (FilePath, Maybe String) -> String
+renderHash (path, Just h) = path ++ ":" ++ h
+renderHash (path, Nothing) = "missing:" ++ path
 
 -- | The source of further test modules a check's logic lives in, beyond the
 -- harness ('harnessFingerprint'): a sweep defined outside "End2EndTesting"
@@ -338,41 +366,17 @@ sourcesFingerprint m files = modifyMVar (mSources m) $ \cache -> case Map.lookup
     let !v = hashKey ("sources" : hs)
     return (Map.insert files v cache, v)
 
--- | Every @src/@ module the interpreter transitively imports (M1 of the task:
--- any change to them invalidates every interpreter-run check), together with
--- those of "MockNN", whose 'MockNN.programMockOracle' is the neural oracle the
--- @run*C@ entry points inject into the interpreter, plus
--- @SPLL/Prelude.hs@ itself, which holds the @run*C@ entry points the checks
--- call (but not its own imports: those are the compiler, whose output the
--- key already contains). Computed from the import lines, so a new import is
--- picked up without a hand-kept list going stale.
-interpreterClosure :: IO [FilePath]
-interpreterClosure = do
-  mods <- go [] ["IRInterpreter", "MockNN"]
-  return (sort ("src/SPLL/Prelude.hs" : map fst mods))
-  where
-    -- A module is in the frontend's src/ or in the nest-ir package's.
-    modPaths m = [ root </> map (\c -> if c == '.' then '/' else c) m ++ ".hs" | root <- ["src", "nest-ir/src"] ]
-    findModule m = do
-      found <- filterM doesFileExist (modPaths m)
-      return (listToMaybe found)
-    go seen [] = return seen
-    go seen (m : rest)
-      | m `elem` map snd seen = go seen rest
-      | otherwise = do
-          found <- findModule m
-          case found of
-            Nothing -> go seen rest
-            Just path -> do
-              src <- readFile path
-              length src `seq` go ((path, m) : seen) (importsOf src ++ rest)
-    importsOf src = mapMaybe importOf (lines src)
-    importOf l = case words l of
-      ("import" : "qualified" : m : _) -> modName m
-      ("import" : m : _)               -> modName m
-      _ -> Nothing
-    modName m = let n = takeWhile (\c -> c /= '(' && not (isSpace c)) m
-                in if not (null n) && isUpper (head n) then Just n else Nothing
+-- | Every @src/@ and @nest-ir/src/@ module in the import closure of
+-- "IRInterpreter", "MockNN" (whose 'MockNN.programMockOracle' is the neural
+-- oracle the @run*C@ entry points inject into the interpreter) and
+-- "SPLL.RunCompiled" (the @run*C@ entry points the checks call). M1 of the
+-- task: any change to them invalidates every interpreter-run check. The
+-- compiler is outside it: its output, which the key already contains, is all
+-- of it an interpreter check consumes. Read off the import lines when the test
+-- binary is compiled ("SourceFingerprints"), so a new import is picked up
+-- without a hand-kept list going stale.
+interpreterClosure :: [FilePath]
+interpreterClosure = interpreterClosureFiles
 
 -- | The interpreter's sources (see 'interpreterClosure'), the snapshot that
 -- fixes its library versions, and the GHC version.
@@ -380,10 +384,7 @@ interpreterFingerprint :: Manifest -> IO String
 interpreterFingerprint = mInterpreter
 
 computeInterpreter :: IO String
-computeInterpreter = do
-  files <- interpreterClosure
-  hs <- mapM fileHash ("stack.yaml" : files)
-  return (hashKey ("interpreter" : showVersion compilerVersion : hs))
+computeInterpreter = return (hashKey ("interpreter" : showVersion compilerVersion : map renderHash interpreterSourceHashes))
 
 -- | @pythonLib.py@ and the @python3@ the harness runs.
 pythonFingerprint :: Manifest -> IO String
