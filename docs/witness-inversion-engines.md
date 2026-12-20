@@ -783,9 +783,43 @@ They are not added to the clause set up front: that reorders it, which moves
 the slot a non-identifiable density is recovered through
 (`let-bindings/letWitnessedTupleFpUlp`'s warning).
 
+The walk does not enter a lambda nested in the body, whose body is copied
+where it is applied, and that copy stops at its own body. A `draw` whose
+value sits in the outer body and whose variable is read inside the nested
+lambda was then in neither copy: `\x -> draw x2 = x in \y -> x2 * y`, passed
+to `\f -> (f 2.0) Uniform`, had nothing tying `x2` to `2.0` under the call's
+tag. `bodyDependentGroups` adds those equivalences (`capturedLetGroups`) and
+what their values depend on. The callee of `(f 2.0) Uniform` resolves to a
+lambda through a chain of equivalences, here `f 2.0` to the `draw` to the
+inner lambda (`appliedLambda`); that crashed with "expected chain name ... to
+be a Lambda" before (task
+`alias-in-lambda-passed-to-nested-lambda-application-crashes-constructEquivalenceClauses`).
+A tagged copy drops an equivalence the clause set or the copy already holds,
+since the walk reaches a `draw`'s equivalence from both of its ends. Corpus
+`higher-order/aliasInLambdaPassedToNestedLambda`,
+`computedLetInLambdaPassedToNestedLambda`.
+
 An `ANY` in the witnessing slot of an if-rooted program stays a runtime
 refusal: observation masks stop at an `if` root (`observation-masks.md`).
 Corpus `conditionals/witnessThroughDetIf*`, `distributions/ouChainRecursive`.
+
+## Point inversion through an alias
+
+A variable read only as the value of an alias, `draw t2 = t in (fst t2, snd
+t2)` (also `draw t2 = fst (t, 0.0)`, a projection of a literal pair), has one
+occurrence, and forward chaining reaches it through any one of the alias's
+reads. The first path found knows one field, `(s.fst, ANY)`, and the body
+factor's check against that `ANY` passes, so the other field went unmeasured
+(task `alias-of-tuple-component-before-helper-call-plus-vany-type-error`).
+`inversionSetup` therefore solves for `witnessOccurrences`: each read that is
+an alias's value (`fcAliasOccurrences`, non-function `let`s only) is replaced
+by the alias's own occurrences, transitively, and `mergeExpr` merges their
+fields as it does the variable's own. An alias that is never read keeps the
+read itself. A helper's parameter is not an alias here; a tuple passed whole
+to `h e = (fst e, snd e)` is recovered by `occurrenceValueExprs` instead
+(below, task `structured-draw-reread-through-binder-drops-field`). The two
+mechanisms were written in parallel, and that one answered the alias
+spellings too before this one was merged in; both are kept.
 
 ## Forward chaining never re-derives a chain name it already has
 
@@ -904,8 +938,8 @@ The value the inverted variable's own occurrences are read from is never
 expanded (`y` in `(x + y, (x, y))`: a sibling's path runs through it). Each
 expansion solves the clause set again, so a program with no binder read
 twice solves nothing extra. Corpus:
-`let-bindings/structuredDrawAliasReadsBothFields`,
-`structuredDrawAliasCorrelatedFields`, `maskSwappedWrapperDrawIntro`,
+`data-structures/structuredDrawAlias`,
+`let-bindings/structuredDrawAliasCorrelatedFields`, `drawIntroSwapWrapper`,
 `data-structures/structuredDrawHelperReadsWholeTuple`,
 `ctorTestOfAliasedAdtDraw`.
 

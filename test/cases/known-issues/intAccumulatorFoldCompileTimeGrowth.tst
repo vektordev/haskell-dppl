@@ -11,5 +11,5 @@
 expect-failure: growth above polynomial 3
 knob: N = 3, 4, 5, 6
 metric: alloc
-cap: 30 s, 8000 MB
+cap: 8000 MB
 flags: --materializationBudget 0

@@ -1,14 +1,20 @@
-cabal-version: 1.12
+cabal-version: 3.0
 
--- This file has been generated from package.yaml by hpack version 0.39.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
 name:           nest-ir
 version:        0.1.0.0
 description:    The intermediate representation of NeST (IR, its checker, optimizer and passes, the interpreter and the three code generators). It imports nothing from the frontend; the dependency direction is enforced by this package boundary (design ir-package-boundary).
-license:        BSD3
+license:        BSD-3-Clause
 build-type:     Simple
+extra-source-files:
+    pythonLib.py
+    pythonLibBatched.py
+    juliaLib.jl
+    test/julia_ad_probe.jl
+    test/prelude_numerics_probe.py
 
 library
   exposed-modules:
@@ -19,8 +25,13 @@ library
       SPLL.IntermediateRepresentation
       SPLL.IR.ADT
       SPLL.IR.Neural
+      SPLL.IR.PResult
+      SPLL.IR.Semiring
+      SPLL.IR.SemiringFamily
+      SPLL.IR.Serialize
       SPLL.IR.Type
       SPLL.IR.Value
+      SPLL.IRBackendPasses
       SPLL.IRGatherPass
       SPLL.IRLeafTablePass
       SPLL.IROptimizer
@@ -33,6 +44,8 @@ library
       StandardLibrary
       Utils
   other-modules:
+      Paths_nest_ir
+  autogen-modules:
       Paths_nest_ir
   hs-source-dirs:
       src
@@ -47,24 +60,80 @@ library
     , vector
   default-language: Haskell2010
 
+library testkit
+  visibility: public
+  exposed-modules:
+      SPLL.TestKit.Answer
+      SPLL.TestKit.Census
+      SPLL.TestKit.Fixtures
+      SPLL.TestKit.FuzzBudget
+      SPLL.TestKit.IRFuzz
+      SPLL.TestKit.Runner
+  other-modules:
+      Paths_nest_ir
+  autogen-modules:
+      Paths_nest_ir
+  hs-source-dirs:
+      testkit
+  ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
+  build-depends:
+      MonadRandom
+    , QuickCheck
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , cryptohash-sha256
+    , directory
+    , erf
+    , filepath
+    , mtl
+    , nest-ir
+    , process
+    , statistics
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
+    , temporary
+    , text
+    , vector
+  default-language: Haskell2010
+
 test-suite nest-ir-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      TestFixtures
+      TestGeneratorCensus
+      TestIRBackendsAgree
       TestIRTypeCheck
+      TestPResult
+      TestPythonPrelude
+      TestRuntimeNames
+      TestSamplingPrimitives
+      TestSerialize
+      TestTestKit
+      Paths_nest_ir
+  autogen-modules:
       Paths_nest_ir
   hs-source-dirs:
       test
-  ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
+  ghc-options: -threaded -rtsopts "-with-rtsopts=-N -A64m -n4m" -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
   build-depends:
       MonadRandom
+    , QuickCheck
     , base >=4.7 && <5
     , containers
+    , directory
     , erf
+    , filepath
     , mtl
     , nest-ir
+    , nest-ir:testkit
+    , process
     , statistics
     , tasty
     , tasty-hunit
+    , tasty-quickcheck
+    , temporary
     , vector
   default-language: Haskell2010

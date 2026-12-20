@@ -1,0 +1,3 @@
+shifted m = draw y = m in Normal + y
+
+main = exp (shifted 1.0)

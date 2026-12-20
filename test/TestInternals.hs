@@ -31,6 +31,7 @@ import SPLL.AutoNeural (PartitionPlan(..), makePartitionPlan, makeProb, InputSlo
 import qualified SPLL.AutoNeural
 import MockNN (flattenMockInput, mockInputFor, shapedMockLogits, planAwareMockLogits)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Semiring (semiringSuffix, prunedDim)
 import SPLL.IRGatherPass (gatherPassExpr)
@@ -72,11 +73,12 @@ import TestSupport (expectVariantRefused, mustCheck)
 import Data.Functor.Identity (runIdentity)
 import qualified PredefinedFunctions as PF
 import SPLL.Validator (validateProgram)
-import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonRuntimeClassNames, pythonReservedIdentifiers, juliaRuntimeNames, juliaReservedIdentifiers)
+import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonReservedIdentifiers, juliaReservedIdentifiers)
 import System.Process (readProcessWithExitCode)
 import System.Exit (ExitCode(..))
-import End2EndTesting (findTorchPython, noTorch)
-import BackendAgreement (Answer(..), AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, answersAgree, runPythonBatch, runJuliaBatch, findJulia, renderDisagreement,
+import SPLL.TestKit.Runner (findJulia, findTorchPython, noTorch)
+import SPLL.TestKit.Answer (Answer(..), answersAgree)
+import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, runPythonBatch, runJuliaBatch, renderDisagreement,
                          runPythonBatchWith, runJuliaBatchWith, Disagreement(..), interpreterGenerateFails,
                          prepareBatchedCase, runBatchedPythonBatch)
 
@@ -1249,63 +1251,45 @@ test_tstDimIsInt = testCase "tstDimIsInt" $ do
   assertBool "a non-integral dim is refused" (refused "p(0.5)=(0.35, 0.5)\n")
   assertBool "a negative dim is refused" (refused "p(0.5)=(0.35, -1)\n")
 
--- .tst files may carry an optional `backends:` header that routes the file's
--- cases to a subset of the End2End backends; no header means the three scalar
--- backends (`defaultBackends`) -- notably NOT `batched`, which only a
--- known-issues pin names.
--- They may also carry an optional `slow` header (in either order relative to
--- `backends:`) that moves the file into the opt-in Slow test group, and an
--- optional `expect-failure:` header (design testcases-corpus-restructure)
--- that marks the file as a known-issues pinned repro.
+-- .tst files name no backends (design ir-self-contained-test-suite, S6: the
+-- interpreter checks every row, and the `backends:` header is a parse
+-- error). They may carry an optional `slow` header that moves the file into
+-- the opt-in Slow test group, standalone `dense` and `no-normalization`
+-- lines, and an optional `expect-failure:` header (design
+-- testcases-corpus-restructure) that marks the file as a known-issues pinned
+-- repro.
 test_tstBackendsHeader :: TestTree
 test_tstBackendsHeader = testCase "tstBackendsHeader" $ do
   let parse = parseTestCasesFromString "header.tst"
   case parse "p(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right (bs, slow, ef, tcs) -> do
-      assertEqual "no header defaults to the scalar backends" defaultBackends bs
+      assertEqual "every file routes to the default backends" defaultBackends bs
       assertEqual "no header defaults to not slow" False slow
       assertEqual "no header defaults to no expected failure" Nothing ef
       assertEqual "test case count without header" 1 (length tcs)
-  case parse "backends: interpreter\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, tcs) -> do
-      assertEqual "interpreter-only routing" [Interpreter] bs
-      assertEqual "test case count with header" 1 (length tcs)
-  case parse "backends: julia, python\ncdf(0.5)=(0.5, 0.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, _) -> assertEqual "two-backend routing" [Julia, Python] bs
+  forM_ ["backends: interpreter\np(0.5)=(1.0, 1.0)\n", "slow\nbackends: python\np(0.5)=(1.0, 1.0)\n"] $ \src ->
+    case parse src of
+      Left err -> assertBool ("the retired header's message says why: " ++ err) ("the `backends:` header is gone" `isInfixOf` err)
+      Right (bs, _, _, _) -> assertFailure ("a backends: line still parses, as " ++ show bs)
   case parse "slow\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right (bs, slow, _, _) -> do
-      assertEqual "slow header alone still defaults to the scalar backends" defaultBackends bs
+      assertEqual "slow header alone still routes to the default backends" defaultBackends bs
       assertEqual "slow header is recognized" True slow
-  case parse "backends: python, batched\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, _, _, _) -> assertEqual "a known-issues pin names the batched backend in its backends list" [Python, Batched] bs
-  case parse "backends: interpreter\nslow\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, slow, _, _) -> do
-      assertEqual "backends-then-slow routing" [Interpreter] bs
-      assertEqual "backends-then-slow is recognized" True slow
-  case parse "slow\nbackends: interpreter\np(0.5)=(1.0, 1.0)\n" of
-    Left err -> assertFailure err
-    Right (bs, slow, _, _) -> do
-      assertEqual "slow-then-backends routing" [Interpreter] bs
-      assertEqual "slow-then-backends is recognized" True slow
-  -- Impact analysis M2: `dense` and `no-normalization` are standalone
-  -- lines, in any order with the others.
+  -- `dense` and `no-normalization` are standalone lines, in any order with
+  -- the others.
   case parseTstFileFromString "header.tst" "slow\ndense\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right t -> do
-      assertEqual "standalone dense joins the scalar default" (defaultBackends ++ [Dense]) (tstBackends t)
+      assertEqual "standalone dense joins the default" (defaultBackends ++ [Dense]) (tstBackends t)
       assertEqual "slow among standalone tokens" True (tstSlow t)
       assertEqual "no no-normalization line" False (tstNoNormalization t)
       assertEqual "rows after the standalone tokens" 1 (length (tstCases t))
-  case parseTstFileFromString "header.tst" "no-normalization\ndense\nbackends: python\np(0.5)=(1.0, 1.0)\n" of
+  case parseTstFileFromString "header.tst" "no-normalization\ndense\np(0.5)=(1.0, 1.0)\n" of
     Left err -> assertFailure err
     Right t -> do
-      assertEqual "a backends line keeps an earlier standalone token" [Python, Dense] (tstBackends t)
+      assertEqual "dense after no-normalization" (defaultBackends ++ [Dense]) (tstBackends t)
       assertEqual "no-normalization is recognized" True (tstNoNormalization t)
   case parseTstFileFromString "header.tst" "densex\np(0.5)=(1.0, 1.0)\n" of
     Left _ -> return ()
@@ -1318,7 +1302,7 @@ test_tstBackendsHeader = testCase "tstBackendsHeader" $ do
     Right t -> assertFailure ("a standalone batched line is no header any more: " ++ show (tstBackends t))
 
 -- The four `expect-failure:` shapes (design testcases-corpus-restructure),
--- order-independent with `backends:`/`slow` like the other two headers.
+-- order-independent with `slow`.
 test_tstExpectFailureHeader :: TestTree
 test_tstExpectFailureHeader = testCase "tstExpectFailureHeader" $ do
   let parse = parseTestCasesFromString "header.tst"
@@ -1344,16 +1328,16 @@ test_tstExpectFailureHeader = testCase "tstExpectFailureHeader" $ do
     Right (_, _, ef, tcs) -> do
       assertEqual "wrong-result shape" (Just ExpectWrongResult) ef
       assertEqual "wrong-result rows parse as ordinary test cases" 1 (length tcs)
-  case parse "backends: interpreter\nexpect-failure: crash\n" of
+  case parse "slow\nexpect-failure: crash\n" of
     Left err -> assertFailure err
-    Right (bs, _, ef, _) -> do
-      assertEqual "expect-failure coexists with backends:" [Interpreter] bs
-      assertEqual "backends-then-expect-failure is recognized" (Just ExpectCrash) ef
-  case parse "expect-failure: crash\nbackends: interpreter\n" of
+    Right (_, slow, ef, _) -> do
+      assertEqual "slow-then-expect-failure: slow" True slow
+      assertEqual "slow-then-expect-failure is recognized" (Just ExpectCrash) ef
+  case parse "expect-failure: crash\nslow\n" of
     Left err -> assertFailure err
-    Right (bs, _, ef, _) -> do
-      assertEqual "expect-failure-then-backends routing" [Interpreter] bs
-      assertEqual "expect-failure-then-backends is recognized" (Just ExpectCrash) ef
+    Right (_, slow, ef, _) -> do
+      assertEqual "expect-failure-then-slow: slow" True slow
+      assertEqual "expect-failure-then-slow is recognized" (Just ExpectCrash) ef
 
 return []
 
@@ -2357,6 +2341,37 @@ test_deepAccessorOverMixtureLinear = testCase "deepAccessorOverMixtureLinear" $ 
         Left e   -> assertFailure ("compile error: " ++ show e) >> return 0
         Right ir -> return (length (show ir))
 
+-- | Task if-mixture-binds-condition-probability-once: an @if@ whose condition
+-- is a leaf compiles the condition at True once and derives its False weight
+-- as the complement ('Semiring.complementPair'). The True weight's
+-- probability was copied, unbound, into the complement's operand (@pB@) and
+-- into the @condT@ binding, so the condition's CDF was built twice per copy
+-- of the block. It is now bound once, as @condleafP@, and both read the
+-- binding: in the -O0 probability IR of
+-- @if Normal < 0.3 then Normal + 1.0 else Normal * 2.0@, whose only CDF is
+-- the condition's, every CDF node is the whole value of a @condleafP@
+-- binding. Before the fix they were the values of @pB@ and @condT@.
+test_ifConditionProbabilityBoundOnce :: TestTree
+test_ifConditionProbabilityBoundOnce = testCase "ifConditionProbabilityBoundOnce" $
+  case tryParseProgram "ifCond" "main = if Normal < 0.3 then Normal + 1.0 else Normal * 2.0" of
+    Left err -> assertFailure ("parse error: " ++ show err)
+    Right prog -> case compile defaultCompilerConfig{optimizerLevel = 0} prog of
+      Left e -> assertFailure ("compile error: " ++ show e)
+      Right ir -> case probFun (lookupIREnv "main" ir) of
+        Nothing -> assertFailure "main has no probability variant"
+        Just (body, _) -> do
+          let cdfs = length (filter isCdf (universe body))
+              boundCdfs = [ n | IRLetIn n v _ <- universe body, isCdf v ]
+          assertBool "no CDF in main's probability IR" (cdfs > 0)
+          assertEqual ("CDF nodes that are not a binding's whole value (bound as " ++ show boundCdfs ++ ")")
+            cdfs (length boundCdfs)
+          assertBool ("a CDF is bound under a name other than condleafP: " ++ show boundCdfs)
+            (all ("condleafP" `isInfixOf`) boundCdfs)
+  where
+    universe e = e : concatMap universe (getIRSubExprs e)
+    isCdf (IRCumulative {}) = True
+    isCdf _ = False
+
 -- | 'IROptimizer.foldConstProjections' (task
 -- presult-unbound-block-copied-per-field): a projection off a let-bound tuple
 -- folds to the literal every arm puts there, and only then. This is what lets
@@ -2415,21 +2430,33 @@ test_wideConstructorPruneGuardLinear = testCase "wideConstructorPruneGuardLinear
 -- tighten the bound when that lands). Pinned as the -O0 IR growth from K=2 to
 -- K=4 -- not K=3 to K=6, which the old shape takes minutes to compile, so a
 -- regression would hang instead of failing: 64.7x before the fix, 10.6x
--- after (main's probability function alone); the bound of 20x fails on the
--- old shape.
+-- after (main's probability function alone), as measured when the fix landed.
+--
+-- Engine note (task witness-fold-pins-may-not-exercise-point-inversion, at
+-- 37c1e4a): the Normal chain compiles by joint affine marginalisation up to
+-- three slots, so at K=2 nothing is point-inverted and at K=4 only the
+-- outermost binding is (its ratio is 8.8x, and 8.2x with the open-body share
+-- reverted: this row no longer discriminates the fix). The Uniform row is
+-- point inversion throughout (14.0x; 15.4x with the share reverted); its
+-- bound of 20 guards the fold against growth, not the one fix. The corpus
+-- duplication-census pins are what fail on the revert (40 rows).
 test_witnessFoldOpenBodyShared :: TestTree
-test_witnessFoldOpenBodyShared = testCase "witnessFoldOpenBodyShared" $ do
-  small <- sizeOf 2
-  large <- sizeOf 4
-  let ratio = fromIntegral large / fromIntegral small :: Double
-  assertBool ("-O0 IR grew " ++ show ratio ++ "x from K=2 to K=4 ("
-              ++ show small ++ " -> " ++ show large ++ ")")
-    (ratio < 20)
+test_witnessFoldOpenBodyShared = testGroup "witnessFoldOpenBodyShared"
+  [ testCase "Normal (affine, then point inversion at K=4)" $ check "Normal"
+  , testCase "Uniform (point inversion throughout)" $ check "Uniform"
+  ]
   where
-    indep k = "main = " ++ concat [ "draw x" ++ show i ++ " = Normal in " | i <- [1 .. k] ]
+    check d = do
+      small <- sizeOf d 2
+      large <- sizeOf d 4
+      let ratio = fromIntegral large / fromIntegral small :: Double
+      assertBool ("-O0 IR grew " ++ show ratio ++ "x from K=2 to K=4 ("
+                  ++ show small ++ " -> " ++ show large ++ ")")
+        (ratio < 20)
+    indep d k = "main = " ++ concat [ "draw x" ++ show i ++ " = " ++ d ++ " in " | i <- [1 .. k] ]
               ++ foldr1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")") [ "x" ++ show i | i <- [1 .. k] ]
-    sizeOf :: Int -> IO Int
-    sizeOf k = case tryParseProgram "indepTuple" (indep k) of
+    sizeOf :: String -> Int -> IO Int
+    sizeOf d k = case tryParseProgram "indepTuple" (indep d k) of
       Left err -> assertFailure ("parse error: " ++ show err) >> return 0
       -- Main's own probability function only: the per-mask variant groups
       -- switch off past K = 4 and would confound a whole-module total.
@@ -2635,6 +2662,20 @@ wideProductSceneSrc n = wideScenePrelude ++ unlines
   , wideSceneIsR
   , "main sym = draw sc = extract sym in " ++ intercalate " ++ " [ "isR (o" ++ show i ++ " sc)" | i <- [1 .. n] ] ]
 
+-- | Run an action under an allocation cap of this many bytes, with a
+-- wall-clock backstop at 100 MB/s of it. 'Left' says which limit stopped it;
+-- a backstop trip is reported as not having allocated its way there.
+allocFirst :: Integer -> IO a -> IO (Either String a)
+allocFirst bytes act = do
+  r <- try $ timeout (fromInteger (bytes `div` 100)) $ flip finally disableAllocationLimit $ do
+    setAllocationCounter (fromInteger bytes)
+    enableAllocationLimit
+    act
+  return $ case r of
+    Left AllocationLimitExceeded -> Left ("exceeded its " ++ show (bytes `div` 1000000) ++ " MB allocation cap")
+    Right Nothing -> Left "hit the wall-clock backstop without reaching the allocation cap (did not allocate its way there)"
+    Right (Just x) -> Right x
+
 test_wideProductSceneAccessorCompilesFast :: TestTree
 test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCompilesFast" $ do
   let n = 10 :: Int
@@ -2662,9 +2703,13 @@ test_wideProductSceneAccessorCompilesFast = testCase "wideProductSceneAccessorCo
           Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
           Right p  -> return p
         let compiled = either (\e -> error ("compile error: " ++ show e)) id (compile defaultCompilerConfig { optimizerLevel = oLvl } prog)
-        result <- timeout (20 * 1000000) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
-        maybe (assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
-                              ++ " did not finish within 20s -- the accessor-tag wall of task \
+        -- The allocation cap decides (task perf-pin-caps-allocation-first):
+        -- allocation does not move with machine load, wall time does. The
+        -- timeout is only a backstop (the cap at 100 MB/s). Measured: 1.7 GB
+        -- at -O2, 9.6 GB at -O0 (3.5 s for the three queries together).
+        result <- allocFirst (if oLvl == 0 then 20 * 10 ^ (9 :: Int) else 4 * 10 ^ (9 :: Int)) (evaluate (forceAll [ probDimOf' (runProbC prog compiled args (VInt k)) | k <- counts ]))
+        either (\why -> assertFailure ("compiling and querying the " ++ show n ++ "-slot scene count at -O" ++ show oLvl
+                              ++ " " ++ why ++ " -- the accessor-tag wall of task \
                               \enum-tag-accessor-walks-product-domain (or, at -O0, the interpreter wall of \
                               \task unoptimized-interpreter-exponential-in-scene-slots) is back") >> error "unreachable")
               return result
@@ -7519,6 +7564,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_nestedEqualityChainAnyArmConstant
   , test_setWitnessNestedDrawIfLinear
   , test_deepAccessorOverMixtureLinear
+  , test_ifConditionProbabilityBoundOnce
   , test_foldConstProjectionsOffSharedTuple
   , test_wideConstructorPruneGuardLinear
   , test_witnessFoldOpenBodyShared
@@ -8104,48 +8150,6 @@ reservedNameTests = testGroup "reserved names"
   , testCase "the distribution primitives are keywords" $
       assertBool "a distribution primitive is not a parser keyword"
                  (all (`elem` languageKeywords) distributionPrimitiveNames)
-  , testCase "every class the Python runtimes define is escaped by the Python backend" $ do
-      -- A group or constructor class spelled like a runtime class replaced it
-      -- for the whole module (a definition `t` broke every tuple).
-      forM_ ["pythonLib.py", "pythonLibBatched.py"] $ \lib -> do
-        src <- readFile lib
-        -- A leading underscore is refused in SPLL source, so a private class
-        -- (the recursion memo's _MemoScope) cannot be clashed with.
-        let defined = [ c | l <- lines src, Just rest <- [stripPrefix' "class " l]
-                          , let c = takeWhile (`notElem` "(: ") rest, take 1 c /= "_" ]
-        assertBool ("no classes found in " ++ lib) (not (null defined))
-        forM_ defined $ \c ->
-          assertBool (lib ++ " defines class " ++ c ++ ", missing from pythonRuntimeClassNames")
-                     (c `elem` pythonRuntimeClassNames)
-  , testCase "every name the Python runtimes star-import, and every builtin, is escaped by the Python backend" $ do
-      -- Task python-runtime-name-shadowing: a user parameter `randn` shadowed
-      -- the runtime's draw; a definition `randn` replaced it at module scope.
-      -- The escaped set is hand-maintained (emitted code must not depend on
-      -- the build machine's Python), so this asks the Python at hand for the
-      -- real surface. pythonLibBatched imports torch, so its top-level names
-      -- are read with `ast` instead of importing it; it has no star imports.
-      (code, out, err) <- readProcessWithExitCode "python3" ["-c", pythonSurfaceScript] ""
-      case code of
-        ExitFailure _ -> assertFailure ("could not list the Python runtime surface:\n" ++ err)
-        ExitSuccess -> do
-          let surface = lines out
-          assertBool "the Python surface listing is implausibly short" (length surface > 100)
-          let missing = [ n | n <- surface, n `notElem` pythonReservedIdentifiers ]
-          assertBool ("in scope in every emitted Python module but not escaped by pyMangle \
-                      \(add to SPLL.ReservedNames.pythonRuntimeValueNames or pythonBuiltinNames): "
-                      ++ unwords missing)
-                     (null missing)
-      -- The names the emitted header imports itself.
-      forM_ ["functools", "math", "torch", "Module"] $ \n ->
-        assertBool (n ++ " is imported by the emitted header but not escaped") (n `elem` pythonReservedIdentifiers)
-  , testCase "the Julia backend escapes exactly juliaLib's exports" $ do
-      src <- readFile "juliaLib.jl"
-      let exportLines = [ rest | l <- lines src, Just rest <- [stripPrefix' "export " l] ]
-          trimmed = [ n | l <- exportLines, n <- words (map (\c -> if c == ',' then ' ' else c) l), isIdent n ]
-          isIdent n = not (null n) && all (\c -> c == '_' || c `elem` ['a'..'z'] || c `elem` ['A'..'Z'] || c `elem` ['0'..'9']) n
-      assertBool "no exports found in juliaLib.jl" (not (null trimmed))
-      assertEqual "juliaLib.jl's export list and SPLL.ReservedNames.juliaRuntimeNames differ"
-                  (sort (nub trimmed)) (sort (nub juliaRuntimeNames))
   , testCase "no escaped target name begins or ends with an underscore" $
       -- pyMangle/juliaMangle escape a reserved name followed by any run of
       -- underscores; their injectivity argument needs the images (`x_`, `x__`,
@@ -8171,28 +8175,6 @@ reservedNameTests = testGroup "reserved names"
       Left e -> assertBool ("refused for another reason: " ++ show e)
                            (("reserved identifier '" ++ name ++ "'") `isInfixOf` show e)
       Right _ -> assertFailure ("'" ++ name ++ "' was accepted")
-    stripPrefix' pre str = if pre `isPrefixOf` str then Just (drop (length pre) str) else Nothing
-    -- Prints, one per line, every non-underscore name `from pythonLib import *`
-    -- and `from pythonLibBatched import *` bring into the emitted module, and
-    -- every builtin. Run from the project root, where the test suite runs.
-    pythonSurfaceScript = unlines
-      [ "import ast, builtins, sys"
-      , "sys.path.insert(0, '.')"
-      , "import pythonLib"
-      , "names = set(getattr(pythonLib, '__all__', None) or dir(pythonLib))"
-      , "tree = ast.parse(open('pythonLibBatched.py').read())"
-      , "for node in tree.body:"
-      , "    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):"
-      , "        names.add(node.name)"
-      , "    elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):"
-      , "        for target in (node.targets if isinstance(node, ast.Assign) else [node.target]):"
-      , "            names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))"
-      , "    elif isinstance(node, (ast.Import, ast.ImportFrom)):"
-      , "        assert not any(a.name == '*' for a in node.names), 'pythonLibBatched grew a star import'"
-      , "        names.update((a.asname or a.name).split('.')[0] for a in node.names)"
-      , "names.update(dir(builtins))"
-      , "print('\\n'.join(sorted(n for n in names if not n.startswith('_'))))"
-      ]
     collides name src = case tryParseProgram "<test>" src of
       Left e -> assertFailure ("parse failed: " ++ show e)
       Right prog -> case validateProgram prog of

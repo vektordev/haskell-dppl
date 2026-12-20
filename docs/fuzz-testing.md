@@ -386,6 +386,10 @@ them found `nan-constant-hangs-enum-annotation-fixpoint`.
 
 ## The depth knob (`NEST_FUZZ_SCALE`)
 
+The knob and both budgets below live in `nest-ir:testkit`
+(`SPLL.TestKit.FuzzBudget`), so `nest-ir-test`'s `prop_Fuzz_IRBackendsAgree`
+runs under the same rules as `TestFuzz`.
+
 Structural size and case count are the two dials that decide how much program
 space a run visits, and they used to move independently: `fuzzSize` was a source
 constant (edit, rebuild) while the count was a flag (`stack test --ta
@@ -863,7 +867,7 @@ four batches a run, and for each program:
    draw read twice must stay one draw, the spill of a deep generate line).
 
 All programs of a batch then go through **one** `python3` and **one** `julia
---compile=min` process (`test/BackendAgreement.hs`; a subprocess costs 70 ms /
+--compile=min` process (`test/BackendAgreement.hs` over `SPLL.TestKit.Runner.runModuleBatch`; a subprocess costs 70 ms /
 470 ms against a ~1 ms compile). Each program loads into its own namespace (a
 fresh `dict` for Python, its own `module ProgN` for Julia, N its position in the
 batch and never derived from the program, since a batch can draw one program
@@ -901,8 +905,8 @@ there. Only `probability` and `integrate` queries go through this arm (the
 batched backend emits no normal or writeLogits bodies), and not the ones the
 interpreter answers with a NaN: every batched return goes through
 `check_result`, which raises on a NaN by design. Each program's points of one
-kind are **one** batched call, built as the corpus's `batched-vs-expected`
-builds them: one float32 structure-of-arrays literal, or the host bucketing
+kind are **one** batched call, built as the batched fixture sweep builds them
+(`End2EndTesting.batchSamples`): one float32 structure-of-arrays literal, or the host bucketing
 wrapper when a point carries structure (an `ANY`, a list, an `Either`, an
 ADT). All batch-eligible programs of a property batch run in one
 torch-enabled Python process (`runBatchedPythonBatch`, a 20 s alarm per
@@ -924,9 +928,10 @@ Each run tabulates the IR constructs (`irConstructs`: `IRExpr` constructors,
 `BackendAgreementCoverage` (`test/BackendCoverage.hs`) computes the same set over
 a fixed-seed sample of the property's draws and over the corpus, and requires
 the corpus-minus-fuzz difference to be exactly `fuzzCoverageExceptions`, the
-generator's to-do list. (Impact analysis M2 certifies by the IR fuzz
-generator's reach instead, `CertifiedCensus.certifiedConstructs`, which covers
-these too; `docs/testing.md`, "Impact analysis".) The corpus side counts every
+generator's to-do list. (`SPLL.TestKit.Census.certifiedConstructs`, the IR
+fuzz generator's reach, covers these too. It gated the corpus's per-program
+Python and Julia checks until the live agreement sweep took every program, and
+now only measures reach; `docs/testing.md`, "Impact analysis".) The corpus side counts every
 probability, integrate, writeLogits and normal body (`deterministicBodies`);
 the fuzz side counts the bodies the property evaluates (`comparedBodies`:
 every group's inference bodies, and the normal and writeLogits bodies of the
@@ -944,11 +949,11 @@ their probability and integrate bodies, against the batched-compiled bodies of
 the sample's batch-eligible draws (`batchedComparedBodies`). The difference
 must be exactly `batchedFuzzCoverageExceptions`; the IR generator's batched
 arm (`IRFuzz.irGeneratorBatchedConstructs`) counts on the fuzz side too. The
-third case holds `CertifiedCensus.batchedCertifiedConstructs` equal to what the
-two arms reach together, and that list gates the corpus's
-`batched-vs-expected` value check (`docs/testing.md`, "Batched reference
-compliance"). Only that check: the batched gradient, generate-density, dense
-and topK checks compare nothing either arm runs. Each
+third case holds `SPLL.TestKit.Census.batchedCertifiedConstructs` equal to what the
+two arms reach together. It is a measure of the arms' reach and gates nothing
+(the corpus's batched values are the live agreement sweep's, `docs/testing.md`,
+"Impact analysis"). The batched gradient, generate-density, dense and topK
+checks compare nothing either arm runs. Each
 run tabulates the batched arm's constructs too (`IR construct in a
 batched-compared body`).
 
@@ -972,7 +977,11 @@ sample that decodes is still a disagreement.
 
 ## IR-level backend agreement (`prop_Fuzz_IRBackendsAgree`)
 
-Design `ir-fuzz-generator`, milestones M1 to M4 (`test/IRFuzz.hs`). Where
+Design `ir-fuzz-generator`, milestones M1 to M4 (`nest-ir/testkit/SPLL/TestKit/IRFuzz.hs`).
+The property itself is in the IR suite, `nest-ir/test/TestIRBackendsAgree.hs`
+(`nest-ir-test`, group `Slow.Fuzz`, under `NEST_SLOW_TESTS=1`), with the
+same budgets as `TestFuzz` (`SPLL.TestKit.FuzzBudget`). Select it with
+`NEST_SLOW_TESTS=1 stack test nest-ir:test:nest-ir-test --ta '-p /prop_Fuzz_IRBackendsAgree/'`. Where
 `prop_Fuzz_BackendsAgree` reaches the backends only through IR the compiler
 emits, this property draws `IREnv`s directly, within the IR type contract
 (`SPLL.IRTypeCheck`), so a construct is checked because it has a production.
@@ -1085,6 +1094,7 @@ emits, this property draws `IREnv`s directly, within the IR type contract
   spaces, branch counts, topK in both spaces, `-O0`) that the generator's
   fixed-seed sample does not reach must be exactly
   `BackendCoverage.irGeneratorDeferred`, which is empty since M4 (the config list is `generatorGuardConfigs`, a guard only; the per-program census no longer takes it, M5). The same
-  sweep holds `CertifiedCensus.certifiedConstructs`, which gates impact
-  analysis's per-program Python and Julia checks, exactly equal to the
+  sweep holds `SPLL.TestKit.Census.certifiedConstructs`, which gated impact
+  analysis's per-program Python and Julia checks until the live agreement sweep
+  replaced them, exactly equal to the
   generator's reach, the sampling primitives included since M4.

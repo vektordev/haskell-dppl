@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-{-# LANGUAGE ViewPatterns #-}
 module SPLL.IntermediateRepresentation (
   IRExpr(..)
 , IREnv(..)
@@ -38,9 +36,6 @@ module SPLL.IntermediateRepresentation (
 , valueToIR
 , multiValueToIR
 , isLambda
-, pattern VProbDim
-, pattern VProbDimBC
-, resultImpossible
 , adtIdentifierRenaming
 , renameADTIdentifiers
 , mangleUserIdentifiers
@@ -61,41 +56,8 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import SPLL.ReservedNames (genSuffix, functionVariantSuffixes, componentNormalName)
 
--- | The probability-mode result layout, as produced by 'SPLL.IRCompiler.packResult':
---
--- >  (prob, (dim, (branchCount, impossible)))    -- countBranches on
--- >  (prob, (dim, impossible))                   -- countBranches off
---
--- The impossibility flag is an internal side-channel (design
--- inference-result-side-channels): it tells a mixture which alternatives are
--- structurally inapplicable, instead of that being re-derived by comparing a
--- probability to zero. It is not stripped from the emitted result yet, so
--- consumers match through these patterns rather than on the tuple shape, which
--- is the layout's only definition outside the compiler.
---
--- The dim is an 'Int' ('VInt'): it counts dimensions (task presult-dim-as-int).
--- A result carrying a 'VFloat' dim matches neither pattern, so a leftover
--- float dim fails loudly at its consumer instead of comparing unequal to an
--- integer.
-pattern VProbDim :: Double -> Int -> IRValue
-pattern VProbDim p d <- (probDimOf -> Just (p, d))
-
-pattern VProbDimBC :: Double -> Int -> Double -> IRValue
-pattern VProbDimBC p d bc <- (probDimBCOf -> Just (p, d, bc))
-
-probDimOf :: IRValue -> Maybe (Double, Int)
-probDimOf (VTuple (VFloat p) (VTuple (VInt d) _)) = Just (p, d)
-probDimOf _                                       = Nothing
-
-probDimBCOf :: IRValue -> Maybe (Double, Int, Double)
-probDimBCOf (VTuple (VFloat p) (VTuple (VInt d) (VTuple (VFloat bc) _))) = Just (p, d, bc)
-probDimBCOf _                                                           = Nothing
-
--- | The impossibility flag of a result, when the layout carries one.
-resultImpossible :: IRValue -> Maybe Bool
-resultImpossible (VTuple _ (VTuple _ (VBool imp)))            = Just imp
-resultImpossible (VTuple _ (VTuple _ (VTuple _ (VBool imp)))) = Just imp
-resultImpossible _                                            = Nothing
+-- The probability-mode result layout, and the patterns that read an
+-- evaluated result, are in "SPLL.IR.PResult".
 
 {-
 {-# OPTIONS -Wall #-}
@@ -217,7 +179,7 @@ data Operand = OpPlus
              -- 'div' truncates toward zero) cannot bite.
              | OpIntDiv
              | OpMod
-             deriving (Show, Eq)
+             deriving (Show, Read, Eq)
 
 data UnaryOperand = OpNeg
                   | OpSign
@@ -226,7 +188,7 @@ data UnaryOperand = OpNeg
                   | OpExp
                   | OpLog   --Natural Logarithm
                   | OpIsAny
-                  deriving (Show, Eq)
+                  deriving (Show, Read, Eq)
 
 -- | The reduction operators a tensor axis can be folded with. A field of
 -- 'BReduce' rather than a constructor per operator: the retired enum-sum family
@@ -240,7 +202,7 @@ data ReduceOp = ROpAdd        -- ^ Sum. Identity 0.
                                -- Identity -inf, same as 'ROpLogSumExp' (max is
                                -- domain-agnostic: linear and log-space probabilities
                                -- compare in the same order since log is monotone).
-              deriving (Show, Eq)
+              deriving (Show, Read, Eq)
 
 -- | Operations over a tensor (design ir-tensor-values): build, map, reduce
 -- along an axis, index along an axis by a runtime key, and zip two tensors
@@ -357,7 +319,7 @@ data Builtin
   -- slots at an offset computed from @k@, so the emitted text is O(1) in the
   -- tensor's size where a 'BTensor' of the indices would be O(numel).
   | BIota Shape
-  deriving (Show, Eq)
+  deriving (Show, Read, Eq)
 
 -- | The argument count each 'Builtin' takes, or 'Nothing' for the variadic
 -- 'BTensor' (whose count is its shape\'s @shapeNumel@). The single source of
@@ -389,7 +351,7 @@ expectBuiltinArgs b args = case builtinArity b of
                                ++ " arguments, got " ++ show (length args)
                                ++ ": " ++ show args)
 
-data Distribution = IRNormal | IRUniform deriving (Show, Eq)
+data Distribution = IRNormal | IRUniform deriving (Show, Read, Eq)
 
 -- | Whether an 'IRDensity'/'IRCumulative' leaf computes the linear pdf/cdf or
 -- the native log-pdf/log-cdf formula (design ir-reengineering, slice S4). A
@@ -398,7 +360,7 @@ data Distribution = IRNormal | IRUniform deriving (Show, Eq)
 -- 'ReduceOp' folds the same way for 'BReduce', and for the same reason: the
 -- distinction paid for a constructor in every generic pass without changing
 -- what the node fundamentally is.
-data LogSpace = Linear | Log deriving (Show, Eq)
+data LogSpace = Linear | Log deriving (Show, Read, Eq)
 
 -- | The data-structure /constructor/ tag for 'IRConstruct' (design
 -- ir-reengineering, slice S1a). Four shapes, matching the four families the
@@ -413,7 +375,7 @@ data ConTag
   | TgCons        -- ^ List cons. Exactly 2 children.
   | TgLeft        -- ^ 'Either' left. Exactly 1 child.
   | TgRight       -- ^ 'Either' right. Exactly 1 child.
-  deriving (Show, Eq)
+  deriving (Show, Read, Eq)
 
 -- | The number of children an 'IRConstruct' of this 'ConTag' must carry -- the
 -- single source of truth 'expectConTagArgs' checks against, mirroring
@@ -446,7 +408,7 @@ data Accessor
   | AcIsLeft | AcIsRight       -- ^ 'Either' arm test.
   | AcTheta Int                -- ^ Theta tree: leaf parameter @i@.
   | AcSubtree Int              -- ^ Theta tree: child subtree @i@.
-  deriving (Show, Eq)
+  deriving (Show, Read, Eq)
 
 data IRExpr = IRIf IRExpr IRExpr IRExpr
               -- | A /select/ (design pytorch-tensorizer, M1): semantically an
@@ -550,11 +512,11 @@ data IRExpr = IRIf IRExpr IRExpr IRExpr
               -- TFloat, as the float test of a type-variable leaf's comparison
               -- ('SPLL.IRCompiler.leafEqIR').
               | IRConformsTo IRType IRExpr
-              deriving (Show, Eq)
+              deriving (Show, Read, Eq)
 
 type IRValue = GenericValue IRExpr
 
-data IREnv = IREnv [IRFunGroup] [IRADTDecl] [(String, IRValue)] deriving (Show)
+data IREnv = IREnv [IRFunGroup] [IRADTDecl] [(String, IRValue)] deriving (Show, Read, Eq)
 
 
 -- | Why the compiler declined to build one variant of a function group (task
@@ -565,7 +527,7 @@ data IREnv = IREnv [IRFunGroup] [IRADTDecl] [(String, IRValue)] deriving (Show)
 -- /why/ instead of only that it is missing. The chain name is the node that
 -- refused, or, for a refusal propagated along the call graph, empty.
 data VariantRefusal = VariantRefusal { refusalReason :: String, refusalChainName :: String }
-  deriving (Show, Eq)
+  deriving (Show, Read, Eq)
 
 -- | One-line-per-fact rendering of a 'Refusal' for diagnostics.
 showRefusal :: VariantRefusal -> String
@@ -595,7 +557,7 @@ data IRFunGroup = IRFunGroup {groupName::String, genFun::Maybe IRFunDecl, probFu
   -- through @f@'s mask dispatcher. A variant is never a whole function of its
   -- own, so what is allowed to fail in it is narrower: see
   -- 'retireUnrenderableVariants'.
-  maskVariantOf::Maybe String} deriving (Show)
+  maskVariantOf::Maybe String} deriving (Show, Read, Eq)
 
 -- Name, Documentation, Body
 type IRFunDecl = (IRExpr, String)

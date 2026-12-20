@@ -7,5 +7,5 @@
 expect-failure: growth above polynomial 3
 knob: N = 1, 2, 3
 metric: alloc
-cap: 4 s, 8000 MB
+cap: 4000 MB
 flags: --noIntegrate

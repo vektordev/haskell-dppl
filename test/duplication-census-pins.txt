@@ -21,7 +21,12 @@ adtNeuralCountingFlat countRed.prob=4
 affineChainEndpoint main.prob=3
 affineChainPartial main__m10.prob=3
 aliasChainOfStructuredDrawAnyMarginal main__m01.prob=3 main__m10.prob=9
+aliasInLambdaPassedToNestedLambda main.integ=3 main.prob=3
+aliasInOwnDrawSlotsSelfContained main.integ=3 main.prob=3
+aliasInTupleRoundtrip main.prob=25 main__m01.prob=6 main__m10.prob=6
+aliasInWitnessedChainAnyMarginal main__m011.prob=4
 aliasReadTwice main__m10.prob=6
+aliasedTupleBothFields main.prob=7 main__m01.prob=6 main__m10.prob=6
 anyLeafReadAgainAsCondition main__m10.prob=4
 anyLeafReadAgainInCondition main__m10.prob=9
 anyLeafReadAgainInOutput main__m01.prob=5 main__m10.prob=3
@@ -40,11 +45,13 @@ clevrSceneEnumAttrs color.prob=4 shape.prob=4
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
+computedLetInLambdaPassedToNestedLambda main.integ=3 main.prob=3
 constantListCdfComponentwise main.integ=4 main.prob=8
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
-countFoldRelateDigitEncoded hit.integ=4 hit.prob=4 main.integ=10 main.prob=10
+countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10
 crossSlotConditionalSceneEditExceedsParserNesting main.prob=3 main.writeLogits=4 main__m01.prob=144
 crossSlotIntFieldSwapSceneEdit main.prob=720 main.writeLogits=4 main__m01.prob=432 main__m10.prob=432
+ctorRebuildUnderIntFieldComparison finish.prob=3
 ctorTestBesideFstOfPairedDraw main__m01.prob=5
 ctorTestFalseBesideValue main.prob=5 main__m01.prob=4
 ctorTestFalseOfCtorApplication main.integ=7 main.prob=7
@@ -57,7 +64,7 @@ decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
 diffusionToy1D main.prob=9 step.prob=18
-discreteFloatStrictAtAtomLetFree main.integ=8 main.prob=8
+discreteFloatStrictAtAtomLetFree main.integ=4 main.prob=4
 doubleAliasedDrawParameterScaledSibling main__m01.prob=3
 drawBoundIntChainMixedSignsCdf main.integ=32 main.prob=8
 drawBoundIntPlusThenNegativeCdf main.integ=20 main.prob=8
@@ -68,6 +75,7 @@ drawBoundMixtureOverSharedContinuousCondition main__m10.prob=6
 drawBoundSceneIntermediate main.prob=3 main.writeLogits=10
 drawDestructuredAgreementHelperArm pair.integ=8 pair.prob=8
 drawDestructuredShared main.prob=7 main__m01.prob=3 main__m10.prob=3
+drawIntroSwapWrapper f__m10.prob=4 main.prob=7 main__m01.prob=6 main__m10.prob=6
 drawProductReadPerField main.prob=3
 drawProductReadPerField20 main.prob=5
 drawProductReadPerField4 main.prob=3
@@ -129,7 +137,6 @@ maskComplementSlot main__m10.prob=4
 maskShiftedWitness main.integ=8 main.prob=7
 maskSummedSlot main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
 maskSwappedWrapper f__m10.prob=4 main.prob=7 main__m01.prob=3 main__m10.prob=3
-maskSwappedWrapperDrawIntro f__m10.prob=4 main.prob=7 main__m01.prob=6 main__m10.prob=6
 maybeFromLeftNested main.integ=5 main.prob=10
 maybeFromLeftNormalization main.integ=5 main.prob=5
 maybeFromRightNormalization main.integ=5 main.prob=5
@@ -142,24 +149,24 @@ nestedTupleAccessorCompilesFast main.integ=4 main.prob=4
 nestedTupleAnyUnderHeadOfIf main.prob=4
 nestedTupleAnyUnderSndHead main.prob=5
 neuralTrajectoryScalar main.prob=12 step.prob=18
-noisyIfChainOverDraw6 main.integ=12 main.prob=12
+noisyIfChainOverDraw6 main.integ=6 main.prob=6
 noisyIfFoldOfReads toF.integ=3 toF.prob=3
 noisyProductOfReads toF.integ=3 toF.prob=3
 noisyReadPlusFreshCoin toF.integ=3 toF.prob=3
 noisyScaleOfRead toF.integ=3 toF.prob=3
-observeContinuousEqualsLetfree main.integ=4 main.prob=4
 observeDisjointTails main.prob=3
 observeKeywordTruncated main.prob=3
 observeMaybePayloadRightAny main.prob=3
-observeNegatedContinuousEqualsLetfree main.integ=4 main.prob=4
 observePredicateParameterLambda main.prob=3
 observeTwoSidedInterval main.prob=6
 observeTwoSidedIntervalAnd main.prob=6
-ofRealLeafCountingCurriedThreshold match.integ=4 match.prob=4
-ofRealLeafCountingReadsPosition match.integ=4 match.prob=4
-ofRealLeafCountingSharedPredicate match.integ=4 match.prob=4
+ofRealLeafCountingCurriedThreshold match.integ=3 match.prob=3
+ofRealLeafCountingReadsPosition match.integ=3 match.prob=3
+ofRealLeafCountingSharedPredicate match.integ=3 match.prob=3
 orWithDeterministicOperand main.integ=8 main.prob=16
 ouChainRecursive main.prob=9 step.prob=12
+ouChainRecursiveAliasedState main.prob=9 step.prob=12
+ouChainRecursiveAliasedTime main.prob=12 step.prob=12
 ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.prob=28 main__m101.prob=7 main__m110.prob=20
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
@@ -167,20 +174,22 @@ partialInjFMapPlus main.prob=3
 perValueVetoGuardPair parenGuard.prob=3
 planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
 planCtorFieldPartialAny main.prob=18
-planEnumContFree existsRed.integ=4 existsRed.prob=4
-planEnumRecChain existsRed.integ=4 existsRed.prob=4 goOne.integ=4 goOne.prob=4
-planEnumRecChainMaterialized existsRed.integ=4 existsRed.prob=4 goOne.integ=4 goOne.prob=4
+planEnumContFree existsRed.integ=3 existsRed.prob=3
+planEnumRecChain existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
+planEnumRecChainMaterialized existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
 planEnumRecCount numRed.prob=4
 planEnumRecCountOfLazy main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecCountOfLazyNested main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecCountOfLazyNestedReadsOuter main.integ=3 main.prob=3 numRed.prob=4
 planEnumRecDeepCount main.integ=8 main.prob=8 numRed.prob=4
-planEnumRecDeepScan existsRed.integ=4 existsRed.prob=4
-planEnumRecJointStateSeparate existsRed.integ=4 existsRed.prob=4 goL.integ=4 goL.prob=4
-planEnumRecNilCtor existsRed.integ=4 existsRed.prob=4
-planEnumRecNilCtorMaterialized existsRed.integ=4 existsRed.prob=4
-planEnumRecScan existsRed.integ=4 existsRed.prob=4
-planEnumRecThreaded goOne.integ=4 goOne.prob=4
+planEnumRecDeepOne goOne.integ=3 goOne.prob=3
+planEnumRecDeepScan existsRed.integ=3 existsRed.prob=3
+planEnumRecJointStateSeparate existsRed.integ=3 existsRed.prob=3 goL.integ=3 goL.prob=3
+planEnumRecNilCtor existsRed.integ=3 existsRed.prob=3
+planEnumRecNilCtorMaterialized existsRed.integ=3 existsRed.prob=3
+planEnumRecScan existsRed.integ=3 existsRed.prob=3
+planEnumRecThreaded goOne.integ=3 goOne.prob=3
+planHelperReadsPlanParamTwice main.integ=3 main.prob=3 numRed.prob=4
 planMultiReaderInnerDraw numRed.prob=4
 planMultiReaderPlusIf numRed.prob=4
 planMultiReaderTuplePair numRed.prob=4
@@ -238,8 +247,8 @@ showcase_poe_with_prior prior.integ=4 prior.prob=4
 singleCtorTestFalseLetFree main.integ=5 main.prob=5
 singleCtorTestFalseWitness main.prob=5
 sndOfPairWrapperStructuredDraw main.prob=10 main__m10.prob=8
+structuredDrawAlias main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawAliasCorrelatedFields main.prob=7 main__m01.prob=4 main__m10.prob=4
-structuredDrawAliasReadsBothFields main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawHelperProjectsField main.prob=10
 structuredDrawHelperReadsWholeTuple main.integ=17 main.prob=17
 symbolSelectedByHelper nth.integ=3

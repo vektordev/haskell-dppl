@@ -69,6 +69,7 @@ module SPLL.Prelude
   , normalizeAndInfer
   , chainNamedProgram
   , batchedRefusal
+  , refusedVariantsReport
   , CodeGenTarget(..)
   , codeGenToLang
   , emitCompiled
@@ -78,6 +79,7 @@ module SPLL.Prelude
   , runProb
   , runInteg
   , runWriteLogits
+  , compileHandover
   , runGenC
   , runProbC
   , runIntegC
@@ -138,10 +140,7 @@ import SPLL.IR.Neural (oracleSignatures)
 import Control.Monad.Random (Rand, RandomGen, evalRand)
 import System.Random (mkStdGen)
 import SPLL.IRCompiler
-import SPLL.IROptimizer (optimizeEnvWith)
-import SPLL.IRSelectPass (selectPassEnv)
-import SPLL.IRGatherPass (gatherPassEnv)
-import SPLL.IRLeafTablePass (leafTablePassEnv)
+import SPLL.IRBackendPasses (backendPasses)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched, generateFunctionsBatchedWith)
 import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
@@ -539,6 +538,28 @@ compileRTyped conf = evalStaged . compileRTypedS conf
 
 compileRTypedS :: CompilerConfig -> Program -> Staged CheckedIR
 compileRTypedS conf rtypedWithSigs = do
+  checkedStripped <- handoverRTypedS conf rtypedWithSigs
+  -- The select pass, the optimizer and the batched post-passes, in the order
+  -- "SPLL.IRBackendPasses" fixes for every caller.
+  let (selected, compiled) = backendPasses (optimizerConfig conf) (batched conf)
+                               (Set.fromList [n | (n, _, _) <- neurals rtypedWithSigs]) checkedStripped
+  stageIR conf "After Select Pass" (checkedEnv selected)
+
+  printIfVerbose conf "\n=== Compiled Program ==="
+  pPrintIfMoreVerbose conf (checkedEnv compiled)
+  printIfVerbose conf (pPrintIREnv (checkedEnv compiled))
+  stageIR conf "After Optimization" (checkedEnv compiled)
+  return compiled
+
+-- | 'compile' stopped at the handover (design ir-package-boundary, C3): the
+-- checked IR before the select pass, the optimizer and the batched
+-- post-passes ("SPLL.IRBackendPasses"). What the IR suite's fixtures hold
+-- (design ir-self-contained-test-suite, S5).
+compileHandover :: CompilerConfig -> Program -> Either CompilerError CheckedIR
+compileHandover conf p0 = evalStaged (frontEndS conf p0 >>= handoverRTypedS conf)
+
+handoverRTypedS :: CompilerConfig -> Program -> Staged CheckedIR
+handoverRTypedS conf rtypedWithSigs = do
   -- Signatures are consumed here: checked against the inferred types, and
   -- each per-value function planned. Cleared before compiling, so the
   -- per-mask variants, which re-enter this function with a pruned program,
@@ -553,11 +574,6 @@ compileRTypedS conf rtypedWithSigs = do
   let stripped = installPerValue conf perValue
                    (if countBranches conf then unoptimized else stripBranchCount unoptimized)
 
-  -- Batched mode (design pytorch-tensorizer): retag elementwise-eligible ifs to
-  -- selects before the optimizer, which would otherwise fold the conditionals
-  -- away and obscure the transformation. Runs only under --batched; in M1 it is
-  -- a scalar no-op, so the default pipeline is byte-identical.
-  --
   -- A separate tensor-lowering stage used to sit here, rewriting the enum-sum
   -- family into 'BReduce'/'BMap'/'BTensor' (design ir-tensor-values). Task
   -- retire-irenumsum deleted the family, and 'SPLL.Semiring' now builds that
@@ -569,25 +585,7 @@ compileRTypedS conf rtypedWithSigs = do
   -- 'CheckedIR'. IR the checker rejects is a compile error.
   checkedStripped <- liftE (first (irContractViolation "after IR compilation")
                               (checkIR (oracleSignatures (programMockOracle rtyped)) stripped))
-  let selected = if batched conf then selectPassEnv checkedStripped else checkedStripped
-  stageIR conf "After Select Pass" (checkedEnv selected)
-
-  let optimized = optimizeEnvWith (optimizerConfig conf) (Set.fromList [n | (n, _, _) <- neurals rtyped]) selected
-      -- Batched only: a one-hot sum reading a logit tensor at a contiguous
-      -- key range becomes one guarded gather (task
-      -- batched-mask-variant-neural-read-nests-v-deep). After the optimizer,
-      -- so it sees the chains in their final form.
-      -- Batched only, likewise after the optimizer: a neural leaf decode an
-      -- enumeration loop re-evaluates once per world becomes one table read
-      -- (task batched-enumeration-rereads-neural-leaf-per-world).
-      compiled = if batched conf
-                   then leafTablePassEnv (Set.fromList [n | (n, _, _) <- neurals rtyped]) (gatherPassEnv optimized)
-                   else optimized
-  printIfVerbose conf "\n=== Compiled Program ==="
-  pPrintIfMoreVerbose conf (checkedEnv compiled)
-  printIfVerbose conf (pPrintIREnv (checkedEnv compiled))
-  stageIR conf "After Optimization" (checkedEnv compiled)
-  return compiled
+  return checkedStripped
 
 -- | IR compilation of an RType-inferred program, before the optimizer: the
 -- typed stages, 'envToIRUnoptimized', and the per-mask inference variants
@@ -705,6 +703,57 @@ batchedRefusal conf p =
     Right _  -> Nothing
   where
     quiet = conf{batched = True, verbose = 0, showIntermediates = False, optStats = False}
+
+-- | Under @-v@ (task verbose-compile-omits-refused-variant-reasons): every
+-- variant the compile left out, per function group, with the reason recorded
+-- for it. Read from the final groups -- after 'PerValue' install, which can add
+-- a @prob@ refusal -- so it lists exactly what a query would be told by
+-- 'missingVariant'.
+--
+-- Three kinds of absence are kept apart:
+--
+-- * a refusal recorded in 'refusedVariants' (an engine refused the shape, or
+--   modality inference typed the variant intractable and named where): its
+--   'showRefusal' text;
+-- * a variant switched off by @--noGenerate@/@--noProbability@/@--noIntegrate@:
+--   the flag, since there is no recorded reason;
+-- * a top-level function's @gen@/@prob@/@integ@ absent with neither: said so,
+--   rather than silently omitted.
+--
+-- Groups that are not one of the program's top-level names are labelled: a
+-- per-mask variant names the function it belongs to, anything else is marked
+-- internal (per-value helpers, extra-semiring groups, generated neural
+-- functions).
+refusedVariantsReport :: CompilerConfig -> Program -> CheckedIR -> String
+refusedVariantsReport conf prog compiled =
+  unlines ("=== Refused variants ===" : if null rows then ["  none: every variant was compiled"] else concat rows)
+  where
+    IREnv groups _ _ = checkedEnv compiled
+    userNames = map fst (functions prog)
+    rows = [ renderRow (groupLabel g) lbl why | g <- groups, (lbl, why) <- absences g ]
+    width = maximum (0 : [ length lbl | g <- groups, (lbl, _) <- absences g ])
+    renderRow name lbl why = case lines why of
+      (l : ls) -> ("  " ++ name ++ ": " ++ pad lbl ++ "  " ++ l)
+                  : [ replicate (length name + 6 + width) ' ' ++ l' | l' <- ls ]
+      [] -> ["  " ++ name ++ ": " ++ lbl]
+    pad lbl = lbl ++ replicate (width - length lbl) ' '
+    groupLabel g = case maskVariantOf g of
+      Just f -> groupName g ++ " (per-mask variant of " ++ f ++ ")"
+      Nothing | groupName g `elem` userNames -> groupName g
+              | otherwise -> groupName g ++ " (internal)"
+    absences g =
+      [ (lbl, showRefusal r) | (lbl, r) <- refusedVariants g ]
+      ++ [ (lbl, why)
+         | (lbl, present, flag, flagName) <-
+             [ ("gen", isJust (genFun g), noGenerate conf, "--noGenerate")
+             , ("prob", isJust (probFun g), noProbability conf, "--noProbability")
+             , ("integ", isJust (integFun g), noIntegrate conf, "--noIntegrate") ]
+         , not present, isNothing (lookup lbl (refusedVariants g))
+         , Just why <- [unrecorded g flag flagName] ]
+    unrecorded g flag flagName
+      | flag = Just ("suppressed by " ++ flagName ++ " (not an engine refusal)")
+      | groupName g `elem` userNames, isNothing (maskVariantOf g) = Just "absent, no reason recorded"
+      | otherwise = Nothing
 
 -- | The compile error for IR the checker rejected at the handover. A frontend
 -- bug, not a user error, so the text says so.

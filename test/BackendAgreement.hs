@@ -41,13 +41,14 @@
 -- never reaches: a let-bound draw read twice must stay one draw, and a spilled
 -- deep generate line must still run.
 --
--- Also here: 'irConstructs', the construct inventory of emitted IR that the
--- coverage table and the corpus-minus-fuzz exception list are built from.
+-- What is not about SPLL programs lives in @nest-ir:testkit@: the answer
+-- protocol, the serializers and 'probAgrees' ("SPLL.TestKit.Answer"), the
+-- batch runner and the toolchains ("SPLL.TestKit.Runner"), and the construct
+-- inventory ("SPLL.TestKit.Census").
 module BackendAgreement
   ( Query(..)
   , queryPoint
   , bodyKind
-  , Answer(..)
   , AgreementCase(..)
   , decodeSample
   , supportCheck
@@ -58,54 +59,34 @@ module BackendAgreement
   , renderDisagreement
   , interpreterAnswer
   , interpreterBodyAnswer
-  , probAgrees
-  , answersAgree
   , anyHoles
   , offSupport
   , runPythonBatch
   , runJuliaBatch
-  , findJulia
   , BatchedCase(..)
   , BatchedGroup(..)
   , prepareBatchedCase
   , runBatchedPythonBatch
   , batchedComparedBodies
-  , batchedRefusalReason
   , float32Point
-  , parseAnswerLine
   , pythonDriver
   , juliaDriver
-  , pythonSerializer
-  , juliaSerializer
-  , readNum
-  , runBounded
-  , forcedSource
-  , oneLine
-  , irConstructs
-  , irEnvConstructs
-  , inferenceBodies
-  , deterministicBodies
   , comparedBodies
   , maskedConstruct
-  , allBodies
   ) where
 
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import Control.Exception (SomeException, SomeAsyncException(..), try, evaluate, fromException, throwIO)
-import Data.Char (toLower, isSpace)
 import Data.List (intercalate, isPrefixOf, find)
 import Data.Maybe (fromMaybe)
-import System.Directory (getCurrentDirectory, findExecutable)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
-import Data.Text (pack, unpack, replace)
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim)
 import SPLL.CompilerConfig
 import SPLL.Prelude (runProbC, runIntegC, runWriteLogitsRandC, runGenC, compile)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
@@ -119,9 +100,11 @@ import System.Random (mkStdGen)
 import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import PrettyPrint (pPrintProg)
-import TestTolerances (probTolerance)
-import CertifiedCensus (irConstructs, irEnvConstructs, inferenceBodies, deterministicBodies, allBodies)
-import End2EndTesting (qualifyConstructors, juliaTestFlags, SampleBatch(..), batchSamples, noEnumCtors,
+import SPLL.TestKit.Answer
+import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, runBounded, forcedSource, stubTorch, qualifyConstructors,
+                           batchedRefusalReason, answerLookup, runModuleBatch)
+import SPLL.TestKit.Census (inferenceBodies)
+import End2EndTesting (SampleBatch(..), batchSamples, noEnumCtors,
                        batchSymColumn, networkMocks, batchedMockExpr, netMockName)
 
 -- ---------------------------------------------------------------------------
@@ -169,27 +152,6 @@ bodyKind (QNormal _ _) = "normal"
 bodyKind (QWriteLogits _ _) = "writeLogits"
 bodyKind (QGen {}) = "generate"
 
--- | What one engine said at one point. 'Raised' is any failure to produce a
--- number: an exception in the backend, a module that did not load, codegen
--- throwing on the Haskell side, or (for the interpreter) a 'Left'.
---
--- 'AnsweredVec' is a body query's vector: @[mu, sigma]@ or the logit vector.
--- A 'Nothing' slot is not compared: a writeLogits slot of a dead arm holds iid
--- noise (task @writelogits-dead-arm-nan@), recognised by the interpreter
--- answering it differently under two seeds.
---
--- A 'QGen' query's interpreter answer is 'Generates' (its own generate ran
--- without raising); a backend answers it 'Sampled' (the sample's tokens, see
--- 'decodeSample'), and a sample 'supportCheck' rejects is reported as
--- 'BadSample' with the reason.
-data Answer = Answered Double Int Bool      -- ^ probability, dim, impossible
-            | AnsweredVec [Maybe Double]
-            | Raised String
-            | Generates
-            | Sampled [String]
-            | BadSample String
-  deriving (Show, Eq)
-
 -- | One compiled program and the points the interpreter answered at, with its
 -- answers. @acInterpArgs@ are what the interpreter takes for @main@'s
 -- parameters (a neural draw's mock-NN envelope); @acBackendArgs@ are the same
@@ -235,22 +197,6 @@ interpreterAnswer p env args q = case run of
       QNormal _ _ -> Nothing
       QWriteLogits _ _ -> Nothing
       QGen {} -> Nothing
-
--- | Probabilities agree when both are NaN, both are the same infinity, or
--- they are within 'probTolerance', relative above 1 (a density can be large,
--- and a fixed absolute tolerance on 1e4 would be a demand for bit-equality).
-probAgrees :: Double -> Double -> Bool
-probAgrees a b
-  | isNaN a || isNaN b = isNaN a && isNaN b
-  | isInfinite a || isInfinite b = a == b
-  | otherwise = abs (a - b) <= probTolerance * max 1 (max (abs a) (abs b))
-
-answersAgree :: Answer -> Answer -> Bool
-answersAgree (Answered p1 d1 i1) (Answered p2 d2 i2) = probAgrees p1 p2 && d1 == d2 && i1 == i2
-answersAgree (AnsweredVec xs) (AnsweredVec ys) = length xs == length ys && and (zipWith slot xs ys)
-  where slot (Just a) (Just b) = probAgrees a b
-        slot _ _ = True
-answersAgree _ _ = False
 
 -- | The interpreter's answer to a body query ('QNormal', 'QWriteLogits'),
 -- given the arguments the interpreter takes (for a neural @main@ the mock
@@ -314,81 +260,14 @@ offSupport v = case v of
 -- ---------------------------------------------------------------------------
 -- Emitting and running the batch
 
--- | Force a codegen result, catching a Haskell-side exception as text.
-forcedSource :: IO [String] -> IO (Either String String)
-forcedSource act = do
-  r <- try (act >>= \ls -> evaluate (length (concat ls)) >> return ls)
-  return $ case r of
-    Left (e :: SomeException) -> Left (oneLine (show e))
-    Right ls -> Right (intercalate "\n" ls)
-
-oneLine :: String -> String
-oneLine = take 400 . map (\c -> if c == '\n' then ' ' else c)
-
--- | The Python definition of @_ser@: a value as prefix tokens
--- ('decodeSample'), for a driver that prints what a call returned. An ADT
--- value is an instance of a class the module defined (so its name is bound to
--- it in the module's namespace); its field values are in @_fields@, in order.
--- A rank-1 tensor (a Python list) is @v<length>@ and its elements; only the
--- IR fuzz generator ('IRFuzz.valueAgrees') reads that token so far.
--- Expects @_pl@ to be the imported @pythonLib@.
-pythonSerializer :: [String]
-pythonSerializer =
-  [ "def _ser(v, ns):"
-  , "    out = []"
-  , "    def go(v):"
-  , "        if isinstance(v, bool): out.append('b1' if v else 'b0')"
-  , "        elif isinstance(v, int): out.append('i' + repr(v))"
-  , "        elif isinstance(v, float): out.append('f' + repr(v))"
-  , "        elif v is None: out.append('u')"
-  , "        elif isinstance(v, _pl.T): out.append('t'); go(v.t1); go(v.t2)"
-  , "        elif isinstance(v, _pl.Left): out.append('l'); go(v.val)"
-  , "        elif isinstance(v, _pl.Right): out.append('r'); go(v.val)"
-  , "        elif isinstance(v, _pl.ConsInferenceList): out.append('c'); go(v.value); go(v.next)"
-  , "        elif isinstance(v, _pl.EmptyInferenceList): out.append('n')"
-  , "        elif isinstance(v, list):"
-  , "            out.append('v' + str(len(v)))"
-  , "            for x in v: go(x)"
-  , "        elif ns.get(type(v).__name__) is type(v):"
-  , "            fs = getattr(v, '_fields', [])"
-  , "            out.append('a' + type(v).__name__); out.append(str(len(fs)))"
-  , "            for f in fs: go(f)"
-  , "        else: out.append('?' + type(v).__name__)"
-  , "    go(v)"
-  , "    return ' '.join(out)"
-  ]
-
--- | The Julia definition of @_ser@, 'pythonSerializer''s twin: an ADT value
--- is a struct of a program module (@ProgN@).
-juliaSerializer :: [String]
-juliaSerializer =
-  [ "function _ser(v, out)"
-  , "  if v isa Bool; push!(out, v ? \"b1\" : \"b0\")"
-  , "  elseif v isa Integer; push!(out, \"i\" * string(v))"
-  , "  elseif v isa AbstractFloat; push!(out, \"f\" * repr(Float64(v)))"
-  , "  elseif v === nothing; push!(out, \"u\")"
-  , "  elseif v isa JuliaSPPLLib.T; push!(out, \"t\"); _ser(v.t1, out); _ser(v.t2, out)"
-  , "  elseif v isa JuliaSPPLLib.Left; push!(out, \"l\"); _ser(v.val, out)"
-  , "  elseif v isa JuliaSPPLLib.Right; push!(out, \"r\"); _ser(v.val, out)"
-  , "  elseif v isa JuliaSPPLLib.ConsInferenceList; push!(out, \"c\"); _ser(v.value, out); _ser(v.next, out)"
-  , "  elseif v isa JuliaSPPLLib.EmptyInferenceList; push!(out, \"n\")"
-  , "  elseif v isa AbstractVector; push!(out, \"v\" * string(length(v))); for x in v; _ser(x, out); end"
-  , "  elseif isstructtype(typeof(v)) && startswith(string(nameof(parentmodule(typeof(v)))), \"Prog\")"
-  , "    push!(out, \"a\" * string(nameof(typeof(v)))); push!(out, string(nfields(v)))"
-  , "    for k in 1:nfields(v); _ser(getfield(v, k), out); end"
-  , "  else; push!(out, \"?\" * replace(string(typeof(v)), ' ' => '_'))"
-  , "  end"
-  , "  return out"
-  , "end"
-  ]
-
--- | The Python driver. @programs@ holds, per program, the path of its emitted
+-- | The Python driver. @programs@ holds, per program, its index (the
+-- program's number in the output lines), the path of its emitted
 -- module (already prefixed with its identity mocks), the backend arguments
 -- and the queries. Output lines: @R i j prob dim imposs@, @E i j message@,
 -- @L i message@ (the module did not load), @V i j x ...@ (a body query's
 -- vector), @S i j token ...@ (a generate query's sample, as 'decodeSample'
 -- reads it).
-pythonDriver :: FilePath -> [(FilePath, [IRValue], [Query])] -> String
+pythonDriver :: FilePath -> [(Int, FilePath, [IRValue], [Query])] -> String
 pythonDriver projectDir programs = unlines $
   [ "import sys, signal, random as _random"
   , "sys.path.insert(0, " ++ show projectDir ++ ")"
@@ -404,9 +283,9 @@ pythonDriver projectDir programs = unlines $
   , "def _vals(r):"
   , "    if hasattr(r, 't1') and hasattr(r, 't2'): return [r.t1, r.t2]"
   , "    return list(r)"
-  ] ++ pythonSerializer ++ concat (zipWith program [0 :: Int ..] programs)
+  ] ++ pythonSerializer ++ concatMap program programs
   where
-    program i (path, args, qs) =
+    program (i, path, args, qs) =
       [ "_ns = {}"
       , "try:"
       , "    exec(compile(open(" ++ show path ++ ").read(), " ++ show path ++ ", 'exec'), _ns)"
@@ -453,16 +332,16 @@ pythonDriver projectDir programs = unlines $
 -- a @module ProgN@ in its own file, @include@d inside a @try@ so a module
 -- that fails to load reports @L@ and the rest still run. Calls go through
 -- @Base.invokelatest@ because the module is defined at run time.
-juliaDriver :: FilePath -> [(FilePath, [IRValue], [Query])] -> String
+juliaDriver :: FilePath -> [(Int, FilePath, [IRValue], [Query])] -> String
 juliaDriver projectDir programs = unlines $
   [ "include(" ++ show (projectDir </> "juliaLib.jl") ++ ")"
   , "using .JuliaSPPLLib"
   , "using Random"
   , "_msg(e) = first(replace(sprint(showerror, e), '\\n' => ' '), 400)"
   , "_vals(r) = r isa JuliaSPPLLib.T ? [r.t1, r.t2] : collect(r)"
-  ] ++ juliaSerializer ++ concat (zipWith program [0 :: Int ..] programs)
+  ] ++ juliaSerializer ++ concatMap program programs
   where
-    program i (path, args, qs) =
+    program (i, path, args, qs) =
       let modName = "Prog" ++ show i
           jv = Jl.juliaVal . qualifyConstructors modName
       in [ "try"
@@ -492,107 +371,37 @@ juliaDriver projectDir programs = unlines $
       _ -> "println(\"V " ++ show i ++ " " ++ show j ++ " \", join([repr(Float64(x)) for x in _vals(r)], \" \"))"
       where rLine = "println(\"R " ++ show i ++ " " ++ show j ++ " \", repr(Float64(r[1])), \" \", repr(r[2][1]), \" \", Bool(r[2][2]))"
 
--- | One line of driver output (@R@ an inference answer, @V@ a body query's
--- vector): @(program, Just query, answer)@ for a query,
--- @(program, Nothing, Raised msg)@ for a module that did not load.
-parseAnswerLine :: String -> Maybe (Int, Maybe Int, Answer)
-parseAnswerLine l = case words l of
-  -- The dim is printed as the backend returned it, not through a float
-  -- conversion, and must read back as an integer: @0 == 0.0@ holds in both
-  -- Python and Julia, so a converted or compared dim would hide a backend
-  -- that answers a float one (task presult-dim-as-int).
-  ("R" : i : j : p : d : imp : _) -> do
-    i' <- readMaybe i; j' <- readMaybe j
-    p' <- readNum p; b <- readBool imp
-    return (i', Just j', case readMaybe d of
-      Just d' -> Answered p' d' b
-      Nothing -> Raised ("the dim is not an integer: " ++ d))
-  ("V" : i : j : xs) -> do
-    i' <- readMaybe i; j' <- readMaybe j
-    vs <- mapM readNum xs
-    return (i', Just j', AnsweredVec (map Just vs))
-  ("S" : i : j : toks) -> do
-    i' <- readMaybe i; j' <- readMaybe j
-    return (i', Just j', Sampled toks)
-  ("E" : i : j : _) -> do
-    i' <- readMaybe i; j' <- readMaybe j
-    return (i', Just j', Raised (dropFields 3 l))
-  ("L" : i : _) -> do
-    i' <- readMaybe i
-    return (i', Nothing, Raised ("module did not load: " ++ dropFields 2 l))
-  _ -> Nothing
-  where
-    dropFields n = dropWhile isSpace . go n
-      where go 0 s = s
-            go k s = go (k - 1 :: Int) (dropWhile (not . isSpace) (dropWhile isSpace s))
-    readBool s = case map toLower s of
-      "true" -> Just True
-      "false" -> Just False
-      _ -> Nothing
-
--- | Python's @repr@ and Julia's @repr@ of a Float64, read back exactly:
--- @inf@/@Inf@, @nan@/@NaN@, an exponent with an explicit @+@, and Python's
--- @1e-05@ (no fractional part) all have to be handled, none of which
--- 'read' accepts.
-readNum :: String -> Maybe Double
-readNum s0 = case map toLower s0 of
-  "inf" -> Just (1 / 0)
-  "-inf" -> Just (-1 / 0)
-  "nan" -> Just (0 / 0)
-  "-nan" -> Just (0 / 0)
-  s -> readMaybe (fixup s)
-  where
-    fixup s = let (mant, ex) = break (== 'e') s
-                  mant' = if '.' `elem` mant then mant else mant ++ ".0"
-                  ex' = case ex of
-                          ('e' : '+' : r) -> 'e' : r
-                          _ -> ex
-              in mant' ++ ex'
-
--- | Run one batch through a backend: emit every program's source, run the
--- driver once, and pair every interpreter answer with the backend's.
--- A query with no output line (the process died or timed out before it) is
--- 'Raised' with the process's own stderr tail. A generate query is judged by
--- 'supportCheck' instead of compared; the second result lists every generate
--- query's outcome, for tabulation.
+-- | Run one batch through a backend ('SPLL.TestKit.Runner.runModuleBatch'):
+-- emit every program's source, run the driver once, and pair every
+-- interpreter answer with the backend's. A query with no output line (the
+-- process died or timed out before it) is 'Raised' with the process's own
+-- stderr tail. A generate query is judged by 'supportCheck' instead of
+-- compared; the second result lists every generate query's outcome, for
+-- tabulation.
 runBatch :: String
          -> (String -> String)                            -- ^ the backend's name mangling (an ADT constructor's class name)
          -> (AgreementCase -> IO (Either String String))   -- ^ emitted source (Left: codegen threw)
          -> (Int -> AgreementCase -> String -> String)    -- ^ wrap it into the module the driver loads as its i-th
          -> String                                        -- ^ module file extension
-         -> (FilePath -> [(FilePath, [IRValue], [Query])] -> String)
-         -> (FilePath -> IO (ExitCode, String, String))    -- ^ run the driver file
+         -> (FilePath -> [(Int, FilePath, [IRValue], [Query])] -> String)
+         -> (FilePath -> IO (String, String))              -- ^ run the driver file: stdout, stderr
          -> [AgreementCase] -> IO ([Disagreement], [String])
-runBatch backend mangle emit wrap ext driver runDriver cases =
-  withSystemTempDirectory ("nest-" ++ backend) $ \dir -> do
-    projectDir <- getCurrentDirectory
+runBatch backend mangle emit wrap ext driver runDriver cases = do
     sources <- mapM emit cases
-    -- Programs whose codegen threw are not in the driver; the driver's
-    -- indices, its module names (Julia's @ProgN@) and 'answerFor' all count
-    -- 'emitted', not 'cases'. The module name is given here, from that
-    -- index, rather than recovered from the case: one batch can hold two
-    -- identical draws (task fuzz-backends-agree-julia-module-fails-to-load).
-    let emittedSrc = [ (c, s) | (c, Right s) <- zip cases sources ]
-        emitted = map fst emittedSrc
+    -- A program is numbered by its position in the batch: the driver's
+    -- indices and its module names (Julia's @ProgN@) are given here, from
+    -- that index, rather than recovered from the case, since one batch can
+    -- hold two identical draws (task
+    -- fuzz-backends-agree-julia-module-fails-to-load). A program whose
+    -- codegen threw keeps its number and is left out of the driver.
+    let wrapped = [ fmap (wrap i c) s | (i, c, s) <- zip3 [0 ..] cases sources ]
+        driver' projectDir entries =
+          driver projectDir [ (i, f, acBackendArgs c, map fst (acQueries c)) | (i, f) <- entries, let c = cases !! i ]
+    answerFor <- runModuleBatch backend ext driver' runDriver wrapped
+    let emitted = [ (i, c) | (i, c, Right _) <- zip3 [0 ..] cases sources ]
         failedGen = [ (c, e) | (c, Left e) <- zip cases sources ]
-        files = [ dir </> ("prog" ++ show i ++ ext) | i <- [0 .. length emitted - 1] ]
-    sequence_ [ writeFile f (wrap i c s) | (i, f, (c, s)) <- zip3 [0 ..] files emittedSrc ]
-    let entries = [ (f, acBackendArgs c, map fst (acQueries c)) | (f, c) <- zip files emitted ]
-        driverPath = dir </> ("driver" ++ ext)
-    writeFile driverPath (driver projectDir entries)
-    (_, out, err) <- runDriver driverPath
-    let parsed = [ x | Just x <- map parseAnswerLine (lines out) ]
-        tailErr = oneLine (reverse (take 400 (reverse err)))
-        -- A module that did not load still has every query line (each one
-        -- raising the downstream @UndefVarError: ProgN@), so its @L@ line is
-        -- checked first: the load error is the one worth reporting.
-        answerFor i j = case [ a | (i', Nothing, a) <- parsed, i' == i ] of
-          (a : _) -> a
-          [] -> case [ a | (i', Just j', a) <- parsed, i' == i, j' == j ] of
-            (a : _) -> a
-            [] -> Raised ("no answer from the " ++ backend ++ " process; stderr: " ++ tailErr)
         fromRun = [ Disagreement backend (acProgram c) q ia ba
-                  | (i, c) <- zip [0 ..] emitted
+                  | (i, c) <- emitted
                   , (j, (q, ia)) <- zip [0 ..] (acQueries c)
                   , not (isGen q)
                   , let ba = answerFor i j
@@ -600,7 +409,7 @@ runBatch backend mangle emit wrap ext driver runDriver cases =
         fromCodegen = [ Disagreement backend (acProgram c) q ia (Raised ("codegen threw: " ++ e))
                       | (c, e) <- failedGen, (q, ia) <- acQueries c ]
     judged <- sequence [ judgeSample c q ia (answerFor i j)
-                       | (i, c) <- zip [0 ..] emitted
+                       | (i, c) <- emitted
                        , (j, (q, ia)) <- zip [0 ..] (acQueries c)
                        , isGen q ]
     return ( fromCodegen ++ fromRun ++ [ d | (Just d, _) <- judged ]
@@ -742,17 +551,6 @@ supportCheck mangle c rt iargs toks = case decodeSample mangle decls rt toks of
     decls = adts (acProgram c)
     forced a = length (show a) `seq` a
 
--- | A whole-process bound on top of the Python driver's per-query alarm:
--- a hang in a module's top level, or in Julia (which has no per-query bound),
--- must still end the batch. Generous, because a batch is many programs.
-processTimeoutMicros :: Int
-processTimeoutMicros = 300 * 1000 * 1000
-
-runBounded :: String -> [String] -> IO (ExitCode, String, String)
-runBounded exe args = do
-  r <- timeout processTimeoutMicros (readProcessWithExitCode exe args "")
-  return (fromMaybe (ExitFailure 124, "", exe ++ " exceeded " ++ show processTimeoutMicros ++ "us") r)
-
 -- | The scalar Python backend, as End2End's Python group runs it: torch's
 -- @Module@ stubbed out (the scalar backend never uses torch), plus an identity
 -- mock per declared network.
@@ -761,25 +559,22 @@ runPythonBatch = fmap fst . runPythonBatchWith
 
 -- | 'runPythonBatch', with every generate query's outcome ('runBatch').
 runPythonBatchWith :: [AgreementCase] -> IO ([Disagreement], [String])
-runPythonBatchWith = runBatch "python" Py.pyMangle emit wrap ".py" pythonDriver (\f -> runBounded "python3" [f])
+runPythonBatchWith = runBatch "python" Py.pyMangle emit wrap ".py" pythonDriver (\f -> outErr <$> runBounded "python3" [f])
   where
     emit c = forcedSource (return (Py.generateFunctions True (acEnv c)))
     -- Each Python module runs in its own namespace; the index is unused.
     wrap _ c src = mocks c ++ stubTorch src
     mocks c = concatMap (\nm -> "def " ++ nm ++ "(s):\n    return s\n") (acNets c)
-    stubTorch = unpack . replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n") . pack
 
--- | 'Nothing' when no @julia@ is on the PATH; the caller then skips the arm
--- with a note, as the batched groups do for a missing torch.
-findJulia :: IO (Maybe FilePath)
-findJulia = findExecutable "julia"
+outErr :: (a, String, String) -> (String, String)
+outErr (_, o, e) = (o, e)
 
 runJuliaBatch :: FilePath -> [AgreementCase] -> IO [Disagreement]
 runJuliaBatch julia = fmap fst . runJuliaBatchWith julia
 
 -- | 'runJuliaBatch', with every generate query's outcome ('runBatch').
 runJuliaBatchWith :: FilePath -> [AgreementCase] -> IO ([Disagreement], [String])
-runJuliaBatchWith julia = runBatch "julia" Jl.juliaMangle emit wrap ".jl" juliaDriver (\f -> runBounded julia (juliaTestFlags ++ [f]))
+runJuliaBatchWith julia = runBatch "julia" Jl.juliaMangle emit wrap ".jl" juliaDriver (\f -> outErr <$> runBounded julia (juliaTestFlags ++ [f]))
   where
     emit c = forcedSource (return (Jl.generateFunctions (acEnv c)))
     -- 'juliaDriver' calls the i-th loaded module @Prog<i>@.
@@ -875,34 +670,6 @@ float32Point v = case v of
   VTuple a b -> VTuple (float32Point a) (float32Point b)
   _ -> v
 
--- | A batched refusal, stripped of the program-specific names in it (group
--- names, generated identifiers), so the eligibility table groups refusals by
--- kind: the construct named after "fragment:" where there is one, else the
--- message with every word containing an underscore or a digit, and the
--- function name a message starts with, dropped.
-batchedRefusalReason :: String -> String
-batchedRefusalReason msg0 = take 90 $ case breakOn "outside the tensor fragment: " msg of
-  Just rest -> "outside the tensor fragment: " ++ clause rest
-  Nothing -> clause (unwords (filter generic (words msg)))
-  where
-    -- The kind of refusal, not its instance: up to a parenthesised detail
-    -- (the offending constant) or the next sentence.
-    clause = trim . upTo
-    upTo (ch : rest)
-      | ch `elem` "(.;" = []
-      | ch == ':', take 1 rest == " " = []
-      | ch == ' ', "CallStack" `isPrefixOf` rest = []
-      | otherwise = ch : upTo rest
-    upTo [] = []
-    trim = reverse . dropWhile isSpace . reverse . dropWhile isSpace
-    msg = dropPrefix "batched PyTorch codegen: " $ dropPrefix "batched mode: " $ (map (\ch -> if ch == '\n' then ' ' else ch) msg0)
-    dropPrefix pre s = if pre `isPrefixOf` s then drop (length pre) s else s
-    breakOn pat s
-      | null s = Nothing
-      | pat `isPrefixOf` s = Just (drop (length pat) s)
-      | otherwise = breakOn pat (tail s)
-    generic w = not (any (`elem` "_0123456789'") w)
-
 -- | The bodies a batched case puts through the batched backend: every group's
 -- probability and integrate body, from the batched compile (so after the
 -- select pass: @IRSelect@ rather than @IRIf@ where it applied).
@@ -988,17 +755,11 @@ batchedDriver projectDir cases = unlines $
 -- at the rounded point.
 runBatchedPythonBatch :: FilePath -> [BatchedCase] -> IO [Disagreement]
 runBatchedPythonBatch py cases = withSystemTempDirectory "nest-batched" $ \dir -> do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let driverPath = dir </> "driver.py"
   writeFile driverPath (batchedDriver projectDir cases)
   (_, out, err) <- runBounded py [driverPath]
-  let parsed = [ x | Just x <- map parseAnswerLine (lines out) ]
-      tailErr = oneLine (reverse (take 400 (reverse err)))
-      answerFor i j = case [ a | (i', Just j', a) <- parsed, i' == i, j' == j ] of
-        (a : _) -> a
-        [] -> case [ a | (i', Nothing, a) <- parsed, i' == i ] of
-          (a : _) -> a
-          [] -> Raised ("no answer from the batched process; stderr: " ++ tailErr)
+  let answerFor = answerLookup "batched" (oneLine (reverse (take 400 (reverse err)))) (lines out)
   return [ Disagreement "batched" (acProgram (bcCase bc)) q ia ba
          | (i, bc) <- zip [0 ..] cases
          , (j, (q, ia, rounded)) <- zip [0 ..] (concatMap bgQueries (bcGroups bc))

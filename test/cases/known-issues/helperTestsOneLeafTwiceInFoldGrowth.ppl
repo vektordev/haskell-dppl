@@ -1,0 +1,8 @@
+data Col = Red | Green | Blue
+data Object = Nil | Obj c1::Col
+data Scene = Empty | SCons obj::Object, rest::Scene depth {{N}}
+neural extractCLEVR :: (Symbol -> Scene)
+same x y = if isRed x then isRed y else (if isGreen x then isGreen y else isBlue y)
+hit o = if isNil o then 0 else (if same Red (c1 o) then (if same Green (c1 o) then 1 else 0) else 0)
+num s = if isEmpty s then 0 else hit (obj s) + num (rest s)
+main sym = draw sc = extractCLEVR sym in num sc > 0

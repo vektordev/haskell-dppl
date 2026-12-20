@@ -16,6 +16,7 @@ import Control.Exception (finally)
 import TestCorpus (corpusTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested)
+import TestCompileCost (newCostRun, finishCostRun)
 
 main :: IO ()
 main = do
@@ -27,9 +28,12 @@ main = do
   -- run at once, and each writes its manifest back whole.
   manifest <- fullTestsRequested >>= openManifest corpusManifestFile
   corpus <- loadCorpus
-  tree <- corpusTests corpus manifest
+  -- The compile-cost ledger's run state: its report and, in update mode, the
+  -- ledger rewrite happen once, after the tree has run (TestCompileCost).
+  costRun <- newCostRun
+  tree <- corpusTests corpus manifest costRun
   -- The per-sweep cost table (CorpusSweep), printed once the tree has run.
-  flip finally (flushManifest manifest >> reportSweeps corpus) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus tree)
+  flip finally (flushManifest manifest >> reportSweeps corpus >> finishCostRun costRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus tree)
 
 -- | Beside 'ImpactManifest.manifestFile', under @.stack-work@.
 corpusManifestFile :: FilePath

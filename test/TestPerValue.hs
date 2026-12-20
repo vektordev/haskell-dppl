@@ -18,11 +18,13 @@ import SPLL.Typing.RType (RType(..))
 import SPLL.Parser (tryParseProgram)
 import SPLL.Prelude
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
 import qualified SPLL.CodeGenPyTorchBatched
-import End2EndTesting (qualifyConstructors, juliaTestFlags, pyMockDef, juliaMockDefs, networkMocks, findTorchPython, noTorch)
+import End2EndTesting (pyMockDef, juliaMockDefs, networkMocks)
+import SPLL.TestKit.Runner (qualifyConstructors, juliaTestFlags, findTorchPython, noTorch, runtimeDir)
 import TestCaseParser (corpusPplPath)
 import TestSupport (bcConf, topKConf)
 
@@ -30,7 +32,6 @@ import Control.Monad (forM_, when, unless)
 import Data.List (intercalate, isInfixOf)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (pack, unpack, replace)
-import System.Directory (getCurrentDirectory)
 import System.Exit (ExitCode(..))
 import System.IO (hPutStr, hClose)
 import System.IO.Temp (withSystemTempFile)
@@ -583,7 +584,7 @@ batchedGuessWho = do
       env <- compileOrFail defaultCompilerConfig { batched = True, noIntegrate = True } p
       src <- either (\e -> assertFailure e >> error "unreachable") return
                (SPLL.CodeGenPyTorchBatched.generateFunctionsBatched True env)
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       let patterns = heardPatterns ++ [ [ pick i j | j <- [0 .. attrs - 1] ] | i <- [0 .. 39 :: Int] ]
           pick i j = case (i * 5 + j * 3 + i * j) `mod` 4 of
             0 -> Just True
@@ -639,7 +640,7 @@ networkCallsPerQuery = do
         , "posterior = main" ]
   p <- parseOrFail progSrc
   env <- compileOrFail defaultCompilerConfig { noIntegrate = True } p
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let src = unpack (replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n")
                      (pack (intercalate "\n" (SPLL.CodeGenPyTorch.generateFunctions True env))))
       script = unlines
@@ -665,7 +666,7 @@ networkCallsPerQuery = do
 -- against the point query at that value, and the sum against the ANY query.
 python :: Program -> CheckedIR -> String -> String -> [SigStep] -> [IRValue] -> [IRValue] -> Assertion
 python p env f point path args qs = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let src = unpack (replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n")
                      (pack (intercalate "\n" (SPLL.CodeGenPyTorch.generateFunctions True env))))
       argList = concatMap ((", " ++) . SPLL.CodeGenPyTorch.pyVal) args
@@ -695,7 +696,7 @@ python p env f point path args qs = do
 -- | The Julia twin of 'python', every program in one julia process.
 julia :: [(Program, CheckedIR, String, String, [SigStep], [IRValue], [IRValue])] -> Assertion
 julia programs = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let body = concat
         [ "module " ++ m ++ "\nusing ..JuliaSPPLLib\n" ++ juliaMockDefs (networkMocks p)
           ++ intercalate "\n" (SPLL.CodeGenJulia.generateFunctions env) ++ "\nend\n"

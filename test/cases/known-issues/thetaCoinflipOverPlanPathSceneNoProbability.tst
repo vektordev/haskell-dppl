@@ -1,0 +1,15 @@
+-- A theta-parameterised coinflip (`Uniform < theta ts @ 0`) guarding a test
+-- of a neural scene that is over the materialization budget (8 slots of
+-- Nil | Obj Col: 4^8 joint readings), so the plan path compiles it: the
+-- module has no Main.forward (the emitted Python says nothing; the recorded
+-- reason is that the coinflip "reads the enclosing random binding ts", i.e.
+-- the theta tree is treated as a random draw shared with the plan-bound
+-- scene). The same program with a
+-- constant coinflip (`Uniform < 0.3`) has forward; so do the theta program at
+-- 6 slots (dense path) and at 2 slots with --materializationBudget 1000000.
+-- With --materializationBudget 0 the 1-slot form already loses forward. It
+-- blocks learning a rule prior over CLEVR scenes (the external thesis's ARI
+-- re-spelled on the 10-slot product scene: theta choosing between
+-- "only cubes" and "more than four large objects"). Verified at 6d535f0 on
+-- dev. Docs task theta-coinflip-over-plan-path-scene-no-probability.
+expect-failure: refused "reads the enclosing random binding"

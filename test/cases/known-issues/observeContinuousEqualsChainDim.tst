@@ -1,6 +1,5 @@
 slow
 expect-failure: broken
-backends: interpreter, python
 p(Right 0)=(0.3989422804014327, 1.0)
 p(Right 1)=(0.24197072451914337, 1.0)
 p(Right ANY)=(0.640913004920576, 1.0)

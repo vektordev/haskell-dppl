@@ -1,7 +1,19 @@
 module Main (main) where
 
-import Test.Tasty (defaultMain)
+import Test.Tasty (defaultMain, testGroup)
 import TestIRTypeCheck (irTypeCheckTests)
+import TestPResult (presultTests)
+import TestSerialize (serializeTests)
+import TestTestKit (testKitTests)
+import TestRuntimeNames (runtimeNameTests)
+import TestSamplingPrimitives (samplingPrimitiveTests)
+import SPLL.TestKit.IRFuzz (irFuzzGeneratorTests)
+import TestGeneratorCensus (generatorCensusTests)
+import TestFixtures (fixtureTests)
+import TestPythonPrelude (pythonPreludeTests)
+import TestIRBackendsAgree (slowIRBackendsAgreeTests)
 
 main :: IO ()
-main = defaultMain irTypeCheckTests
+main = do
+  slow <- slowIRBackendsAgreeTests
+  defaultMain (testGroup "nest-ir" [irTypeCheckTests, presultTests, serializeTests, testKitTests, runtimeNameTests, samplingPrimitiveTests, irFuzzGeneratorTests, generatorCensusTests, fixtureTests, pythonPreludeTests, slow])

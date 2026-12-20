@@ -16,17 +16,10 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertEqual, (@?=))
 
 import SPLL.Prelude (compile)
-import SPLL.CompilerConfig (defaultCompilerConfig, CompilerConfig(..))
+import SPLL.CompilerConfig (defaultCompilerConfig)
 import ImpactManifest
-import CertifiedCensus (programCensus, pythonProgramCensus, pythonDeepLineLabel, uncertifiedConstructs, certifiedConstructs, samplingConstructs,
-                        batchedProgramCensus, batchedUncertifiedConstructs, batchedCertifiedConstructs, lineSpillLabel, oneHotGatherLabel,
-                        selectDemotionLabel, pureCalleeLabel, partialSplitLabel)
 import End2EndTesting (interpreterKey, pythonKey, juliaKey, loadCorpusPair, networkMocks)
 import TestCaseParser (corpusPplPath, isProbTestCase, isCumulTestCase)
-import SPLL.IRTypeCheck (CheckedIR)
-import SPLL.CodeGenPyTorch (pyVal)
-import SPLL.PythonNesting (pythonNestingDepth)
-import SPLL.Lang.Types (GenericValue(..), GenericList(..))
 
 impactManifestTests :: TestTree
 impactManifestTests = testGroup "ImpactManifest"
@@ -38,121 +31,8 @@ impactManifestTests = testGroup "ImpactManifest"
   , testCase "an action is skipped on a hit, and recorded only when it returns" actionPassThenSkip
   , testCase "an unreadable manifest is an empty one" corruptManifest
   , testCase "the interpreter closure is the interpreter, not the compiler" closureIsNarrow
-  , testCase "M2: a census leaving the certified constructs keeps the text backends" censusRouting
-  , testCase "batched compliance: a batched census leaving the certified constructs keeps batched-vs-expected" batchedCensusRouting
-  , testCase "a scalar Python module at CPython's line limits keeps End2End.Python" pythonCensusRouting
+  , testCase "a batch checked item by item records only the items that passed" itemsRecordedPerItem
   ]
-
--- | M2 (task impact-analysis-m2-drop-runtime-from-key): a corpus program runs
--- on the scalar Python and Julia backends exactly when 'uncertifiedConstructs'
--- of its census is non-empty. The census of a real corpus program sees its
--- constructs, generate bodies and their draws included (certified since the
--- IR fuzz generator's M4); a construct outside 'certifiedConstructs' is
--- reported, one inside is not.
-censusRouting :: IO ()
-censusRouting = do
-  path <- corpusPplPath "addNormals"
-  (p, _) <- loadCorpusPair (path, take (length path - 4) path ++ ".tst")
-  let census = programCensus [compile defaultCompilerConfig p]
-  assertBool ("the census sees the program's IR: " ++ show census) ("IRExpr:IRVar" `elem` census)
-  assertBool ("the census sees the generate body's draws: " ++ show census)
-    (any (`elem` samplingConstructs) census)
-  assertEqual "a corpus program's census is certified" [] (uncertifiedConstructs census)
-  assertEqual "a refused compile contributes nothing" census
-    (programCensus [compile defaultCompilerConfig p, Left "refused" :: Either String CheckedIR])
-  assertEqual "a construct the fuzzers never reach is uncertified" ["Accessor:AcNotDrawn"]
-    (uncertifiedConstructs ("Accessor:AcNotDrawn" : census))
-  assertEqual "the certified list certifies itself" [] (uncertifiedConstructs certifiedConstructs)
-
--- | Task python-census-certifies-spilled-modules: a program whose scalar
--- Python module reaches CPython's per-line limits (a spilled line, a hoisted
--- block, or a line still too deep) runs its rows on scalar Python whatever its
--- constructs, since the fuzzers' small programs never reach that scale. Only
--- the Python census carries the label; Julia's routing is 'programCensus'.
-pythonCensusRouting :: IO ()
-pythonCensusRouting = do
-  let load n = do
-        path <- corpusPplPath n
-        fst <$> loadCorpusPair (path, take (length path - 4) path ++ ".tst")
-      compiles p = [compile defaultCompilerConfig p, compile defaultCompilerConfig { optimizerLevel = 0 } p]
-  plain <- compiles <$> load "addNormals"
-  assertEqual "a plain module is certified on Python" [] (uncertifiedConstructs (pythonProgramCensus plain))
-  -- A 250-value neural agreement over a non-contiguous domain: its point
-  -- read is spilled for CPython's bracket limit.
-  wide <- compiles <$> load "batchedMaskVariantNeuralReadTableChain"
-  assertEqual "a module with a spilled line is not certified on Python" [pythonDeepLineLabel]
-    (uncertifiedConstructs (pythonProgramCensus wide))
-  assertEqual "the construct census (Julia's) does not carry the label" [] (uncertifiedConstructs (programCensus wide))
-  -- The same over a contiguous domain. Its -O0 module did not import: the
-  -- 250-value domain constant, spelled as nested cons cells, was a line past
-  -- the limit that no spill can cut (a constant is one leaf). 'pyVal' spells
-  -- a long list flat now, so no line of it is deep and it is certified.
-  let long t = VList (foldr (ListCont . VInt) t [0 .. 249 :: Int])
-  forM_ [EmptyList, AnyList] $ \t ->
-    assertBool ("a 250-cell list constant is spelled flat: " ++ take 80 (pyVal (long t)))
-      (pythonNestingDepth (pyVal (long t)) <= 3)
-  assertEqual "a short list keeps its nested spelling" "ConsInferenceList(1, EmptyInferenceList())"
-    (pyVal (VList (ListCont (VInt 1) EmptyList)))
-  flat <- compiles <$> load "batchedMaskVariantNeuralReadChain"
-  assertEqual "a long list constant no longer puts a line past the limit" []
-    (uncertifiedConstructs (pythonProgramCensus flat))
-
--- | Batched reference compliance (task batched-backend-reference-compliance):
--- a @batched@ corpus program's rows run on the batched backend exactly when
--- 'batchedUncertifiedConstructs' of its batched census is non-empty. The
--- census is of the batched compile (after the select pass); a theta-tree
--- read, which no batched arm compares, keeps the check.
-batchedCensusRouting :: IO ()
-batchedCensusRouting = do
-  let load n = do
-        path <- corpusPplPath n
-        fst <$> loadCorpusPair (path, take (length path - 4) path ++ ".tst")
-      census p = batchedProgramCensus (compile defaultCompilerConfig { batched = True } p)
-  plain <- census <$> load "addNormals"
-  assertBool ("the batched census sees the program's IR: " ++ show plain) ("IRExpr:IRDensity" `elem` plain)
-  assertEqual "a plain batched program is certified" [] (batchedUncertifiedConstructs plain)
-  theta <- census <$> load "theta"
-  assertEqual "a theta-tree read is not certified" ["Accessor:AcTheta"] (batchedUncertifiedConstructs theta)
-  -- A 250-value neural agreement over a non-contiguous domain: its mask
-  -- variant's point read is spilled for CPython's bracket limit, which the
-  -- fuzz arms never reach.
-  wide <- census <$> load "batchedMaskVariantNeuralReadTableChain"
-  assertEqual "a module with a spilled line is not certified" [lineSpillLabel] (batchedUncertifiedConstructs wide)
-  assertBool "a module without one carries no spill label" (lineSpillLabel `notElem` plain)
-  -- The same over a contiguous domain: the read is one guarded nn_gather
-  -- (SPLL.IRGatherPass), no spill, and the rewrite keeps the check.
-  gathered <- census <$> load "batchedMaskVariantNeuralReadChain"
-  assertEqual "a module with a one-hot gather is not certified" [oneHotGatherLabel] (batchedUncertifiedConstructs gathered)
-  assertBool "a module without one carries no gather label" (oneHotGatherLabel `notElem` plain)
-  -- A draw-bound list element: its witness guard is a select over the shape
-  -- probe `sample == []`, which the batched backend emits as a Python if.
-  demoted <- census <$> load "drawBoundListElementGuardsEmptyTail"
-  -- With the recursion typed [(Float, Bool)] rather than the literal's
-  -- NullList (task list-signature-rejected-when-empty-arm-first), the
-  -- forward pass no longer re-tests emptiness inside the cons arm, so no
-  -- partial-arm split remains; listIndexByRecursion below keeps that label.
-  assertEqual "a demoted structural select is not certified" [selectDemotionLabel] (batchedUncertifiedConstructs demoted)
-  assertBool "a module without one carries no demotion label" (selectDemotionLabel `notElem` plain)
-  -- A list index by recursion: the branch over the index has a partial arm
-  -- (task batched-conditional-evaluates-a-partial-arm), split per element.
-  indexed <- census <$> load "listIndexByRecursion"
-  assertBool ("a module with a partial-arm split is not certified: " ++ show indexed)
-    (partialSplitLabel `elem` batchedUncertifiedConstructs indexed)
-  assertBool "a module without one carries no partial-arm split label" (partialSplitLabel `notElem` plain)
-  -- A prob path calling a recursive deterministic helper's evaluator, and
-  -- one reading a helper's lognormal parameters: the callee's method body is
-  -- emitted code the fuzz arms (prob/integ bodies only) never ran. (A
-  -- helper's Gaussian parameters are no longer called: the Gaussian
-  -- catch-all builds an affine-certified call from the callee's body, task
-  -- gaussian-catch-all-dispatch-on-codegen-law. The lognormal catch-all is
-  -- structural and still calls the helper's normal function.)
-  forM_ ["recursiveHelperOnlyWhereGuarded", "logNormalThroughFunction"] $ \n -> do
-    c <- census <$> load n
-    assertBool (n ++ " calls a pure callee, so it is not certified: " ++ show c)
-      (pureCalleeLabel `elem` batchedUncertifiedConstructs c)
-  assertBool "a module without one carries no pure-callee label" (pureCalleeLabel `notElem` plain)
-  assertEqual "a refused compile contributes nothing" [] (batchedProgramCensus (Left "refused" :: Either String CheckedIR))
-  assertEqual "the batched certified list certifies itself" [] (batchedUncertifiedConstructs batchedCertifiedConstructs)
 
 -- | Run a property once, quietly, and report whether it passed.
 runProp :: Property -> IO Bool
@@ -271,6 +151,25 @@ batchRunsMisses = withManifest $ \file -> do
   m2 <- openManifest file False
   _ <- batch m2 [("a", "1"), ("b", "2"), ("c", "1")]
   _ <- batch m2 [("a", "1"), ("c", "1")]
+  readIORef seen >>= (@?= [["b"], ["a", "b", "c"]])
+
+-- 'cachedItems' (the live agreement sweep's chunks): the run says per item
+-- whether it passed, and only those are recorded; an all-hit batch does not
+-- call the run.
+itemsRecordedPerItem :: IO ()
+itemsRecordedPerItem = withManifest $ \file -> do
+  seen <- newIORef []
+  let items vs = [ (n, return (Just (hashKey [n, v])), n) | (n, v) <- vs ]
+      run xs = modifyIORef' seen (xs :) >> return (map (/= "b") xs, length xs)
+  m1 <- openManifest file False
+  r1 <- cachedItems m1 "I" (items [("a", "1"), ("b", "1"), ("c", "1")]) 0 run
+  r1 @?= (0, 3)
+  writeManifest m1
+  m2 <- openManifest file False
+  r2 <- cachedItems m2 "I" (items [("a", "1"), ("b", "1"), ("c", "1")]) 0 run
+  r2 @?= (2, 1)
+  r3 <- cachedItems m2 "I" (items [("a", "1"), ("c", "1")]) (-1) run
+  r3 @?= (2, -1)
   readIORef seen >>= (@?= [["b"], ["a", "b", "c"]])
 
 -- 'cachedAction', the HUnit-shaped twin of 'cachedProperty': an assertion

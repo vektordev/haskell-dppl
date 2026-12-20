@@ -16,7 +16,7 @@
 --   no key and simply runs (and fails). Only execution is skipped.
 -- * A skipped check still appears in the tasty tree and passes, labelled
 --   @skipped: unchanged since <commit>@; 'flushManifest' prints a summary line
---   per check ("End2End.Python: 412 unchanged, 9 run") so a skip never reads
+--   per check ("End2End.Interpreter: 412 unchanged, 9 run") so a skip never reads
 --   as a fresh pass.
 -- * The manifest is per checkout (@.stack-work/nest-impact-manifest@, so each
 --   worktree has its own), never committed. It maps a slot to the key of its
@@ -36,11 +36,10 @@
 -- property ('cachedProperty'), a batch sharing one process ('cachedBatch'), or
 -- an HUnit action ('cachedAction').
 --
--- M2 (task impact-analysis-m2-drop-runtime-from-key) changed which checks
--- exist, not how they are keyed: the interpreter is the corpus's only oracle,
--- and the Python and Julia per-program checks, still keyed with their runtime,
--- run only for a program whose construct census the agreement fuzzers do not
--- certify ("CertifiedCensus").
+-- Since S6 of design ir-self-contained-test-suite the interpreter is the
+-- corpus's only oracle: no corpus check runs a backend, except the live
+-- agreement sweep ("LiveAgreement"), whose per-item batches are
+-- 'cachedItems'. There is no certification gate any more.
 module ImpactManifest
   ( Manifest
   , openManifest
@@ -51,6 +50,7 @@ module ImpactManifest
   , cachedProperty
   , cachedBatch
   , cachedAction
+  , cachedItems
   , manifestStats
   , hashKey
   , harnessFingerprint
@@ -81,6 +81,7 @@ import System.IO (hPutStrLn, stderr)
 import System.Info (compilerVersion)
 import Data.Version (showVersion)
 import System.Process (readProcessWithExitCode)
+import SPLL.TestKit.Runner (runtimeDir)
 import Test.QuickCheck (Property, ioProperty, label, property)
 import Test.QuickCheck.Property (callback, Callback(PostTest), CallbackKind(NotCounterexample), ok, expect)
 
@@ -265,6 +266,26 @@ cachedAction m check prog mkKey act = do
       maybe (return ()) (recordPass m check prog) mk
       return (Right r)
 
+-- | A batch checked item by item (the live agreement sweep's chunks): the
+-- items whose key hits are skipped, the rest are handed to @run@, which
+-- answers per item (in order) whether it passed, and each item that passed
+-- has its key recorded. Answers the number skipped and @run@'s result; with
+-- every item skipped, @run@ is not called (its answer is then @none@).
+cachedItems :: Manifest -> String -> [(String, IO (Maybe String), a)] -> r -> ([a] -> IO ([Bool], r)) -> IO (Int, r)
+cachedItems m check items none run = do
+  keyed <- forM items $ \(prog, mkKey, x) -> do
+    k <- forceKey mkKey
+    return (prog, k, x)
+  let hit (prog, Just k, _) = isJust (lookupPass m check prog k)
+      hit _ = False
+      todo = filter (not . hit) keyed
+      skipped = length keyed - length todo
+  bump m check (length todo) skipped
+  if null todo then return (skipped, none) else do
+    (passed, r) <- run [ x | (_, _, x) <- todo ]
+    sequence_ [ recordPass m check prog k | ((prog, Just k, _), True) <- zip todo passed ]
+    return (skipped, r)
+
 -- | SHA-256 (hex) of the parts, NUL-separated so part boundaries are
 -- unambiguous.
 hashKey :: [String] -> String
@@ -301,7 +322,7 @@ harnessFingerprint = mHarness
 
 computeHarness :: IO String
 computeHarness = do
-  hs <- mapM fileHash [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
+  hs <- mapM fileHash [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "CompileStore.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
   return (hashKey ("harness" : hs))
 
 -- | The source of further test modules a check's logic lives in, beyond the
@@ -369,7 +390,8 @@ pythonFingerprint = mPython
 
 computePython :: IO String
 computePython = do
-  lib <- fileHash "pythonLib.py"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "pythonLib.py")
   ver <- versionOf "python3" ["-c", "import sys; print(sys.executable, sys.version)"]
   return (hashKey ["python", lib, ver])
 
@@ -379,7 +401,8 @@ juliaFingerprint = mJulia
 
 computeJulia :: IO String
 computeJulia = do
-  lib <- fileHash "juliaLib.jl"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "juliaLib.jl")
   ver <- versionOf "julia" ["--version"]
   return (hashKey ["julia", lib, ver])
 
@@ -388,7 +411,8 @@ computeJulia = do
 -- caller once per tree build, since the python is found there.
 torchFingerprint :: FilePath -> IO String
 torchFingerprint py = do
-  lib <- fileHash "pythonLibBatched.py"
+  rt <- runtimeDir
+  lib <- fileHash (rt </> "pythonLibBatched.py")
   ver <- versionOf py ["-c", "import sys, torch; print(sys.executable, sys.version, torch.__version__)"]
   return (hashKey ["torch", lib, ver])
 

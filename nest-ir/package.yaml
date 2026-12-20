@@ -3,6 +3,13 @@ version:             0.1.0.0
 license:             BSD3
 description:         The intermediate representation of NeST (IR, its checker, optimizer and passes, the interpreter and the three code generators). It imports nothing from the frontend; the dependency direction is enforced by this package boundary (design ir-package-boundary).
 
+extra-source-files:
+- pythonLib.py
+- pythonLibBatched.py
+- juliaLib.jl
+- test/julia_ad_probe.jl
+- test/prelude_numerics_probe.py
+
 dependencies:
 - base >= 4.7 && < 5
 - containers
@@ -22,10 +29,15 @@ library:
   - -Wredundant-constraints
   - -Werror
 
-tests:
-  nest-ir-test:
-    main:                Spec.hs
-    source-dirs:         test
+# The backend agreement harness (design ir-self-contained-test-suite, S2):
+# running emitted modules on the Python, Julia and batched torch backends,
+# reading their answers, and the construct inventory. A public sublibrary so
+# both nest-ir-test and the frontend's test suites can depend on it; it imports
+# nothing from the frontend.
+internal-libraries:
+  testkit:
+    source-dirs: testkit
+    visibility: public
     ghc-options:
     - -Wall
     - -Wcompat
@@ -34,5 +46,42 @@ tests:
     - -Werror
     dependencies:
     - nest-ir
+    - text
+    - process
+    - directory
+    - filepath
+    - temporary
+    - QuickCheck
     - tasty
     - tasty-hunit
+    - tasty-quickcheck
+    - cryptohash-sha256
+    - bytestring
+
+tests:
+  nest-ir-test:
+    main:                Spec.hs
+    source-dirs:         test
+    ghc-options:
+    # Threaded on every core, as the frontend's suites: the fixture sweep
+    # parses and prepares its fixtures in parallel, and its backend shards
+    # run side by side.
+    - -threaded
+    - -rtsopts
+    - '"-with-rtsopts=-N -A64m -n4m"'
+    - -Wall
+    - -Wcompat
+    - -Wincomplete-record-updates
+    - -Wredundant-constraints
+    - -Werror
+    dependencies:
+    - nest-ir
+    - nest-ir:testkit
+    - tasty
+    - tasty-hunit
+    - QuickCheck
+    - tasty-quickcheck
+    - process
+    - directory
+    - filepath
+    - temporary

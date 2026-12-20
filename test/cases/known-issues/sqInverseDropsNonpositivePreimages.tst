@@ -6,7 +6,6 @@
 -- p(1.0) answers 0.25 (the -1.0 preimage is dropped) and p(0.0) answers
 -- impossible (0 is outside the inverse's domain). Every backend agrees, so
 -- the agreement fuzzer cannot see it. Idealized values below.
-backends: interpreter, python
 expect-failure: broken
 p(1.0)=(0.75, 0.0)
 p(0.0)=(0.25, 0.0)

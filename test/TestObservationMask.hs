@@ -18,6 +18,7 @@ import SPLL.ObservationMask
 import SPLL.Prelude
 import SPLL.Parser (tryParseProgram)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (pattern VProbDim)
 import SPLL.CompilerConfig
 import SPLL.Typing.PType (PType(..))
 import SPLL.Typing.RType (RType(..))
@@ -968,12 +969,12 @@ chartWarnedCorpus :: [String]
 chartWarnedCorpus =
   [ "aliasReadTwice"              -- (y, y + 1.0), y an alias of x
   , "degenerateSameLatentSum"     -- (x, x+x)
+  , "drawIntroSwapWrapper"        -- maskSwappedWrapper with f bound by draw z = f first
   , "letWitnessedEitherFpUlp"     -- left (x+y, (x, y)): two draws, three slots
   , "letWitnessedTupleFpUlp"      -- (x+y, (x, y))
   , "maskComplementSlot"          -- (x, 1.0 - x)
   , "maskSummedSlot"              -- (x+y, (x, y))
   , "maskSwappedWrapper"          -- f = (x, 1.0 - x); main reads f, a drawing function, and is skipped
-  , "maskSwappedWrapperDrawIntro" -- the same f, its call bound by `draw z = f`
   , "overDeterminedSharedLatent"  -- (x, (x+y+3.0, x+y+2.0))
   ]
 

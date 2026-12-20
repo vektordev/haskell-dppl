@@ -1,0 +1,1219 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "headOfEitherListBatched",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLetIn "l_2_l_0_a"
+            (IRIf
+            (IRLetIn "l_6_l_3_a"
+            (IRSample IRUniform)
+            (IRLetIn "l_6_l_4_b"
+            (IRConst (VFloat 0.5))
+            (IROp OpLessThan (IRVar "l_6_l_3_a") (IRVar "l_6_l_4_b"))))
+            (IRLetIn "l_10_l_7_h"
+            (IRLetIn "l_13_l_11_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_13_l_11_a"]))
+            (IRLetIn "l_10_l_8_t"
+            (IRLetIn "l_17_l_14_h"
+            (IRLetIn "l_20_l_18_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_20_l_18_a"]))
+            (IRLetIn "l_17_l_15_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_17_l_14_h", IRVar "l_17_l_15_t"])))
+            (IRConstruct TgCons [IRVar "l_10_l_7_h", IRVar "l_10_l_8_t"])))
+            (IRLetIn "l_24_l_21_h"
+            (IRLetIn "l_27_l_25_a"
+            (IRLetIn "l_31_l_28_a"
+            (IRSample IRUniform)
+            (IRLetIn "l_31_l_29_b"
+            (IRConst (VFloat 0.5))
+            (IROp OpLessThan (IRVar "l_31_l_28_a") (IRVar "l_31_l_29_b"))))
+            (IRConstruct TgLeft [IRVar "l_27_l_25_a"]))
+            (IRLetIn "l_24_l_22_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_24_l_21_h", IRVar "l_24_l_22_t"]))))
+            (IRDestruct AcHead (IRVar "l_2_l_0_a")),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITEither ITBool ITBool) (IRVar "sample"))
+            (IRLetIn "l_41_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_1_b"
+            (IRVar "sample")
+            (IRLetIn "l_40_guarded"
+            (IRIf
+            (IRConst (VBool True))
+            (IRLetIn "l_4_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_6_condleafP"
+            (IRLetIn "l_5_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_4_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_5_cdf"))
+            (IRVar "l_5_cdf")))
+            (IRLetIn "l_7_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_8_pB"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_9_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_10_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_condT"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_3_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_8_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_8_pB"))))
+            (IRLetIn "l_34_armF"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_32_acc_imposs"
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_33_acc_imposs"
+            (IROp OpOr
+            (IRVar "l_32_acc_imposs")
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VList EmptyList)))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VList EmptyList)))))))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_3_condF")
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IROp OpMult
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_30_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_31_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_30_fixed_bound"))
+            (IRIf
+            (IRUnaryOp OpNot (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_31_cdf"))
+            (IRVar "l_31_cdf")))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VList EmptyList)))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VList EmptyList)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_10_dimB")
+            (IRVar "l_9_dimA")))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VInt 0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)),
+            IROp OpOr
+            (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpOr
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VList EmptyList)))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VList EmptyList)))))))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))))
+            (IRConst (VBool True)))]]])))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_35_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_2_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_14_l_11_h"
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))
+            (IRLetIn "l_14_l_12_t"
+            (IRLetIn "l_21_l_18_h"
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))
+            (IRLetIn "l_21_l_19_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_21_l_18_h", IRVar "l_21_l_19_t"])))
+            (IRConstruct TgCons [IRVar "l_14_l_11_h", IRVar "l_14_l_12_t"]))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRLetIn "l_14_l_11_h"
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))
+            (IRLetIn "l_14_l_12_t"
+            (IRLetIn "l_21_l_18_h"
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))
+            (IRLetIn "l_21_l_19_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_21_l_18_h", IRVar "l_21_l_19_t"])))
+            (IRConstruct TgCons [IRVar "l_14_l_11_h", IRVar "l_14_l_12_t"]))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_36_pB"
+            (IRDestruct AcFst (IRVar "l_34_armF"))
+            (IRLetIn "l_37_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_38_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_34_armF")))
+            (IRLetIn "l_39_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_14_l_11_h"
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))
+            (IRLetIn "l_14_l_12_t"
+            (IRLetIn "l_21_l_18_h"
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))
+            (IRLetIn "l_21_l_19_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_21_l_18_h", IRVar "l_21_l_19_t"])))
+            (IRConstruct TgCons [IRVar "l_14_l_11_h", IRVar "l_14_l_12_t"]))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRLetIn "l_14_l_11_h"
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))
+            (IRLetIn "l_14_l_12_t"
+            (IRLetIn "l_21_l_18_h"
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))
+            (IRLetIn "l_21_l_19_t"
+            (IRConst (VList EmptyList))
+            (IRConstruct TgCons [IRVar "l_21_l_18_h", IRVar "l_21_l_19_t"])))
+            (IRConstruct TgCons [IRVar "l_14_l_11_h", IRVar "l_14_l_12_t"])))))))
+            (IRConst (VBool True)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_39_impA")
+            (IRVar "l_36_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))
+            (IRVar "l_35_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
+            (IRVar "l_35_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
+            (IRVar "l_36_pB")
+            (IROp OpPlus (IRVar "l_35_pA") (IRVar "l_36_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_39_impA")
+            (IRVar "l_38_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))
+            (IRVar "l_37_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
+            (IRVar "l_37_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
+            (IRVar "l_38_dimB")
+            (IRVar "l_37_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))),
+            IROp OpAnd
+            (IRVar "l_39_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))]]])))))))))))))))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_40_guarded"))
+            (IRIf
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_40_guarded")))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_40_guarded")))
+            (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_guarded"))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_guarded"))))
+            (IRConst (VBool True))]]]))))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_41_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_any_shared")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_any_shared")))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
+            (IRError "p(main): query value does not conform to return type TEither TBool TBool")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TEither TBool TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo (ITEither ITBool ITBool) (IRVar "sample"))
+            (IRLetIn "l_41_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_1_b"
+            (IRVar "sample")
+            (IRLetIn "l_40_guarded"
+            (IRIf
+            (IRConst (VBool True))
+            (IRLetIn "l_4_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_6_condleafP"
+            (IRLetIn "l_5_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_4_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_5_cdf"))
+            (IRVar "l_5_cdf")))
+            (IRLetIn "l_7_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_8_pB"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_9_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_10_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_condT"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_3_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_8_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_8_pB"))))
+            (IRLetIn "l_34_armF"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_32_acc_imposs"
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VBool False))
+            (IRIf
+            (IRDestruct AcFromLeft (IRVar "l_29_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool False))))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_33_acc_imposs"
+            (IROp OpOr
+            (IRVar "l_32_acc_imposs")
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRVar "l_3_condF")
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_30_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRIf
+            (IRDestruct AcFromLeft (IRVar "l_29_b"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_31_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_30_fixed_bound"))
+            (IRIf
+            (IRConst (VBool True))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_31_cdf"))
+            (IRVar "l_31_cdf"))))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRLetIn "l_30_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRIf
+            (IRDestruct AcFromLeft (IRVar "l_29_b"))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0)))
+            (IRLetIn "l_31_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_30_fixed_bound"))
+            (IRIf
+            (IRConst (VBool True))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_31_cdf")))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_31_cdf")))))))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpEq
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VList EmptyList)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_10_dimB")
+            (IRVar "l_9_dimA")))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VInt 0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)),
+            IROp OpOr
+            (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpOr
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VBool False))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VBool False))
+            (IRIf
+            (IRDestruct AcFromLeft (IRVar "l_29_b"))
+            (IRConst (VBool False))
+            (IRConst (VBool False))))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_32_acc_imposs"))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True))))
+            (IRConst (VBool True)))]]])))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_35_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_2_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))
+            (IRConst (VFloat 0.0))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"])))
+            (IRIf
+            (IRDestruct AcIsLeft
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcFromLeft
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcFromLeft
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRDestruct AcFromLeft
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcFromRight
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcFromRight
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRDestruct AcFromRight
+            (IRLetIn "l_17_l_15_a" (IRConst (VBool True)) (IRConstruct TgLeft [IRVar "l_17_l_15_a"]))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpEq
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRConst (VList EmptyList)))
+            (IRConst (VFloat 0.0))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"])))
+            (IRIf
+            (IRDestruct AcIsLeft
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcFromLeft
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcFromLeft
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))))
+            (IRDestruct AcFromLeft
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRDestruct AcIsRight
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcFromRight
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcFromRight
+            (IRDestruct AcHead
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))))
+            (IRDestruct AcFromRight
+            (IRLetIn "l_24_l_22_a"
+            (IRConst (VBool False))
+            (IRConstruct TgRight [IRVar "l_24_l_22_a"]))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpEq
+            (IRDestruct AcTail
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VList EmptyList)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))))))))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_36_pB"
+            (IRDestruct AcFst (IRVar "l_34_armF"))
+            (IRLetIn "l_37_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_38_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_34_armF")))
+            (IRLetIn "l_39_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_39_impA")
+            (IRVar "l_36_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))
+            (IRVar "l_35_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
+            (IRVar "l_35_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
+            (IRVar "l_36_pB")
+            (IROp OpPlus (IRVar "l_35_pA") (IRVar "l_36_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_39_impA")
+            (IRVar "l_38_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))
+            (IRVar "l_37_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
+            (IRVar "l_37_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
+            (IRVar "l_38_dimB")
+            (IRVar "l_37_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_2_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_3_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList))))
+            (IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])
+            (IRConst (VList EmptyList)))))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_29_b"
+            (IRDestruct AcHead (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)]))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "l_29_b"))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "l_29_b")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRDestruct AcTail (IRConstruct TgCons [IRVar "l_1_b", IRConst (VList AnyList)])))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0)))),
+            IROp OpAnd
+            (IRVar "l_39_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_armF"))))]]])))))))))))))))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IROp OpGreaterThan (IRConst (VFloat 1.0)) (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_40_guarded"))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRDestruct AcFst (IRVar "l_40_guarded"))))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_40_guarded")))
+            (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_guarded"))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_guarded"))))
+            (IRConst (VBool True))]]]))))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_41_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_any_shared")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_any_shared")))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
+            (IRError "cdf(main): query value does not conform to return type TEither TBool TBool")),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TEither TBool TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLetIn "l_wlarm_main_normal_left"
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Left VAny)))))
+            (IRLetIn "l_wlarm_main_normal_right"
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Right VAny)))))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons [IRVar "l_wlarm_main_normal_left", IRConst (VList EmptyList)]))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_main_normal_left") (IRConst (VFloat 0.0)))
+            (IRLetIn "l_wlarm_main_normal_left_d_e0"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_left_d_e1"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_left_d_sum"
+            (IROp OpPlus
+            (IRVar "l_wlarm_main_normal_left_d_e0")
+            (IRVar "l_wlarm_main_normal_left_d_e1"))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_left_d_e0")
+            (IRVar "l_wlarm_main_normal_left_d_sum"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_left_d_e1")
+            (IRVar "l_wlarm_main_normal_left_d_sum"),
+            IRConst (VList EmptyList)]]))))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Left (VBool True))))))
+            (IRVar "l_wlarm_main_normal_left"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Left (VBool False))))))
+            (IRVar "l_wlarm_main_normal_left"),
+            IRConst (VList EmptyList)]])))
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_main_normal_right") (IRConst (VFloat 0.0)))
+            (IRLetIn "l_wlarm_main_normal_right_d_e0"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_right_d_e1"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_right_d_sum"
+            (IROp OpPlus
+            (IRVar "l_wlarm_main_normal_right_d_e0")
+            (IRVar "l_wlarm_main_normal_right_d_e1"))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_right_d_e0")
+            (IRVar "l_wlarm_main_normal_right_d_sum"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_right_d_e1")
+            (IRVar "l_wlarm_main_normal_right_d_sum"),
+            IRConst (VList EmptyList)]]))))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Right (VBool True))))))
+            (IRVar "l_wlarm_main_normal_right"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VEither (Right (VBool False))))))
+            (IRVar "l_wlarm_main_normal_right"),
+            IRConst (VList EmptyList)]]))))),
+            "WriteLogits function for main's own output type; PartitionPlan layout (5 logits)\nidx   constraint  meaning\n----  ----------  -------\n0     0..1        Either flag = P(left)\n1..2  softmax     L / enum TBool {True,False}\n3..4  softmax     R / enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just
+            (MultiEither
+            (MultiDiscretes [VBool True, VBool False])
+            (MultiDiscretes [VBool True, VBool False])),
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries = [],
+  fxExpectedFailures = []}

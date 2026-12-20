@@ -4,17 +4,16 @@
 module End2EndTesting where
 
 import TestSupport (mustCheck)
-import System.Directory (getCurrentDirectory, findExecutable)
+import System.Directory (findExecutable)
 import System.IO.Temp (withSystemTempFile)
 import System.IO (hPutStr, hClose, hPutStrLn, stderr)
-import System.Environment (lookupEnv)
 import System.Process (createProcess, proc, readProcessWithExitCode, waitForProcess)
 import System.Exit
-import Data.List (groupBy)
+import Data.List (groupBy, partition)
 import Data.Function (on)
 import Control.Monad.Random
 import Data.Maybe
-import Data.List (intercalate, nub, isInfixOf, isPrefixOf, stripPrefix, transpose, zip4, zip5, sort)
+import Data.List (intercalate, nub, isInfixOf, isPrefixOf, stripPrefix, transpose, zip4, zip5)
 import Data.Text (replace, pack, unpack)
 import qualified Data.Text as T
 import SPLL.Lang.Lang
@@ -26,10 +25,16 @@ import Data.Char (isAlphaNum, isAlpha)
 import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
-import CompileStore (newCompileStore, fetchCompile, withCompile)
+import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, withCompile)
+import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest, sig2)
+import CompileCap (CapOutcome(..), underCap)
+import SPLL.IRUtil (irEnvNodeCount)
+import Test.Tasty.HUnit (testCaseInfo, assertFailure)
+import System.Mem (getAllocationCounter)
 import TestCaseParser
 import TestTolerances (probTolerance, writeLogitsSlotTolerance, normalizationTolerance, samplingTolerance)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Typing.RType
 import SPLL.AutoNeural (makePartitionPlan, planIndexOf, resolvePartitionAnnotation, topLevelWriteLogitsPlan, PartitionPlan, getSize, InputSlot(..), inputSlots, inputWidth)
@@ -43,14 +48,14 @@ import Test.Tasty.QuickCheck (testProperty)
 import Control.Exception (try, evaluate, throwIO, SomeException, bracket_)
 import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.QSem (newQSem, waitQSem, signalQSem)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar, newMVar, readMVar, modifyMVar_)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import IRInterpreter (generateRand, generateDet)
 import MockNN (evaluateMockNN, programMockOracle, mockInputFor, MockSlot(..), planAwareMockSlots, planHasTensor)
 import ImpactManifest
 import CorpusSweep
 import TestDuplicationCensus (duplicationCensusSweep)
 import TestPythonLimits (pythonLimitsSweep)
-import CertifiedCensus (programCensus, pythonProgramCensus, uncertifiedConstructs, batchedProgramCensus, batchedUncertifiedConstructs)
+import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runtimeDir)
 import qualified Data.Map as Map
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IR.Type (IRType(..))
@@ -69,18 +74,17 @@ import SPLL.IR.Type (IRType(..))
 -- corpus query rows against ~200 eligible programs, that was ~5x more compiles
 -- than the differential needs, and this group's own cost (~25s) came from
 -- exactly that.
-selectPassDifferentialTests :: Corpus -> Manifest -> IO TestTree
-selectPassDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
+selectPassDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+selectPassDifferentialTests reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = "SelectPassNoOp", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = interpreterRouted
   , sweepNote = "the IR select pass changes no interpreter answer at any query point" } $ \e ->
     let p = ceProgram e
         tcs = shapedCases e
-        scalarEnv  = compile defaultCompilerConfig p
-        batchedEnv = compile defaultCompilerConfig{batched = True} p
-    in testProperty (ceName e) (once $ cachedProperty manifest "SelectPassNoOp" (ceName e)
-                                  (differentialKey manifest selectPassCheckVersion p [scalarEnv, batchedEnv] tcs)
-                                  (conjoin (map (selectNoOp p scalarEnv batchedEnv) tcs)))
+    in testProperty (ceName e) (once $ cachedDifferential reg manifest "SelectPassNoOp" selectPassCheckVersion e
+                                  [defaultCompilerConfig, defaultCompilerConfig{batched = True}] tcs $ \envs -> case envs of
+                                    [scalarEnv, batchedEnv] -> conjoin (map (selectNoOp p scalarEnv batchedEnv) tcs)
+                                    _ -> error "SelectPassNoOp: two compiles")
 
 -- | Interpreter-routed in its @.tst@ header.
 interpreterRouted :: CorpusEntry -> Bool
@@ -113,12 +117,12 @@ shapedCases e = map (shapeNeuralTestCase (ceProgram e)) (ceCases e)
 -- (docs-repo task demote-tick-redundant-corpus-programs-to-slow). Their
 -- differentials, and the check that every 'planEngineCorpus' name is in the
 -- corpus at all, are 'slowPlanEngineDifferentialTests'.
-planEngineDifferentialTests :: Corpus -> Manifest -> IO TestTree
-planEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
+planEngineDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+planEngineDifferentialTests reg corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "PlanEngineMatchesDense", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = planEngineSelect
   , sweepNote = "budget 0 (the plan engine) agrees with dense enumeration wherever it answers" } $ \entries ->
-  return $ testGroup "PlanEngineMatchesDense" (map (planEngineDifferential manifest) entries)
+  return $ testGroup "PlanEngineMatchesDense" (map (planEngineDifferential reg manifest) entries)
 
 -- | The Slow twin of 'planEngineDifferentialTests': the same differential on
 -- the @slow@-headered programs, and the check that the programs that must
@@ -126,8 +130,8 @@ planEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
 -- ('IgnoreSlow') so that it holds whichever tier a program is in. The
 -- programs `slow` for their own compile cost stay out
 -- ('notSlowForCompileCost'), as before: at budget 0 they cost minutes each.
-slowPlanEngineDifferentialTests :: Corpus -> Manifest -> IO TestTree
-slowPlanEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpec
+slowPlanEngineDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+slowPlanEngineDifferentialTests reg corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "Slow.PlanEngineMatchesDense (slow)", sweepTier = Slow, sweepSlow = IgnoreSlow
   , sweepSelect = \e -> planEngineSelect e && notSlowForCompileCost e
   , sweepNote = "the plan-engine differential on the slow programs, and every planEngineCorpus name present" } $ \entries -> do
@@ -135,22 +139,21 @@ slowPlanEngineDifferentialTests corpus manifest = corpusSweepAll corpus SweepSpe
   return $ testGroup "PlanEngineMatchesDense (slow)" $
     [ testProperty "the programs that must reach the plan engine are in the corpus" $
         counterexample ("not found: " ++ show missing) (null missing) ]
-    ++ map (planEngineDifferential manifest) (filter ceSlow entries)
+    ++ map (planEngineDifferential reg manifest) (filter ceSlow entries)
 
 planEngineSelect :: CorpusEntry -> Bool
 planEngineSelect e = interpreterRouted e && not (null (neurals (ceProgram e)))
 
-planEngineDifferential :: Manifest -> CorpusEntry -> TestTree
-planEngineDifferential manifest e =
-  testProperty n (once $ cachedProperty manifest "PlanEngineMatchesDense" n
-                           (differentialKey manifest planEngineCheckVersion p [planEnv, denseEnv] tcs)
-                           (conjoin (map (planMatchesDense n p planEnv denseEnv) tcs)))
+planEngineDifferential :: CompileRegistry -> Manifest -> CorpusEntry -> TestTree
+planEngineDifferential reg manifest e =
+  testProperty n (once $ cachedDifferential reg manifest "PlanEngineMatchesDense" planEngineCheckVersion e
+                           [defaultCompilerConfig{materializationCardinality = 0}, defaultCompilerConfig] tcs $ \envs -> case envs of
+                             [planEnv, denseEnv] -> conjoin (map (planMatchesDense n p planEnv denseEnv) tcs)
+                             _ -> error "PlanEngineMatchesDense: two compiles")
   where
     n = ceName e
     p = ceProgram e
     tcs = shapedCases e
-    planEnv  = compile defaultCompilerConfig{materializationCardinality = 0} p
-    denseEnv = compile defaultCompilerConfig p
 
 -- | The non-neural sibling of 'planEngineDifferentialTests' (task
 -- materialization-budget-zero-observe-any-wrong): @--materializationBudget 0@
@@ -161,8 +164,8 @@ planEngineDifferential manifest e =
 -- does not answer is skipped, as there. 'budgetZeroKnownDivergent' lists the
 -- programs where the two disagree for a tracked reason, and
 -- 'budgetZeroKnownDivergentRows' the single query rows.
-budgetZeroDifferentialTests :: Corpus -> Manifest -> IO TestTree
-budgetZeroDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
+budgetZeroDifferentialTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+budgetZeroDifferentialTests reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = "BudgetZeroMatchesDefault", sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = \e -> interpreterRouted e && null (neurals (ceProgram e))
                        && ceName e `notElem` budgetZeroKnownDivergent
@@ -170,11 +173,10 @@ budgetZeroDifferentialTests corpus manifest = corpusSweep corpus SweepSpec
     let n = ceName e
         p = ceProgram e
         tcs = filter (not . knownDivergentRow n) (shapedCases e)
-        zeroEnv = compile defaultCompilerConfig{materializationCardinality = 0} p
-        defEnv  = compile defaultCompilerConfig p
-    in testProperty n (once $ cachedProperty manifest "BudgetZeroMatchesDefault" n
-                                (differentialKey manifest budgetZeroCheckVersion p [zeroEnv, defEnv] tcs)
-                                (conjoin (map (planMatchesDense n p zeroEnv defEnv) tcs)))
+    in testProperty n (once $ cachedDifferential reg manifest "BudgetZeroMatchesDefault" budgetZeroCheckVersion e
+                                [defaultCompilerConfig{materializationCardinality = 0}, defaultCompilerConfig] tcs $ \envs -> case envs of
+                                  [zeroEnv, defEnv] -> conjoin (map (planMatchesDense n p zeroEnv defEnv) tcs)
+                                  _ -> error "BudgetZeroMatchesDefault: two compiles")
   where
     knownDivergentRow n tc = case tc of
       ProbTestCase _ sample _ _ _ -> (n, sample) `elem` budgetZeroKnownDivergentRows
@@ -220,7 +222,7 @@ budgetZeroKnownDivergentRows =
 --    budget 0 was the only budget a neural program could be compared at, and
 --    even there 18 programs whose measure still reached @_auto@ had to be
 --    listed out. The reader is built over the compile's semiring now.
-planEngineLogSpaceTests, neuralLogSpaceTests :: Corpus -> Manifest -> IO TestTree
+planEngineLogSpaceTests, neuralLogSpaceTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
 planEngineLogSpaceTests = neuralLogSpaceSweep "PlanEngineLogSpaceMatchesLinear" planLogSpaceCheckVersion
   "the plan engine's log-space answer is exp-equal to its linear one"
   defaultCompilerConfig{materializationCardinality = 0}
@@ -228,18 +230,17 @@ neuralLogSpaceTests = neuralLogSpaceSweep "NeuralLogSpaceMatchesLinear" neuralLo
   "a neural program's default-budget log-space answer is exp-equal to its linear one"
   defaultCompilerConfig
 
-neuralLogSpaceSweep :: String -> String -> String -> CompilerConfig -> Corpus -> Manifest -> IO TestTree
-neuralLogSpaceSweep name version note conf corpus manifest = corpusSweep corpus SweepSpec
+neuralLogSpaceSweep :: String -> String -> String -> CompilerConfig -> CompileRegistry -> Corpus -> Manifest -> IO TestTree
+neuralLogSpaceSweep name version note conf reg corpus manifest = corpusSweep corpus SweepSpec
   { sweepName = name, sweepTier = Default, sweepSlow = SkipSlow
   , sweepSelect = \e -> interpreterRouted e && not (null (neurals (ceProgram e)))
   , sweepNote = note } $ \e ->
     -- The rows are unshaped here, as they always were for this group.
     let p = ceProgram e
-        linEnv = compile conf p
-        logEnv = compile conf{logSpace = True} p
-    in testProperty (ceName e) (once $ cachedProperty manifest name (ceName e)
-                                  (differentialKey manifest version p [linEnv, logEnv] (ceCases e))
-                                  (conjoin (map (logMatchesLinear p linEnv logEnv) (ceCases e))))
+    in testProperty (ceName e) (once $ cachedDifferential reg manifest name version e
+                                  [conf, conf{logSpace = True}] (ceCases e) $ \envs -> case envs of
+                                    [linEnv, logEnv] -> conjoin (map (logMatchesLinear p linEnv logEnv) (ceCases e))
+                                    _ -> error (name ++ ": two compiles"))
   where
     logMatchesLinear p linEnv logEnv tc = case tc of
       ProbTestCase  n sample params _ _ -> cmp (n ++ " p" ++ show (sample, params)) (\c -> runProbC  p c params sample)
@@ -360,34 +361,40 @@ checkExpectation probLabel name Impossible outProb _outDim res =
     checkImposs name (Just True) res
 
 testInterpreter :: Program -> Either CompilerError CheckedIR -> TestCase -> Property
-testInterpreter p compiledE (ProbTestCase name sample params expct _) = ioProperty $ do
+testInterpreter p compiledE tc = ioProperty (interpretRow p compiledE tc)
+
+-- | Answer one row with the interpreter. Every answer is forced inside the
+-- action (the query-allocation figure, 'interpreterMeasured', counts what
+-- this thread allocates while it runs); the returned property only compares.
+interpretRow :: Program -> Either CompilerError CheckedIR -> TestCase -> IO Property
+interpretRow p compiledE (ProbTestCase name sample params expct _) = do
   result <- try (let r = compiledE >>= \c -> runProbC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (CumulTestCase name sample params expct) = ioProperty $ do
+interpretRow p compiledE (CumulTestCase name sample params expct) = do
   result <- try (let r = compiledE >>= \c -> runIntegC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Cmulative probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (WriteLogitsLengthTestCase name target explicitArgs expectedLen) = ioProperty $ do
+interpretRow p compiledE (WriteLogitsLengthTestCase name target explicitArgs expectedLen) = do
   let args = writeLogitsArgsFor p explicitArgs
-  result <- try $ evaluate $ (compiledE >>= \c -> runWriteLogitsC p c target args) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       counterexample ("Encode length differs for test case " ++ name ++ " (target " ++ target ++ "). Expected: " ++ show expectedLen ++ " Got: " ++ show (length lst)) (length lst == expectedLen)
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a list: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised a compiler error: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
-testInterpreter p compiledE (WriteLogitsSlotTestCase name target explicitArgs idxOf expected) = ioProperty $ do
+interpretRow p compiledE (WriteLogitsSlotTestCase name target explicitArgs idxOf expected) = do
   let args = writeLogitsArgsFor p explicitArgs
       plan = endpointPlan p target
       slotIdx = planIndexOf plan idxOf
-  result <- try $ evaluate $ (compiledE >>= \c -> runWriteLogitsC p c target args) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       let items = toList lst
@@ -408,7 +415,7 @@ testInterpreter p compiledE (WriteLogitsSlotTestCase name target explicitArgs id
 -- probability mass unaccounted for, no unseen value can possibly exceed
 -- p(res), and the test can stop -- often immediately, since p(res) > 0.5
 -- alone proves it's the mode.
-testInterpreter p compiledE (ArgmaxPTestCase name params res) = ioProperty $ do
+interpretRow p compiledE (ArgmaxPTestCase name params res) = do
   let mockedParams = argmaxParams p params
   case compiledE of
     Left err -> return $ counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
@@ -949,39 +956,6 @@ batchedMockExpr (NetMock nm ty n Nothing) = case flatCols ty "s" of
             ++ "b.expand(max(a.shape[0], b.shape[0]), -1)], -1))(" ++ fa ++ ", " ++ fb ++ ")")
     flatCols _ _ = Nothing
 
--- | How many julia processes the corpus is split across ('testJuliaAll').
-juliaShards :: Int
-juliaShards = 4
-
--- | Flags for every julia process the tests start. Each emitted module is run
--- on a handful of points, so JIT-compiling it through LLVM costs far more than
--- it saves: @--compile=min@ interprets most of it instead and halves the
--- Julia groups' wall time. The arithmetic is the same Float64 either way.
-juliaTestFlags :: [String]
-juliaTestFlags = ["--compile=min"]
-
--- | The network names attached to each program feed a per-module identity
--- mock (@net(sym) = sym@, task route-neural-programs-to-julia-python-backends):
--- the .tst rows' mock-NN parameters are already resolved to raw logit vectors
--- by 'resolveNeuralTestCase' before they reach here, so the network itself
--- only has to be pass-through. Empty for a non-neural program.
-testJuliaAll :: [(Either CompilerError CheckedIR, [TestCase], [NetMock])] -> Property
-testJuliaAll programCases = ioProperty $ do
-  let results = [(c, tcs, nets) | (c, tcs, nets) <- programCases, not (null tcs)]
-  case [err | (Left err, _, _) <- results] of
-    (err:_) -> return $ counterexample err False
-    [] -> do
-      let srcs = [(intercalate "\n" (SPLL.CodeGenJulia.generateFunctions c), tcs, nets) | (Right c, tcs, nets) <- results]
-      projectDir <- getCurrentDirectory
-      code <- withSystemTempFile "julia_batch.jl" $ \tmpPath tmpHandle -> do
-        hPutStr tmpHandle (juliaBatchTestCode projectDir srcs)
-        hClose tmpHandle
-        (_, _, _, handle) <- createProcess (proc "julia" (juliaTestFlags ++ [tmpPath]))
-        waitForProcess handle
-      return $ case code of
-        ExitSuccess -> True === True
-        ExitFailure _ -> counterexample "Julia batch test failed. See Julia error message above." False
-
 -- | Every name emitted Julia refers to without defining it -- a call
 -- @name(@ or a type test @isa Name@ -- must be one 'juliaMangle' escapes
 -- (task python-runtime-name-shadowing). A user binder spelled like such a name
@@ -1117,7 +1091,7 @@ testPythonWith memo netNames compiledE tc = ioProperty $ do
   case compiledE of
     Left err -> return $ counterexample err False
     Right compiled -> do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       code <- withSystemTempFile "spll_test.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle (pythonTestScriptWith memo projectDir netNames compiled tc)
         hClose tmpHandle
@@ -1126,16 +1100,6 @@ testPythonWith memo netNames compiledE tc = ioProperty $ do
       case code of
         ExitSuccess -> return $ True === True
         ExitFailure _ -> return $ counterexample ("Python test " ++ testCaseName (head tc) ++ " failed. See Python error message") False
-
--- | The complete, self-contained script 'testPython' runs: the emitted module
--- for @compiled@, one identity mock per network name, and the row checks from
--- 'pythonTestCode' (each raising on a mismatch, so exit 0 means every row
--- matched). Shared with "TestKnownIssues", whose @broken@ check asks the same
--- question in reverse. The script is meant to run as a file, so sys.path[0]
--- is its temp dir rather than the project; pythonLib has to be put back on
--- the path explicitly, which is what @projectDir@ is for.
-pythonTestScript :: FilePath -> [NetMock] -> CheckedIR -> [TestCase] -> String
-pythonTestScript = pythonTestScriptWith False
 
 pythonTestScriptWith :: Bool -> FilePath -> [NetMock] -> CheckedIR -> [TestCase] -> String
 pythonTestScriptWith memo projectDir netNames compiled tc =
@@ -1167,22 +1131,6 @@ writeLogitsRow p tc = case tc of
   where
     argsFor t ex = (if t == "main" then resolveNeuralParams p else id) (writeLogitsArgsFor p ex)
 
--- | Each row calls the endpoint's emitted @writeLogits@ method and raises on a
--- wrong length or slot, so exit 0 means every row matched.
-testPythonWriteLogits :: [NetMock] -> Either CompilerError CheckedIR -> [WriteLogitsRow] -> Property
-testPythonWriteLogits netNames compiledE rows = ioProperty $ case compiledE of
-  Left err -> return $ counterexample err False
-  Right compiled -> do
-    projectDir <- getCurrentDirectory
-    code <- withSystemTempFile "spll_writelogits.py" $ \tmpPath tmpHandle -> do
-      hPutStr tmpHandle (pythonWriteLogitsScript projectDir netNames compiled rows)
-      hClose tmpHandle
-      (_, _, _, handle) <- createProcess (proc "python3" [tmpPath])
-      waitForProcess handle
-    return $ case code of
-      ExitSuccess -> property True
-      ExitFailure _ -> counterexample ("Python writeLogits test " ++ wlName (head rows) ++ " failed. See Python error message") False
-
 -- | The script 'testPythonWriteLogits' runs: the emitted module, one identity
 -- mock per network, and the row checks.
 pythonWriteLogitsScript :: FilePath -> [NetMock] -> CheckedIR -> [WriteLogitsRow] -> String
@@ -1202,24 +1150,6 @@ pythonWriteLogitsScript projectDir netNames compiled rows = script
                WLSlot i e ->
                  "if not (" ++ show i ++ " < len(_wl) and abs(_wl[" ++ show i ++ "] - " ++ pyVal (VFloat e) ++ ") < " ++ show writeLogitsSlotTolerance ++ "):\n\
                  \  raise ValueError(\"writeLogits slot " ++ show i ++ " wrong: \" + str(_wl) + \" in test case " ++ wlName r ++ "\")\n"
-
--- | The Julia twin of 'testPythonWriteLogits', every program in one julia
--- process (one module each), like 'testJuliaAll'.
-testJuliaWriteLogitsAll :: [(Either CompilerError CheckedIR, [WriteLogitsRow], [NetMock])] -> Property
-testJuliaWriteLogitsAll programs = ioProperty $ case [err | (Left err, _, _) <- programs] of
-  (err:_) -> return $ counterexample err False
-  [] -> do
-    projectDir <- getCurrentDirectory
-    let script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n"
-                 ++ juliaWriteLogitsBody [ (c, rows, nets) | (Right c, rows, nets) <- programs ]
-    code <- withSystemTempFile "julia_writelogits.jl" $ \tmpPath tmpHandle -> do
-      hPutStr tmpHandle script
-      hClose tmpHandle
-      (_, _, _, handle) <- createProcess (proc "julia" [tmpPath])
-      waitForProcess handle
-    return $ case code of
-      ExitSuccess -> property True
-      ExitFailure _ -> counterexample "Julia writeLogits batch failed. See Julia error message above." False
 
 -- | The modules and row checks 'testJuliaWriteLogitsAll' runs, one module
 -- per program, without the runtime's @include@ line.
@@ -1297,23 +1227,6 @@ juliaModuleTestCases modName tcs =
     -- not in scope where the harness writes the query point. Python's harness
     -- splices the source into the same namespace and needs no such qualifying.
     jVal = juliaVal . qualifyConstructors modName
-
--- | Prefix every ADT constructor name in a value with @modName.@, so an
--- ADT-valued query point names constructors that live inside the generated
--- module.
-qualifyConstructors :: String -> IRValue -> IRValue
-qualifyConstructors modName = go
-  where
-    go (VADT cn fs)          = VADT (modName ++ "." ++ cn) (map go fs)
-    go (VTuple a b)          = VTuple (go a) (go b)
-    go (VEither (Left a))    = VEither (Left (go a))
-    go (VEither (Right b))   = VEither (Right (go b))
-    go (VList l)             = VList (goList l)
-    go (VTensor sh xs)       = VTensor sh (map go xs)
-    go v                     = v
-    goList EmptyList         = EmptyList
-    goList AnyList           = AnyList
-    goList (ListCont x xs)   = ListCont (go x) (goList xs)
 
 -- The emitted result is (prob, (dim, impossible)), so the impossibility flag --
 -- checked only when the .tst line declared an expectation for it -- sits at
@@ -1415,9 +1328,8 @@ pyImpossCheck name (Just expected) =
 -- @Python \`elem\` bs || not (null (neurals p))@.)
 
 -- | Recursive corpus programs the @Python MemoRecursion@ sweep leaves out, each
--- with why. Not memo failures: the scalar harness cannot run them at all, with
--- or without the flag, and the plain Python sweep never meets them because the
--- fuzzers certify them ('textRouted').
+-- with why. Not memo failures: this sweep's scalar harness (identity network
+-- mocks) cannot run them at all, with or without the flag.
 memoSweepExceptions :: [(String, String)]
 memoSweepExceptions =
   -- The identity mock of a Symbol-input network hands the row's resolved
@@ -1432,12 +1344,12 @@ memoSweepExceptions =
 -- is no corpus program. Universal admission makes every row a bug; there is
 -- no principled exception class.
 batchedAdmissionExceptions :: [(String, String)]
-batchedAdmissionExceptions = []
+batchedAdmissionExceptions =
+  [ ("ctorRebuildUnderIntFieldComparison", "batched-refuses-ctor-rebuild-under-int-field-comparison") ]
 
 -- | Batched-eligible corpus programs whose batched kernel is unaffordable to
--- run: the Slow group's topK differentials ('topKEntries') and its
--- batched-vs-expected leave them out (the default group skips them as `slow`
--- already; a non-slow row would be run there regardless). Each comes with
+-- run: the Slow group's topK differentials ('topKEntries') leave them out.
+-- Each comes with
 -- the docs-repo ticket that owns the cost. Exact: a row must name a program
 -- the Slow group finds eligible.
 batchedRunExceptions :: [(String, String)]
@@ -1484,16 +1396,15 @@ runExceptionsProp eligible = counterexample
 --
 -- Returns, in order: the eligibility verdict of every program with query
 -- rows; the eligible programs' driver entries; the dense-declaring ones; the
--- topK-recompiled entries; their dense-declaring share; the torch python;
--- and each eligible program's uncertified batched constructs.
+-- topK-recompiled entries; their dense-declaring share; and the torch
+-- python.
 batchedPythonFixtures :: [CorpusEntry]
                       -> IO ( [(String, Either String (T.Text, [BatchGroup], [NetMock]))]
                              , [(String, T.Text, [BatchGroup], [NetMock])]
                              , [(String, T.Text, [BatchGroup], [NetMock])]
                              , ([(String, T.Text, [BatchGroup], [NetMock])], [String], [String])
                              , [(String, T.Text, [BatchGroup], [NetMock])]
-                             , Maybe FilePath
-                             , [(String, [String])] )
+                             , Maybe FilePath )
 batchedPythonFixtures corpusEntries' = do
   -- Programs with no p()/cdf() rows have nothing to batch, so they are not
   -- asked. The rest is the whole sweep: no declaration selects them.
@@ -1510,15 +1421,11 @@ batchedPythonFixtures corpusEntries' = do
   -- deferred results are expensive shared thunks forced by many tasty threads
   -- at once -- the shape that deadlocked the Slow Fuzz group on a 12-core
   -- machine (docs-repo task fuzz-tier-blackhole-deadlock-at-property-start).
-  -- And 'batchedEligibilityCensus' catches every exception, so a tasty timeout
+  -- And 'batchedEligibility' catches every exception, so a tasty timeout
   -- or a ^C landing in whichever test happened to force one would have
   -- recorded that program as "crashed" for every other test too.
-  verdictsC <- parMapIO (\(n, p, tcs) -> (,) n <$> batchedEligibilityCensus p tcs) entries
-  let verdicts = [ (n, fmap fst r) | (n, r) <- verdictsC ]
-      -- Per eligible program, the constructs of its batched compile the
-      -- batched fuzz arm does not certify ('batchedUncertifiedConstructs').
-      censuses = [ (n, c) | (n, Right (_, c)) <- verdictsC ]
-      eligible = [ (n, src, gs, nets) | (n, Right (src, gs, nets)) <- verdicts ]
+  verdicts <- parMapIO (\(n, p, tcs) -> (,) n <$> batchedEligibility p tcs) entries
+  let eligible = [ (n, src, gs, nets) | (n, Right (src, gs, nets)) <- verdicts ]
       eligibleNames = map (\(n, _, _, _) -> n) eligible
       -- The topK differential (M5) recompiles the eligible programs at a
       -- cutoff; a refused one is already named by the admission assertion.
@@ -1538,50 +1445,29 @@ batchedPythonFixtures corpusEntries' = do
                       , takeWhile (/= '@') n `elem` denseNames
                       , not (null (denseEntryPoints src)) ]
   mpy <- findTorchPython
-  return (verdicts, eligible, denseDeclared, topkEligible, denseTopK, mpy, censuses)
+  return (verdicts, eligible, denseDeclared, topkEligible, denseTopK, mpy)
 
--- | The cheap, always-on half of the batched-mode differential: pure-Haskell
--- eligibility bookkeeping (no torch, no subprocess) plus the value
--- differentials cheap enough to run on every `stack test`
--- ('runBatchedPython'/'runBatchedGradients'/'runBatchedGenerate' -- each
--- well under 5s). The topK-threshold
--- differentials live in 'slowBatchedPythonTests' instead -- see there for why.
--- So do the two dense checks: every dense-declaring program is `slow` since the
--- tick-redundant corpus programs were demoted (docs-repo task
--- demote-tick-redundant-corpus-programs-to-slow), and this group skips them.
-batchedPythonTests :: Corpus -> Manifest -> IO TestTree
-batchedPythonTests corpus manifest = corpusSweepAll corpus SweepSpec
+-- | Batched and dense eligibility of the non-@slow@ programs: pure Haskell,
+-- no torch. Batched admission is universal (a refusal is a bug), and these
+-- are claims about the compiler, so they run in the default tier. Whether the
+-- batched backend answers what the interpreter answers is the live agreement
+-- sweep's question ("LiveAgreement"); the torch checks of the eligible
+-- programs (gradients, generate against the density) are in
+-- 'slowBatchedPythonTests', since the default tier runs no backend but the
+-- interpreter (design ir-self-contained-test-suite, S6).
+batchedPythonTests :: Corpus -> IO TestTree
+batchedPythonTests corpus = corpusSweepAll corpus SweepSpec
   { sweepName = "BatchedPython", sweepTier = Default, sweepSlow = SkipSlow, sweepSelect = const True
-  , sweepNote = "batched/dense eligibility of every program, and the batched value differentials" } $ \entries -> do
-  (verdicts, eligible, denseDeclared, _, _, mpy, censuses) <- batchedPythonFixtures entries
-  mtorch <- traverse (\py -> (,) py <$> torchFingerprint py) mpy
-  let -- Batched reference compliance (docs-repo task
-      -- batched-backend-reference-compliance): the interpreter is the
-      -- reference, and the batched fuzz arm certifies the batched backend
-      -- against it construct by construct ('CertifiedCensus.batchedCertifiedConstructs').
-      -- A program's rows run on the batched backend only when its batched
-      -- census leaves that set; the check stays keyed with the torch
-      -- fingerprint. The gradient and generate checks are not certified by
-      -- the fuzzer and run on every eligible program.
-      uncertifiedBatched = [ n | (n, c) <- censuses, not (null c) ]
-      valueRouted = [ e | e@(n, _, _, _) <- eligible, n `elem` uncertifiedBatched ]
-      denseNames = map (\(n, _, _, _) -> n) denseDeclared
+  , sweepNote = "batched/dense eligibility of every program" } $ \entries -> do
+  (verdicts, eligible, denseDeclared, _, _, _) <- batchedPythonFixtures entries
+  let denseNames = map (\(n, _, _, _) -> n) denseDeclared
       denseGained = [ n | (n, src, _, _) <- eligible
                         , n `notElem` denseNames, not (null (denseEntryPoints src)) ]
-  return $ testGroup "BatchedPython" $
+  return $ testGroup "BatchedPython"
     [ testProperty "batched-eligible" (once (admissionProp (map ceName (corpusEntries corpus)) verdicts))
     , testProperty "dense-eligibility-gain-note" (once (denseGainNoteProp denseGained))
     , testProperty "dense-domain-boundary" (once (denseBoundaryProp eligible))
-    ] ++ case mtorch of
-      Nothing ->
-        [ testProperty "torch-python-found" $ once $ ioProperty $
-            noTorchProperty "BatchedPython value differential" ]
-      Just (py, torch) ->
-        [ testProperty "batched-vs-expected" (once (certifiedNote censuses (length eligible) valueRouted
-                                                     (cachedTorch manifest torch "batched-vs-expected" valueRouted (const (runBatchedPython py)))))
-        , testProperty "gradients-nan-free" (once (cachedTorch manifest torch "gradients-nan-free" eligible (const (runBatchedGradients py))))
-        , testProperty "generate-density-matches-expected"
-            (once (cachedTorch manifest torch "generate-density-matches-expected" eligible (runBatchedGenerate py))) ]
+    ]
 
 -- | @--batched --logSpace@ against the corpus (task
 -- batched-log-space-density-and-cdf-leaves): a fixed handful of continuous
@@ -1597,14 +1483,14 @@ batchedLogSpacePrograms =
 
 batchedLogSpaceTests :: Corpus -> Manifest -> IO TestTree
 batchedLogSpaceTests corpus manifest = corpusSweepAll corpus SweepSpec
-  { sweepName = "BatchedLogSpace", sweepTier = Default, sweepSlow = SkipSlow
+  { sweepName = "Slow.BatchedLogSpace", sweepTier = Slow, sweepSlow = SkipSlow
   , sweepSelect = (`elem` batchedLogSpacePrograms) . ceName
   , sweepNote = "a few continuous programs' rows under --batched --logSpace, exponentiated, against the .tst" } $ \entries -> do
-  verdicts <- mapM (\e -> (,) (ceName e) <$> batchedEligibilityCensusWith defaultCompilerConfig{batched = True, logSpace = True}
+  verdicts <- mapM (\e -> (,) (ceName e) <$> batchedEligibilityWith defaultCompilerConfig{batched = True, logSpace = True}
                                          (ceProgram e) (map (literalSymbolEnvelopes (ceProgram e)) (shapedCases e))) entries
   mpy <- findTorchPython
   mtorch <- traverse (\py -> (,) py <$> torchFingerprint py) mpy
-  let eligible = [ (n, src, gs, nets) | (n, Right ((src, gs, nets), _)) <- verdicts ]
+  let eligible = [ (n, src, gs, nets) | (n, Right (src, gs, nets)) <- verdicts ]
       refused = [ (n, err) | (n, Left err) <- verdicts ]
       missing = [ n | n <- batchedLogSpacePrograms, n `notElem` map ceName entries ]
   return $ testGroup "BatchedLogSpace" $
@@ -1642,8 +1528,7 @@ cachedTorch manifest torch name entries run
 -- and ~19s respectively -- the two most expensive individual tests in the
 -- whole suite, well out of proportion to the rest of the batched differential
 -- (each under 5s). They pin a real behaviour (topK pruning survives the
--- batched/dense lowering) but a narrower one than 'batched-vs-expected'
--- itself, so -- same tradeoff as 'test_planEnumRecTopKAndBC' in
+-- batched/dense lowering) but a narrow one, so -- same tradeoff as 'test_planEnumRecTopKAndBC' in
 -- TestInternals.hs -- they move to the opt-in Slow group
 -- (NEST_SLOW_TESTS=1) rather than taxing every default run.
 --
@@ -1653,28 +1538,29 @@ cachedTorch manifest torch name entries run
 -- demote-tick-redundant-corpus-programs-to-slow). This group reads the
 -- `slow`-headered programs ('IgnoreSlow'), so that a declaration is checked
 -- whichever tier its program is in, and it asserts batched admission of the
--- `slow` programs ('admissionProp'; the default group asserts the rest) and
--- checks their rows on the batched backend where the batched fuzz arms do
--- not certify them, as the default group's batched-vs-expected does. The
--- programs `slow` for their compile cost ('slowForCompileCost') stay out, as
+-- `slow` programs ('admissionProp'; the default group asserts the rest). It
+-- also runs the torch checks of the non-@slow@ eligible programs that no
+-- agreement test covers (gradients NaN-free, generate against the density),
+-- which ran in the default tier until it stopped running backends (design
+-- ir-self-contained-test-suite, S6). Whether the batched backend answers what
+-- the interpreter answers is the live agreement sweep's ("LiveAgreement").
+-- The programs `slow` for their compile cost ('slowForCompileCost') stay out, as
 -- in every other sweep that reads the slow programs.
 slowBatchedPythonTests :: Corpus -> Manifest -> IO TestTree
 slowBatchedPythonTests corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "Slow.BatchedPython (slow)", sweepTier = Slow, sweepSlow = IgnoreSlow
   , sweepSelect = \e -> notSlowForCompileCost e && not (backendLimitStressor e)
   , sweepNote = "batched eligibility of the slow programs, dense eligibility and values, and the batched topK differentials, recompiling every eligible program per threshold" } $ \entries -> do
-  (verdicts, eligible, denseDeclared, topkEligible, denseTopK, mpy, censuses) <- batchedPythonFixtures entries
+  (verdicts, eligible, denseDeclared, topkEligible, denseTopK, mpy) <- batchedPythonFixtures entries
   mtorch <- traverse (\py -> (,) py <$> torchFingerprint py) mpy
   let denseNames = map (\(n, _, _, _) -> n) denseDeclared
       denseRefused = [ n | n <- denseNames
                          , n `notElem` [ m | (m, src, _, _) <- eligible, not (null (denseEntryPoints src)) ] ]
       slowNames = [ ceName e | e <- entries, ceSlow e ]
-      -- The default group's batched-vs-expected, over the `slow` programs it
-      -- skips (docs-repo task batched-vs-expected-skips-slow-batched-programs):
-      -- the eligible ones whose batched census the fuzz arms do not certify.
-      slowUncertified = [ n | (n, c) <- censuses, not (null c), n `elem` slowNames ]
-      slowValueRouted = [ e | e@(n, _, _, _) <- eligible, n `elem` slowUncertified
-                            , n `notElem` map fst batchedRunExceptions ]
+      -- The gradient and generate checks, over the non-`slow` eligible
+      -- programs, as when they ran in the default tier (no agreement test
+      -- compares batched gradients or batched generate).
+      defaultEligible = [ x | x@(n, _, _, _) <- eligible, n `notElem` slowNames ]
   return $ testGroup "BatchedPython (slow)" $
     testProperty "batched-eligible" (once (admissionProp (map ceName (corpusEntries corpus))
                                              [ v | v@(n, _) <- verdicts, n `elem` slowNames ]))
@@ -1685,22 +1571,12 @@ slowBatchedPythonTests corpus manifest = corpusSweepAll corpus SweepSpec
           [ testProperty "torch-python-found" $ once $ ioProperty $
               noTorchProperty "BatchedPython (slow) dense and topK differentials" ]
         Just (py, torch) ->
-          [ testProperty "batched-vs-expected" (once (cachedTorch manifest torch "batched-vs-expected" slowValueRouted (const (runBatchedPython py))))
+          [ testProperty "gradients-nan-free" (once (cachedTorch manifest torch "gradients-nan-free" defaultEligible (const (runBatchedGradients py))))
+          , testProperty "generate-density-matches-expected"
+              (once (cachedTorch manifest torch "generate-density-matches-expected" defaultEligible (runBatchedGenerate py)))
           , testProperty "dense-matches-expected" (once (cachedTorch manifest torch "dense-matches-expected" denseDeclared (const (runBatchedDense False py))))
           , testProperty "dense-inherits-topk" (once (runBatchedDense True py denseTopK))
           , testProperty "topk-is-per-element" (once (runBatchedTopK py topkEligible)) ]
-
--- | @batched-vs-expected@ under batched reference compliance: a stderr note
--- of how many eligible programs the batched fuzz arm certifies (their rows do
--- not run on the batched backend) and which uncertified constructs keep the
--- rest, then the check over the rest. With none left it passes on the note.
-certifiedNote :: [(String, [String])] -> Int -> [a] -> Property -> Property
-certifiedNote censuses nEligible routed check = ioProperty $ do
-  let uncertified = sort (nub (concatMap snd censuses))
-  hPutStrLn stderr ("BatchedPython.batched-vs-expected: " ++ show (nEligible - length routed) ++ " of "
-                    ++ show nEligible ++ " eligible programs are certified by the batched fuzz arms; "
-                    ++ show (length routed) ++ " run, for " ++ show uncertified)
-  return (if null routed then property True else check)
 
 -- | Everything the batched differential needs from one corpus program, or a
 -- diagnostic saying why batched mode cannot take it: the three eligibility
@@ -1709,28 +1585,23 @@ certifiedNote censuses nEligible routed check = ioProperty $ do
 -- prob/cumulative points at all. Runs in IO so that a compiler @error@ (rather
 -- than a @Left@) becomes a named diagnostic instead of derailing the group.
 batchedEligibility :: Program -> [TestCase] -> IO (Either String (T.Text, [BatchGroup], [NetMock]))
-batchedEligibility p tcs = fmap fst <$> batchedEligibilityCensus p tcs
+batchedEligibility = batchedEligibilityWith defaultCompilerConfig{batched = True}
 
--- | 'batchedEligibility', with the constructs of the batched compile the
--- batched fuzz arm does not certify ('batchedUncertifiedConstructs').
-batchedEligibilityCensus :: Program -> [TestCase] -> IO (Either String ((T.Text, [BatchGroup], [NetMock]), [String]))
-batchedEligibilityCensus = batchedEligibilityCensusWith defaultCompilerConfig{batched = True}
-
--- | 'batchedEligibilityCensus' under a given (batched) compiler configuration,
+-- | 'batchedEligibility' under a given (batched) compiler configuration,
 -- e.g. with @logSpace@ set ('batchedLogSpaceTests').
 --
 -- The emitted module is strict 'T.Text': the verdicts are built with the tree
 -- and live as long as it does, and as a 'String' (a 24-byte cons cell per
 -- character) the 1-3 MB modules of the 4-slot CLEVR scene programs raised the
 -- whole binary's floor by over 1 GB.
-batchedEligibilityCensusWith :: CompilerConfig -> Program -> [TestCase] -> IO (Either String ((T.Text, [BatchGroup], [NetMock]), [String]))
-batchedEligibilityCensusWith conf p tcs = do
-  r <- try (evaluate (force (go p tcs))) :: IO (Either SomeException (Either String ((T.Text, [BatchGroup], [NetMock]), [String])))
+batchedEligibilityWith :: CompilerConfig -> Program -> [TestCase] -> IO (Either String (T.Text, [BatchGroup], [NetMock]))
+batchedEligibilityWith conf p tcs = do
+  r <- try (evaluate (force (go p tcs))) :: IO (Either SomeException (Either String (T.Text, [BatchGroup], [NetMock])))
   return $ either (\e -> Left ("crashed while compiling for batched mode: " ++ show e)) id r
   where
     force res = case res of
       Left msg              -> length msg `seq` res
-      Right ((src, gs, nets), c) -> T.length src `seq` length gs `seq` length nets `seq` length (concat c) `seq` res
+      Right (src, gs, nets) -> T.length src `seq` length gs `seq` length nets `seq` res
     go prog cs = do
       let qtcs = filter (\t -> isProbTestCase t || isCumulTestCase t) cs
           netNames = networkMocks prog
@@ -1742,8 +1613,7 @@ batchedEligibilityCensusWith conf p tcs = do
       groups <- maybe (Left "query samples are not structure-of-arrays batchable") Right
                       (let ec = collapsedEnumCtors (adts prog) (intercalate "\n" srcLines)
                        in ec `seq` batchGroups ec (not (null netNames)) qtcs)
-      let census = batchedUncertifiedConstructs (batchedProgramCensus (Right env :: Either () CheckedIR))
-      return ((T.pack (intercalate "\n" srcLines), groups, netNames), census)
+      return (T.pack (intercalate "\n" srcLines), groups, netNames)
 
 -- ===========================================================================
 -- Batched-mode refusal coverage (design pytorch-tensorizer)
@@ -1921,7 +1791,7 @@ batchedAdtCdfNaNGuardTests = testGroup "batched ADT-cdf NaN guard" $
             case res of
               Left err -> return (counterexample err False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let code = unlines srcLines
                     script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                       ++ unlines
@@ -2006,7 +1876,7 @@ wideNeuralDomainTests = testGroup "wide neural domain (neural-categorical-sample
     scalarCase domain = ioProperty $ case compiled False domain of
       Left err -> return (counterexample err False)
       Right env -> do
-        cwd <- getCurrentDirectory
+        cwd <- runtimeDir
         let code = unpack (replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n")
                                    (pack (intercalate "\n" (SPLL.CodeGenPyTorch.generateFunctions True env))))
         runScript "python3" "wide_neural_domain.py" $ unlines
@@ -2033,7 +1903,7 @@ wideNeuralDomainTests = testGroup "wide neural domain (neural-categorical-sample
         Just py -> case compiled True domain >>= generateFunctionsBatched True of
           Left err -> return (counterexample err False)
           Right srcLines -> do
-            cwd <- getCurrentDirectory
+            cwd <- runtimeDir
             runScript py "wide_neural_domain_batched.py" $ unlines
               [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines
               , "import torch"
@@ -2136,7 +2006,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     deepCase = runsTo (source 300)
     letArmCase = runsTo (sourceOf (envWith (letSumOf 300)))
     runsTo src = ioProperty $ do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "deep_expression_spill.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle $ unlines
           [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2155,7 +2025,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
     deepComprehensionCase = ioProperty $ do
       let depth = 80
           src = comprehensionSource depth
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "deep_comprehension_spill.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle $ unlines
           [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2195,7 +2065,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
         Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
         Right env -> do
           let src = sourceOf env
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           (code, out, err) <- withSystemTempFile "enum_if_chain.py" $ \tmpPath tmpHandle -> do
             hPutStr tmpHandle $ unlines
               [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src
@@ -2222,7 +2092,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
                  >>= compile defaultCompilerConfig{batched = True} >>= generateFunctionsBatched True of
             Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
             Right srcLines -> do
-              cwd <- getCurrentDirectory
+              cwd <- runtimeDir
               (code, out, err) <- withSystemTempFile "enum_if_chain_batched.py" $ \tmpPath tmpHandle -> do
                 hPutStr tmpHandle $ unlines
                   [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines
@@ -2344,7 +2214,7 @@ deepExpressionSpillTests = testGroup "deep expression spill (python-codegen-exce
                  >>= compile defaultCompilerConfig{batched = True} >>= generateFunctionsBatched True of
             Left err -> return (counterexample ("fixture failed to compile: " ++ err) False)
             Right srcLines -> do
-              cwd <- getCurrentDirectory
+              cwd <- runtimeDir
               (code, out, err) <- withSystemTempFile "answer_group_batched.py" $ \tmpPath tmpHandle -> do
                 hPutStr tmpHandle $ unlines
                   [ "import sys", "sys.path.insert(0, " ++ show cwd ++ ")", unlines srcLines ]
@@ -2364,7 +2234,7 @@ torchFreePythonModule env =
 -- root (where @pythonLib.py@ lives) on the path.
 runPythonChecks :: String -> String -> [String] -> IO (ExitCode, String, String)
 runPythonChecks name src checks = do
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   withSystemTempFile name $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle $ unlines (["import sys", "sys.path.insert(0, " ++ show cwd ++ ")", src] ++ checks)
     hClose tmpHandle
@@ -2379,8 +2249,7 @@ runPythonChecks name src checks = do
 -- iterable, and at -O2 the cumulative of an int product compiled its
 -- materialized cell list, whose cells carry CSE lets, into exactly that, so
 -- the module did not load. The corpus program pins the answers on the
--- interpreter, but its constructs are all certified by the agreement
--- fuzzers, so the corpus does not run it on Python; this does. The IR-level
+-- interpreter; this runs it on Python. The IR-level
 -- cases (scalar, Julia and batched) are in "IRFuzz".
 --
 -- Since task presult-unbound-block-copied-per-field the program no longer
@@ -2719,7 +2588,7 @@ normalTailPrecisionTests = testGroup "normal upper-tail precision (cumulative-no
     -- "name_<TAB>value" line per variant, and the Haskell side compares.
     -- @keepLog@ picks variants by their log-space flag.
     backendCheck name mpy keepLog mkScript = do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let kept = [ v | v@(_, _, _, _, _, ls) <- variants, keepLog ls ]
       case mapM (\(l, src, c, q, e, ls) -> fmap (\(_, env) -> (l, env, c, q, e, ls)) (compiledTail ls src)) kept of
         Left err -> return (counterexample err False)
@@ -2822,7 +2691,7 @@ resultDimIsIntTests = testGroup "result dim is an Int (presult-dim-as-int)"
       case mpy of
         Nothing -> noTorchProperty "result dim is an Int: BatchedPython reassembly"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           case compiledDim "main = if Uniform < 0.3 then 1 else 0" >>= generateFunctionsBatched True . snd of
             Left err -> return (counterexample err False)
             Right srcLines -> do
@@ -2864,7 +2733,7 @@ resultDimIsIntTests = testGroup "result dim is an Int (presult-dim-as-int)"
       return (prog, env)
     -- Every script prints one line per point: the dim's runtime type, a tab, its value.
     runDims name mpy ext mkScript = do
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       case mapM (\(src, pts) -> fmap (\(_, env) -> (env, pts)) (compiledDim src)) dimCases of
         Left err -> return (counterexample err False)
         Right compiled -> case mkScript cwd compiled of
@@ -2942,7 +2811,7 @@ batchedEnumBucketingTests = testGroup "batched enum bucketing"
             case compile defaultCompilerConfig{batched = True} prog >>= generateFunctionsBatched True of
               Left err -> return (counterexample ("clevrSceneEnumAttrs is not batched-eligible: " ++ err) False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                              ++ unlines srcLines ++ enumBucketingDriver
                 (code, out, err) <- withSystemTempFile "enum_bucketing.py" $ \tmpPath tmpHandle -> do
@@ -2975,7 +2844,7 @@ batchedPerElementEvaluatorTests = testGroup "batched forward evaluator on a per-
             case compile defaultCompilerConfig{batched = True} prog >>= generateFunctionsBatched True of
               Left err -> return (counterexample ("factorial is not batched-eligible: " ++ err) False)
               Right srcLines -> do
-                cwd <- getCurrentDirectory
+                cwd <- runtimeDir
                 let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                              ++ unlines srcLines ++ driver
                 (code, out, err) <- withSystemTempFile "per_element_evaluator.py" $ \tmpPath tmpHandle -> do
@@ -3380,55 +3249,9 @@ batchLiteral vs
     numLit (VInt i)   = pyDouble (fromIntegral i)
     numLit _          = "0.0"
 
--- | Locate a Python interpreter that can import torch: @NEST_TORCH_PYTHON@, then
--- a conventional venv path under @HOME@, then @python3@. Returns the first whose
--- @import torch@ succeeds.
-findTorchPython :: IO (Maybe FilePath)
-findTorchPython = do
-  envPy <- lookupEnv "NEST_TORCH_PYTHON"
-  home  <- lookupEnv "HOME"
-  let candidates = maybe [] (:[]) envPy
-                ++ maybe [] (\h -> [h ++ "/.local/share/nest/torchvenv/bin/python"]) home
-                ++ ["python3"]
-  firstWithTorch candidates
-  where
-    firstWithTorch [] = return Nothing
-    firstWithTorch (c:cs) = do
-      ok <- hasTorch c
-      if ok then return (Just c) else firstWithTorch cs
-    hasTorch c = do
-      res <- try (readProcessWithExitCode c ["-c", "import torch"] "") :: IO (Either SomeException (ExitCode, String, String))
-      return $ case res of
-        Right (ExitSuccess, _, _) -> True
-        _ -> False
-
--- | What a torch-dependent check does when 'findTorchPython' found nothing:
--- @Nothing@ means skip (only when @NEST_SKIP_TORCH=1@ asks for it, noted on
--- stderr), @Just msg@ is the failure to report. A missing torch used to be a
--- silent pass, and a garbage-collected venv then hid a real BatchedPython
--- failure behind "green" for days; skipping torch is now an explicit choice.
-noTorch :: String -> IO (Maybe String)
-noTorch what = do
-  skip  <- lookupEnv "NEST_SKIP_TORCH"
-  envPy <- lookupEnv "NEST_TORCH_PYTHON"
-  if skip == Just "1"
-    then do
-      hPutStrLn stderr (what ++ ": skipped -- NEST_SKIP_TORCH=1.")
-      return Nothing
-    else return $ Just $ what ++ ": no torch-enabled python found. "
-      ++ maybe "NEST_TORCH_PYTHON is unset; set it to a python that can import torch"
-               (\p -> "NEST_TORCH_PYTHON=" ++ p ++ " cannot import torch (a nix GC may have removed its base python)")
-               envPy
-      ++ ", or set NEST_SKIP_TORCH=1 to skip torch-dependent checks deliberately."
-
 -- | 'noTorch' as a property.
 noTorchProperty :: String -> IO Property
 noTorchProperty what = maybe (property True) (`counterexample` False) <$> noTorch what
-
--- | Run every eligible program's batched code in one shared torch process and
--- assert every batched query point matches its expected value.
-runBatchedPython :: FilePath -> [(String, T.Text, [BatchGroup], [NetMock])] -> Property
-runBatchedPython = runBatchedPythonWith False
 
 -- | 'runBatchedPython' on programs compiled in log space when the flag is set
 -- ('batchedDriverWith').
@@ -3442,7 +3265,7 @@ runBatchedPythonWith logArg py eligible = ioProperty $ do
   -- vectors make the embedded literals exceed the OS argument-length limit. A
   -- temp file puts its own directory (not cwd) on sys.path, so prepend the
   -- project root explicitly so `pythonLibBatched` resolves.
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ batchedDriverWith logArg False eligible
   (code, out, err) <- withSystemTempFile "batched_diff.py" $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle script
@@ -3647,7 +3470,7 @@ runBatchedDense accArg py entries = ioProperty $ do
                     ++ show (length entries) ++ " program(s), "
                     ++ show (sum [ length (denseEntryPoints src) | (_, src, _, _) <- entries ])
                     ++ " dense entry point(s), via " ++ py)
-  cwd <- getCurrentDirectory
+  cwd <- runtimeDir
   let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ denseDriver accArg entries
   (code, out, err) <- withSystemTempFile "batched_dense.py" $ \tmpPath tmpHandle -> do
     hPutStr tmpHandle script
@@ -3843,7 +3666,7 @@ runBatchedTopK py (topkEligible, biting, dropped)
                         ++ (if null dropped then "" else
                               "\n  dropped (no topK compile, batchable groups or interpreter answer at a cutoff): "
                               ++ intercalate ", " dropped))
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                    ++ batchedDriver True topkEligible
       (code, out, err) <- withSystemTempFile "batched_topk.py" $ \tmpPath tmpHandle -> do
@@ -3878,7 +3701,7 @@ runBatchedGradients py eligible
   | otherwise = ioProperty $ do
       hPutStrLn stderr ("BatchedPython gradients: " ++ show (length probes)
                         ++ " unsafe-op programs, via " ++ py)
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ gradientDriver probes
       (code, out, err) <- withSystemTempFile "batched_grad.py" $ \tmpPath tmpHandle -> do
         hPutStr tmpHandle script
@@ -3988,7 +3811,7 @@ runBatchedGenerate py whole eligible
   | otherwise = ioProperty $ do
       hPutStrLn stderr ("BatchedPython generate: " ++ show (length nonNeuralProbes) ++ " non-neural + "
                         ++ show (length neuralProbes) ++ " neural programs, via " ++ py)
-      cwd <- getCurrentDirectory
+      cwd <- runtimeDir
       let script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n"
                  ++ generateDriver whole nonNeuralProbes neuralProbes
       (code, out, err) <- withSystemTempFile "batched_generate.py" $ \tmpPath tmpHandle -> do
@@ -4285,7 +4108,8 @@ branchCountPython name env rows = ioProperty $ do
                 \  if abs(bc - ebc) > " ++ show probTolerance ++ ":\n\
                 \    raise ValueError(what + ': branch count ' + str(bc) + ' != ' + str(ebc))\n"
              ++ checks
-  (_, _, _, h) <- createProcess (proc "python3" ["-c", code])
+  rtDir <- runtimeDir
+  (_, _, _, h) <- createProcess (proc "python3" ["-c", "import sys\nsys.path.insert(0, " ++ show rtDir ++ ")\n" ++ code])
   c <- waitForProcess h
   return $ case c of
     ExitSuccess   -> property True
@@ -4296,7 +4120,7 @@ branchCountPython name env rows = ioProperty $ do
 
 branchCountJulia :: [BranchCountCase] -> Property
 branchCountJulia loaded = ioProperty $ do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   let prelude = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\n\
                 \using .JuliaSPPLLib\n\
                 \function chk(what, p, d, bc, ep, ed, ebc)\n\
@@ -4412,25 +4236,47 @@ interpreterKey m p (Right env) tcs = do
     [ interpreterCheckVersion, h, i, show env, programRuntimeFields p, show tcs
     , concatMap (interpreterRowInputs p) tcs, show (probTolerance, writeLogitsSlotTolerance) ]
 
--- | Key of an interpreter differential over several compiles of one program
--- (SelectPassNoOp, the plan-engine and budget-0 differentials): every compile
--- as shown, a refusal included (it is the compiler's answer, and the
--- differentials skip or compare it), plus the program's runtime fields, the
--- rows, the tolerance and the interpreter. A compile that crashes while shown
--- has no key, so the check executes.
-differentialKey :: Manifest -> String -> Program -> [Either CompilerError CheckedIR] -> [TestCase] -> IO (Maybe String)
-differentialKey m version p envs tcs = do
+-- | An interpreter differential over several compiles of one program
+-- (SelectPassNoOp, the plan-engine, budget-0 and log-space differentials),
+-- one per configuration in @confs@, which the body receives in that order.
+--
+-- The key ('differentialKey') reads each compile's digest from the registry
+-- ('compileDigest'), so a (program, configuration) pair another sweep has
+-- already digested is not compiled again for a skipped check (docs-repo task
+-- impact-key-compiles-shared-across-sweeps). A check that executes fetches
+-- its compiles from the registry's stores inside its own action, so the tree
+-- keeps none of them.
+cachedDifferential :: CompileRegistry -> Manifest -> String -> String -> CorpusEntry -> [CompilerConfig] -> [TestCase]
+                   -> ([Either CompilerError CheckedIR] -> Property) -> Property
+cachedDifferential reg manifest check version e confs tcs body =
+  cachedProperty manifest check n
+    (mapM (\c -> compileDigest reg c n p) confs >>= differentialKey manifest version p tcs)
+    (ioProperty $ do
+       envs <- mapM (\c -> registryStore reg c >>= \st -> fetchCompile st n p) confs
+       return (body envs))
+  where
+    n = ceName e
+    p = ceProgram e
+
+-- | Key of an interpreter differential over several compiles of one program:
+-- the digest of every compile as shown ('compileDigest'), a refusal included
+-- (it is the compiler's answer, and the differentials skip or compare it),
+-- plus the program's runtime fields, the rows, the tolerance and the
+-- interpreter. A compile that crashes while shown has no key, so the check
+-- executes.
+differentialKey :: Manifest -> String -> Program -> [TestCase] -> [String] -> IO (Maybe String)
+differentialKey m version p tcs digests = do
   h <- harnessFingerprint m
   i <- interpreterFingerprint m
   return $ Just $ hashKey
-    ([version, h, i, programRuntimeFields p, show tcs, show probTolerance] ++ map show envs)
+    ([version, h, i, programRuntimeFields p, show tcs, show probTolerance] ++ digests)
 
 -- | Key of 'testPythonWriteLogits': the exact script it runs, plus the
 -- Python runtime.
 pythonWriteLogitsKey :: Manifest -> [NetMock] -> Either CompilerError CheckedIR -> [WriteLogitsRow] -> IO (Maybe String)
 pythonWriteLogitsKey _ _ (Left _) _ = return Nothing
 pythonWriteLogitsKey m nets (Right env) rows = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   h <- harnessFingerprint m
   py <- pythonFingerprint m
   return $ Just $ hashKey [pythonWriteLogitsCheckVersion, h, py, pythonWriteLogitsScript projectDir nets env rows]
@@ -4474,7 +4320,7 @@ pythonKey = pythonKeyWith False
 pythonKeyWith :: Bool -> Manifest -> [NetMock] -> Either CompilerError CheckedIR -> [TestCase] -> IO (Maybe String)
 pythonKeyWith _ _ _ (Left _) _ = return Nothing
 pythonKeyWith memo m nets (Right env) tcs = do
-  projectDir <- getCurrentDirectory
+  projectDir <- runtimeDir
   h <- harnessFingerprint m
   py <- pythonFingerprint m
   return $ Just $ hashKey [pythonCheckVersion, h, py, pythonTestScriptWith memo projectDir nets env tcs]
@@ -4492,9 +4338,9 @@ juliaKey m (Right env) tcs nets = do
   return $ Just $ hashKey [juliaCheckVersion, h, jl, show juliaTestFlags, juliaBatchTestCode "" [(src, tcs, nets)]]
 
 -- | The corpus sweeps record their passes in @manifest@ ('ImpactManifest').
-end2endTests :: Corpus -> Manifest -> IO TestTree
-end2endTests corpus manifest =
-  buildEnd2EndTree corpus manifest "End2End" "End2End" Default SkipSlow
+end2endTests :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> IO TestTree
+end2endTests reg corpus manifest evalRun =
+  buildEnd2EndTree reg corpus manifest evalRun "End2End" "End2End" Default SkipSlow
 
 -- | The slow-only twin of end2endTests: the same sweeps, Normalization and
 -- the census-routed Julia/Python row checks included, restricted to
@@ -4503,53 +4349,57 @@ end2endTests corpus manifest =
 -- demoted for tick redundancy, not cost, and their rows would otherwise run
 -- on no text backend in any tier. The whole-corpus checks (the duplication
 -- census, the header check) stay in the default tree, which owns them.
-slowEnd2EndTests :: Corpus -> Manifest -> IO TestTree
-slowEnd2EndTests corpus manifest =
-  buildEnd2EndTree corpus manifest "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
+slowEnd2EndTests :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> IO TestTree
+slowEnd2EndTests reg corpus manifest evalRun =
+  buildEnd2EndTree reg corpus manifest evalRun "Slow.End2End (slow)" "End2End (slow)" Slow OnlySlow
 
--- | Corpus programs the interpreter cannot serve at the default -O, each with
--- why (task impact-analysis-m2-drop-runtime-from-key). The interpreter is the
--- corpus's implicit and only oracle, so an ordinary corpus @.tst@ names no
--- backends; a program listed here is the exception, and its file's
--- @backends:@ line names the text backends its rows run on instead
--- ('headerBackendsTests' holds the two together). The -O0 group's own
--- exemptions ('unoptimizedRecompileExempt') are a separate matter: they
--- concern the optimizer differential, not whether the interpreter can answer.
---
--- Empty as measured 2026-10-09 and at the migration (2026-10-13): the
--- interpreter answers every row of every corpus program at -O2. An entry here
--- must be a program the interpreter genuinely cannot answer, with its ticket.
-interpreterServesExempt :: [(String, String)]
-interpreterServesExempt = []
+-- | Whether an interpreter sweep records a program's query allocation in the
+-- compile-cost ledger: every program it checks that the ledger has a line
+-- for ('slowForCompileCost' ones have none). The two sweeps' own selections
+-- decide the rest (-O0: not 'unoptimizedRecompileExempt').
+evalMeasured :: EvalConfig -> CorpusEntry -> Bool
+evalMeasured _ = notSlowForCompileCost
 
--- | The ordinary corpus names no backends (impact analysis M2): a @.tst@ file
--- carries a @backends:@ line exactly when its program is in
--- 'interpreterServesExempt', and that line leaves the interpreter out.
--- (@batched@, @dense@ and @slow@ are standalone header lines.)
-headerBackendsTests :: [CorpusEntry] -> TestTree
-headerBackendsTests es = testProperty "a .tst names backends only for a program the interpreter cannot serve" $ once $ ioProperty $ do
-  withLine <- fmap concat $ forM es $ \e -> do
-    src <- readFile (ceTst e)
-    return [ ceName e | any ("backends:" `isPrefixOf`) (lines src) ]
-  let exempt = map fst interpreterServesExempt
-      unlisted = filter (`notElem` exempt) withLine
-      lineless = [ n | n <- exempt, n `elem` map ceName es, n `notElem` withLine ]
-      routed = [ ceName e | e <- es, ceName e `elem` exempt, Interpreter `elem` ceBackends e ]
-  return $ conjoin
-    [ counterexample ("a `backends:` line on a program the interpreter serves (drop the line; the interpreter is implicit): " ++ show unlisted) (null unlisted)
-    , counterexample ("interpreterServesExempt programs without a `backends:` line: " ++ show lineless) (null lineless)
-    , counterexample ("interpreterServesExempt programs whose `backends:` line names the interpreter: " ++ show routed) (null routed) ]
+-- | The programs and configs the interpreter sweeps of both tiers measure
+-- ('evalMeasured'), for the ledger's stale-figure check ('newEvalRun').
+evalCoverage :: Corpus -> Map.Map String [EvalConfig]
+evalCoverage corpus = Map.fromList
+  [ (ceName e, [ cfg | (cfg, sel) <- [(EvalO2, True), (EvalO0, ceName e `notElem` unoptimizedRecompileExempt)], sel, evalMeasured cfg e ])
+  | e <- corpusEntries corpus, interpreterRouted e ]
+
+-- | An interpreter sweep's check of one program ('testInterpreter' over its
+-- rows) that also measures its query allocation (docs-repo task
+-- eval-alloc-ledger-interpreter-sweeps): the bytes this thread allocates
+-- answering the p()/cdf()/writeLogits rows, with the program, the rows and
+-- the compile forced first, outside the window. Argmax rows run after the
+-- window: they sample until their mass bound holds, from a fresh random seed.
+-- The figure goes to 'checkEvalFigure'; a refused compile has none.
+interpreterMeasured :: EvalRun -> EvalConfig -> CorpusEntry -> Either CompilerError CheckedIR -> [TestCase] -> Property
+interpreterMeasured run cfg e c tcs
+  | not (evalMeasured cfg e) = conjoin (map (testInterpreter p c) tcs)
+  | otherwise = ioProperty $ do
+      _ <- evaluate (length (show p) + length (show tcs) + either (const 0) (length . show) c)
+      let (timed, sampled) = partition (not . isArgmax) tcs
+      before <- getAllocationCounter
+      ps <- mapM (interpretRow p c) timed
+      after <- getAllocationCounter
+      qs <- mapM (interpretRow p c) sampled
+      verdict <- case c of
+        Right _ -> checkEvalFigure run cfg (ceName e) (cePpl e) (toInteger (before - after))
+        Left _ -> return Nothing
+      return (conjoin (ps ++ qs) .&&. maybe (property True) (\msg -> counterexample msg False) verdict)
+  where
+    p = ceProgram e
+    isArgmax tc = case tc of { ArgmaxPTestCase {} -> True; _ -> False }
 
 -- | Programs whose -O0 recompilation is disproportionately expensive relative
 -- to the regression class the "Interpreter Unoptimized" group exists to catch
--- (the optimizer changing an answer). 'recursiveAdtMultiCtor' pairs an
--- unbounded self-recursive ADT with several deep ANY-marginal queries; without
--- CSE (there is none at -O0) the interpreter re-walks the shared recursive
--- structure once per partial-match world, costing ~9s alone -- as much as the
--- other ~245 programs in the group combined. Its -O2 (default) Interpreter,
--- Julia and Python coverage is untouched; only the O0 differential is skipped
--- for it, and only here -- the same program still anchors the fast group's
--- recursive-ADT/ANY-marginal coverage.
+-- (the optimizer changing an answer). Each entry is a claim
+-- ('unoptimizedRecompileClaims'), which 'costClaimTests' holds to its cap.
+--
+-- 'recursiveAdtMultiCtor' was listed (an unbounded self-recursive ADT with
+-- deep ANY-marginal queries, ~9s at -O0) until the claim check measured its
+-- -O0 compile and rows at 7.3 MB (task cost-exemptions-checked-claims).
 --
 -- 'wideProductSceneCount' (task batched-compile-ooms-on-wide-product-scene)
 -- was listed here when one -O0 query grew about 5x per slot (6.5s at 5 slots,
@@ -4559,337 +4409,162 @@ headerBackendsTests es = testProperty "a .tst names backends only for a program 
 -- unoptimized-interpreter-exponential-in-scene-slots; Internals'
 -- wideProductSceneAccessorCompilesFast times the ten-slot rows at -O0 too).
 unoptimizedRecompileExempt :: [String]
-unoptimizedRecompileExempt = ["recursiveAdtMultiCtor"]
+unoptimizedRecompileExempt = map claimName unoptimizedRecompileClaims
 
--- | Programs the -O0 *codegen* groups could not run, for a defect that was
--- not the optimizer changing an answer but the optimizer being required to
--- produce a well-formed call at all.
---
--- 'toIRInference' used to compile @Apply@ by let-binding each step of a
--- curried application spine (@let c0 = f(sample) in let c1 = c0(5.0) in ...@),
--- while the scalar backends emit a user function uncurried and flatten a
--- *contiguous* spine into one @f(sample, 5.0)@ call site. At the default -O
--- the let-inliner rejoined the spine before codegen saw it; at -O0 nothing
--- did, so each half was emitted as its own call and Julia answered
--- @MethodError: no method matching distr_prob(::Float64)@ -- an arity error,
--- not a wrong number. It was the same "the optimizer is load-bearing" family
--- as investigation 'any-placeholder-reconstruction-fragility', tracked
--- separately by task 'curried-call-spine-needs-optimizer-to-typecheck'.
---
--- Fixed at the root (that task's direction 2): a dedicated 'toIRInference'
--- equation now recognizes a curried spine whose head is a known top-level
--- function and every argument is Deterministic, and builds the whole
--- application -- the query sample plus every source-level argument -- as one
--- contiguous 'IRApply' chain, let-bound exactly once, instead of one
--- 'IRApply'/'let' pair per source-level argument. The spine is then
--- contiguous at every -O level, not just after the let-inliner runs, so the
--- backends' existing flattening (@f(sample, 5.0)@) sees it whether or not the
--- optimizer ran. This list is empty and kept only as the hook the acceptance
--- criterion (an empty list, the group green with these three restored) names.
-unoptimizedCodegenExempt :: [String]
-unoptimizedCodegenExempt = []
+-- | The claims behind 'unoptimizedRecompileExempt' (task
+-- cost-exemptions-checked-claims; 'costClaimTests' holds each to its cap).
+unoptimizedRecompileClaims :: [CostClaim]
+unoptimizedRecompileClaims = []
 
--- | The corpus subset the -O0 *codegen* groups run, on both text backends.
---
--- Deliberately a smoke test rather than the whole corpus. The full sweep was
--- run once while investigation 'any-placeholder-reconstruction-fragility' was
--- open and is worth recording: every -O0 program bar the three in
--- 'unoptimizedCodegenExempt' agrees with its .tst. But it costs ~147s of Julia
--- JIT (the -O0 sources are big and there are ~250 of them), against 89s for
--- the entire rest of the suite, and it re-confirms one already-known class.
---
--- These are the programs whose inference reconstructs a container around an
--- any-hole -- list, tuple, Either and ADT-field shapes -- which is where the
--- placeholders live, so this is the coverage the fix actually needs. Widening
--- it is fine; it is a runtime budget, not a correctness boundary.
---
--- Both backends run the same list, but for different failure modes. Julia is
--- where an ill-typed placeholder is fatal: 'prepend' takes an InferenceList,
--- so the scalar hole was a MethodError. Python is dynamically typed and
--- quietly coerced the same value, so what it adds is the codegen-side class --
--- a placeholder no 'pyVal' case can render aborts the compile outright.
-unoptimizedCodegenSmoke :: [String]
-unoptimizedCodegenSmoke =
-  [ "head", "tail", "fst", "sndCall"
-  , "listConsDeconstruction", "listLiteralDeconstruction"
-  , "either_prob_inner", "eitherIntegral", "letBoundEitherDestructure"
-  , "maybeFromLeftNested"
-  , "adt", "adtMixedFieldTypes", "adtMixedArityCtors", "adtFloatChainDeep" ]
+-- | @End2End.CostClaims@ (default tier): each cost exemption's claim
+-- ('slowForCompileCostClaims', 'unoptimizedRecompileClaims') run under its
+-- allocation as a cap, the way a @hang@ pin runs. The claim holds while the
+-- action still reaches the cap; once it finishes, the exemption is stale.
+costClaimTests :: Corpus -> TestTree
+costClaimTests corpus = testGroup "End2End.CostClaims"
+  [ testCaseInfo (claimName c ++ " " ++ show (claimAction c)) (checkClaim c)
+  | c <- slowForCompileCostClaims ++ unoptimizedRecompileClaims ]
+  where
+    byName = Map.fromList [ (ceName e, e) | e <- corpusEntries corpus ]
+    exemptionList c = case claimName c `elem` unoptimizedRecompileExempt of
+      True -> "End2EndTesting.unoptimizedRecompileExempt"
+      False -> "CorpusSweep.slowForCompileCost"
+    checkClaim c = case Map.lookup (claimName c) byName of
+      Nothing -> assertFailure (claimName c ++ ": no such corpus program") >> return ""
+      Just e -> do
+        _ <- evaluate (length (show (ceProgram e)))
+        r <- underCap (pointCapFor (claimBytes c)) (runAction (claimAction c) e)
+        case r of
+          CapHit -> return ("exceeds " ++ sig2 (claimBytes c))
+          CapDone a () -> assertFailure (unlines
+            [ claimName c ++ ": no longer costly: " ++ show (claimAction c) ++ " allocates " ++ sig2 a
+              ++ ", under the " ++ sig2 (claimBytes c) ++ " its exemption claims."
+            , "  Remove it from " ++ exemptionList c ++ ", and give it a ledger line"
+            , "  (NEST_UPDATE_COST_LEDGER=1; docs/testing.md, \"Compile-cost ledger\")." ]) >> return ""
+          CapBackstop -> assertFailure (claimName c ++ ": hit the wall-clock backstop without reaching the " ++ sig2 (claimBytes c) ++ " cap (it stopped allocating, or the machine is starved)") >> return ""
+          CapCrashed ex -> assertFailure (claimName c ++ ": the action threw: " ++ show ex) >> return ""
+    configOf cc = case cc of
+      ClaimO2 -> defaultCompilerConfig
+      ClaimO0 -> defaultCompilerConfig{optimizerLevel = 0}
+      ClaimB0 -> defaultCompilerConfig{materializationCardinality = 0}
+    runAction act e = case act of
+      Compile cc -> void (compileNodes (configOf cc) e)
+      Queries cc -> do
+        let c = compile (configOf cc) (ceProgram e)
+        _ <- either (const (return 0)) (evaluate . irEnvNodeCount) c
+        -- Not 'interpretRow', which catches every exception, the cap's
+        -- included: the p() and cdf() rows, forced here.
+        forM_ (shapedCases e) $ \row -> case row of
+          ProbTestCase _ sample params _ _ -> void (evaluate (length (show (c >>= \ce -> runProbC (ceProgram e) ce params sample))))
+          CumulTestCase _ sample params _ -> void (evaluate (length (show (c >>= \ce -> runIntegC (ceProgram e) ce params sample))))
+          _ -> return ()
+    compileNodes cfg e = either (const (return 0)) (evaluate . irEnvNodeCount) (compile cfg (ceProgram e))
 
 -- | Builds the standard End2End sweeps over the corpus programs the
 -- 'SlowHeader' policy admits, under the group @treeName@ (whose path in the
--- tree is @path@). The duplication census and the header check read the
--- whole corpus, so only the 'SkipSlow' (default) tree builds them.
+-- tree is @path@). The duplication census reads the whole corpus, so only the
+-- 'SkipSlow' (default) tree builds it.
+--
+-- The interpreter is the only backend here (design
+-- ir-self-contained-test-suite, S6): whether Python, Julia and the batched
+-- backend answer what it answers is the live agreement sweep's question
+-- ("LiveAgreement") and the IR suite's.
 --
 -- Each test fetches its program's -O2 or -O0 compile when it runs, from a
 -- 'CompileStore' that tests running at once share and the tree does not keep
 -- ('optStore', 'unoptStore').
-buildEnd2EndTree :: Corpus -> Manifest -> String -> String -> Tier -> SlowHeader -> IO TestTree
-buildEnd2EndTree corpus manifest path treeName tier slowH = do
-  optStore <- newCompileStore defaultCompilerConfig
-  -- The -O0 compile, for the "Unoptimized" sweeps.
-  --
-  -- The optimizer is meant to be a rewrite, not a correctness pass, and the
-  -- text backends are where that claim is testable: a value the optimizer
-  -- would have folded away survives to codegen at -O0 and is evaluated for
-  -- real. Investigation \'any-placeholder-reconstruction-fragility\' is the
-  -- worked example -- \'head\'/\'tail\'/\'fst\'/\'snd\' inference reconstructs a
-  -- container around a placeholder purely to tear it apart again, and while
-  -- the fold at oLvl >= 1 cancelled the round trip, at -O0 the placeholder
-  -- reached Julia and every such program died with a MethodError. The
-  -- interpreter never saw it (it is dynamically typed and forgiving), so the
-  -- pre-existing "Interpreter Unoptimized" group could not catch the class.
-  unoptStore <- newCompileStore defaultCompilerConfig{optimizerLevel = 0}
-  censusMemo <- newMVar Map.empty
+buildEnd2EndTree :: CompileRegistry -> Corpus -> Manifest -> EvalRun -> String -> String -> Tier -> SlowHeader -> IO TestTree
+buildEnd2EndTree reg corpus manifest evalRun path treeName tier slowH = do
+  optStore <- registryStore reg defaultCompilerConfig
+  -- The -O0 compile, for the "Unoptimized" sweep: the optimizer is a
+  -- rewrite, so it must change no interpreter answer.
+  unoptStore <- registryStore reg defaultCompilerConfig{optimizerLevel = 0}
   let opt e = fetchCompile optStore (ceName e) (ceProgram e)
       unopt e = fetchCompile unoptStore (ceName e) (ceProgram e)
       withOpt e = withCompile optStore (ceName e) (ceProgram e)
       withUnopt e = withCompile unoptStore (ceName e) (ceProgram e)
-      -- The compiles the text backends run (-O2 and -O0); not one per config
-      -- (IR fuzz generator M5). A compile that raises leaves the program
-      -- uncertified: its text-backend checks then run, and report it.
-      --
-      -- Per text backend: scalar Python's census also names a module at
-      -- CPython's per-line limits ('pythonProgramCensus'), which says nothing
-      -- about Julia.
-      programUncertified e = do
-        julia <- uncertifiedNow Julia e
-        python <- uncertifiedNow Python e
-        return (\b -> if b == Python then python else julia)
-      uncertifiedNow b e = do
-        o <- opt e
-        u <- unopt e
-        let census = uncertifiedConstructs ((if b == Python then pythonProgramCensus else programCensus) [o, u])
-        r <- try (evaluate (length (concat census) `seq` census))
-        return (either (\ex -> ["(census raised: " ++ takeWhile (/= '\n') (show (ex :: SomeException)) ++ ")"]) id r)
-      -- A deferred tree's text sweeps each route every program at test time;
-      -- the verdict (a few construct names per backend) is kept, so a
-      -- program's census compiles run once, not once per sweep.
-      uncertifiedCached e = do
-        held <- Map.lookup (ceName e) <$> readMVar censusMemo
-        case held of
-          Just v -> return v
-          Nothing -> do
-            v <- programUncertified e
-            modifyMVar_ censusMemo (evaluate . Map.insert (ceName e) v)
-            return v
-      routedNow b e
-        | not deferred || headerRouted b e = return True
-        | otherwise = not . null . ($ b) <$> uncertifiedCached e
-      routedProperty b e prop
-        | not deferred = prop
-        | otherwise = ioProperty $ do
-            r <- routedNow b e
-            return (if r then prop else label "certified by the fuzzers: not run" (property True))
-      routedBatch b es k
-        | not deferred = k es
-        | otherwise = ioProperty $ do
-            routed <- filterM (routedNow b) es
-            return (if null routed then label "every program certified by the fuzzers: not run" (property True) else k routed)
-      routedQuery e = do
-        c <- opt e
-        let p = ceProgram e
-        return (ceName e, c, if null (neurals p) then queries e else map (resolveNeuralTestCase p) (queries e), networkMocks p)
-  -- Which programs the memo changes (a recursive probability or integrate
-  -- method), decided here over the programs the MemoRecursion sweep could
-  -- select, so that its selection holds a 'Bool' per program, not a compile.
-  memoChanging <- fmap (map ceName) $ flip filterM entries $ \e ->
-    if admitted e && textAffordable e && Python `elem` ceBackends e && hasQueries e
-      then either (const False) (not . null . memoMembers . memoPlan . checkedEnv) <$> opt e
-      else return False
-  -- The M2 census of every program the text-backend sweeps may select (see
-  -- 'textRouted'), over the shared -O2 and -O0 compiles. The default tree
-  -- takes it while building, spread over the capabilities, so that a
-  -- certified program has no test at all. The slow tree defers it to each
-  -- test ('deferred'): building it would compile all ~520 `slow` programs,
-  -- at -O2 and -O0, before the first test runs, where the interpreter sweeps
-  -- spread those compiles over the run.
-  enabled <- tierEnabled tier
-  censuses <- if not enabled || deferred then return Map.empty else
-    Map.fromList <$> parMapIO (\e -> (,) (ceName e) <$> programUncertified e) (filter admitted entries)
   interp <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = interpreterRouted
     , sweepNote = "every .tst row against the interpreter, at -O2" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n (interpreterKey manifest p c tcs)
-                                  (conjoin (map (testInterpreter p c) tcs)))
+      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n
+                                  (evalKeyed EvalO2 e (interpreterKey manifest p c tcs))
+                                  (interpreterMeasured evalRun EvalO2 e c tcs))
   -- Re-run every interpreter case at -O0 to confirm the optimizer changes no answer.
   interpUnopt <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter Unoptimized", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = \e -> interpreterRouted e && recompiledUnopt e
     , sweepNote = "every .tst row against the interpreter at -O0: the optimizer changes no answer" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n (interpreterKey manifest p c tcs)
-                                  (conjoin (map (testInterpreter p c) tcs)))
-  backends <- sequence
-    [ corpusSweep corpus SweepSpec
-        { sweepName = path ++ ".Normalization", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> interpreterRouted e && neural e && not (ceNoNormalization e)
-        , sweepNote = "a neural program's discrete probabilities sum to one at seeded inputs" } $ \e ->
-          let n = ceName e; p = ceProgram e
-          in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Normalization") n (normalizationKey manifest p c)
-                                      (discreteProbsNormalized p c))
-    -- The Julia programs share a batch file (and a julia process) per
-    -- shard to amortize startup. One shard for the whole corpus was a
-    -- single ~60 s test -- the suite's critical path, on one core --
-    -- since the batch is dominated by JIT-compiling each module.
-    -- Round-robin shards run as parallel tests instead.
-    , corpusSweepAll corpus SweepSpec
-        { sweepName = path ++ ".Julia", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textSelect censuses Julia e && hasQueries e
-        , sweepNote = "every p()/cdf() row against the emitted Julia, in round-robin shards, of a program the fuzzers do not certify" } $ \es ->
-          return $ testGroup "Julia"
-            [ testProperty ("shard " ++ show (i + 1) ++ "/" ++ show juliaShards) $ once $ routedBatch Julia
-                [ e | (k, e) <- zip [0 :: Int ..] es, k `mod` juliaShards == i ] $ \routed -> ioProperty $ do
-                qs <- mapM routedQuery routed
-                return $ cachedBatch manifest (check "Julia")
-                  [ (n, juliaKey manifest c tcs nets, (c, tcs, nets)) | (n, c, tcs, nets) <- qs ]
-                  testJuliaAll
-            | i <- [0 .. juliaShards - 1] ]
-    -- "Julia free names are escaped" is not here: it is
-    -- 'juliaFreeNamesTests', in Slow.
-    , corpusSweep corpus SweepSpec
-        { sweepName = path ++ ".Python", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textSelect censuses Python e && hasQueries e
-        , sweepNote = "every p()/cdf() row against the emitted Python, of a program the fuzzers do not certify" } $ \e ->
-          testProperty (ceName e) (once $ routedProperty Python e $ ioProperty $ do
-            (n, c, tcs, nets) <- routedQuery e
-            return (cachedProperty manifest (check "Python") n (pythonKey manifest nets c tcs) (testPython nets c tcs)))
-    -- The same rows under --memoRecursion (docs task
-    -- recursive-prob-calls-not-shared-across-branches), for every program
-    -- the memo changes: one with a recursive probability or integrate
-    -- method. Not gated on the fuzzers' certification, since they never run
-    -- the memo.
-    , corpusSweep corpus SweepSpec
-        { sweepName = path ++ ".Python MemoRecursion", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textAffordable e && Python `elem` ceBackends e && hasQueries e
-                               && ceName e `elem` memoChanging && ceName e `notElem` map fst memoSweepExceptions
-        , sweepNote = "every p()/cdf() row of a recursive program against the emitted Python under --memoRecursion" } $ \e ->
-          testProperty (ceName e) (once $ ioProperty $ do
-            (n, c, tcs, nets) <- routedQuery e
-            return (cachedProperty manifest (check "Python MemoRecursion") n (pythonKeyWith True manifest nets c tcs)
-                                   (testPythonWith True nets c tcs)))
-    -- writeLogits rows used to run on the interpreter only, which is how
-    -- every text-backend writeLogits but a flat discrete one shipped
-    -- crashing (task writelogits-text-backends-broken).
-    , corpusSweep corpus SweepSpec
-        { sweepName = path ++ ".Python WriteLogits", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textSelect censuses Python e && hasWriteLogits e
-        , sweepNote = "every writeLogits row against the emitted Python, of a program the fuzzers do not certify" } $ \e ->
-          let n = ceName e; nets = networkMocks (ceProgram e); wl = writeLogitsRows e
-          in testProperty n (once $ routedProperty Python e $ withOpt e $ \c -> cachedProperty manifest (check "Python WriteLogits") n (pythonWriteLogitsKey manifest nets c wl)
-                                      (testPythonWriteLogits nets c wl))
-    , corpusSweepAll corpus SweepSpec
-        { sweepName = path ++ ".Julia WriteLogits", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = \e -> textSelect censuses Julia e && hasWriteLogits e
-        , sweepNote = "every writeLogits row against the emitted Julia, in one batch, of a program the fuzzers do not certify" } $ \es ->
-          return $ testProperty "Julia WriteLogits" $ once $ routedBatch Julia es $ \routed -> ioProperty $ do
-            cs <- mapM opt routed
-            return $ cachedBatch manifest (check "Julia WriteLogits")
-              [ (ceName e, juliaWriteLogitsKey manifest c wl nets, (c, wl, nets))
-              | (e, c) <- zip routed cs, let wl = writeLogitsRows e, let nets = networkMocks (ceProgram e) ]
-              testJuliaWriteLogitsAll
-    -- The same corpus through the text backends at -O0. See 'unoptStore' for
-    -- why this is not merely a duplicate of the optimized groups. None of
-    -- 'unoptimizedCodegenSmoke' is neural, so this stays on the plain
-    -- (non-mock-resolved) test cases.
-    , corpusSweepAll corpus SweepSpec
-        { sweepName = path ++ ".Julia Unoptimized", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = unoptSmoke
-        , sweepNote = "the -O0 codegen smoke subset against the emitted Julia" } $ \es ->
-          return $ testProperty "Julia Unoptimized" $ once $ ioProperty $ do
-            cs <- mapM unopt es
-            return $ cachedBatch manifest (check "Julia Unoptimized")
-                      [ (ceName e, juliaKey manifest c (queries e) [], (c, queries e, [])) | (e, c) <- zip es cs ]
-                      testJuliaAll
-    , corpusSweep corpus SweepSpec
-        { sweepName = path ++ ".Python Unoptimized", sweepTier = tier, sweepSlow = slowH
-        , sweepSelect = unoptSmoke
-        , sweepNote = "the -O0 codegen smoke subset against the emitted Python" } $ \e ->
-          let n = ceName e
-          in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Python Unoptimized") n (pythonKey manifest [] c (queries e))
-                                      (testPython [] c (queries e)))
-    ]
+      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n
+                                  (evalKeyed EvalO0 e (interpreterKey manifest p c tcs))
+                                  (interpreterMeasured evalRun EvalO0 e c tcs))
+  normalization <- corpusSweep corpus SweepSpec
+    { sweepName = path ++ ".Normalization", sweepTier = tier, sweepSlow = slowH
+    , sweepSelect = \e -> interpreterRouted e && neural e && not (ceNoNormalization e)
+    , sweepNote = "a neural program's discrete probabilities sum to one at seeded inputs" } $ \e ->
+      let n = ceName e; p = ceProgram e
+      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Normalization") n (normalizationKey manifest p c)
+                                  (discreteProbsNormalized p c))
   -- The duplication census reads the same -O0 compiles (design ir-duplication-census).
   census <- if ownsWholeCorpus then (: []) <$> duplicationCensusSweep corpus path unopt else return []
   -- Every scalar module against CPython's static limits, over the same
   -- compiles (task python-nesting-limits-stress-test).
   pyLimits <- if ownsWholeCorpus then (: []) <$> pythonLimitsSweep corpus path opt unopt else return []
-  let headers = [ headerBackendsTests entries | ownsWholeCorpus ]
-  return $ testGroup treeName ([interp, interpUnopt] ++ headers ++ backends ++ census ++ pyLimits)
+  let evalStale = [ evalStaleTest evalRun | ownsWholeCorpus ]
+  return $ testGroup treeName ([interp, interpUnopt] ++ evalStale ++ [normalization] ++ census ++ pyLimits)
   where
     -- The manifest slot prefix: the sweep's full group name.
     check grp = treeName ++ "." ++ grp
     entries = corpusEntries corpus
-    -- The programs this tree's 'SlowHeader' admits (the sweeps apply the
-    -- same policy through 'sweepSlow').
-    admitted e = case slowH of
-      SkipSlow   -> not (ceSlow e)
-      OnlySlow   -> ceSlow e
-      IgnoreSlow -> True
     ownsWholeCorpus = slowH /= OnlySlow
-    deferred = slowH == OnlySlow
     shaped = Map.fromList [ (ceName e, shapedCases e) | e <- entries ]
     rows e = shaped Map.! ceName e
     recompiledUnopt e = ceName e `notElem` unoptimizedRecompileExempt
     neural e = not (null (neurals (ceProgram e)))
-    -- Impact analysis M2 (docs-repo task impact-analysis-m2-drop-runtime-from-key):
-    -- the interpreter is the corpus's oracle, and a program's rows run on
-    -- the scalar Python and Julia backends only when its census leaves what
-    -- the agreement fuzzers certify ('CertifiedCensus'), or when its header
-    -- names those backends because the interpreter cannot serve it
-    -- ('interpreterServesExempt'). Either way the check is keyed with the
-    -- runtime fingerprint, as under M1.
-    textRouted cs b e = headerRouted b e || not (null (uncertified cs b e))
-    headerRouted b e = not (interpreterRouted e) && b `elem` ceBackends e
-    -- No census means not certified (only a program the tree does not
-    -- admit has none, and the text-backend sweeps skip those before asking).
-    uncertified cs b e = maybe ["(no census)"] ($ b) (Map.lookup (ceName e) cs)
-    -- The text-backend selection. A deferred tree selects every program and
-    -- routes at test time ('routedProperty', 'routedBatch'): a certified
-    -- program's test then passes without running, labelled so.
-    textSelect cs b e = textAffordable e && (deferred || textRouted cs b e)
-    -- The slow tree leaves the programs that are slow for their own compile
-    -- cost off the text backends, as every whole-corpus Slow sweep does
-    -- ('slowForCompileCost'): their Python checks alone took up to ten
-    -- minutes and 3 GB each (the planOverBudget* family), past the slow
-    -- run's memory cap. Their rows still run on the interpreter.
-    textAffordable e = not deferred || notSlowForCompileCost e
+    -- A measured check's key adds the ledger's eval figure and the module
+    -- that compares it ('evalMeasured').
+    evalKeyed cfg e mk
+      | evalMeasured cfg e = do
+          k <- mk
+          src <- sourcesFingerprint manifest ["test/TestCompileCost.hs"]
+          return (fmap (\key -> hashKey [key, src, evalKeyPart evalRun cfg (ceName e)]) k)
+      | otherwise = mk
+
+-- | The corpus under @--memoRecursion@ (docs task
+-- recursive-prob-calls-not-shared-across-branches): every p()/cdf() row of a
+-- program the memo changes (one with a recursive probability or integrate
+-- method) against the emitted Python. Slow: it runs Python, and the default
+-- tier runs no backend but the interpreter (design
+-- ir-self-contained-test-suite, S6). Reads the @slow@ programs too, bar the
+-- ones slow for their compile cost.
+memoRecursionSweepTests :: CompileRegistry -> Corpus -> Manifest -> IO TestTree
+memoRecursionSweepTests reg corpus manifest = do
+  optStore <- registryStore reg defaultCompilerConfig
+  let opt e = fetchCompile optStore (ceName e) (ceProgram e)
+      candidate e = notSlowForCompileCost e && hasQueries e && ceName e `notElem` map fst memoSweepExceptions
+  enabled <- tierEnabled Slow
+  -- Which programs the memo changes, decided while the tree is built, so
+  -- that the selection holds a 'Bool' per program, not a compile.
+  memoChanging <- if not enabled then return [] else
+    fmap (map ceName) $ flip filterM (filter candidate (corpusEntries corpus)) $ \e ->
+      either (const False) (not . null . memoMembers . memoPlan . checkedEnv) <$> opt e
+  corpusSweep corpus SweepSpec
+    { sweepName = "Slow.Python MemoRecursion", sweepTier = Slow, sweepSlow = IgnoreSlow
+    , sweepSelect = \e -> candidate e && ceName e `elem` memoChanging
+    , sweepNote = "every p()/cdf() row of a recursive program against the emitted Python under --memoRecursion" } $ \e ->
+      testProperty (ceName e) (once $ ioProperty $ do
+        c <- opt e
+        let p = ceProgram e
+            tcs = if null (neurals p) then queries e else map (resolveNeuralTestCase p) (queries e)
+            nets = networkMocks p
+        return (cachedProperty manifest "End2End.Python MemoRecursion" (ceName e) (pythonKeyWith True manifest nets c tcs)
+                               (testPythonWith True nets c tcs)))
+  where
     isQuery x = isProbTestCase x || isCumulTestCase x
-    queries e = filter isQuery (rows e)
+    queries e = filter isQuery (shapedCases e)
     hasQueries e = any isQuery (ceCases e)
-    wlRows e = filter (\x -> isWriteLogitsLengthTestCase x || isWriteLogitsSlotTestCase x) (rows e)
-    hasWriteLogits e = any (\x -> isWriteLogitsLengthTestCase x || isWriteLogitsSlotTestCase x) (ceCases e)
-    writeLogitsRows e = map (writeLogitsRow (ceProgram e)) (wlRows e)
-    -- A query program routes onto every backend it lists, neural or
-    -- not. The @null (neurals p)@ filter that used to stand here
-    -- existed only because neither text backend has a network to call
-    -- at runtime, not because the routing was otherwise unsound (task
-    -- route-neural-programs-to-julia-python-backends dropped it for
-    -- Python, route-neural-programs-to-julia-backend for Julia). Once
-    -- an identity mock is installed for each declared network
-    -- ('testPython', 'juliaBatchTestCode') and the .tst row's own
-    -- mock-NN parameters are pre-resolved to the raw vectors that mock
-    -- would have produced ('resolveNeuralTestCase'), a neural program
-    -- is just another program. The Julia flip was a routing-only
-    -- change: the mock plumbing had been built for both backends at
-    -- once, and adding @julia@ to the five .tst headers that still
-    -- listed @interpreter, python, batched@ was the rest of it. Every
-    -- newly-routed program agreed with the interpreter on the first
-    -- run, mode-0 seeded envelopes included.
-    --
-    -- 'unoptSmoke' below still filters neural out, and deliberately:
-    -- it is scoped to 'unoptimizedCodegenSmoke', none of which is
-    -- neural.
-    -- Not gated on the census (M2): the class this smoke exists for, a
-    -- placeholder of the wrong type reaching a backend at -O0, is a typing
-    -- fact about the IR that a construct census cannot see. It stays on both
-    -- text backends, keyed with their runtimes.
-    unoptSmoke e = recompiledUnopt e && not (neural e)
-                     && ceName e `elem` unoptimizedCodegenSmoke
-                     && ceName e `notElem` unoptimizedCodegenExempt
-                     && hasQueries e
 
 -- ===========================================================================
 -- Runtime topK cutoff (task runtime-parametric-topk-threshold)
@@ -4916,10 +4591,10 @@ topKRuntimeCutoffTests = testGroup "topK runtime cutoff"
       case mpy of
         Nothing -> noTorchProperty "topK runtime cutoff (Python)"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           conjoin <$> mapM (pythonFixture py cwd) fixtures
   , testProperty "emitted Julia takes the cutoff at call time" $ once $ ioProperty $ do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       conjoin <$> mapM (juliaFixture projectDir) fixtures
   ]
   where
@@ -5011,13 +4686,13 @@ topKWriteLogitsTests = testGroup "topK writeLogits"
       case mpy of
         Nothing -> noTorchProperty "topK writeLogits (Python)"
         Just py -> do
-          cwd <- getCurrentDirectory
+          cwd <- runtimeDir
           let code = unlines (SPLL.CodeGenPyTorch.generateFunctions True (env False))
               script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                 ++ "\nprint(' '.join(str(float(x)) for x in main.writeLogits()))\n"
           runScript "python" py [] "topk_writelogits.py" script
   , testProperty "emitted Julia calls prob with the topK arguments" $ once $ ioProperty $ do
-      projectDir <- getCurrentDirectory
+      projectDir <- runtimeDir
       let code = intercalate "\n" (SPLL.CodeGenJulia.generateFunctions (env False))
           script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n"
             ++ "module P\nusing ..JuliaSPPLLib\n" ++ code ++ "\nend\n"

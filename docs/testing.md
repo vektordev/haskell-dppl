@@ -10,10 +10,8 @@ executable/OS process: `haskell-dppl-test` (`test/Spec.hs`, everything below
 except Corpus) and `haskell-dppl-test-corpus` (`test-corpus/SpecCorpus.hs`,
 just the `Corpus` group, module `TestCorpus`). `stack test` builds and runs
 both automatically, plus a third, `nest-ir:test:nest-ir-test`
-(`nest-ir/test`, the IR package's own suite: the IR type checker's constructs,
-builtins, rejections and environment rules, built from hand-written IR with no
-frontend; the main suite's `IRTypeCheck` group keeps the "accepts compiler
-output" checks). `--ta` patterns only reach whichever one you invoke
+(`nest-ir/test`, the IR package's own suite; see "The two suites" below).
+`--ta` patterns only reach whichever one you invoke
 directly (`stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p ...'`), since each
 process gets its own tasty CLI. This split exists because `Corpus` compiles
 the whole `test/cases/` corpus 8 times over (once per config it needs to
@@ -26,6 +24,66 @@ failure) on a memory-constrained machine. See `TestCorpus`'s module haddock
 for the measurements. `TestSupport.hs` holds the handful of compile/query
 helpers (`topKConf`, `irDensity`, `reasonablyClose`, ...) both suites need,
 since they can't import each other's `main-is` module.
+
+### The two suites
+
+The suite is split at the handover from the frontend to the IR (design
+`ir-self-contained-test-suite`). Each side tests its own obligation:
+
+- **The compiler's** (`haskell-dppl-test`, `haskell-dppl-test-corpus`): what
+  the compiler emits passes the IR checker (the `IRTypeCheck` and `IRContract`
+  groups), and the interpreter answers every `.tst` row correctly. The suite
+  also holds the claims about what the compiler does with a program:
+  admission, refusals, batched and dense eligibility, the census pins. The
+  interpreter is the only oracle of a `.tst` row, and the default tier runs no
+  backend but the interpreter (below).
+- **The IR's** (`nest-ir-test`, which imports nothing from the frontend): on
+  every IR that passes the checker, each backend (scalar Python, Julia,
+  batched torch) answers what the interpreter answers. Its groups: `IRTypeCheck`
+  (constructs, builtins, rejections, environments, from hand-written IR),
+  `PResult layout`, `Serialization` (the IR text format, `SPLL.IR.Serialize`),
+  `TestKit` (the pure half of the harness: answer parsing, tolerances),
+  `runtime names` (the runtimes against `SPLL.ReservedNames`),
+  `SamplingPrimitives`, `IR fuzz generator` and `IRGeneratorCensus`,
+  `Fixtures` (the checked-in corpus IR, "IR fixtures" under "Impact analysis")
+  and `PythonPrelude` (the runtimes' value, gradient and dtype probes, whose
+  programs are fixtures). Under `NEST_SLOW_TESTS=1`, `Slow.Fuzz` holds
+  `prop_Fuzz_IRBackendsAgree`, the IR fuzz generator's agreement property
+  (`docs/fuzz-testing.md`). It runs threaded (`-N -A64m -n4m`) like the others.
+
+**Triage rule.** A wrong answer found end to end belongs to exactly one side.
+If the interpreter gives the wrong answer on the compiler's IR, the bug is in
+the compiler. If a backend disagrees with the interpreter on checked IR, the
+bug is on the IR side, and the IR suite was missing a case: the fix comes with
+a fixture or a unit test there. If the IR fails the checker, either the
+compiler is wrong or the contract is missing a rule.
+
+Where the frontend suite does run a backend, it is a bridge to the IR suite,
+not a second oracle: the **live agreement sweep** (`LiveAgreement`, below)
+builds each corpus program's fixture in memory and hands it to the test kit,
+and `Slow.Backends` holds the codegen and runtime unit tests that still sit in
+frontend groups.
+
+The backend agreement harness is a public sublibrary of the IR package,
+`nest-ir:testkit` (`nest-ir/testkit/`), which every test binary depends on. It
+imports nothing from the frontend and knows nothing of SPLL programs:
+`SPLL.TestKit.Answer` (the drivers' output protocol, `parseAnswerLine`, the
+`_ser` serializers, `probAgrees` and `probTolerance`), `SPLL.TestKit.Runner`
+(`runModuleBatch`: one Python or Julia process per batch, each case's module in
+its own namespace; the shared torch worker; `findTorchPython`/`noTorch`,
+`findJulia`, `juliaTestFlags`, `qualifyConstructors`) and
+`SPLL.TestKit.Census` (the construct inventory `irConstructs`, the certified
+construct lists and the program censuses), `SPLL.TestKit.Fixtures` (the
+fixture sweep and `runFixtures`, which the frontend's live sweep also calls) and
+`SPLL.TestKit.IRFuzz` (the IR fuzz generator and its agreement property's
+pieces), `SPLL.TestKit.FuzzBudget` (`NEST_FUZZ_SCALE`, the per-case and
+per-property budgets, shared by `TestFuzz` and `nest-ir-test`). What is about SPLL programs (the typed agreement property's
+`AgreementCase`, its `Query` and drivers, the support check of a generate
+sample) stays in `test/BackendAgreement.hs`. The runtimes (`pythonLib.py`,
+`pythonLibBatched.py`, `juliaLib.jl`), the numerics probes
+(`prelude_numerics_probe.py`, `julia_ad_probe.jl`) and the fixtures live in
+`nest-ir/`; `SPLL.TestKit.Runner.runtimeDir` finds the runtimes for every suite
+(the current directory when it holds them, else its `nest-ir/` subdirectory).
 
 Each module exports a `TestTree` which `Spec.hs` (or, for Corpus,
 `SpecCorpus.hs`) assembles into the top-level groups (`--ta '-l'` prints the
@@ -55,8 +113,15 @@ current list for whichever binary you run):
 - `test/TestShowcase.hs` — documentation drift guard: `examples/showcase.*`
   (incl. the `.freeze` definitions) and every ` ```spll ` block in
   `README.md` as a doctest
-- `test/End2EndTesting.hs` — `.ppl`/`.tst` integration against interpreter,
-  Julia and Python, plus the batched groups (see `batched-mode-pytorch-tensorizer.md`)
+- `test/End2EndTesting.hs` — `.ppl`/`.tst` integration against the
+  interpreter (at -O2 and -O0, and the neural normalization check), the
+  interpreter differentials (select pass, plan engine, budget 0, log space),
+  and the batched eligibility checks and torch differentials (see
+  `batched-mode-pytorch-tensorizer.md`)
+- `test/LiveAgreement.hs` / `ExportIRFixtures.hs` — the live agreement sweep
+  and the fixture exporter (see "Live agreement sweep" and "IR fixtures")
+- `test/BackendTier.hs` — moves the default groups' backend-running unit tests
+  into `Slow.Backends`, by path (see "Slow and Aspirational tests")
 - `test/Rewrites.hs` / `test/TestRewrites.hs` — the rewrite-invariance net
   (groups `RewriteInvariance`, `RewriteInvarianceCorpus`, `RewriteSequences`,
   `RewriteIntegration` and `OfToggleCompilesIdentically`; see "Rewrite invariance" below)
@@ -68,14 +133,14 @@ current list for whichever binary you run):
 - `test/TestFuzz.hs` — `Fuzz`, inside the opt-in `Slow`/`Aspirational`/`SuperSlow` groups,
   plus `Shrinker` (the typed generator's shrink contract) and `Admission
   oracle`, which are in the default suite
-- `test/BackendAgreement.hs` / `BackendCoverage.hs` — the batched backend
-  drivers behind `prop_Fuzz_BackendsAgree`, and the corpus-minus-fuzz construct
-  exception lists, for that property and for the IR fuzz generator (see
+- `test/BackendAgreement.hs` / `BackendCoverage.hs` — the drivers behind
+  `prop_Fuzz_BackendsAgree`, and the corpus-minus-fuzz construct exception
+  lists, for that property and for the IR fuzz generator (see
   `fuzz-testing.md`, "Backend agreement" and "IR-level backend agreement")
-- `test/IRFuzz.hs` — the IR fuzz generator behind `prop_Fuzz_IRBackendsAgree`
-  (Slow), with its filed refusal and disagreement families; its `IR fuzz
-  generator` group is in the default suite (see `fuzz-testing.md`, "IR-level
-  backend agreement")
+- `nest-ir/testkit/SPLL/TestKit/IRFuzz.hs` — the IR fuzz generator behind `prop_Fuzz_IRBackendsAgree`
+  (property in `test/TestFuzz.hs`, Slow), with its filed refusal and
+  disagreement families; its `IR fuzz generator` unit group runs in
+  `nest-ir-test` (see `fuzz-testing.md`, "IR-level backend agreement")
 - `test/GenerateCensus.hs` — `Slow.GenerateCensus`: every non-sampling
   construct of a corpus generate body also occurs in a corpus inference body
   (exact list `generateOnlyConstructs`), the generate half of the
@@ -87,7 +152,11 @@ current list for whichever binary you run):
   `.tst` parser, QuickCheck generators, shared numeric tolerances
 - `test/CorpusSweep.hs` — the registry every whole-corpus check is built
   through (see "Corpus sweeps" below)
-- `test/TestSamplingPrimitives.hs` — `SamplingPrimitives`: the scalar Python
+- `nest-ir/test/` — the IR suite's modules, one per group named above
+  (`TestIRTypeCheck`, `TestPResult`, `TestSerialize`, `TestTestKit`,
+  `TestRuntimeNames`, `TestGeneratorCensus`, `TestFixtures`,
+  `TestPythonPrelude`, `TestSamplingPrimitives`, `TestIRBackendsAgree`)
+- `nest-ir/test/TestSamplingPrimitives.hs` — `SamplingPrimitives`: the scalar Python
   and Julia sampling primitives checked one at a time (see "Sampling
   primitives" below)
 
@@ -99,9 +168,9 @@ IRUniform`), `randn` (`IRSample IRNormal`) and `categorical_index`
 
 | primitive | interpreter | scalar Python | Julia | batched Python |
 |---|---|---|---|---|
-| `rand` | `Corpus.SamplingMatchesPDF` | `SamplingPrimitives.Python` | `SamplingPrimitives.Julia` (`Base.rand`) | `generate-density-matches-expected` |
+| `rand` | `Corpus.SamplingMatchesPDF` | `SamplingPrimitives.Python` | `SamplingPrimitives.Julia` (`Base.rand`) | `Slow.BatchedPython (slow).generate-density-matches-expected` |
 | `randn` | same | same | same (`Base.randn`) | same |
-| `categorical_index` | exact CDF-boundary tests (`Internals.categorical index`) | `SamplingPrimitives.Python`: list, `InferenceList` and the `cumsum` path (numpy array) | `SamplingPrimitives.Julia`: `Array` and `InferenceList` | one-hot (`wide neural domain`) plus the generate density check |
+| `categorical_index` | exact CDF-boundary tests (`Internals.categorical index`) | `SamplingPrimitives.Python`: list, `InferenceList` and the `cumsum` path (numpy array) | `SamplingPrimitives.Julia`: `Array` and `InferenceList` | one-hot (`wide neural domain`, `Slow.Backends`) plus the generate density check |
 
 `SamplingPrimitives` runs one subprocess per backend (`python3`, and `julia`
 when it is on the PATH; the Julia checks are skipped with a note otherwise).
@@ -110,7 +179,7 @@ when it is on the PATH; the Julia checks are skipped with a note otherwise).
 slip shows. `rand` and `randn` are checked on 10^5 draws at a fixed seed:
 range, mean and variance within 5 standard errors, and a Kolmogorov-Smirnov
 distance below its 0.1% critical value. The cumsum check is skipped with a
-note when `python3` cannot import numpy. `test/prelude_numerics_probe.py`
+note when `python3` cannot import numpy. `nest-ir/test/prelude_numerics_probe.py`
 classifies all three as not on the float path, so the prelude probes leave
 them to this group.
 
@@ -148,9 +217,9 @@ batch, a few aggregate properties, a single test looping over it), from a
 `SweepSpec`:
 
 ```haskell
-SweepSpec { sweepName = "End2End.Python", sweepTier = Default, sweepSlow = SkipSlow
-          , sweepSelect = \e -> routed Python e && hasQueries e
-          , sweepNote = "every p()/cdf() row against the emitted Python" }
+SweepSpec { sweepName = path ++ ".Interpreter", sweepTier = tier, sweepSlow = slowH
+          , sweepSelect = interpreterRouted
+          , sweepNote = "every .tst row against the interpreter, at -O2" }
 ```
 
 A sweep costs one compile or run per corpus program, about 500 of them, so
@@ -165,7 +234,7 @@ all.
 - **Tiering.** `sweepTier` (`Default`, `Slow`, `Aspirational`) decides which
   environment variable the sweep needs. With its tier off it builds an empty
   group. `sweepSlow` applies the `.tst` `slow` header: `SkipSlow` (the usual
-  policy), `OnlySlow` (the `End2End (slow)` twins) or `IgnoreSlow` (static
+  policy), `OnlySlow` (the `End2End (slow)` twin) or `IgnoreSlow` (static
   checks that neither compile nor run the program, and the population checks
   in `Slow`, below).
 - **The cost table.** Every test of a sweep runs under a clock. After the run,
@@ -198,21 +267,14 @@ testcases-corpus-restructure — see "Known-issues corpus" below); and
 `ir-contract: violated "<substring>"` for a program whose compiled IR is known
 not to type-check ("The IR contract on the corpus").
 
-**The interpreter is the oracle** (impact analysis M2, docs-repo task
-`impact-analysis-m2-drop-runtime-from-key`). An ordinary corpus file names no
-backends: every row is checked on the interpreter, and only there. Whether the
-scalar Python and Julia backends agree with it is the backend-agreement
-fuzzers' question (`docs/fuzz-testing.md`). `End2End.Python`, `End2End.Julia`
-and their WriteLogits groups run a program's rows only when its construct
-census leaves the set the fuzzers certify (`CertifiedCensus`, see "Impact
-analysis" below), which today selects no program. A `backends:` line
-(`backends: python`, any non-empty subset of `interpreter`, `julia`,
-`python`, `batched`, `dense`) survives in two places: a corpus program the
-interpreter cannot serve, which must be listed in
-`End2EndTesting.interpreterServesExempt` (empty) and whose rows then run on
-the backends the line names, and the known-issues pins, where it says on which
-backends the bug lives. `End2End."a .tst names backends only for a program
-the interpreter cannot serve"` holds the corpus to that.
+**The interpreter is the oracle.** A `.tst` names no backends: every row is
+checked on the interpreter, and only there. Whether Python, Julia and the
+batched backend answer what the interpreter answers on the compiler's IR is the
+IR suite's question and the live agreement sweep's ("Live agreement sweep"
+below), not a re-run of the rows. The `backends:` header is retired: a line
+starting with it is a parse error that says so (`pRetiredBackendsHeader`), in a
+known-issues pin too. A pin of a bug that lives in a backend is an IR fixture
+with an expected failure there ("IR fixtures").
 
 **Batched admission is universal** (docs-repo task
 `batched-admission-universal`). No header selects batched mode: every corpus
@@ -224,10 +286,9 @@ is a bug. The exceptions are the exact list
 `End2EndTesting.batchedAdmissionExceptions`, one ticket per row, empty when
 the list was introduced; a row whose program becomes eligible fails as stale.
 `End2EndTesting.batchedRunExceptions` keeps an eligible program whose batched
-kernel is too slow to run out of the Slow group's topK differentials and
-batched-vs-expected, also with a ticket per row. `batched` survives only as a backend a known-issues pin's `backends:` line
-names; `loadCorpus` refuses it on an ordinary program, and a standalone
-`batched` line no longer parses.
+kernel is too slow to run out of the Slow group's topK differentials, also
+with a ticket per row. `batched` is not a header, and a standalone `batched`
+line does not parse.
 Comments are only allowed as a leading/trailing block, not interleaved
 between test cases; an unparseable line is a hard parse failure naming
 the file and line. Beware CRLF files when adding a token by script —
@@ -251,10 +312,10 @@ Expected values are compared with `probTolerance` (1e-4). A `p(...)`/
   density — dim is meaningful there and is checked like any other row).
   The dim is an integer (the compiler's result carries it as an `Int`), so
   `(0.35, 0)` and the corpus's older `(0.35, 0.0)` both parse, and a
-  non-integral or negative dim is a parse error. The Python and Julia row
-  checks assert the dim's runtime *type* too, on `is impossible` rows as
-  well: both languages hold `0 == 0.0`, so a value check alone would pass a
-  float dim (task `presult-dim-as-int`).
+  non-integral or negative dim is a parse error. The test kit's answer
+  protocol (`SPLL.TestKit.Answer`) reads a backend's dim as an integer too:
+  both languages hold `0 == 0.0`, so a value check alone would pass a float
+  dim (task `presult-dim-as-int`).
 
 - **`p(x) is impossible`** / **`cdf(x) is impossible`** — the dedicated
   shape for a genuinely impossible query point (wrong `Either` arm,
@@ -327,8 +388,7 @@ containing the substring. Fourteen `diagnostic`/`crash` pins moved there when
 static refusals stopped crashing the compile. `wrong-result` rows pin the
 value the bug produces today: the program must compile, and each p()/cdf()
 row must still match its pinned (wrong) value, within `probTolerance`, on
-every backend the `backends:` header declares that the harness can evaluate
-(the same interpreter and Python checks `broken` uses, described next). A
+the interpreter. A
 different number, a crash, a refused compile or query, or a pin with no
 p()/cdf() rows all fail. So a pin fails both the day its bug is fixed (move
 the program into the ordinary corpus with the idealized rows) and the day the
@@ -340,24 +400,15 @@ all, and three of the four pins they held turned out to be fixed already.
 characterizing exactly how it currently fails (no exact crash message or
 wrong value pinned down by hand). The rows below the header instead state the
 *idealized* value -- what the fixed compiler should produce -- and
-`TestKnownIssues.hs` runs each row on every backend the `backends:` header
-declares (read as everywhere else: no header means interpreter, julia,
-python) that it can evaluate -- the interpreter in-process, Python through
-End2End's own emitted-module script, and batched through the corpus's own
-`batched-vs-expected` driver -- and asserts the compiled program does
-**not yet** match it on any of them, within the ordinary `probTolerance`; a runtime crash, a refused compile, a missing variant, or a
+`TestKnownIssues.hs` runs each row on the interpreter and asserts the
+compiled program does **not yet** match it, within the ordinary
+`probTolerance`; a runtime crash, a refused compile, a missing variant, or a
 merely different number are all "still broken" and pass, while an exact match
-fails loudly ("may be fixed now"), naming the backend. The header says where
-the bug is pinned: a Python-only bug (e.g. the emitted module failing to load)
-is spelled `backends: python`, so the interpreter already giving the right
-answer is not misreported as a fix, and a batched-only bug (one the batched
-agreement arm found) is spelled `backends: batched`. A batched row needs a
-torch-enabled Python: without one it fails, unless `NEST_SKIP_TORCH=1` skips
-it, and a row batched mode cannot express (an `impossible` row, a `VAnyExcept`
-point) fails rather than running nothing. Julia and dense are not evaluated
-here (a missing `julia` binary would read as "still broken", a silently green
-pin), and a `broken` or `wrong-result` pin declaring *only* those fails
-loudly rather than passing vacuously. This trades away the free "which exact
+fails loudly ("may be fixed now"). A pin checks the interpreter only: a bug
+that lives in a backend, with the interpreter right on the compiler's IR, is
+an IR fixture with an expected failure (`nest-ir/test/fixtures/`, "IR
+fixtures"), since the IR suite is where a backend disagreement is triaged.
+This trades away the free "which exact
 mechanism regressed" signal `diagnostic`/`wrong-result` give for robustness
 against unrelated code churn shifting a pinned message or number -- appropriate
 when nobody has run the repro yet to observe its actual failure mode.
@@ -372,17 +423,17 @@ in `TestKnownIssues.hs`, with the pure half (templates, the verdict) in
 ```
 expect-failure: growth above polynomial 2      -- or: growth above linear
 knob: N = 2, 4, 6, 8, 10                       -- required; >= 2 increasing positive values
-metric: code-size                              -- optional: code-size (default) | ir-size | alloc | wall-time
+metric: code-size                              -- optional: code-size (default) | ir-size | alloc | wall-time (deprecated)
                                                --   | eval-alloc | eval-time (these two need query:)
 query: p(True{{for i in 1..N}}, {{i}}{{end}})  -- the query an eval metric answers, a template like the .ppl
 flags: -O 0 --noIntegrate                      -- optional, CLI spelling
-cap: 10 s, 8000 MB                             -- optional per-compile cap (these are the defaults)
+cap: 8000 MB                                    -- optional per-compile allocation cap (the default; backstop 80 s)
 
 expect-failure: code-size above 60 KB          -- B, KB = 1000 B, MB = 10^6 B
 flags: --pruneAnyChecks                        -- optional, as above; cap: too
 
 expect-failure: hang                           -- flags: and cap: optional, as above
-cap: 2 s, 500 MB                               -- state a small one: the cap is the pin's cost on every run
+cap: 500 MB                                    -- allocation cap decides, wall backstop derived (5 s); state a small one: the cap is the pin's cost on every run
 ```
 
 The follow-on lines come straight after the `expect-failure:` line, in any
@@ -440,10 +491,23 @@ fails the pin as "may be fixed", and so does one that throws, because the bug
 has then changed shape. A non-terminating loop that allocates hits a small
 allocation cap in well under a second.
 
-**The cap.** Every compile runs under a `timeout` and a per-thread allocation
-limit (`enableAllocationLimit`), so a runaway compile is killed and recorded
-as "exceeded" instead of hanging the suite or exhausting memory. Bounding
-allocation also bounds what the compile can retain. A growth pin's family
+**The cap.** Every compile runs under a per-thread allocation limit
+(`enableAllocationLimit`) and a `timeout`, so a runaway compile is killed and
+recorded as "exceeded" instead of hanging the suite or exhausting memory.
+Bounding allocation also bounds what the compile can retain. **The allocation
+cap decides**: bytes allocated do not move with machine load, while compile
+wall time inflates 2-7x when another test process shares the machine (measured
+for compile-cost-ledger). The `timeout` is only a backstop, derived from the
+allocation cap at 100 MB/s (ten times below the slowest compile rate measured,
+1.06 GB/s): the default 8000 MB gives 80 s. A `cap:` line therefore states
+bytes (`cap: 2000 MB`). It may add seconds (`cap: 3 s, 2000 MB`) only for a pin
+whose compile does not allocate, a true non-allocating hang. A point that hits
+the backstop without reaching the allocation cap is reported as such ("did not
+allocate its way there"): it fails a growth or code-size pin, and is neither
+growth evidence nor "knob values too large". A hang pin passes on it and says
+"backstop". The `wall-time` and `eval-time` metrics are deprecated (the
+pin's info line says so): use `alloc` / `eval-alloc`. A hang pin's cap is its
+cost on every run, so keep it small. A growth pin's family
 point that is refused, crashes or fails to parse fails the pin, as does a
 code-size pin that hits its cap: these pins describe programs that compile,
 only too expensively. Positive-polarity guards ("stays polynomial") for walls
@@ -535,6 +599,116 @@ whose CSE is what hides these copies at `-O2`.
   (worst bodies first, their most-copied subtrees). Start a new wall's
   investigation there rather than with a bisect.
 
+### Compile-cost ledger: IR size and compile allocation per program
+
+Correctness checks do not look at cost, and a wall-clock cap fires on load as
+readily as on a regression. The compile-cost ledger (design
+compile-cost-ledger, `test/TestCompileCost.hs`) records two deterministic
+figures per corpus program, at the default config (`O2`) and at
+`--materializationBudget 0` (`b0`):
+
+- **`ir`**: the node count of the IR the compiler hands to the backends
+  (`SPLL.IRUtil.irEnvNodeCount`, every variant body). It is backend-neutral;
+  over the corpus it tracks the scalar Python module's size with a log-log
+  correlation of 0.96-0.97 (slope 0.87, about 25 bytes per node). What it does
+  not see: a codegen-side blowup that leaves the IR unchanged, and the size of
+  a literal constant, which is one node however large its value (an enumerated
+  domain emitted as a list literal).
+- **`alloc`**: the bytes this Haskell thread allocates compiling the program
+  up to that handover (GHC's per-thread allocation counter). It stands in for
+  compile time and memory and, unlike wall time, does not move with machine
+  load: two runs, one beside the main test binary, give identical `ir` and
+  `alloc` within 0.5 MB.
+
+`Corpus.CompileCost` (default tier, corpus binary) compiles every program,
+`slow` ones included bar `slowForCompileCost`, at both configs under a 2 GB
+allocation cap (`CompileCap.underCap`, a 20 s wall-clock backstop), and
+compares against `test/compile-cost-ledger.txt`:
+
+```
+# ghc 9.6.7 x86_64-linux
+# total O2=580K/34G b0=570K/35G
+drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G
+splitReadFieldChain O2=1.1K/39M b0=capped@2.0G
+```
+
+Two significant digits. A figure more than 2x from its line, and further than
+the floor (400 nodes, 50 MB), fails **in either direction**; a `capped@` cell
+that now finishes fails ("record its cost"), as does a compile that becomes
+capped, refused or compiles where it was refused. A compile that throws or
+hits the backstop fails outright. A program without a line fails ("new
+program: add its line"), and a line naming no swept program fails. The
+`total` line sums each figure over the programs and fails only on a rise over
+1.25x (the `totals` test runs after every program). When the header's
+toolchain differs from the build's, `alloc` is not compared (the label says
+so) and `ir` still is; regenerate in a commit of its own.
+
+The failure names the config and the figure that moved, says it is not load,
+and prints the next commands and the replacement line. `b0` only means the
+budget-0 engines; `alloc` without `ir` means compile work grew with the same
+output.
+
+- **Updating.** `NEST_UPDATE_COST_LEDGER=1 stack test
+  haskell-dppl:test:haskell-dppl-test-corpus --ta '-p /CompileCost/'` rewrites
+  only the lines that left their band, new and removed lines, and the totals,
+  once, after the run, so the diff is the list of moves. A fall is recorded in
+  the commit that causes it (the test fails otherwise). A rise is recorded only
+  when intended, and the commit message names program, config, factor and
+  cause. Under an automatic approval an unexplained rise is a regression.
+- **Report.** After the run the corpus binary prints the ten most expensive
+  programs per config, so a new 2 GB program is visible in its own commit.
+- **Bisect.** `scripts/compile-cost/bisect.sh <program> <O2|b0> <ir|alloc>
+  <threshold>` is a `git bisect run` script: it builds, measures one program
+  with `scripts/compile-cost/Measure.hs` (the sweep's own measurement, within
+  5 MB of it) and exits 0 at or below the threshold, 1 above it or capped,
+  125 when the commit does not build or predates `irEnvNodeCount`.
+- **Raw figures.** `NEST_COST_LEDGER_RAW=<file>` writes the unrounded figures
+  of a run, for a determinism check or a correlation study.
+
+- **Known-issues pins.** The same ledger file holds a `<pin>@<knob>=<n>
+  pin=<ir>/<alloc>` line for the first (cheap) knob point of each `growth
+  above` pin, and a `<pin> pin=...` line for each `code-size above` pin, under
+  the pin's own flags (`hang` pins have none). The pin reuses the measurement
+  it just made (IR nodes, bytes allocated by compile plus Python emission).
+  Only a rise fails, over the same 2x band and floors, with a message naming
+  the pin: a fall is the pin's own business ("may be fixed"). This is what
+  catches a known wall getting worse while its pin stays green. A missing line
+  fails and prints the line to add; pin lines are edited by hand (the
+  `NEST_UPDATE_COST_LEDGER` rewrite keeps them as they are).
+
+- **Query allocation (`eval-O2`, `eval-O0`).** Some walls compile fast to
+  small IR that is exponential to *run* (`define`-bound sums enumerated
+  jointly, a deterministic `draw` enumerated again over its domain). The
+  compile figures do not move for them; the query's allocation does. So the
+  interpreter sweeps (`End2End.Interpreter` at -O2, `End2End.Interpreter
+  Unoptimized` at -O0, and their `(slow)` twins for `slow` programs) measure
+  the bytes their thread allocates answering a program's p()/cdf()/writeLogits
+  rows, with the program, the rows and the compile forced first, outside the
+  window (`End2EndTesting.interpreterMeasured`). Argmax rows run after the
+  window: they sample from a fresh seed. The figure sits on the program's
+  line, `drawBoundSceneIntermediate O2=4.0K/140M b0=8.0K/1.2G eval-O2=12M eval-O0=140M`,
+  and is compared in the main binary (`TestCompileCost.checkEvalFigure`) with
+  the same 2x band in either direction, floor 5 MB. Every program with a
+  ledger line has both.
+  A figure on a program no interpreter sweep measures
+  fails `the ledger's eval figures name only programs the interpreter sweeps
+  measure`. The figures are deterministic: a second run beside a compile
+  matched the first for 653 of 654 default-tier figures (95 of the programs
+  neural), the other within 152 bytes. Update with `NEST_UPDATE_COST_LEDGER=1
+  stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'`
+  (with `NEST_SLOW_TESTS=1` for the `slow` programs): it rewrites the eval
+  figures that left their band or were missing, re-reading the file first so
+  a concurrent `Corpus.CompileCost` rewrite survives (and that rewrite keeps
+  the eval figures in turn, dropping them only on a toolchain change, after
+  which this update writes them again). `NEST_EVAL_LEDGER_RAW=<file>` dumps
+  the unrounded figures. Unlike the compile figures these are impact-keyed
+  (below), so they cost nothing on a run that skips the check.
+
+The sweep adds about 20 s of wall time to the corpus binary on 8 capabilities
+(about 110 s of CPU, a quarter of it the cells that run into the cap) and no
+peak memory (measured 1.04-1.09 GB with it, 1.08-1.28 GB without). It is not
+impact-skipped (below).
+
 ### Python limits: every corpus module inside CPython's static limits
 
 `End2End.PythonLimits` (slow tier, `NEST_SLOW_TESTS=1`: about 240 s of test time; `test/TestPythonLimits.hs`; docs-repo
@@ -551,9 +725,9 @@ that should have kept it inside; for brackets that is the backends' budget of
 the last two (nothing guards those; they fail at a margin, before a module
 stops loading). The last test, `corpus maxima against each limit` (run after the others),
 prints how close the corpus runs to each limit, with the program that does. Batched
-modules are not in it: the batched census routes any module at a limit to
-`batched-vs-expected` instead (`docs/backends.md`, "The rest of CPython's
-static limits").
+modules are not in it: they run on the batched backend in the live agreement
+sweep, whose Slow tier takes every program (`docs/backends.md`, "The rest of
+CPython's static limits").
 
 The stress programs of `test/cases/python-limits/` (a 250-deep `if` or `&&`
 chain, a 101-wide tuple, 22 chained enumerated draws) are for this check,
@@ -728,20 +902,43 @@ default tier also executes were demoted (docs-repo task
 "Coverage-informed tiering" below). About 100 of 630 corpus programs stay
 default.
 A demoted program still runs every `End2End` sweep in `End2End (slow)`: its
-interpreter rows, and its Julia and Python row checks wherever its census
-leaves what the fuzzers certify (the same routing as the default tree, decided
-per test rather than while the tree is built). The text-backend sweeps there
-leave out `slowForCompileCost` (below): the Python check of one of those took
-up to ten minutes and 3 GB. The
+interpreter rows, at -O2 and -O0, and the neural normalization check. The
 `Corpus` binary's sweeps have their `Slow` twin (above), and
 `Slow.BackendAgreementCoverage` reads the `slow` programs too.
+
+**The default tier runs no backend but the interpreter** (design
+`ir-self-contained-test-suite`, S6), bar the CLI tests (`TestCLI`, including the
+`MemoRecursion` ones, which run Python through the binary) and the live
+agreement sweep's default slice. What used to run Python, Julia or torch in
+the default tier is in `Slow`:
+
+- `Slow.LiveAgreement`, every program on every backend ("Live agreement
+  sweep");
+- `Slow.Python MemoRecursion`: the corpus under `--memoRecursion` against the
+  emitted Python (programs the memo changes);
+- `Slow.BatchedLogSpace` (a few programs under `--batched --logSpace`), and,
+  in `Slow.BatchedPython (slow)`, `gradients-nan-free` and
+  `generate-density-matches-expected` over the non-`slow` batched programs
+  (no agreement test compares batched gradients or batched generate);
+- `Slow.Backends`: codegen and runtime unit tests that sat inside frontend
+  groups (spill and indentation hoist, topK cutoff at call time, result dim,
+  normal upper tail, wide neural domain, Python limits unit cases, batched
+  bucketing, branch-count backends, the typed agreement property's harness
+  checks, ...). `test/BackendTier.hs` takes them out of the default tree **by
+  path** (`backendTestPaths`): a group keeps its interpreter half in the
+  default tier, and a path that names no test fails the tree build, so the
+  list cannot outlive a rename. To find what still runs a backend, run the
+  default tier with failing `python3`/`julia` executables and
+  `NEST_TORCH_PYTHON` first on the `PATH`: every failure is a test that ran one.
+  These belong in the IR suite as fixtures or unit tests (ticket
+  `port-slow-backends-unit-tests-to-nest-ir`).
 
 **Population checks live in `Slow`.** A check that asserts a floor on how
 much of the corpus it saw, or names programs that must be in it, needs the
 whole corpus, so it is a `Slow` sweep with `IgnoreSlow`: the three
 `ObservationMask (slow)` variant sweeps (at least 30 programs with variants,
 300 masked queries, 30 slot marginals), `Julia free names are escaped` (more
-than 100 Julia-routed programs), `PlanEngineMatchesDense (slow)` (every
+than 100 programs), `PlanEngineMatchesDense (slow)` (every
 `planEngineCorpus` name present, and the differential on the `slow`
 programs), and `BatchedPython (slow)`'s `batched-eligible` (the `slow`
 programs' half of universal batched admission), `declared-dense-eligible` and
@@ -749,7 +946,14 @@ programs' half of universal batched admission), `declared-dense-eligible` and
 default suite does not run them. They leave out the 13 programs that are
 `slow` for their own compile cost (`CorpusSweep.slowForCompileCost`; a name
 there that is no `slow` program fails the tree build), which cost minutes
-each in these sweeps.
+each in these sweeps. Each entry is a claim (`slowForCompileCostClaims`: an
+action and an allocation it exceeds), and `End2End.CostClaims` runs it under
+that allocation as a cap, as a `hang` pin runs; once the action finishes under
+the cap the check fails, naming the list to remove the program from and the
+ledger line it then needs. `End2EndTesting.unoptimizedRecompileExempt` (the
+-O0 sweep's exemptions, empty today) is checked the same way
+(`unoptimizedRecompileClaims`). The claims check is also the only coverage of
+the programs that have no ledger line.
 
 **`Aspirational` holds what we want to guarantee but cannot yet**: tests that
 fail or flake at HEAD. Today that is three `Fuzz` properties
@@ -791,28 +995,25 @@ passes with the QuickCheck label `skipped: unchanged since <commit>`. After
 the run, one line per sweep says how many were skipped and how many executed:
 
 ```
-Impact analysis -- End2End.Interpreter: 499 unchanged, 0 run; ...; End2End.Python: 450 unchanged, 4 run
+Impact analysis -- End2End.Interpreter: 499 unchanged, 0 run; ...; LiveAgreement: 320 unchanged, 4 run
 ```
 
 **Covered sweeps and their keys.** Every key also contains the check's
 version constant (`End2EndTesting.*CheckVersion`) and the harness
 fingerprint, which is the source of `End2EndTesting.hs`, `CorpusSweep.hs`,
-`ImpactManifest.hs`, `TestCaseParser.hs` and `TestTolerances.hs`. Any edit to those files reruns
+`CompileStore.hs`, `ImpactManifest.hs`, `TestCaseParser.hs` and `TestTolerances.hs`. Any edit to those files reruns
 everything. A sweep defined in another module adds that module's source to
 its own key (`sourcesFingerprint`), so editing it reruns that sweep only.
 
 | sweep | key, besides version and harness |
 |---|---|
-| `End2End.Python` (only a program the fuzzers do not certify; see M2 below) | the exact script `testPython` runs (the emitted module, the mocks, and the row checks with the tolerance spliced in), `pythonLib.py`, and `python3`'s path and version |
-| `End2End.Julia` (per program, inside each shard; as `End2End.Python`, only an uncertified program) | the program's module and row checks as `juliaBatchTestCode` renders them under a fixed module name, `juliaLib.jl`, `julia --version`, and the flags. An all-unchanged shard starts no julia |
-| `End2End.Interpreter`, `Interpreter Unoptimized` | `show` of the compiled `IREnv` (at -O2 or -O0), the parsed program's networks, writeLogits registry and ADTs, the rows, the values `testInterpreter` derives from them, the tolerances, and the interpreter fingerprint |
+| `End2End.Interpreter`, `Interpreter Unoptimized` | `show` of the compiled `IREnv` (at -O2 or -O0), the parsed program's networks, writeLogits registry and ADTs, the rows, the values `testInterpreter` derives from them, the tolerances, and the interpreter fingerprint; for a program with a ledger line, also its `eval-O2`/`eval-O0` figure in `test/compile-cost-ledger.txt`, the ledger's and the build's GHC, and `TestCompileCost.hs` (the query allocation is a function of the rest, so a skipped check's figure is unchanged, and editing the figure reruns the check) |
 | `End2End.Normalization` | the `IREnv`, the same program fields, the seeded draws (`normalizationDraws`), the tolerance, and the interpreter fingerprint |
-| `End2End.Python Unoptimized`, `End2End.Julia Unoptimized` | as `End2End.Python` and `End2End.Julia`, on the -O0 compile |
-| `End2End.Python WriteLogits` | the exact script `testPythonWriteLogits` runs (the emitted module, the mocks, the row checks), `pythonLib.py`, and `python3`'s path and version |
-| `End2End.Julia WriteLogits` (per program, inside the batch) | the program's module and row checks as `juliaWriteLogitsBody` renders them alone, `juliaLib.jl` and `julia --version` |
-| `SelectPassNoOp`, `PlanEngineMatchesDense`, `BudgetZeroMatchesDefault`, `PlanEngineLogSpaceMatchesLinear`, `NeuralLogSpaceMatchesLinear` | `show` of both compiles the differential compares (scalar and select-passed; budget 0 and dense; budget 0 and default; linear and log space at budget 0 or at the default budget), a refusal included, the program fields, the rows, the tolerance, and the interpreter fingerprint (`differentialKey`) |
-| `BatchedPython.<differential>` (per program, inside each of the four torch batches, and `BatchedLogSpace`'s `batched-log-space-vs-expected`, keyed as `BatchedPython.batched-log-space-vs-expected`) | the program's name, batched source, query groups and network mocks as the driver renders them, and the torch fingerprint: `pythonLibBatched.py`, and the torch python's path, Python version and torch version. An all-unchanged differential starts no python |
-| `KnownIssues` (`broken` and `wrong-result` pins) | the `expect-failure` header, the backends checked, the `IREnv` with the program fields and rows, the interpreter fingerprint, and on Python each row's exact script and the Python runtime; `TestKnownIssues.hs` joins the harness |
+| `SelectPassNoOp`, `PlanEngineMatchesDense`, `BudgetZeroMatchesDefault`, `PlanEngineLogSpaceMatchesLinear`, `NeuralLogSpaceMatchesLinear` | the digest of `show` of both compiles the differential compares (scalar and select-passed; budget 0 and dense; budget 0 and default; linear and log space at budget 0 or at the default budget), a refusal included, the program fields, the rows, the tolerance, and the interpreter fingerprint (`differentialKey`). The digests come from the binary's `CompileRegistry` (`test/CompileStore.hs`), which keeps one per (configuration, program) for the run, so a pair two sweeps share (budget 0 and default appear in three each) is compiled once for its keys |
+| `LiveAgreement` (default slice; per program, inside each shard) | the compile digests of the program under the scalar and the batched configuration (the handover IR the fixtures are built from), its runtime fields and rows, the source of `test/LiveAgreement.hs` and `test/ExportIRFixtures.hs`, and which backends have a toolchain. Nothing of the IR package: a change under `nest-ir/` does not rerun it ("Live agreement sweep") |
+| `Slow.LiveAgreement` (per program, inside each shard) | the same, without the presence line, plus the interpreter fingerprint and the test kit's (its harness, the IR package's source, the toolchains' versions) |
+| `BatchedPython.<differential>` (per program, inside each torch batch, and `BatchedLogSpace`'s `batched-log-space-vs-expected`, keyed as `BatchedPython.batched-log-space-vs-expected`) | the program's name, batched source, query groups and network mocks as the driver renders them, and the torch fingerprint: `pythonLibBatched.py`, and the torch python's path, Python version and torch version. An all-unchanged differential starts no python |
+| `KnownIssues` (`broken` and `wrong-result` pins) | the `expect-failure` header, the `IREnv` with the program fields and rows, and the interpreter fingerprint; `TestKnownIssues.hs` joins the harness |
 | `Corpus.LogSpaceMatchesLinear` (one test per program) | the program's log-space `IREnv`, its fields, its p() rows and the tolerance, and the interpreter fingerprint; `TestCorpus.hs` joins the harness |
 | `Corpus.SamplingMatchesPDF`, `Corpus.SamplesInSupport` (one test per program) | the program's default `IREnv`, its fields, the rows (or parameter lists) it samples and the sampling tolerance, and the interpreter fingerprint; `TestCorpus.hs` joins the harness |
 | `Slow.RewriteInvarianceCorpus` | the rows, and for the original and every variant (family and site) its program fields and its compile, a refusal's message included, and the interpreter fingerprint; `TestRewrites.hs` and `Rewrites.hs` join the harness. A variant whose compile timed out, or whose shown environment crashed or timed out, leaves the program unkeyed |
@@ -827,92 +1028,120 @@ change reaches an interpreter check through the emitted `IREnv`, which is in
 the key already, so a commit that leaves a program's IR unchanged reruns
 nothing for it.
 
-**M2: the runtimes leave the corpus.** The interpreter is the corpus's only
-oracle, so a change to `pythonLib.py`, `juliaLib.jl` or the `python3`/`julia`
-in use reruns no corpus program. It is checked by the agreement fuzzers
-(`prop_Fuzz_BackendsAgree`, `prop_Fuzz_IRBackendsAgree`) and the runtime-level
-tests (`PythonPrelude`, `SamplingPrimitives`). That holds for a program only
-when the fuzzers put every construct it emits through both backends. So
-`buildEnd2EndTree` takes each default-tier program's census
-(`CertifiedCensus.programCensus`): the `irConstructs` of every body, generate
-included, of the compiles the text backends run (-O2 and -O0, already shared
-with the sweeps), the sampling primitives included (the IR fuzz generator
-compares generate bodies since its M4). The census is not taken per compiler
-config: certification is a statement about the backends alone, and a construct
-is certified if the IR generator reaches it whichever config emitted it. A
-Slow guard (`BackendCoverage.generatorGuardConfigs`, `irGeneratorDeferred`,
-empty) holds that the generator reaches everything the corpus compiles to
-under log space, budget 0, branch counts and topK too. A program
-with a construct outside `certifiedConstructs` keeps its `End2End.Python` and
-`End2End.Julia` checks (and the WriteLogits ones), keyed with the runtime as in
-the table above. `certifiedConstructs` is a static list of what the IR fuzz
-generator's fixed-seed sample reaches, held exact by `Slow.IRGeneratorCoverage`.
-`End2End.Python` routes on `pythonProgramCensus`, which adds `Python:deep line`
-(never certified) when a compile's scalar module reaches CPython's per-line
-limits: a spilled line (`_sN = `), a hoisted block (`def _hN(`), or a line
-still too deep to import. That depends on scale (a domain's width, a chain's
-depth), which no construct names and the fuzzers' small programs never reach.
-Julia has no spill and routes on `programCensus` alone.
-Certification is per construct, and a bug can live in a combination of
-certified constructs. `ConstructCombinations` measures combinations:
-parent/child edges (`IRIf.cond > Op:OpEq`), scoping contexts (a let anywhere
-inside a map's iterable) and a few bug shapes, over the corpus's emitted IR
-and the two fuzzers' samples. It is an opt-in probe, not a check:
+**The runtimes are not in a corpus key.** The interpreter is the corpus's only
+oracle (impact analysis M2, docs-repo task
+`impact-analysis-m2-drop-runtime-from-key`; the backends left the corpus sweeps
+with S6 of design `ir-self-contained-test-suite`), so a change to
+`pythonLib.py`, `juliaLib.jl` or the `python3`/`julia` in use reruns no
+`End2End` program. A backend is checked against the interpreter by the IR
+suite (`nest-ir-test`: the fixtures, the IR fuzz generator's unit group and
+its Slow agreement property, the runtime tests) and by the live agreement sweep, below. The census modules
+(`SPLL.TestKit.Census`) no longer gate any check. They measure what the
+agreement fuzzers reach: `Slow.BackendAgreementCoverage` and
+`Slow.IRGeneratorCoverage` hold `certifiedConstructs` and
+`batchedCertifiedConstructs` exactly equal to it, and `ConstructCombinations`
+measures combinations (an opt-in probe, not a check:
 `NEST_COMBINATION_PROBE=<dir> stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Probe/'`
 writes per-source counts (`scalar.tsv`, `batched.tsv`) and per-program
 features there (`NEST_COMBINATION_PROBE_ALL=1` takes the `slow` programs too).
 Findings: docs-repo investigation
-`ir-fuzz-certification-covers-real-construct-combinations`.
+`ir-fuzz-certification-covers-real-construct-combinations`).
 
-Two checks stay on the text backends regardless:
+**Live agreement sweep** (`test/LiveAgreement.hs`; design
+`ir-self-contained-test-suite`, S6). For each corpus program it builds, in
+memory, the fixture the export would write (`ExportIRFixtures.programFixture`:
+the handover IR, the interpreter's answers to every `.tst` row and to two
+replayed generate queries, the networks as tables), plus a second fixture from
+the batched configuration's handover IR (the batched handover differs where
+enumeration lays tables out for the batched backend) holding the `main`
+`p()`/`cdf()` queries. `SPLL.TestKit.Fixtures.runFixtures` runs the first on
+Python and Julia and the second on the batched backend, 16 programs per backend
+process. The `-O0` smoke list (`unoptimizedCodegenSmoke`) also runs its scalar
+fixture through the `-O0` passes: a placeholder of the wrong type reaching a
+backend is a typing fact the optimized IR can hide. A disagreement fails the
+program, unless `ExportIRFixtures.knownFixtureFailures` lists it (the fixture
+mechanism: a listed query that starts to agree fails as "may be fixed"). A
+missing `julia` skips the Julia arm, as in the fixture sweep; a missing torch
+fails the batched one (`NEST_SKIP_TORCH=1` skips it).
 
-- `End2End.Python Unoptimized` and `End2End.Julia Unoptimized`, the -O0
-  codegen smoke. The class they guard, a placeholder of the wrong type reaching
-  a backend, is a typing fact a construct census cannot see.
-- The batched groups other than `batched-vs-expected` (next paragraph).
+- **Default tier, `LiveAgreement`** (four shards): the non-`slow` programs,
+  keyed on their IR only (the key row above). It costs nothing when no IR
+  changed and a few seconds per changed program, nearly all of it the
+  interpreter building the fixture. A change to the IR package (a backend, a
+  runtime, the interpreter) does not rerun it: that is `nest-ir-test`'s
+  question, and Slow's.
+- **Slow, `Slow.LiveAgreement`** (eight shards): every program bar
+  `slowForCompileCost`, rerun on any change to the compiler, the interpreter,
+  the backends or the toolchains.
 
-**Batched reference compliance** (docs-repo task
-`batched-backend-reference-compliance`). The same argument, for the batched
-backend: `BatchedPython.batched-vs-expected` runs an eligible program's rows on
-the batched backend only when its batched census
-(`CertifiedCensus.batchedProgramCensus`: the probability and integrate bodies
-of its `batched = True` compile, after the select pass) leaves
-`batchedCertifiedConstructs`, what the two batched fuzz arms compare (the
-typed fuzzer's and the IR generator's, `docs/fuzz-testing.md`). That list is
-held exact by `Slow.BackendAgreementCoverage`. The check stays keyed with the
-torch fingerprint, and a stderr line says how many programs it certified and
-which constructs keep the rest (today `AcTheta` and `AcSubtree`, the theta
-trees, `Batched:structure split`, `Batched:partial-arm split`, `Batched:structural select`, `Batched:deep line spill` and `Batched:one-hot gather`). `Batched:structure split` (like `Batched:partial-arm split`, `usesPartialSplit`) is not an IR
-construct: the census adds it when the batched backend splits a body at a
-structure select (`usesStructureSplit`, `docs/batched-mode-pytorch-tensorizer.md`),
-runtime code the fuzz arms' construct count cannot see. It is never in the
-certified list, so a program that splits always runs its rows. Nor is
-`Batched:structural select`, which the census adds when the batched backend
-demotes a select over a structural condition back to a Python `if`
-(`usesSelectDemotion`): the IR still says `IRSelect`, which the arms certify as
-an eager `torch.where`, and a select over `sample == []` emitted eagerly read
-the head of an empty tail (task
-`batched-draw-bound-list-element-reads-empty-tail`). Neither is
-`Batched:deep line spill`, which the census adds when the emitted module spilled
-a line past CPython's 200-bracket limit (`SPLL.PythonNesting`): how deep a line
-gets depends on the program's scale (a 250-value domain, two dozen nested
-ifs), which no construct names and the fuzz arms' small programs never reach,
-so without it a module that did not even import was certified (task
-`batched-enum-comprehension-exceeds-parser-nesting`). Nor is
-`Batched:one-hot gather`, added when `SPLL.IRGatherPass` turned a one-hot
-sum over a contiguous domain into one guarded `nn_gather`
-(`usesOneHotGather`), a rewrite the fuzz arms' programs never trigger (task
-`batched-mask-variant-neural-read-nests-v-deep`). The scalar Python
-routing has no such label yet. The rest of the batched groups run regardless: the batched
-eligibility assertion, `gradients-nan-free` and
-`generate-density-matches-expected` (no arm compares gradients or batched
-generate), and the dense and topK checks in `BatchedPython (slow)`. `dense`
-keeps its row checks by decision: it is a corpus claim about the program, not
-backend testing.
+Under both, the test kit keeps its own per-(backend, fixture) manifest
+(`.stack-work/nest-live-agreement-manifest`), so a program whose fixture emits
+the same module runs no backend again. The frontend uses only `IRFixture` and
+five names of `SPLL.TestKit.Fixtures` (`FixtureRun`, `openFixtureRun`,
+`closeFixtureRun`, `fixtureFromIR`, `runFixtures`, with
+`fixtureRunFingerprint` and `fixtureRunPresence` for the key). What it does not
+cover: a fixture with networks is refused on the batched backend ("fixture
+networks have no batched table"), so neural programs' batched values go
+unchecked there, and a program with rank-2 tensor inputs is refused on Python
+and Julia (tickets `batched-fixture-sweep-runs-fixtures-with-networks` and
+`fixture-harness-has-no-rank2-tensor-literal`).
 
-A census says nothing about effects or sharing either; for generate bodies
-that is `prop_Fuzz_BackendsAgree`'s generate arm and the replayed generate
-cases of `prop_Fuzz_IRBackendsAgree` (`docs/fuzz-testing.md`).
+**Batched reference compliance.** `BatchedPython.batched-eligible` (default
+tier, and its `slow` twin) asserts batched admission and needs no torch. The
+torch checks that no agreement test covers (`gradients-nan-free`,
+`generate-density-matches-expected`) and the dense and topK differentials are
+in `Slow.BatchedPython (slow)`; `dense` keeps its row checks by decision: it is
+a corpus claim about the program, not backend testing. A batched answer is
+compared with the interpreter's in the live sweep (the batched fixture) and,
+on generated programs, in the fuzz arms (`docs/fuzz-testing.md`).
+
+**IR fixtures** (docs-repo task `ir-self-contained-test-suite-s5-corpus-ir-fixtures`).
+`nest-ir/test/fixtures/` holds the corpus's handover IR with the interpreter's
+answers, in the `SPLL.IR.Serialize` text format (versioned: a stale fixture
+fails loudly). `scripts/export-ir-fixtures.sh` writes them, through the opt-in
+`Export.IRFixtures` group of the main test binary
+(`NEST_EXPORT_IR_FIXTURES=<dir>`, `test/ExportIRFixtures.hs`): `SPLL.Prelude.compileHandover`
+returns the `CheckedIR` at the handover (after the `PerValue` install and the
+branch-count strip, before any IR pass), and the passes after it are
+`SPLL.IRBackendPasses.backendPasses` in `nest-ir`, which the compiler and the
+sweep both run. A fixture holds the handover environment, the tabulated
+networks, and the queries with the interpreter's answers: every `p()`/`cdf()`
+row of the `.tst` on `main`, every writeLogits row (replayed), and up to two
+replayed generate queries per distinct parameter list, on fixed draw streams. A
+query whose answer holds a closure is left out. One fixture per program was
+too large (about 324 MB for the corpus), so a greedy weighted cover over
+`ConstructCombinations`' construct-pair features picks the programs (none above
+`nodeCap` handover IR nodes), plus the acceptance programs of
+`construct-certification-misses-construct-combinations`, the known-issues pins
+that declared `python`, and the `PythonPrelude` programs: about 220 fixtures,
+13 MB. Existing fixtures that parse are kept; `NEST_EXPORT_IR_FIXTURES_REWRITE=1`
+rewrites all (rerun after changing the IR types).
+
+`nest-ir-test`'s `Fixtures` group (`SPLL.TestKit.Fixtures.fixtureSweepTests`)
+runs every fixture on Python, Julia and the batched backend, four shards per
+backend, one process per shard. A probability or integrate query is judged
+against the recorded answer. A replayed query (generate, writeLogits) is
+judged against `IRInterpreter.generateReplay` run at sweep time on the IR the
+backend got, since the optimizer drops a draw nothing reads and an answer
+replayed on the handover IR would not match it. The batched backend runs the
+`main` probability/integrate queries through `bucketed`, and refuses (tabulated
+by reason, not failed) a fixture with networks or with no such query. A
+fixture may list expected failures per backend and query (`ExpectedFailure`),
+naming the ticket; the sweep fails when one starts to agree, and fails a
+disagreement on an unlisted query. Its manifest is
+`nest-ir/.stack-work/nest-ir-fixture-manifest`. A (backend, fixture) slot is
+skipped, without parsing the fixture, when its quick key (the fixture file's
+digest, the sources of `nest-ir/src`, the testkit modules the sweep runs on,
+and the toolchain: the executable's version and the runtime files) matches;
+otherwise the emitted module joins the key, and a slot whose module is
+unchanged is still not run. `NEST_FULL_TESTS=1` runs everything. Fixtures are
+checked in and may go stale: a fixture the IR no longer parses or checks fails,
+and a re-export replaces it.
+
+Generate bodies are random, so a fixture records draw streams and replays
+them (above); the generators' own coverage of effects and sharing is
+`prop_Fuzz_BackendsAgree`'s generate arm and the replayed generate cases of
+`prop_Fuzz_IRBackendsAgree` (`docs/fuzz-testing.md`).
 
 **What is never skipped.** The compile always runs: the key is computed from
 its output. A compile that fails, or crashes while the key is rendered, has
@@ -942,7 +1171,12 @@ backstops a forgotten bump.
 **Not covered, deliberately.** Checks whose verdict is the compile itself have
 nothing to skip: the `KnownIssues` crash, diagnostic, refused, no-code,
 code-size, hang and growth pins, `BatchedPython`'s eligibility properties,
-and `Julia free names are escaped`. Their key could only be the compiler's
+`Julia free names are escaped`, and the compile-cost ledger
+(`Corpus.CompileCost`). The ledger also means impact analysis cannot hide a
+cost regression: a check it skips has unchanged IR, and the ledger compiles
+regardless (the ledger's query-allocation figures ride on the interpreter
+checks' keys instead: unchanged IR, rows and interpreter mean an unchanged
+figure). Their key could only be the compiler's
 source, which every compiler commit changes. The other `Corpus` properties
 are one property over the whole pool, so they have no per-program slot until
 each is split per program, as `Corpus.LogSpaceMatchesLinear` and the sampler
@@ -958,9 +1192,9 @@ touched, not the suite. How to track the suite's growth instead is open.
 The default suite runs in about a minute on 4 cores (main ~50 s, corpus
 ~17 s). What keeps it there, so a regression is recognisable: the test
 binaries run with `-A64m -n4m` (`package.yaml`; the default nursery cost
-~15 s of parallel GC); the Julia End2End batch is split into 4 parallel
-shards run under `julia --compile=min` (one LLVM-compiled batch was a 60 s
-single test); and the batched-eligibility compiles run in parallel while the
+~15 s of parallel GC); the backend sweeps' Julia batches are split into
+parallel shards run under `julia --compile=min` (one LLVM-compiled batch was a
+60 s single test); and the batched-eligibility compiles run in parallel while the
 tree is built (`parMapIO`). They are deliberately not deferred into the tests
 that read them: shared lazy results forced by many tasty threads at once is
 the shape that deadlocked the fuzz tier (docs-repo task

@@ -1,0 +1,1 @@
+main = (\f -> (f 2.0) Uniform) (\x -> draw x2 = x in \y -> x2 * y)

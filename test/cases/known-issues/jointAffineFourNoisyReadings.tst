@@ -9,6 +9,5 @@
 -- Verified on dev at compiler f16f701. Ticket
 -- joint-affine-more-than-three-fields; found by
 -- exp-continuous-hybrid-simulation-retest.
-backends: interpreter
 expect-failure: broken
 p((0.0, (0.0, (0.0, 0.0))))=(4.34410990990631e-3, 4.0)

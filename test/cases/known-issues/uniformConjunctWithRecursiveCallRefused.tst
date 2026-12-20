@@ -14,6 +14,5 @@
 -- cf 0 2 = 0.3 * cf 1 1 = 0.3 * 0.7 = 0.21; P(True | cut 0.5) = 0.105.
 -- cf 1 1 = 0.7, P(True | cut 0.2) = 0.14.
 expect-failure: broken
-backends: interpreter, python
 p(True, 0.5, 0, 2)=(0.105, 0.0)
 p(True, 0.2, 1, 1)=(0.14, 0.0)

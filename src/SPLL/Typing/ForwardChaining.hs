@@ -52,7 +52,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
-import Data.List (intercalate)
+import Data.List (intercalate, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -89,6 +89,12 @@ data FCData = FCData
   -- seeding can make those foreign occurrences solvable, yielding an inverse
   -- built from another function's material.
   , lambdaVarOccurrences :: Map.Map ChainName [ChainName]
+  -- | Every alias (@draw y = x in b@: a non-function @let@ whose value is a
+  -- variable, bare or behind projections of a literal pair), by the chain
+  -- name of that variable read: the occurrences of @y@ in @b@. A witnessed
+  -- variable read only through an alias is recovered from those, merged as
+  -- its own occurrences would be ('witnessOccurrences').
+  , fcAliasOccurrences :: Map.Map ChainName [ChainName]
   -- | Every if-then-else node, by its chain name: what the point inverse
   -- needs to split the observation over the two arms ('toInvExprMaybeWith').
   , fcIfConds :: Map.Map ChainName IfCond
@@ -203,7 +209,7 @@ inversionSetupAt fcData resolvedCN info tag =
         -- invert through: not an invertible/witnessable lambda.
         []   -> Nothing
         occs ->
-          let toInvCNs = map (++ tag) occs
+          let toInvCNs = map (++ tag) (witnessOccurrences fcData occs)
               -- If the function being inverted is itself a function, strip the
               -- additional lambdas; those are re-added by the caller around the
               -- whole inference function (the inverse is only a part of it).
@@ -1521,6 +1527,42 @@ progToLambdaVarOccurrences Program{functions=fs} = concatMap (go . snd) fs
     varOccurrences n (Expr _ (Lambda m _)) | m == n = []  -- shadowed; don't descend
     varOccurrences n e = concatMap (varOccurrences n) (getSubExprs e)
 
+-- | Every alias in a program ('fcAliasOccurrences'): the chain name of the
+-- value's variable read (seen through @fst@/@snd@ of a literal pair), paired
+-- with the occurrences of the alias in the @let@'s body (shadowing-aware, as
+-- 'progToLambdaVarOccurrences').
+progToAliasOccurrences :: Program -> [(ChainName, [ChainName])]
+progToAliasOccurrences prog@Program{functions=fs} = concatMap (go . snd) fs
+  where
+    occsOf = Map.fromList (progToLambdaVarOccurrences prog)
+    go e@(Expr _ (Apply (Expr lamTI (Lambda _ _)) v))
+      | Just readCN <- aliasedRead v, not (isArrow (rType (getTypeInfo v))) =
+          (readCN, Map.findWithDefault [] (chainName lamTI) occsOf) : concatMap go (getSubExprs e)
+    go e = concatMap go (getSubExprs e)
+    -- The variable read a value is, also behind projections of a literal
+    -- pair (@fst (t, 0.0)@ is @t@, the pair-fst spelling of an alias).
+    aliasedRead (Expr ti (Var _)) = Just (chainName ti)
+    aliasedRead (Expr _ (InjF (Named "fst") [Expr _ (InjF (Named "TCons") [a, _])])) = aliasedRead a
+    aliasedRead (Expr _ (InjF (Named "snd") [Expr _ (InjF (Named "TCons") [_, b])])) = aliasedRead b
+    aliasedRead _ = Nothing
+    isArrow (TArrow _ _) = True
+    isArrow _ = False
+
+-- | The occurrences a variable's point inverse is solved for: its own,
+-- with each read that is only the value of an alias (@draw t2 = t in (fst
+-- t2, snd t2)@) replaced by the alias's occurrences, transitively. Forward
+-- chaining reaches the read through any one of them, and the first path
+-- found knows one field (@(s, ANY)@); recovered from every occurrence, the
+-- fields merge ('mergeExpr') as they do without the alias (task
+-- alias-of-tuple-component-before-helper-call-plus-vany-type-error). An
+-- alias that is never read keeps the read itself.
+witnessOccurrences :: FCData -> [ChainName] -> [ChainName]
+witnessOccurrences fcData = concatMap (expand Set.empty)
+  where
+    expand seen o = case Map.lookup o (fcAliasOccurrences fcData) of
+      Just inner@(_ : _) | not (o `Set.member` seen) -> concatMap (expand (Set.insert o seen)) inner
+      _ -> [o]
+
 -- Strip the expression of all wrapping lambdas. Return the chain name of the resulting expression and all names of the bound variables stripped away
 unwrapLambdas :: FCData -> ChainName -> (ChainName, [String])
 unwrapLambdas fcData cn = case Map.lookup cn (chainNameInfo fcData) of
@@ -1749,6 +1791,7 @@ progToFCData anchors prog =
          , chainNameInfo = firstWins cnInfo
          , fcAnchors = anchorInstances
          , lambdaVarOccurrences = firstWins (progToLambdaVarOccurrences prog)
+         , fcAliasOccurrences = firstWins (progToAliasOccurrences prog)
          , fcIfConds = Map.unions [ ifConds e | (_, e) <- functions prog ]
          , fcLetSteps = Map.unions [ letSteps e | (_, e) <- functions prog ]
          , fcEquivByConclusion = Map.fromListWith (flip (++))
@@ -1869,17 +1912,11 @@ constructInjFHornClause subst _ name decl inv = ExprHornClause (map lookupSubst 
     outV = soleOutputVar decl
     lookupSubst v = fromJust (lookup v subst)
 
--- Find the chainName this a given chain name is equivalent to
--- TODO: Can multiple equivalences happen? What then?
-getEquivCN :: [[HornClause]] -> ChainName -> ChainName
-getEquivCN clauses = let look = getEquivCNMaybe clauses in
-  \cn -> fromMaybe (error $ "Found no equivalent chain name to: " ++ cn) (look cn)
-
--- 'getEquivCN', recoverable: 'Nothing' where that errors with "no equivalent
--- chain name" (a value with no single equivalence -- e.g. an if-selected
--- mixture of closures, which has no ONE body an equivalence clause could name).
--- Still errors on more than one candidate -- that is a genuine invariant
--- violation elsewhere, not a shape this caller is meant to tolerate.
+-- The chain name a given chain name is equivalent to, 'Nothing' where it has
+-- none (a value with no single equivalence -- e.g. an if-selected mixture of
+-- closures, which has no ONE body an equivalence clause could name). Errors
+-- on more than one candidate -- that is a genuine invariant violation
+-- elsewhere, not a shape a caller is meant to tolerate.
 --
 -- Partially applied to the clause set, it indexes the equivalences once.
 getEquivCNMaybe :: [[HornClause]] -> ChainName -> Maybe ChainName
@@ -1959,19 +1996,12 @@ constructEquivalenceClauses :: LetEquivalences -> [[HornClause]] -> [Expr] -> Ex
 constructEquivalenceClauses lets clauses exprs = go
   where
     inClauseSet = isInClauseSet clauses
-    equivCN = getEquivCN clauses
     equivCNMaybe = getEquivCNMaybe clauses
     dependentGroups = bodyDependentGroups lets clauses
     exprWithCN = indexExprsByCN exprs
-    go (Expr TypeInfo{chainName=exCn} (Apply l v)) | not (inClauseSet exCn) && (isLambdaExpr l || inClauseSet (getChainName l)) = do
-        -- Find the declaration of the lambda on the left side of the Apply. Trivial if the lambda is directly there, else follow equivalences
-        let (_, lTag, lVar, lBody) = case l of
-              Expr TypeInfo{chainName=lCn'} (Lambda n bodyExpr) -> (lCn', "", n, bodyExpr)
-              _ ->
-                let appliedLambdaCn = equivCN (getChainName l)
-                    appliedLambdaTag = getTag appliedLambdaCn
-                    (name, bodyExpr) = asLambda "constructEquivalenceClauses" (exprWithCN (untag appliedLambdaCn)) in
-                      (appliedLambdaCn, appliedLambdaTag, name, bodyExpr)
+    go (Expr TypeInfo{chainName=exCn} (Apply l v))
+      | not (inClauseSet exCn) && (isLambdaExpr l || inClauseSet (getChainName l))
+      , Just (lTag, lVar, lBody) <- appliedLambda l = do
         let lBodyCn = getChainName lBody ++ lTag
         -- The Apply is equivalent to the body of the lambda it is applying
         let appliedGroup = createEquivHornClauseGroup AppliedEquivalence exCn lBodyCn
@@ -2001,7 +2031,7 @@ constructEquivalenceClauses lets clauses exprs = go
                 -- Supply each invokation with a unique tag and create the corresponding clauses
                 let (varClauses, applyCnt) = evalSupply $ associateFunctionVariable lVar vLambdaCn lTag lBody
                 -- Create a tagged copy of the dependent Hron clauses
-                let taggedDependents = concatMap (\tag -> map (tagGroup tag) dependent) [0..applyCnt - 1]
+                let taggedDependents = freshCopies (concatMap (\tag -> map (tagGroup tag) dependent) [0..applyCnt - 1])
                 appliedGroup:varClauses ++ taggedDependents
             where
               resolveVLambdaCn = case v of
@@ -2014,12 +2044,47 @@ constructEquivalenceClauses lets clauses exprs = go
           -- Easy if the applied value is no function, because it is constant across the program.
           _ ->
             -- We still need to create a tagged group if our original lambda was tagged
-            let taggedGroups = if null lTag then [] else map (map (tagHornClause lTag)) (dependentGroups lBody) in
+            let taggedGroups = if null lTag then [] else freshCopies (map (map (tagHornClause lTag)) (dependentGroups lBody)) in
             appliedGroup:taggedGroups ++ associateVariable lVar (getChainName v) lTag lBody
       where
         isLambdaExpr (Expr _ Lambda{}) = True
         isLambdaExpr _ = False
     go ex = concatMap go (getSubExprs ex)
+    -- The lambda on the left of an Apply, with the invocation tag of the copy
+    -- it was reached in: the lambda itself, or the one its equivalences lead
+    -- to. That chain can pass through further applications and variables
+    -- before it reaches a lambda: an application whose callee returns a
+    -- function from inside a @let@ (@(\x -> draw x2 = x in \y -> ..) 2.0@)
+    -- is equivalent to the let, and the let to the inner lambda (task
+    -- alias-in-lambda-passed-to-nested-lambda-application-crashes-constructEquivalenceClauses).
+    -- 'Nothing' while a link of the chain has no equivalence yet; a later
+    -- round of the fixpoint retries.
+    appliedLambda (Expr _ (Lambda n bodyExpr)) = Just ("", n, bodyExpr)
+    appliedLambda l = equivCNMaybe (getChainName l) >>= follow [getChainName l]
+    follow visited cn
+      | cn `elem` visited = Nothing
+      | otherwise = case exprWithCN (untag cn) of
+          Expr _ (Lambda n bodyExpr) -> Just (getTag cn, n, bodyExpr)
+          Expr _ Apply{} -> equivCNMaybe cn >>= follow (cn : visited)
+          Expr _ Var{}   -> equivCNMaybe cn >>= follow (cn : visited)
+          _ -> Nothing
+    -- The groups of a tagged copy, less each equivalence the clause set or an
+    -- earlier group of the copy already holds. A body is copied under one tag
+    -- both where a function value is bound and where the copy is applied, and
+    -- 'getDependentGroups' reaches a @let@'s equivalence from both of its
+    -- ends: kept twice, the chain name has two equivalences, which
+    -- 'getEquivCNMaybe' rejects once an application is followed through it
+    -- ('appliedLambda').
+    freshCopies = go' Set.empty
+      where
+        go' _ [] = []
+        go' seen (g : gs) = case equivPremise g of
+          Just cn | inClauseSet cn || cn `Set.member` seen -> go' seen gs
+                  | otherwise -> g : go' (Set.insert cn seen) gs
+          Nothing -> g : go' seen gs
+        equivPremise g = case g of
+          EquivalenceHornClause{} : _ | [cn] <- premises (getForwardClauseOfGroup g) -> Just cn
+          _ -> Nothing
 
 
 -- | The chain names of every node of an expression.
@@ -2103,7 +2168,41 @@ tagHornClause tag (ParameterHornClause conc) = ParameterHornClause (conc ++ tag)
 -- and shares the index across every body it is then asked about.
 bodyDependentGroups :: LetEquivalences -> [[HornClause]] -> Expr -> [[HornClause]]
 bodyDependentGroups lets clauses = let idx = dependencyIndex clauses in \fnBody ->
-  getDependentGroups idx lets (subtreeChainNames fnBody) (ifChildren fnBody) (getChainName fnBody)
+  let scope = subtreeChainNames fnBody
+      ifKids = ifChildren fnBody
+      reached = getDependentGroups idx lets scope ifKids (getChainName fnBody)
+      seen = Set.fromList (map show reached)
+      -- each captured equivalence, and what the value it names depends on
+      captured = concat [ g : getDependentGroups idx lets scope ifKids other
+                        | (g, other) <- capturedLetGroups lets scope fnBody ]
+      inner = nubOrdOn show [ g | g <- captured, show g `Set.notMember` seen ]
+  in reached ++ inner
+
+-- | The equivalences of the @let@s of a body that a lambda nested in it reads
+-- from outside: @\x -> draw x2 = x in \y -> x2 * y@, where @x2@'s occurrence
+-- sits in the inner lambda and its value in the outer body. The walk of
+-- 'getDependentGroups' does not enter a lambda (its body is copied where it
+-- is applied), and that later copy stops at its own body, so neither copy
+-- held the equivalence under the outer copy's tag. The inner application then
+-- had nothing tying @x2@ to the argument @x@ was bound to (task
+-- alias-in-lambda-passed-to-nested-lambda-application-crashes-constructEquivalenceClauses).
+capturedLetGroups :: LetEquivalences -> Set ChainName -> Expr -> [([HornClause], ChainName)]
+capturedLetGroups lets scope = snd . go
+  where
+    -- Bottom-up: the chain names of a subtree, and the let ends in it whose
+    -- partner no lambda has been found to separate them from yet. A lambda
+    -- emits each such end whose partner lies outside it but inside the body.
+    go e =
+      let kids = map go (getSubExprs e)
+          inside = Set.insert (getChainName e) (Set.unions (map (fst . fst) kids))
+          here = [ (g, other) | (g, other) <- Map.findWithDefault [] (getChainName e) lets, other `Set.member` scope ]
+          pending = here ++ concatMap (snd . fst) kids
+          emitted = concatMap snd kids
+      in case e of
+           Expr _ Lambda{} ->
+             let (out, keep) = partition ((`Set.notMember` inside) . snd) pending
+             in ((inside, keep), emitted ++ out)
+           _ -> ((inside, pending), emitted)
 
 -- | The arms of every if-then-else node of an expression whose condition
 -- draws no fresh randomness, by the node's chain name. An @if@ emits no

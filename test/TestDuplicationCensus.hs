@@ -89,6 +89,13 @@ mainProbCopies src = case tryParseProgram "census" src of
 --   M = 6 / 30 / 126 at N = 2 / 4 / 6, this row red, and 27 corpus programs;
 -- * the constant ANY arm (anyexcept-any-arm-compiled-instead-of-constant):
 --   M = 2 / 3 / 9 at d = 2 / 3 / 4, this row red, and 6 corpus programs;
+-- * Engine note (task witness-fold-pins-may-not-exercise-point-inversion): the
+--   Normal row compiles by joint affine marginalisation at K = 2 and 3
+--   (@jointAffineMaxSlots@ = 3), so it never reaches the point-inversion
+--   fold; only the outermost binding does at K = 4. The Uniform row, whose
+--   chains are all point inversion, is the one that guards the fold (M = 2 /
+--   20 / 115 at K = 2 / 3 / 4, as measured at 37c1e4a). Neither row fails when
+--   the open-body fix below is reverted.
 -- * the shared open body (witness-fold-open-body-copied-per-field): 22 corpus
 --   programs red, but not this row. Its M is set by the still-open
 --   witness-fold-wildcard-body-compiled-twice (4 / 44 / 258 at K = 2 / 3 / 4,
@@ -97,6 +104,7 @@ mainProbCopies src = case tryParseProgram "census" src of
 duplicationGrowthTests :: TestTree
 duplicationGrowthTests = testGroup "DuplicationGrowth"
   [ family "independent single-use lets (witness-fold-open-body-copied-per-field)" indepLets [(2, 4), (3, 44)]
+  , family "independent single-use Uniform lets (the witnessed-let fold itself)" (indepLetsOf "Uniform") [(2, 2), (3, 20), (4, 115)]
   , family "N-field constructor (field-constructor-prune-guard-exponential-in-width)" wideCtor [(2, 2), (4, 4), (6, 4)]
   , family "nested == True (anyexcept-any-arm-compiled-instead-of-constant)" eqChain [(1, 1), (2, 2), (3, 2), (4, 2)]
   ]
@@ -105,7 +113,9 @@ duplicationGrowthTests = testGroup "DuplicationGrowth"
     family name gen rows = testCase name $ mapM_ (\(k, bound) -> do
         m <- mainProbCopies (gen k)
         assertBool ("size " ++ show k ++ ": M = " ++ show m ++ ", bound " ++ show bound) (m <= bound)) rows
-    indepLets k = "main = " ++ concat [ "draw x" ++ show i ++ " = Normal in " | i <- [1 .. k] ]
+    indepLets = indepLetsOf "Normal"
+    indepLetsOf :: String -> Int -> String
+    indepLetsOf d k = "main = " ++ concat [ "draw x" ++ show i ++ " = " ++ d ++ " in " | i <- [1 .. k] ]
                   ++ foldr1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")") [ "x" ++ show i | i <- [1 .. k] ] ++ "\n"
     wideCtor n = unlines
       [ "data R = R " ++ concat [ "f" ++ show i ++ "::Int, " | i <- [1 .. n] ] ++ "g::Int"

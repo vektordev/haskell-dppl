@@ -199,7 +199,7 @@ it on elements the scalar backend never passes it, and `cnt n = if n == 0 then
 `recursiveHelperOnlyWhereGuarded`). A nullary pure callee is referenced by a bare name and emitted as a call
 (`sNullaryCalls`). A call to a *random* recursive generator is still refused.
 The impact census labels a program that calls a pure callee
-(`CertifiedCensus.pureCalleeLabel`), since the fuzz arms compare prob/integ
+(`SPLL.TestKit.Census.pureCalleeLabel`), since the fuzz arms compare prob/integ
 bodies only.
 
 **Per-structure split.** Shape-signature bucketing fixes every structure
@@ -228,7 +228,7 @@ position for the binding. A select there whose condition reads only the
 map's element is not per-element at all: the element is a domain constant
 (`bindMap` puts it in `sBound`), so it is a Python conditional (corpus
 `either-maybe/enumeratedEitherSelectOnDomainConstant`). The impact census
-labels a program that splits (`CertifiedCensus.structureSplitLabel`), so its
+labels a program that splits (`SPLL.TestKit.Census.structureSplitLabel`), so its
 rows always run on the batched backend. Docs-repo task
 `batched-value-dependent-structure-select`.
 
@@ -318,10 +318,12 @@ always evaluated, so pruning only picks which value survives), which
 covers the dense `[V]` axis for free too.
 
 Tested by the `BatchedPython` group over every corpus program (batched
-admission is universal; `dense` is the one `.tst` header token) and a
+admission is universal; `dense` is the one `.tst` header token: eligibility
+needs no torch), by the batched half of the live agreement sweep and the
+`Slow.BatchedPython (slow)` torch checks (`docs/testing.md`), the torch ones on a
 torch-enabled Python (`NEST_TORCH_PYTHON` → a venv
 path → `python3`; repo convention: `~/.local/share/nest/torchvenv`, not under `~/.cache`, which cleaners may wipe) — **fails** if none is found,
-naming why (`End2EndTesting.noTorch`), unless `NEST_SKIP_TORCH=1` opts out
+naming why (`SPLL.TestKit.Runner.noTorch`), unless `NEST_SKIP_TORCH=1` opts out
 explicitly. Refusal behaviour has separate
 torch-independent coverage.
 

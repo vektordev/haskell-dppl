@@ -33,7 +33,7 @@ rather than by this suite (task `python-codegen-silent-precision-traps`):
   module must not change the dtype of the caller's own networks, and a tensor
   the caller passes keeps its dtype.
 
-`test/TestPythonPrelude.hs` (probes in `test/prelude_numerics_probe.py`) pins
+`nest-ir/test/TestPythonPrelude.hs` (probes in `nest-ir/test/prelude_numerics_probe.py`; its programs are fixtures in `nest-ir/test/fixtures/prelude/`) pins
 value, gradient and dtype for both runtimes, and **fails on any new public
 `pythonLib` function** that is not classified in the probe's tables — adding
 one means deciding whether a tensor can reach it. All but that classification
@@ -90,7 +90,7 @@ changing any answer (task `emitted-runtime-differentiability-gaps`):
   `_erfc_generic`, CPython's former series / continued-fraction `erfc` in plain
   arithmetic (within 6e-14 of libm). `isclose` takes any `Real`.
 
-`PythonPrelude` pins all three; the Julia one runs `test/julia_ad_probe.jl`,
+`PythonPrelude` pins all three; the Julia one runs `nest-ir/test/julia_ad_probe.jl`,
 which carries a minimal dual number since no Julia AD package is a dependency.
 
 ## The normal CDF is `erfc(-x / sqrt 2) / 2`
@@ -201,7 +201,7 @@ An answer record's guarded slots read their observations through the record's
 field accessors (`a0(sample)`), so before the ADT functions were admitted, the
 enumeration comprehension of a large shared answer group (91 AND-pair slots
 over 14 coins: 212 brackets) could not move at all. Pinned by the `deep
-expression spill` group, scalar and `BatchedPython`. Docs-repo task
+expression spill` group, scalar and `BatchedPython` (both in `Slow.Backends`). Docs-repo task
 `answer-record-group-exceeds-python-paren-depth`.
 
 The batched emitter spills the same way (`CodeGenPyTorchBatched.batchedLine`,
@@ -331,15 +331,16 @@ such as `a[0][0]..` reach that without brackets). Nothing emits either: a
 6000-value neural domain compiles to a table lookup, not a chain. The corpus
 guard below holds a margin of half on both.
 
-**The guard.** `End2End.PythonLimits` (`test/TestPythonLimits.hs`) compiles,
+**The guard.** `End2End.PythonLimits` (`test/TestPythonLimits.hs`, Slow) compiles,
 without running, every corpus program's scalar module at -O2 and -O0 in
 `python3` (`test/python_limits_probe.py`), and fails a program whose
 module does not compile, passes the 160-bracket budget, 99 indentation levels or 20
 nested blocks, or comes within half of the parser-stack or AST-depth limits.
 Its last test prints the corpus's maxima against each limit. Pinned besides
 by `End2End`'s `python limits` group (hand-built IR for each mechanism, with a
-laziness canary) and the corpus folder `python-limits/` (the families' own
-programs, rows run on Python since the deep-line census routes them there; the
+laziness canary; it runs Python, so it is in `Slow.Backends`) and the corpus
+folder `python-limits/` (the families' own programs: their rows are checked on
+the interpreter, and the live agreement sweep runs their IR on Python; the
 22-draw chain is `slow`, its interpreter rows enumerating 2^22 worlds).
 
 ## A walrus never sits in a comprehension's iterable
@@ -423,7 +424,7 @@ The flag is dropped under `--topKCutoff`, where a pruned probability depends on
 the path to a call, and by the Julia backend. The CLI warns in both cases.
 Without the flag, and for a program without recursion, the emitted code is
 byte-identical. Tests: `test/TestMemoRecursion.hs` (call counts and exactness
-through the binary) and the `End2End.Python MemoRecursion` corpus sweep.
+through the binary) and the `Slow.Python MemoRecursion` corpus sweep.
 
 ## A type-tag check reads its operand once
 

@@ -30,22 +30,32 @@ stack test --ta '-p "/End2End.Interpreter/ && /dice/"'    # select tests
 stack test haskell-dppl:test:haskell-dppl-test-corpus --ta '-p ...'  # one binary
 TASTY_HIDE_SUCCESSES=false stack test                     # show every test + timings
 NEST_FULL_TESTS=1 stack test                              # execute every corpus check
+scripts/export-ir-fixtures.sh                             # add IR fixtures for nest-ir-test (rerun after changing IR types)
 ```
 
-- The corpus sweeps skip a program whose emitted code, `.tst` rows, runtime
-  and harness are unchanged since it last passed. The manifest is
-  `.stack-work/nest-impact-manifest`, per worktree. Skipped checks pass with
-  the label `skipped: unchanged since <commit>`, and a summary line follows
-  the run. `NEST_FULL_TESTS=1` executes everything. See `docs/testing.md`,
+- The corpus sweeps skip a program whose compiled IR, `.tst` rows, interpreter
+  and harness (per check; the live agreement sweep keys on the IR alone) are
+  unchanged since it last passed. The manifest is
+  `.stack-work/nest-impact-manifest`, per worktree (the corpus binary's is
+  `-corpus`, the live sweep's `nest-live-agreement-manifest`, the fixture
+  sweep's `nest-ir/.stack-work/nest-ir-fixture-manifest`). Skipped checks pass
+  with the label `skipped: unchanged since <commit>`, and a summary line
+  follows the run. `NEST_FULL_TESTS=1` executes everything. See `docs/testing.md`,
   "Impact analysis".
 
 - A run killed for low memory is a suite fault. `scripts/test-memory/test_memory.py`
   measures each group (`groups`) or each test of one group (`trace`) under a
   hard cap. See `docs/testing.md`, "Test suite memory".
 
-- `stack test` runs three test binaries: `haskell-dppl-test` (everything),
-  `haskell-dppl-test-corpus` (the `Corpus` group) and `nest-ir:test:nest-ir-test`
-  (the IR checker's own suite, in the `nest-ir` package). A bare `--ta PATTERN`
+- `stack test` runs three test binaries: `haskell-dppl-test` (the compiler's
+  suite: everything but `Corpus`), `haskell-dppl-test-corpus` (the `Corpus`
+  group) and `nest-ir:test:nest-ir-test` (the IR suite, in the `nest-ir`
+  package: the checker, the checked-in IR fixtures and every backend against
+  the interpreter, the runtimes' tests; it imports nothing from the frontend).
+  The default tier of the compiler's suite runs no backend but the interpreter
+  (bar the CLI tests and the live agreement sweep's slice); a wrong answer
+  found end to end belongs to one side, by the triage rule in
+  `docs/testing.md`, "The two suites". A bare `--ta PATTERN`
   goes to all of them, and a binary it matches nothing in reports "All 0 tests
   passed". To target one, use the full `package:test:suite` form shown above.
 - Store test output in a temp file and grep that. Don't rerun to grep again.
@@ -80,7 +90,8 @@ NEST_FULL_TESTS=1 stack test                              # execute every corpus
   `NEST_ASPIRATIONAL_TESTS=1` holds tests known to be red. A test your change
   broke is a regression and does not go into Aspirational. A fix that makes
   an aspirational test pass moves it back to Slow in the same commit.
-  Torch-dependent tests (BatchedPython, PythonPrelude) **fail** when no
+  Torch-dependent tests (the batched arms of the live agreement sweep and of
+  the fixture sweep, PythonPrelude, `Slow.BatchedPython`) **fail** when no
   torch-enabled python is found (`NEST_TORCH_PYTHON`); `NEST_SKIP_TORCH=1`
   skips them deliberately, and a run with it set is not a green run.
   Details: `docs/testing.md`.
@@ -97,9 +108,14 @@ NEST_FULL_TESTS=1 stack test                              # execute every corpus
 - **Emitted `Double`s go through `pyDouble`/`juliaDouble`.** Python and Julia
   have no `Infinity`/`NaN` names (`docs/backends.md`).
 - **A new public `pythonLib` function needs a classification** in
-  `test/prelude_numerics_probe.py` (`docs/backends.md`).
+  `nest-ir/test/prelude_numerics_probe.py` (`docs/backends.md`).
 - **A new `RType` constructor means grepping for every match on `RType`.**
   Catch-alls such as `RInfer.matches _ _ = False` fail silently on it.
+- **A raised compile-cost ledger line is explained in the commit message**
+  (program, config, factor, cause); under an automatic approval an
+  unexplained rise is a regression. A fall is recorded in the commit that
+  causes it (`test/compile-cost-ledger.txt`; `docs/testing.md`,
+  "Compile-cost ledger").
 - **Benchmarks**: warm up once before timing, since the first run includes
   stack's rebuild.
 
@@ -142,7 +158,7 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `DrawSinking` — moves enumerable `draw`s into the operand that reads them.
 - `ObservationMask`, `MaskVariants` — which `ANY` query shapes a function answers, plus their per-mask variants and runtime dispatcher.
 - `PerValue` — per-value queries: a signature's `Enumerated` slot answered as one vector over its domain.
-- `IRCompiler` — AST to IR for all three variants: the driver (`envToIR*`, refusal propagation, normal-function groups, `stripBranchCount`). The translators and engines live in `IRCompiler/*`:
+- `IRCompiler` — AST to IR for all three variants: the driver (`envToIR*`, refusal propagation, normal-function groups). The translators and engines live in `IRCompiler/*`:
 - `IRCompiler/Monad` — `CompilerMetadata`, the binder environment (`LawEnv`), the `Recur` record the engines call back through, shared helpers.
 - `IRCompiler/Inference` — the probability/integrate translator (`toIRInference`) and the knot that fills `Recur`.
 - `IRCompiler/Generate` — the generate translator (`toIRGenerate`).
@@ -154,10 +170,10 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `IRCompiler/Plan` — plan-guided enumeration (`planInvert`, `planWitnessApply`).
 - `IRCompiler/Gaussian` — the Normal engines: `toIRNormal`, moments, affine forms, the joint affine Gaussian, log-normal parameters.
 - `IRCompiler/Affine` — the pure part of the affine/joint-Gaussian machinery: `AffineForm`, its collapse, tuple-field paths, the Cholesky density.
-- `Semiring` — `PResult` combinators over the linear/log/max-product semirings.
+- `Semiring` — re-exports `SPLL.IR.Semiring` (nest-ir), the `PResult` combinators over the linear/log/max-product semirings.
 - `AutoNeural` — generated readLogits/writeLogits functions and partition plans for neural declarations.
 - `CompileWarnings` — compile-time warnings (non-blocking diagnostics), computed by `Prelude.programWarnings`/`compiledWarnings`.
-- `CompilerConfig` — `CompilerConfig`, `SemiringFamily` and the defaults; `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
+- `CompilerConfig` — `CompilerConfig` and the defaults (re-exports `SemiringFamily`, defined in `SPLL.IR.SemiringFamily`); `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
 - `Prelude` — `compile`, smart constructors and the `run*` query entry points.
 - `DuplicationCensus` — counts copies of large subtrees in unoptimized IR, the tripwire for exponential compile blowups (`docs/testing.md`, "Duplication census").
 - `StageDiff` — compiles two equivalent programs side by side and names the first stage that diverges (`docs/testing.md`, "Rewrite invariance").
@@ -168,9 +184,10 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 translates `RType` into the IR's `IRType`; `SPLL/Typing/AlgebraicDataTypes`
 holds the ADT functions' `RType` schemes and `irADTDecl`.
 `app/Main.hs` is the CLI. The runtimes are `pythonLib.py`,
-`pythonLibBatched.py` and `juliaLib.jl`, at the repository root (the test
-harness finds them relative to the working directory, which `stack test` sets
-to the package root).
+`pythonLibBatched.py` and `juliaLib.jl`, in `nest-ir/` (the codegens' targets).
+Tests find them through `SPLL.TestKit.Runner.runtimeDir`: the current directory
+when it holds them (`nest-ir-test`), else its `nest-ir/` subdirectory (the
+frontend suites, whose working directory is the repository root).
 
 ### The `nest-ir` package
 
@@ -179,8 +196,10 @@ The frontend (`haskell-dppl`) depends on it; it imports nothing from the
 frontend, and GHC enforces that. Module names are unchanged (`SPLL.IRTypeCheck`
 is `nest-ir/src/SPLL/IRTypeCheck.hs`). It has the same warning flags
 (`-Werror`) and its own test suite (`nest-ir/test`: the checker's constructs,
-builtins, rejections and environments; that the checker accepts compiler
-output is in the main suite's `IRTypeCheck` group). Design:
+builtins, rejections and environments, the serialization format, the runtime
+tests, and the fixture sweep that runs every backend against the interpreter;
+that the checker accepts compiler output is in the main suite's `IRTypeCheck`
+group; `docs/testing.md`, "The two suites"). Design:
 `ir-package-boundary` in the docs repo. New code that the IR side needs from
 the frontend is a sign something belongs IR-side: put the vocabulary in
 `SPLL.IR.*` and convert at the lowering boundary.
@@ -194,14 +213,30 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 - `IRLeafTablePass` — batched only: a neural leaf decode a nested enumeration loop reads per world → one table bound ahead of the outer loop.
 - `IRUtil` — pure helpers over `IRExpr`: free variables, let-chain surgery, renaming, substitution, node counts.
 - `IROptimizer` — constant folding, CSE and let-in optimization.
+- `IRBackendPasses` — the passes from the handover to the backends (select, optimizer, batched post-passes), in their one order; `Prelude.compile` and the IR suite's fixture sweep both call it.
 - `IRReadoutGather` — scalar Python only: a reader's per-value readout over a contiguous domain → one slice of the network output (`docs/backends.md`).
 - `CodeGenPyTorch`, `CodeGenPyTorchBatched`, `CodeGenJulia` — the backends.
 - `PythonNesting` — CPython's per-line bracket and indentation limits, and the deep-line spill both Python backends share.
 - `ReservedNames` — the single registry of compiler-claimed and target-language names.
 - `IR/Value`, `IR/Type`, `IR/ADT`, `IR/Neural` — the IR's value vocabulary, `IRType`, the ADT functions' IR-level semantics, and the injected neural oracle.
+- `IR/Semiring`, `IR/SemiringFamily` — the semiring algebra over `IRExpr`, the `PResult` combinators and the compiler monad they run in (the frontend's `SPLL.Semiring` re-exports it), and the family enumeration.
+- `IR/Serialize` — the IR's text format (`Show`/`Read`, versioned), and `IRFixture`: a handover environment with its queries and the interpreter's recorded answers (`docs/testing.md`, "IR fixtures").
+- `IR/PResult` — the layout of a probability/integrate result (fields, packing, projections, the pruned dim, `VProbDim`), and `stripBranchCount`.
 
 `nest-ir/src/`: `IRInterpreter` (reference semantics), `StandardLibrary` (IR
 stdlib), `Utils`.
+
+`nest-ir/testkit/` is the public sublibrary `nest-ir:testkit`, the backend
+agreement harness every test binary depends on: `SPLL.TestKit.Answer` (driver
+output protocol, `probAgrees`), `SPLL.TestKit.Runner` (one backend process per
+batch, the torch worker, `findTorchPython`/`noTorch`, `findJulia`,
+`runtimeDir`), `SPLL.TestKit.Census` (the construct inventory and the
+fuzzers' reach), `SPLL.TestKit.Fixtures` (the fixture sweep, and `runFixtures`
+for the frontend's live agreement sweep), `SPLL.TestKit.IRFuzz` (the IR fuzz
+generator) and `SPLL.TestKit.FuzzBudget` (`NEST_FUZZ_SCALE` and the fuzz
+budgets, shared by `TestFuzz` and the IR suite's `prop_Fuzz_IRBackendsAgree`). The runtimes, the numerics probes and the fixtures
+(`nest-ir/test/fixtures/`, written by `scripts/export-ir-fixtures.sh`) live in
+`nest-ir/` too (`docs/testing.md`).
 
 ## Documentation index (`docs/`)
 
@@ -219,7 +254,7 @@ stdlib), `Utils`.
 | `neural.md` | neural declarations, input types (`Tensor`), `of` annotations, the categorical sampler, sharing one network call per argument, readLogits/writeLogits |
 | `batched-mode-pytorch-tensorizer.md` | batched backend, dense mode, refusals |
 | `backends.md` | runtime libraries under torch, float literals, Python nesting spill and CPython's other static limits, safe unary math |
-| `testing.md` | suite layout, the sampler checks (generate against the density), corpus sweeps (the registry and its cost table), `.tst` format and expectations, the known-issues corpus and its performance pins (growth over a templated family, code size), the duplication census, the Python-limits guard, rewrite invariance, tiers, impact analysis (skipping unchanged checks), suite time, coverage-informed tiering, suite memory (per-group and per-test measurement, allocation caps), benchmarks |
+| `testing.md` | suite layout (the compiler's and the IR's suites, the triage rule), the sampler checks (generate against the density), corpus sweeps (the registry and its cost table), `.tst` format and expectations, the known-issues corpus and its performance pins (growth over a templated family, code size), the duplication census, the compile-cost ledger, the Python-limits guard, rewrite invariance, tiers (`Slow.Backends`), impact analysis (skipping unchanged checks, the live agreement sweep, the IR fixtures), suite time, coverage-informed tiering, suite memory (per-group and per-test measurement, allocation caps), benchmarks |
 | `fuzz-testing.md` | generators, shrinking, coverage, budgets, the admission-totality and backend-agreement properties |
 
 Design, task and investigation documents live in the separate

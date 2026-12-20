@@ -21,22 +21,19 @@
 -- instead of writing new Haskell.
 module TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests) where
 
-import Control.Exception (AllocationLimitExceeded(..), SomeException, evaluate, finally, fromException, try)
-import Data.IORef (modifyIORef, newIORef, readIORef)
+import Control.Exception (SomeException, evaluate, try)
+import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
 import GHC.Clock (getMonotonicTime)
-import System.Mem (disableAllocationLimit, enableAllocationLimit, getAllocationCounter, setAllocationCounter)
-import System.Timeout (timeout)
+import System.Mem (getAllocationCounter)
+import CompileCap (CapOutcome(..), underCap)
+import Control.Concurrent (threadDelay)
 import Text.Megaparsec (errorBundlePretty)
-import Control.Monad (filterM)
+import Control.Monad (filterM, when)
 import Data.List (foldl', intercalate, isInfixOf)
-import Data.Maybe (isJust)
-import System.Directory (doesDirectoryExist, getCurrentDirectory, listDirectory)
+import Data.Maybe (isJust, listToMaybe)
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.Environment (lookupEnv)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), isExtensionOf, takeBaseName)
-import System.IO (hClose, hPutStr)
-import System.IO.Temp (withSystemTempFile)
-import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, testCaseInfo, assertBool, assertEqual, assertFailure)
 
@@ -45,8 +42,8 @@ import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IntermediateRepresentation
   ( IREnv(..), IRValue, lookupIREnv
   , IRFunGroup(..), showRefusal
-  , resultImpossible, pattern VProbDim
   )
+import SPLL.IR.PResult (resultImpossible, pattern VProbDim)
 import SPLL.Prelude (compile, runProbC, runIntegC)
 import SPLL.Parser (tryParseProgram)
 import SPLL.CodeGenPyTorch (generateFunctions)
@@ -54,15 +51,16 @@ import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import TestCaseParser
   ( Backend(..), ExpectFailure(..), CodeVariant(..), codeVariantName, TestCase(..), Expectation(..), corpusRoot
   , GrowthSpec(..), GrowthMetric(..), PointCap(..), CompileFlag(..), applyCompileFlags, isEvalMetric
-  , defaultBackends, defaultPointCap
+  , defaultBackends, defaultPointCap, pointCapFor
   , parseProgram, parseTestCasesFromString
   )
 import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
 import TestTolerances (probTolerance)
-import End2EndTesting (networkMocks, pythonTestScript, resolveNeuralTestCase, shapeNeuralTestCase, programRuntimeFields,
-                       batchedEligibility, batchedDriver, findTorchPython, noTorch, BatchGroup)
+import End2EndTesting (shapeNeuralTestCase, programRuntimeFields)
 import ImpactManifest
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
+import SPLL.IRUtil (irEnvNodeCount)
+import TestCompileCost (checkPinLedger)
 
 knownIssuesDir :: FilePath
 knownIssuesDir = corpusRoot </> "known-issues"
@@ -114,8 +112,8 @@ knownIssueTest manifest baseName = testCaseInfo baseName $ do
     Just (ExpectHang flags cap) -> do
       prog <- parseProgram pplPath
       checkHang baseName prog flags cap
-    -- The pins that run a compiled program (on the interpreter, or through
-    -- the emitted Python) are skipped while what they run is unchanged. The
+    -- The pins that run a compiled program on the interpreter are skipped
+    -- while what they run is unchanged. The
     -- rest are checks on the compile itself, which the manifest never skips.
     Just ef | executesProgram ef -> do
       prog <- parseProgram pplPath
@@ -134,43 +132,21 @@ knownIssueTest manifest baseName = testCaseInfo baseName $ do
 
 -- | Bump when the @broken@/@wrong-result@ checks' logic changes.
 knownIssueCheckVersion :: String
-knownIssueCheckVersion = "known-issue-v2"
+knownIssueCheckVersion = "known-issue-v3"
 
--- | Key of a @broken@ or @wrong-result@ pin: the @expect-failure@ header and
--- the backends it is checked on, the compiled 'IREnv' with the program's
--- runtime fields and its rows (the interpreter half, with the interpreter
--- fingerprint), and on Python the exact script each row runs with the Python
--- runtime. This module's source joins the harness. A refused compile is keyed
--- by its message; one that crashes has no key, so the pin runs, which costs
--- only that compile again.
+-- | Key of a @broken@ or @wrong-result@ pin: the @expect-failure@ header,
+-- the compiled 'IREnv' with the program's runtime fields and its rows, and
+-- the interpreter fingerprint. This module's source joins the harness. A
+-- refused compile is keyed by its message; one that crashes has no key, so
+-- the pin runs, which costs only that compile again.
 knownIssueKey :: Manifest -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO (Maybe String)
-knownIssueKey m prog backends ef tcs = do
+knownIssueKey m prog _ ef tcs = do
   h <- harnessFingerprint m
   src <- sourcesFingerprint m ["test/TestKnownIssues.hs"]
   i <- interpreterFingerprint m
   let compiled = compile defaultCompilerConfig prog
-      checked = filter (`elem` checkableBackends) backends
-  pyPart <- case compiled of
-    Right env | Python `elem` checked -> do
-      projectDir <- getCurrentDirectory
-      py <- pythonFingerprint m
-      return (py : [ pythonTestScript projectDir (networkMocks prog) env
-                       [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
-                   | tc <- queryRows tcs ])
-    _ -> return []
-  -- The batched rows: the emitted module and batch groups each row runs, and
-  -- the torch runtime. No torch means no key: the pin runs, and says so.
-  batchedPart <- if Batched `notElem` checked then return (Just []) else do
-    mpy <- findTorchPython
-    case mpy of
-      Nothing -> return Nothing
-      Just py -> do
-        torch <- torchFingerprint py
-        rows <- mapM (\tc -> show <$> batchedEligibility prog [tc]) (queryRows tcs)
-        return (Just (torch : rows))
-  return $ fmap (\bPart -> hashKey
-    ([knownIssueCheckVersion, h, src, i, show ef, show checked, show compiled, programRuntimeFields prog, show tcs
-     , show probTolerance] ++ pyPart ++ bPart)) batchedPart
+  return $ Just $ hashKey
+    [knownIssueCheckVersion, h, src, i, show ef, show compiled, programRuntimeFields prog, show tcs, show probTolerance]
 
 checkExpectFailure :: String -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO ()
 checkExpectFailure name _ _ ExpectGrowthAbove{} _ =
@@ -230,14 +206,12 @@ checkExpectFailure name prog _ (ExpectNoCode variants) _ = do
                        \`expect-failure: refused` pin may fit): " ++ intercalate "\n" reasoned)
           (null reasoned)
 -- The rows below the header pin the (known-wrong) value the compiled program
--- produces today, on every backend the @backends:@ header declares that this
--- harness can evaluate (see 'checkableBackends'). Each row must still match:
+-- produces today on the interpreter. Each row must still match:
 -- a fix changes the number and fails the pin, and so does the wrong value
 -- drifting. A compile that crashes or is refused, a query that crashes or is
 -- refused, and a non-prob/dim result all fail too -- the pin documents a
 -- program that compiles and answers, just wrongly.
-checkExpectFailure name prog backends ExpectWrongResult tcs = do
-  checked <- requireCheckable "wrong-result" name backends
+checkExpectFailure name prog _ ExpectWrongResult tcs = do
   let rows = queryRows tcs
   if null rows
     then assertFailure (name ++ ": an `expect-failure: wrong-result` pin has no p()/cdf() rows, \
@@ -250,48 +224,19 @@ checkExpectFailure name prog backends ExpectWrongResult tcs = do
         Right _ -> case compile defaultCompilerConfig prog of
           Left err -> assertFailure (name ++ ": expected a wrong-result pin to compile, but it \
                                      \was refused outright: " ++ err)
-          Right env -> mapM_ (\b -> mapM_ (assertStillWrong b name prog env) rows) checked
+          Right env -> mapM_ (assertStillWrong name prog env) rows
 -- The mechanism is unpinned: the rows below state the *idealized* value, and
--- the case passes as long as the compiled program does not yet produce it
--- on any backend the @backends:@ header declares (read exactly as the rest
--- of the corpus reads it: no header means the three scalar backends). The
--- header names where the bug is pinned, so a Python-only bug is spelled
--- @backends: python@ and is not reported "may be fixed" merely because the
--- interpreter already gets it right.
-checkExpectFailure name prog backends ExpectBroken tcs = do
-  checked <- requireCheckable "broken" name backends
+-- the case passes as long as the compiled program does not yet produce it on
+-- the interpreter. Whether a backend answers what the interpreter answers is
+-- the IR suite's question: a pin of a bug that lives in a backend is a
+-- fixture with an expected failure there (design ir-self-contained-test-suite).
+checkExpectFailure name prog _ ExpectBroken tcs = do
   result <- forced (compile defaultCompilerConfig prog)
   case result of
     Left _ -> return ()      -- crashed at compile time: still broken everywhere
     Right _ -> case compile defaultCompilerConfig prog of
       Left _ -> return ()    -- refused outright: still broken everywhere
-      Right env -> mapM_ (\b -> mapM_ (assertStillBroken b name prog env) (queryRows tcs)) checked
-
--- | The backends a @broken@ or @wrong-result@ pin's rows can be run against
--- here: the interpreter in-process, the Python backend through the same
--- emitted script End2End runs, and the batched backend through the corpus's
--- own @batched-vs-expected@ driver (task backend-agreement-batched-arm, whose
--- disagreements are pinned this way). Batched needs a torch-enabled Python:
--- without one the row fails, unless @NEST_SKIP_TORCH=1@ skips it, as for
--- every torch-dependent check. Julia is not checkable (it is not installed
--- everywhere the suite runs, and a missing binary would read as "still
--- broken", i.e. a silently green pin), nor is dense. A pin declaring only
--- those fails loudly instead of passing vacuously.
-checkableBackends :: [Backend]
-checkableBackends = [Interpreter, Python, Batched]
-
--- | The declared backends this harness can evaluate, failing the pin when
--- there are none (it would otherwise pass without checking anything).
-requireCheckable :: String -> String -> [Backend] -> IO [Backend]
-requireCheckable shape name backends = do
-  let checked = filter (`elem` checkableBackends) backends
-  if null checked
-    then assertFailure (name ++ ": an `expect-failure: " ++ shape ++ "` pin must declare at \
-                        \least one backend the known-issues harness can evaluate (" ++
-                        intercalate ", " (map show checkableBackends) ++
-                        "); declared only " ++ intercalate ", " (map show backends) ++
-                        ", so its rows would never be checked")
-    else return checked
+      Right env -> mapM_ (assertStillBroken name prog env) (queryRows tcs)
 
 -- | The p()/cdf() rows: both checks only cover the two ordinary probability
 -- query shapes, so anything else (argmax_p, writeLogits) is left unchecked.
@@ -302,90 +247,26 @@ queryRows = filter isQuery
     isQuery CumulTestCase{} = True
     isQuery _               = False
 
--- | One idealized row on one backend: assert the result does not yet match
--- the documented-correct value. A crash (at codegen, module load, or run
--- time), a refused query, or a non-prob/dim result are all still "broken";
--- only an exact (within-tolerance) match to the idealized row counts as "may
--- be fixed now".
-assertStillBroken :: Backend -> String -> Program -> CheckedIR -> TestCase -> IO ()
-assertStillBroken Interpreter name prog env (ProbTestCase caseName sample params expct _) =
+-- | One idealized row on the interpreter: assert the result does not yet
+-- match the documented-correct value. A crash, a refused query, or a
+-- non-prob/dim result are all still "broken"; only an exact (within-
+-- tolerance) match to the idealized row counts as "may be fixed now".
+assertStillBroken :: String -> Program -> CheckedIR -> TestCase -> IO ()
+assertStillBroken name prog env (ProbTestCase caseName sample params expct _) =
   checkStillBroken name caseName expct (runProbC prog env params sample)
-assertStillBroken Interpreter name prog env (CumulTestCase caseName sample params expct) =
+assertStillBroken name prog env (CumulTestCase caseName sample params expct) =
   checkStillBroken name caseName expct (runIntegC prog env params sample)
-assertStillBroken Python name prog env tc = do
-  matched <- pythonRowMatches prog env tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [python]: the Python backend now matches the documented \
-             \idealized value -- this known issue may be fixed; if so, tighten or move this \
-             \case out of known-issues")
-    (not matched)
-assertStillBroken Batched name prog _ tc = do
-  matched <- batchedRowMatches name prog tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [batched]: the batched backend now matches the documented \
-             \idealized value -- this known issue may be fixed; if so, tighten or move this \
-             \case out of known-issues")
-    (matched /= Just True)
-assertStillBroken _ _ _ _ _ = return ()
+assertStillBroken _ _ _ _ = return ()
 
--- | One pinned (wrong) row on one backend: assert the result still matches
--- it. Anything else -- a different value, a crash, a refused query, a
--- non-prob/dim result -- means the bug moved or was fixed.
-assertStillWrong :: Backend -> String -> Program -> CheckedIR -> TestCase -> IO ()
-assertStillWrong Interpreter name prog env (ProbTestCase caseName sample params expct _) =
+-- | One pinned (wrong) row on the interpreter: assert the result still
+-- matches it. Anything else -- a different value, a crash, a refused query,
+-- a non-prob/dim result -- means the bug moved or was fixed.
+assertStillWrong :: String -> Program -> CheckedIR -> TestCase -> IO ()
+assertStillWrong name prog env (ProbTestCase caseName sample params expct _) =
   checkStillWrong name caseName expct (runProbC prog env params sample)
-assertStillWrong Interpreter name prog env (CumulTestCase caseName sample params expct) =
+assertStillWrong name prog env (CumulTestCase caseName sample params expct) =
   checkStillWrong name caseName expct (runIntegC prog env params sample)
-assertStillWrong Python name prog env tc = do
-  matched <- pythonRowMatches prog env tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [python]: no longer produces the pinned wrong value \
-             \(or failed to load/run) -- the bug may be fixed or may have moved; triage \
-             \this known-issues case (move it to the corpus if fixed, re-pin if the wrong \
-             \value changed)")
-    matched
-assertStillWrong Batched name prog _ tc = do
-  matched <- batchedRowMatches name prog tc
-  assertBool
-    (name ++ "/" ++ rowName tc ++ " [batched]: no longer produces the pinned wrong value \
-             \(or was refused, or failed to run) -- the bug may be fixed or may have moved; \
-             \triage this known-issues case")
-    (matched /= Just False)
-assertStillWrong _ _ _ _ _ = return ()
-
--- | Run one row through the batched backend, as the corpus's
--- @batched-vs-expected@ does ('End2EndTesting.batchedEligibility' and
--- 'End2EndTesting.batchedDriver'): @Just True@ iff the program is batched-
--- eligible and the row matched within tolerance, @Just False@ for a
--- mismatch, a refusal or a crash, and 'Nothing' where the row was skipped
--- (no torch under @NEST_SKIP_TORCH=1@). No torch otherwise fails the pin. A
--- row batched mode cannot express (an @impossible@ row, which carries no
--- dimension, or a @VAnyExcept@ point) fails too: it would otherwise run
--- nothing and read as a match.
-batchedRowMatches :: String -> Program -> TestCase -> IO (Maybe Bool)
-batchedRowMatches name prog tc = do
-  mpy <- findTorchPython
-  case mpy of
-    Nothing -> do
-      why <- noTorch (name ++ "/" ++ rowName tc ++ " [batched]")
-      maybe (return Nothing) assertFailure why
-    Just py -> do
-      eligible <- batchedEligibility prog [tc]
-      case eligible of
-        Left _ -> return (Just False)
-        Right (src, groups, nets)
-          | null (groups :: [BatchGroup]) -> assertFailure (name ++ "/" ++ rowName tc ++ " [batched]: the row \
-                                          \has no batched form (an impossible row, or a VAnyExcept point); \
-                                          \state a possible value or drop `batched` from the header")
-          | otherwise -> do
-              projectDir <- getCurrentDirectory
-              let script = "import sys\nsys.path.insert(0, " ++ show projectDir ++ ")\n"
-                           ++ batchedDriver False [(name, src, groups, nets)]
-              withSystemTempFile "spll_known_issue_batched.py" $ \tmpPath h -> do
-                hPutStr h script
-                hClose h
-                (code, _, _) <- readProcessWithExitCode py [tmpPath] ""
-                return (Just (code == ExitSuccess))
+assertStillWrong _ _ _ _ = return ()
 
 checkStillWrong :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillWrong name caseName expct er = do
@@ -403,30 +284,6 @@ checkStillWrong name caseName expct er = do
       assertBool (here ++ "got " ++ show res ++ ", not the pinned wrong value " ++ show expct ++ triage)
         (matchesExpectation expct outProb outDim res)
     Right (Right res) -> assertFailure (here ++ "got a non-prob/dim result " ++ show res ++ triage)
-
-rowName :: TestCase -> String
-rowName (ProbTestCase n _ _ _ _)  = n
-rowName (CumulTestCase n _ _ _) = n
-rowName _                       = "?"
-
--- | Run one row through the emitted Python module (End2End's own script, with
--- neural parameters resolved and identity network mocks, exactly as
--- 'End2EndTesting.testPython' does). True iff the script exits 0, i.e. the
--- module loaded and the row matched within tolerance. Output is captured, not
--- echoed: a still-broken pin failing to load is the expected outcome here.
--- A Haskell-side codegen crash counts as "does not match".
-pythonRowMatches :: Program -> CheckedIR -> TestCase -> IO Bool
-pythonRowMatches prog env tc = do
-  projectDir <- getCurrentDirectory
-  let script = pythonTestScript projectDir (networkMocks prog) env [resolveNeuralTestCase prog (shapeNeuralTestCase prog tc)]
-  forcedScript <- try (evaluate (length script)) :: IO (Either SomeException Int)
-  case forcedScript of
-    Left _ -> return False
-    Right _ -> withSystemTempFile "spll_known_issue.py" $ \tmpPath h -> do
-      hPutStr h script
-      hClose h
-      (code, _, _) <- readProcessWithExitCode "python3" [tmpPath] ""
-      return (code == ExitSuccess)
 
 checkStillBroken :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillBroken name caseName expct er = do
@@ -494,13 +351,15 @@ checkCodeSizeAbove name prog (ExpectCodeSizeAbove bound flags cap) = do
       assertFailure (name ++ ": the compile ran into the per-compile cap (" ++ why
                      ++ "), so its size could not be measured; a code-size pin \
                         \should be cheap -- shrink the program or raise `cap:`")
+    PointBackstop why -> assertFailure (name ++ ": " ++ backstopMessage why)
     PointDone m -> do
       assertBool (name ++ ": emitted Python is " ++ show (mCodeBytes m) ++ " bytes, no longer above \
                          \the pinned " ++ show bound ++ " -- this known issue may be fixed; if so, \
                          \move the program to the corpus (and add a regression guard), or tighten \
                          \the bound if it only shrank")
         (mCodeBytes m > bound)
-      return ("still " ++ show (mCodeBytes m) ++ " bytes > " ++ show bound)
+      ledger <- checkPinLedger name (mIRNodes m) (mAlloc m)
+      return ("still " ++ show (mCodeBytes m) ++ " bytes > " ++ show bound ++ "; " ++ ledger)
 checkCodeSizeAbove name _ ef =
   assertFailure (name ++ ": internal: not a code-size pin: " ++ show ef)
 
@@ -512,11 +371,19 @@ checkHang name prog flags cap = do
   r <- measureCompile cap (applyCompileFlags flags defaultCompilerConfig) prog
   case r of
     PointCapped why -> return ("still runs into the cap (" ++ why ++ ")")
+    PointBackstop why -> return ("still unfinished at the wall-clock backstop (" ++ why ++ "); it does not allocate")
     PointDone _ -> assertFailure (name ++ ": the compile now finishes within the cap -- this known \
                                   \issue may be fixed; if so, move it out of known-issues and add \
                                   \a regression guard")
     PointFailed why -> assertFailure (name ++ ": expected the compile to hang, but it failed \
                                       \instead (the bug changed shape?): " ++ why)
+
+-- | Why a point that hit the backstop is neither growth evidence nor "knob
+-- values too large": it never allocated its way to the allocation cap.
+backstopMessage :: String -> String
+backstopMessage why = "the compile hit the wall-clock backstop (" ++ why ++ ") without reaching the \
+  \allocation cap: it did not allocate its way there, so this is neither growth nor a cap hit (a \
+  \heavily loaded machine, or a compile that stopped allocating)"
 
 -- | Everything one capped compile measured.
 data Measurement = Measurement
@@ -526,11 +393,13 @@ data Measurement = Measurement
   , mSeconds   :: Double    -- ^ wall time of compile + codegen
   , mEvalAlloc :: Integer   -- ^ bytes allocated answering the eval query (0 without one)
   , mEvalSeconds :: Double  -- ^ wall time of answering it
+  , mIRNodes   :: Integer   -- ^ IR nodes handed to the backends (what the compile-cost ledger records)
   }
 
 data PointResult
   = PointDone Measurement
-  | PointCapped String      -- ^ ran into the time or allocation cap
+  | PointCapped String      -- ^ ran into the allocation cap
+  | PointBackstop String    -- ^ ran into the wall-clock backstop without reaching the allocation cap
   | PointFailed String      -- ^ refused, crashed, or failed to parse
 
 -- | Compile and emit Python under a hard cap: a 'timeout' on wall time and
@@ -558,10 +427,7 @@ measureCompileWith = measureCompileEmit (Right . generateFunctions True)
 measureCompileEmit :: (CheckedIR -> Either CompilerError [String]) -> Bool -> Maybe EvalQuery -> PointCap
                    -> CompilerConfig -> Program -> IO PointResult
 measureCompileEmit emit wantIR mQuery cap conf prog = do
-  let micros = max 1 (round (capSeconds cap * 1e6))
-  r <- try $ timeout micros $ flip finally disableAllocationLimit $ do
-    setAllocationCounter (fromInteger (capAllocBytes cap))
-    enableAllocationLimit
+  r <- underCap cap $ do
     t0 <- getMonotonicTime
     outcome <- case compile conf prog of
       Left err -> return (Left ("refused: " ++ err))
@@ -569,6 +435,7 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
         Left err -> return (Left ("emit refused: " ++ show err))
         Right ls -> do
           code <- evaluate (utf8Length (intercalate "\n" ls))
+          nodes <- evaluate (toInteger (irEnvNodeCount env))
           ir <- if wantIR then evaluate (toInteger (length (show (checkedEnv env)))) else return 0
           tc <- getMonotonicTime
           ac <- getAllocationCounter
@@ -581,20 +448,27 @@ measureCompileEmit emit wantIR mQuery cap conf prog = do
                 te <- getMonotonicTime
                 ae <- getAllocationCounter
                 return (Right (toInteger (ac - ae), te - tc))
-          return (fmap (\(ea, es) -> (code, ir, ea, es, tc)) evalOutcome)
-    left <- getAllocationCounter
-    let allocated = capAllocBytes cap - toInteger left
-    return (fmap (\(code, ir, ea, es, tc) ->
-                    Measurement code ir (allocated - ea) (tc - t0) ea es) outcome)
+          return (fmap (\(ea, es) -> (code, ir, ea, es, tc - t0, nodes)) evalOutcome)
+    return outcome
   return $ case r of
-    Left ex -> case fromException ex of
-      Just AllocationLimitExceeded -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
-      Nothing -> PointFailed ("crashed: " ++ show ex)
-    Right Nothing -> PointCapped (show (capSeconds cap) ++ " s")
-    Right (Just (Left why)) -> PointFailed why
-    Right (Just (Right m)) -> PointDone m
+    CapHit -> PointCapped (showBytes (capAllocBytes cap) ++ " allocated")
+    CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
+    CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
+    CapDone _ (Left why) -> PointFailed why
+    CapDone allocated (Right (code, ir, ea, es, secs, nodes)) -> PointDone (Measurement code ir (allocated - ea) secs ea es nodes)
   where
     showBytes b = show (b `div` 1000000) ++ " MB"
+
+-- | An arbitrary action under a cap, for the harness's own tests: 'PointDone'
+-- with an empty measurement, or the cap or backstop that stopped it.
+measureCapped :: PointCap -> IO () -> IO PointResult
+measureCapped cap act = do
+  r <- underCap cap act
+  return $ case r of
+    CapHit -> PointCapped "allocation cap"
+    CapCrashed ex -> PointFailed ("crashed: " ++ show ex)
+    CapBackstop -> PointBackstop (show (capSeconds cap) ++ " s")
+    CapDone _ () -> PointDone (Measurement 0 0 0 0 0 0 0)
 
 -- | Bytes of the UTF-8 encoding (the emitted module is ASCII in practice, but
 -- this is what the CLI writes).
@@ -647,6 +521,7 @@ checkGrowthAbove name pplPath spec src = do
       boundName = if growthDegree spec == 1 then "linear" else "polynomial " ++ show (growthDegree spec)
       label n = growthKnob spec ++ "=" ++ show n
   failures <- newIORef []
+  firstPoint <- newIORef Nothing
   verdict <- climb bound (growthValues spec) $ \n ->
     case expandTemplate (growthKnob spec) n pplPath src of
       Left err -> recordFail failures (label n ++ ": template: " ++ err)
@@ -657,20 +532,35 @@ checkGrowthAbove name pplPath spec src = do
          Right mQuery -> do
           res <- measureCompileWith (metric == MetricIRSize) mQuery (growthCap spec) conf prog
           case res of
-            PointDone m -> return (Measured (metricValue metric m))
+            PointDone m -> do
+              when (Just n == listToMaybe (growthValues spec)) (writeIORef firstPoint (Just m))
+              return (Measured (metricValue metric m))
             PointCapped why -> return (Capped why)
+            PointBackstop why -> recordFail failures (label n ++ ": " ++ backstopMessage why)
             PointFailed why -> recordFail failures (label n ++ ": " ++ why)
   failed <- readIORef failures
   case (failed, verdict) of
     (f : _, _) -> assertFailure (name ++ ": a growth pin's family must compile at every point it \
                                         \measures; " ++ f)
-    (_, Exceeds evidence) -> return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence)
+    (_, Exceeds evidence) -> do
+      -- The ledger line of the pin's first (cheap) point, from the measurement just made.
+      first <- readIORef firstPoint
+      ledger <- case (first, growthValues spec) of
+        (Just m, n0 : _) -> checkPinLedger (name ++ "@" ++ label n0) (mIRNodes m) (mAlloc m)
+        _ -> assertFailure (name ++ ": internal: no measurement of the first point") >> return ""
+      return ("still above " ++ boundName ++ " in " ++ metricName metric ++ ": " ++ evidence ++ deprecation
+              ++ "; first point " ++ ledger)
     (_, Unmeasurable why) -> assertFailure (name ++ ": " ++ why)
     (_, WithinBound table) ->
       assertFailure (name ++ ": " ++ metricName metric ++ " now grows within " ++ boundName ++ " over "
                      ++ growthKnob spec ++ " (" ++ table ++ ") -- this known issue may be fixed; \
                      \if so, move it out of known-issues and add a regression guard")
   where
+    deprecation
+      | growthMetric spec `elem` [MetricWallTime, MetricEvalTime] =
+          " [DEPRECATED metric " ++ metricName (growthMetric spec) ++ ": wall time moves with machine \
+          \load; use alloc / eval-alloc, docs/testing.md \"The cap\"]"
+      | otherwise = ""
     -- A failed point stops the climb (as a cap would) and is reported above.
     recordFail ref msg = modifyIORef ref (++ [msg]) >> return (Capped "failed")
     -- An eval metric's query row at one knob value: the template expanded and
@@ -695,16 +585,32 @@ performancePinHarnessTests :: TestTree
 performancePinHarnessTests = testGroup "KnownIssuesHarness"
   [ testCase "the allocation cap kills a runaway compile" $ do
       prog <- wideRecord bigRecordWidth
-      r <- measureCompile (PointCap 60 50000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
+      r <- measureCompile (pointCapFor 50000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
       case r of
         PointCapped why -> assertBool why ("allocated" `isInfixOf` why)
         _ -> assertFailure ("expected the 50 MB allocation cap to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
-  , testCase "the time cap kills a runaway compile" $ do
+  , testCase "the backstop stops a runaway compile, reported as a backstop, not a cap hit" $ do
       prog <- wideRecord bigRecordWidth
       r <- measureCompile (PointCap 0.05 100000000000) (applyCompileFlags [FlagOptimizer 0] defaultCompilerConfig) prog
       case r of
-        PointCapped why -> assertBool why (" s" `isInfixOf` why)
-        _ -> assertFailure ("expected the 0.05 s cap to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
+        PointBackstop why -> assertBool why (" s" `isInfixOf` why)
+        _ -> assertFailure ("expected the 0.05 s backstop to stop a " ++ show bigRecordWidth ++ "-field -O0 compile")
+  , testCase "a slow but non-allocating action hits the backstop, and is reported as such" $ do
+      -- Sleeping allocates nothing: only the backstop can end it.
+      r <- measureCapped (PointCap 0.05 8000000000) (threadDelay 5000000 >> return ())
+      case r of
+        PointBackstop why -> do
+          assertBool why (" s" `isInfixOf` why)
+          assertBool "the message says it did not allocate its way there"
+            ("did not allocate its way there" `isInfixOf` backstopMessage why)
+        PointCapped why -> assertFailure ("reported as an allocation cap hit: " ++ why)
+        _ -> assertFailure "expected the backstop"
+  , testCase "a cap line's backstop derives from its allocation cap at 100 MB/s; stated seconds win" $ do
+      assertEqual "default cap" 80 (capSeconds defaultPointCap)
+      assertEqual "derived" (Right (defaultBackends, False, Just (ExpectHang [] (PointCap 20 2000000000)), 0))
+        (summary (parseTestCasesFromString "h.tst" "expect-failure: hang\ncap: 2000 MB\n"))
+      assertEqual "stated" (Right (defaultBackends, False, Just (ExpectHang [] (PointCap 3 2000000000)), 0))
+        (summary (parseTestCasesFromString "h.tst" "expect-failure: hang\ncap: 3 s, 2000 MB\n"))
   , testCase "a cheap compile is measured" $ do
       prog <- wideRecord 2
       r <- measureCompile defaultPointCap defaultCompilerConfig prog
@@ -803,11 +709,12 @@ batchedCompileBudgetTests = testGroup "BatchedCompileBudget"
             ]
       prog <- either (assertFailure . ("fixture failed to parse: " ++) . show) return (tryParseProgram "" src)
       let conf = defaultCompilerConfig { batched = True }
-      r <- measureCompileEmit (generateFunctionsBatched True) False Nothing (PointCap 60 4000000000) conf prog
+      r <- measureCompileEmit (generateFunctionsBatched True) False Nothing (pointCapFor 4000000000) conf prog
       case r of
         PointDone m -> assertBool ("batched module is " ++ show (mCodeBytes m)
                                    ++ " bytes; budget 300000 (88 KB when fixed, gigabytes when broken)")
                                   (mCodeBytes m < 300000)
         PointCapped why -> assertFailure ("batched compile ran into the cap (" ++ why ++ "): the ladder blowup is back")
+        PointBackstop why -> assertFailure ("batched compile: " ++ backstopMessage why)
         PointFailed why -> assertFailure ("batched compile failed: " ++ why)
   ]

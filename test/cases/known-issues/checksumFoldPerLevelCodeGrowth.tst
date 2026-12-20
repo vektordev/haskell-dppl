@@ -7,4 +7,4 @@
 expect-failure: growth above linear
 knob: N = 4, 5, 6
 metric: code-size
-cap: 30 s, 8000 MB
+cap: 8000 MB

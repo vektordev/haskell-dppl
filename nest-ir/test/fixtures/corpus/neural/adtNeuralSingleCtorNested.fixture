@@ -1,0 +1,332 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "adtNeuralSingleCtorNested",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "readWrap_auto",
+          genFun = Just
+            (IRLambda "l_x_neural_in"
+            (IRLetIn "l_x_neural_out"
+            (IRApply (IRVar "readWrap") (IRVar "l_x_neural_in"))
+            (IRApply
+            (IRVar "Wrap")
+            (IRApply
+            (IRApply
+            (IRVar "Pair")
+            (IROp OpEq
+            (IRBuiltin (BCategoricalIndex 0 2) [IRSample IRUniform, IRVar "l_x_neural_out"])
+            (IRConst (VInt 0))))
+            (IROp OpEq
+            (IRBuiltin (BCategoricalIndex 2 2) [IRSample IRUniform, IRVar "l_x_neural_out"])
+            (IRConst (VInt 0)))))),
+            "Wrapper for the neural network function"),
+          probFun = Just
+            (IRLambda "l_x_neural_out"
+            (IRLambda "sample"
+            (IRLetIn "l_dec_p"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRApply (IRVar "isWrap") (IRVar "sample"))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pair") (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRApply (IRVar "isPair") (IRApply (IRVar "pair") (IRVar "sample")))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "fstB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VBool True, VBool False])
+            (IRApply (IRVar "fstB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply
+            (IRVar "indexOf")
+            (IRApply (IRVar "fstB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRConst (VList (ListCont (VBool True) (ListCont (VBool False) EmptyList)))))
+            (IRConst (VInt 0))])
+            (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "sndB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VBool True, VBool False])
+            (IRApply (IRVar "sndB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply
+            (IRVar "indexOf")
+            (IRApply (IRVar "sndB") (IRApply (IRVar "pair") (IRVar "sample"))))
+            (IRConst (VList (ListCont (VBool True) (ListCont (VBool False) EmptyList)))))
+            (IRConst (VInt 2))])
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0))))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))))
+            (IRLetIn "l_dec_dim"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isWrap") (IRVar "sample"))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pair") (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isPair") (IRApply (IRVar "pair") (IRVar "sample")))
+            (IROp OpPlus (IRConst (VInt 0)) (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))
+            (IRConstruct TgTuple
+            [IRVar "l_dec_p",
+            IRConstruct TgTuple
+            [IRVar "l_dec_dim",
+            IRIf
+            (IROp OpEq (IRVar "l_dec_dim") (IRConst (VInt 0)))
+            (IROp OpEq (IRVar "l_dec_p") (IRConst (VFloat 0.0)))
+            (IRConst (VBool False))]])))),
+            "Inference function for neural network function"),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "neural ReadLogits readWrap :: (Symbol -> Wrap)\nNN1 input Symbol (an opaque handle, passed to the network unchanged)\nNN1 required output PartitionPlan layout (4 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     Wrap / f0 / Pair / f0 / enum TBool {True,False}\n2..3  softmax     Wrap / f0 / Pair / f1 / enum TBool {True,False}",
+          refusedVariants = [],
+          sampleDomain = Just
+            (MultiADT
+            [("Wrap",
+            [MultiADT
+            [("Pair",
+            [MultiDiscretes [VBool True, VBool False], MultiDiscretes [VBool True, VBool False]])]])]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "sym"
+            (IRApply
+            (IRLambda "w"
+            (IRIf
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a" (IRVar "w") (IRApply (IRVar "isWrap") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_12_l_10_a")))
+            (IRApply (IRVar "isPair") (IRVar "l_9_l_7_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRLetIn "l_16_l_13_a"
+            (IRLetIn "l_19_l_17_a"
+            (IRLetIn "l_22_l_20_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_22_l_20_a")))
+            (IRApply (IRVar "fstB") (IRVar "l_19_l_17_a")))
+            (IRLetIn "l_16_l_14_b"
+            (IRLetIn "l_25_l_23_a"
+            (IRLetIn "l_28_l_26_a"
+            (IRLetIn "l_31_l_29_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_31_l_29_a")))
+            (IRApply (IRVar "sndB") (IRVar "l_28_l_26_a")))
+            (IRUnaryOp OpNot (IRVar "l_25_l_23_a")))
+            (IROp OpAnd (IRVar "l_16_l_13_a") (IRVar "l_16_l_14_b"))))
+            (IRConst (VBool False))))
+            (IRApply (IRVar "readWrap_auto_gen") (IRVar "sym"))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_35_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_0_nn_raw"
+            (IRApply (IRVar "readWrap") (IRVar "sym"))
+            (IRLetIn "l_34_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "w"
+            (IRDestruct AcFst
+            (IRLetIn "l_1_callNN"
+            (IRApply (IRApply (IRVar "readWrap_auto_prob") (IRVar "l_0_nn_raw")) (IRVar "w"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IROp OpPlus
+            (IRIf
+            (IRLetIn "l_5_l_2_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "w") (IRApply (IRVar "isWrap") (IRVar "l_8_l_6_a")))
+            (IRLetIn "l_5_l_3_b"
+            (IRLetIn "l_11_l_9_a"
+            (IRLetIn "l_14_l_12_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_14_l_12_a")))
+            (IRApply (IRVar "isPair") (IRVar "l_11_l_9_a")))
+            (IROp OpAnd (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))
+            (IRIf
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_18_l_15_a"
+            (IRLetIn "l_21_l_19_a"
+            (IRLetIn "l_24_l_22_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_24_l_22_a")))
+            (IRApply (IRVar "fstB") (IRVar "l_21_l_19_a")))
+            (IRLetIn "l_18_l_16_b"
+            (IRLetIn "l_27_l_25_a"
+            (IRLetIn "l_30_l_28_a"
+            (IRLetIn "l_33_l_31_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_33_l_31_a")))
+            (IRApply (IRVar "sndB") (IRVar "l_30_l_28_a")))
+            (IRUnaryOp OpNot (IRVar "l_27_l_25_a")))
+            (IROp OpAnd (IRVar "l_18_l_15_a") (IRVar "l_18_l_16_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRLetIn "l_5_l_2_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "w") (IRApply (IRVar "isWrap") (IRVar "l_8_l_6_a")))
+            (IRLetIn "l_5_l_3_b"
+            (IRLetIn "l_11_l_9_a"
+            (IRLetIn "l_14_l_12_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_14_l_12_a")))
+            (IRApply (IRVar "isPair") (IRVar "l_11_l_9_a")))
+            (IROp OpAnd (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRIf
+            (IROp OpEq (IRVar "sample") (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRVar "l_1_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]]))),
+            IRBuiltin
+            (BTensor [EFixed 4])
+            [IRConst (VADT "Wrap" [VADT "Pair" [VBool True, VBool True]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool True, VBool False]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool False, VBool True]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool False, VBool False]])]]])
+            (IRConstruct TgTuple
+            [IRVar "l_34_enum_mass", IROp OpEq (IRVar "l_34_enum_mass") (IRConst (VFloat 0.0))]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_35_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRDestruct AcSnd (IRVar "l_35_any_shared")]]))
+            (IRError "p(main): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_35_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_0_nn_raw"
+            (IRApply (IRVar "readWrap") (IRVar "sym"))
+            (IRLetIn "l_34_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "w"
+            (IRDestruct AcFst
+            (IRLetIn "l_1_callNN"
+            (IRApply (IRApply (IRVar "readWrap_auto_prob") (IRVar "l_0_nn_raw")) (IRVar "w"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IROp OpPlus
+            (IRIf
+            (IRLetIn "l_5_l_2_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "w") (IRApply (IRVar "isWrap") (IRVar "l_8_l_6_a")))
+            (IRLetIn "l_5_l_3_b"
+            (IRLetIn "l_11_l_9_a"
+            (IRLetIn "l_14_l_12_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_14_l_12_a")))
+            (IRApply (IRVar "isPair") (IRVar "l_11_l_9_a")))
+            (IROp OpAnd (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))
+            (IRIf
+            (IROp OpEq
+            (IRConst (VBool False))
+            (IRLetIn "l_18_l_15_a"
+            (IRLetIn "l_21_l_19_a"
+            (IRLetIn "l_24_l_22_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_24_l_22_a")))
+            (IRApply (IRVar "fstB") (IRVar "l_21_l_19_a")))
+            (IRLetIn "l_18_l_16_b"
+            (IRLetIn "l_27_l_25_a"
+            (IRLetIn "l_30_l_28_a"
+            (IRLetIn "l_33_l_31_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_33_l_31_a")))
+            (IRApply (IRVar "sndB") (IRVar "l_30_l_28_a")))
+            (IRUnaryOp OpNot (IRVar "l_27_l_25_a")))
+            (IROp OpAnd (IRVar "l_18_l_15_a") (IRVar "l_18_l_16_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRLetIn "l_5_l_2_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "w") (IRApply (IRVar "isWrap") (IRVar "l_8_l_6_a")))
+            (IRLetIn "l_5_l_3_b"
+            (IRLetIn "l_11_l_9_a"
+            (IRLetIn "l_14_l_12_a" (IRVar "w") (IRApply (IRVar "pair") (IRVar "l_14_l_12_a")))
+            (IRApply (IRVar "isPair") (IRVar "l_11_l_9_a")))
+            (IROp OpAnd (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRVar "l_1_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]]))),
+            IRBuiltin
+            (BTensor [EFixed 4])
+            [IRConst (VADT "Wrap" [VADT "Pair" [VBool True, VBool True]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool True, VBool False]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool False, VBool True]]),
+            IRConst (VADT "Wrap" [VADT "Pair" [VBool False, VBool False]])]]])
+            (IRConstruct TgTuple
+            [IRIf (IRVar "sample") (IRConst (VFloat 1.0)) (IRVar "l_34_enum_mass"),
+            IRIf
+            (IRVar "sample")
+            (IRConst (VBool False))
+            (IROp OpEq (IRVar "l_34_enum_mass") (IRConst (VFloat 0.0)))]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_35_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRDestruct AcSnd (IRVar "l_35_any_shared")]]))
+            (IRError "cdf(main): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLambda "sym"
+            (IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VBool True))) (IRVar "sym")),
+            IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VBool False))) (IRVar "sym")),
+            IRConst (VList EmptyList)]]),
+            "WriteLogits function for main's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VBool False, VBool True]),
+          maskVariantOf = Nothing}]
+    [IRADTDecl
+        {irDataName = "Pair", irConstructors = [("Pair", [("fstB", ITBool), ("sndB", ITBool)])]},
+      IRADTDecl {irDataName = "Wrap", irConstructors = [("Wrap", [("pair", ITADT "Pair")])]}]
+    [],
+  fxNeurals =
+    [TabulatedNeural
+        {tnName = "readWrap", tnSignature = Just (ITArrow (ITVar 0) (ITList ITFloat)), tnTable = []}],
+  fxQueries = [],
+  fxExpectedFailures = []}

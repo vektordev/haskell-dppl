@@ -8,6 +8,5 @@
 -- place of 1.0 the mass is 2.5e-4 and not impossible. Verified at a38df67
 -- (dev), interpreter and python. Task
 -- per-value-veto-complement-cancels-confident-network.
-backends: interpreter, python
 expect-failure: wrong-result
 p((1, True),(2, [0.25, 0.25, 0.25, 0.25]),(2, [0.000000001, 1.0, 0.000000001, 0.000000001])) is impossible

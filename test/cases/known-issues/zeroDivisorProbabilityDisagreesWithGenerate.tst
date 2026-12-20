@@ -5,5 +5,4 @@
 -- variants of one program must agree. Docs task
 -- zero-divisor-probability-disagrees-with-generate.
 expect-failure: wrong-result
-backends: interpreter
 p(True)=(1.0, 0.0)

@@ -9,6 +9,5 @@
 -- connective-over-record-with-continuous-field-refused.
 -- Idealized: p(True) = 0.3 * 0.5 = 0.15.
 expect-failure: refused "has no inference rule for its arguments"
-backends: interpreter, python
 p(True)=(0.15, 0.0)
 p(False)=(0.85, 0.0)

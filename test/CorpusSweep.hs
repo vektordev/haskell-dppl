@@ -26,6 +26,10 @@ module CorpusSweep
   ( Tier(..)
   , SlowHeader(..)
   , slowForCompileCost
+  , ClaimConfig(..)
+  , ClaimAction(..)
+  , CostClaim(..)
+  , slowForCompileCostClaims
   , notSlowForCompileCost
   , backendLimitStressor
   , tierEnabled
@@ -61,7 +65,7 @@ import Test.Tasty.Runners (TestTree(..))
 import Text.Printf (printf)
 
 import SPLL.Lang.Types (Program)
-import TestCaseParser (Backend(Batched), ExpectFailure, TestCase, TstFile(..), parseProgram, parseTstFile, listCorpusPplFiles)
+import TestCaseParser (Backend, ExpectFailure, TestCase, TstFile(..), parseProgram, parseTstFile, listCorpusPplFiles)
 
 -- | Which run a sweep belongs to (docs/testing.md, "Slow and Aspirational
 -- tests"). 'Default' always builds; 'Slow' needs @NEST_SLOW_TESTS@ and
@@ -85,13 +89,44 @@ data SlowHeader = SkipSlow | OnlySlow | IgnoreSlow
 -- with 'notSlowForCompileCost'. A name that is not a @slow@ corpus program
 -- fails 'loadCorpus', so the list cannot rot past a rename or a promotion.
 slowForCompileCost :: [String]
-slowForCompileCost =
-  [ "planEnumRecAlternatingWeightCount", "planEnumRecDeepOne", "planEnumRecJointState"
-  , "planEnumRecWeightedCount"
-  , "planFoldDisjunctionBoundOnce", "planFoldDisjunctionOfComparisons"
-  , "planHelperOnFoldResult", "planHelperOnFoldResultBool", "planHelperOnFoldResultCmp"
-  , "planHelperReadsPlanParamTwice"
-  , "planOverBudgetInnerDrawShared", "planOverBudgetPlusIf", "planOverBudgetTuplePair" ]
+slowForCompileCost = map claimName slowForCompileCostClaims
+
+-- | The compile configuration a claim is measured at.
+data ClaimConfig = ClaimO2 | ClaimO0 | ClaimB0
+  deriving (Eq, Show)
+
+-- | What a cost exemption's claim measures: the compile to the IR handed to
+-- the backends, or that compile and the interpreter's p()/cdf()/writeLogits
+-- rows, at one configuration (@B0@: @--materializationBudget 0@).
+data ClaimAction = Compile ClaimConfig | Queries ClaimConfig
+  deriving (Eq, Show)
+
+-- | An exemption granted for cost is a claim about cost: running @action@ on
+-- the program allocates more than @claimBytes@ (task
+-- cost-exemptions-checked-claims). @End2End.CostClaims@ runs each action under
+-- that allocation as a cap and fails once it finishes inside it, so an
+-- exemption cannot outlive the cost that justified it.
+data CostClaim = CostClaim
+  { claimName :: String
+  , claimAction :: ClaimAction
+  , claimBytes :: Integer
+  }
+
+-- | The claims behind 'slowForCompileCost'. These programs have no ledger line
+-- (the compile-cost sweep skips them); the claims check is their coverage.
+slowForCompileCostClaims :: [CostClaim]
+slowForCompileCostClaims =
+  [ CostClaim "planEnumRecAlternatingWeightCount" (Queries ClaimO2) 2000000000  -- measured 5.1G
+  , CostClaim "planEnumRecWeightedCount" (Queries ClaimO2) 2000000000           -- 5.1G
+  , CostClaim "planEnumRecJointState" (Compile ClaimO2) 1500000000              -- 3.5G
+  , CostClaim "planFoldDisjunctionBoundOnce" (Compile ClaimO2) 1000000000       -- 12G
+  , CostClaim "planFoldDisjunctionOfComparisons" (Compile ClaimO2) 1000000000   -- 12G
+  , CostClaim "planHelperOnFoldResult" (Compile ClaimO2) 1000000000             -- 2.1G
+  , CostClaim "planHelperOnFoldResultBool" (Compile ClaimO2) 1000000000         -- 12G
+  , CostClaim "planHelperOnFoldResultCmp" (Compile ClaimO2) 1500000000          -- 4.3G
+  , CostClaim "planOverBudgetInnerDrawShared" (Compile ClaimO2) 1000000000      -- over 20G
+  , CostClaim "planOverBudgetPlusIf" (Compile ClaimO2) 1000000000               -- over 20G
+  , CostClaim "planOverBudgetTuplePair" (Compile ClaimO2) 1000000000 ]          -- over 20G
 
 notSlowForCompileCost :: CorpusEntry -> Bool
 notSlowForCompileCost e = ceName e `notElem` slowForCompileCost
@@ -189,13 +224,6 @@ loadCorpus = do
     error ("CorpusSweep.slowForCompileCost names no slow corpus program: " ++ intercalate ", " stale)
   when (not (any backendLimitStressor entries)) $
     error ("CorpusSweep.backendLimitsFolder: no corpus program lives in a folder named " ++ backendLimitsFolder)
-  -- Batched admission is universal (docs-repo task batched-admission-universal):
-  -- every corpus program is asserted batched eligible, so a `batched` routing
-  -- token on one says nothing. Only known-issues pins name that backend.
-  let routedBatched = [ ceName e | e <- entries, Batched `elem` ceBackends e ]
-  when (not (null routedBatched)) $
-    error ("corpus programs name `batched` in their backends: line, which only a known-issues pin may: "
-           ++ intercalate ", " routedBatched)
   reg <- newIORef []
   total <- newIORef (0, 0)
   return (Corpus entries reg total)

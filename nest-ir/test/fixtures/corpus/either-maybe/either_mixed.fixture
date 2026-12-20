@@ -1,0 +1,222 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "either_mixed",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "nn_auto",
+          genFun = Just
+            (IRLambda "l_x_neural_in"
+            (IRLetIn "l_x_neural_out"
+            (IRApply (IRVar "nn") (IRVar "l_x_neural_in"))
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)]))
+            (IRConstruct TgLeft
+            [IROp OpEq
+            (IRBuiltin (BCategoricalIndex 1 2) [IRSample IRUniform, IRVar "l_x_neural_out"])
+            (IRConst (VInt 0))])
+            (IRConstruct TgRight
+            [IROp OpPlus
+            (IROp OpMult
+            (IRSample IRNormal)
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)])]))),
+            "Wrapper for the neural network function"),
+          probFun = Just
+            (IRLambda "l_x_neural_out"
+            (IRLambda "sample"
+            (IRLetIn "l_dec_p"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)])
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIsPossible
+            (MultiDiscretes [VBool True, VBool False])
+            (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRBuiltin BListIndex
+            [IRVar "l_x_neural_out",
+            IROp OpPlus
+            (IRApply
+            (IRApply (IRVar "indexOf") (IRDestruct AcFromLeft (IRVar "sample")))
+            (IRConst (VList (ListCont (VBool True) (ListCont (VBool False) EmptyList)))))
+            (IRConst (VInt 1))])
+            (IRConst (VFloat 0.0)))))
+            (IROp OpMult
+            (IROp OpSub
+            (IRConst (VFloat 1.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)]))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpDiv
+            (IRDensity IRNormal Linear
+            (IROp OpDiv
+            (IROp OpSub
+            (IRDestruct AcFromRight (IRVar "sample"))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)])))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)]))))))
+            (IRLetIn "l_dec_dim"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcIsLeft (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1)))))
+            (IRConstruct TgTuple
+            [IRVar "l_dec_p",
+            IRConstruct TgTuple
+            [IRVar "l_dec_dim",
+            IRIf
+            (IROp OpEq (IRVar "l_dec_dim") (IRConst (VInt 0)))
+            (IROp OpEq (IRVar "l_dec_p") (IRConst (VFloat 0.0)))
+            (IRConst (VBool False))]])))),
+            "Inference function for neural network function"),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "neural ReadLogits nn :: (Symbol -> Either Bool Float)\nNN1 input Symbol (an opaque handle, passed to the network unchanged)\nNN1 required output PartitionPlan layout (5 logits)\nidx   constraint  meaning\n----  ----------  -------\n0     0..1        Either flag = P(left)\n1..2  softmax     L / enum TBool {True,False}\n3     free        R / Gaussian mu\n4     > 0         R / Gaussian sigma",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "sym" (IRApply (IRVar "nn_auto_gen") (IRVar "sym")),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "sym"
+            (IRIf
+            (IRConformsTo (ITEither ITBool ITFloat) (IRVar "sample"))
+            (IRLetIn "l_2_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_0_nn_raw"
+            (IRApply (IRVar "nn") (IRVar "sym"))
+            (IRLetIn "l_1_callNN"
+            (IRApply (IRApply (IRVar "nn_auto_prob") (IRVar "l_0_nn_raw")) (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_1_callNN"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_1_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_callNN"))]]]))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_2_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_2_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_2_any_shared")))]]))
+            (IRError "p(main): query value does not conform to return type TEither TBool TFloat"))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TEither TBool TFloat (disable with --noTypeCheck)."),
+          integFun = Nothing,
+          writeLogitsFun = Just
+            (IRLambda "sym"
+            (IRLetIn "l_wlarm_main_normal_left"
+            (IRDestruct AcFst
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VEither (Left VAny)))) (IRVar "sym")))
+            (IRLetIn "l_wlarm_main_normal_right"
+            (IRDestruct AcFst
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VEither (Right VAny)))) (IRVar "sym")))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRConstruct TgCons [IRVar "l_wlarm_main_normal_left", IRConst (VList EmptyList)]))
+            (IRApply
+            (IRApply
+            (IRVar "listConcat")
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_main_normal_left") (IRConst (VFloat 0.0)))
+            (IRLetIn "l_wlarm_main_normal_left_d_e0"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_left_d_e1"
+            (IRUnaryOp OpExp (IRSample IRNormal))
+            (IRLetIn "l_wlarm_main_normal_left_d_sum"
+            (IROp OpPlus
+            (IRVar "l_wlarm_main_normal_left_d_e0")
+            (IRVar "l_wlarm_main_normal_left_d_e1"))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_left_d_e0")
+            (IRVar "l_wlarm_main_normal_left_d_sum"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRVar "l_wlarm_main_normal_left_d_e1")
+            (IRVar "l_wlarm_main_normal_left_d_sum"),
+            IRConst (VList EmptyList)]]))))
+            (IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst
+            (IRApply
+            (IRApply (IRVar "main_prob") (IRConst (VEither (Left (VBool True)))))
+            (IRVar "sym")))
+            (IRVar "l_wlarm_main_normal_left"),
+            IRConstruct TgCons
+            [IROp OpDiv
+            (IRDestruct AcFst
+            (IRApply
+            (IRApply (IRVar "main_prob") (IRConst (VEither (Left (VBool False)))))
+            (IRVar "sym")))
+            (IRVar "l_wlarm_main_normal_left"),
+            IRConst (VList EmptyList)]])))
+            (IRIf
+            (IROp OpEq (IRVar "l_wlarm_main_normal_right") (IRConst (VFloat 0.0)))
+            (IRConstruct TgCons
+            [IRSample IRNormal,
+            IRConstruct TgCons [IRUnaryOp OpExp (IRSample IRNormal), IRConst (VList EmptyList)]])
+            (IRConstruct TgCons
+            [IRDestruct AcFst (IRApply (IRVar "main_normal_right") (IRVar "sym")),
+            IRConstruct TgCons
+            [IRDestruct AcSnd (IRApply (IRVar "main_normal_right") (IRVar "sym")),
+            IRConst (VList EmptyList)]])))))),
+            "WriteLogits function for main's own output type; PartitionPlan layout (5 logits)\nidx   constraint  meaning\n----  ----------  -------\n0     0..1        Either flag = P(left)\n1..2  softmax     L / enum TBool {True,False}\n3     free        R / Gaussian mu\n4     > 0         R / Gaussian sigma"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants =
+            [("integ",
+            VariantRefusal
+            {refusalReason = "cannot compute the cumulative distribution of the neural read 'nn': its domain is not a finite enumeration within the materialization budget",
+            refusalChainName = "ast1"})],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "_component_main_normal_right",
+          genFun = Nothing,
+          probFun = Nothing,
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Just
+            (IRLambda "sym"
+            (IRLetIn "l_0_nn_out"
+            (IRApply (IRVar "nn") (IRVar "sym"))
+            (IRConstruct TgTuple
+            [IRBuiltin BListIndex [IRVar "l_0_nn_out", IRConst (VInt 3)],
+            IRBuiltin BListIndex [IRVar "l_0_nn_out", IRConst (VInt 4)]])),
+            "Per-component normal extraction for output component: main_normal_right"),
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals =
+    [TabulatedNeural
+        {tnName = "nn", tnSignature = Just (ITArrow (ITVar 0) (ITList ITFloat)), tnTable = []}],
+  fxQueries = [],
+  fxExpectedFailures = []}

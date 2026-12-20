@@ -1,0 +1,3212 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "clevrEqualLargeMetalSphereSplit",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "readObj_auto",
+          genFun = Just
+            (IRLambda "l_x_neural_in"
+            (IRLetIn "l_x_neural_out"
+            (IRApply (IRVar "readObj") (IRVar "l_x_neural_in"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)]))))
+            (IRVar "Small")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)]))))
+            (IRVar "Large")
+            (IRError "No element was sampled. There was an error calculating weights!")),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 2)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 2)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)]))))
+            (IRVar "Cube")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)]))))
+            (IRVar "Sphere")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)]))))
+            (IRVar "Cylinder")
+            (IRError "No element was sampled. There was an error calculating weights!"))),
+            IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)])
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)]))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)]))))
+            (IRVar "Rubber")
+            (IRIf
+            (IROp OpLessThan
+            (IRSample IRUniform)
+            (IROp OpDiv
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)])
+            (IROp OpPlus
+            (IRConst (VFloat 0.0))
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)]))))
+            (IRVar "Metal")
+            (IRError "No element was sampled. There was an error calculating weights!"))]])),
+            "Wrapper for the neural network function"),
+          probFun = Just
+            (IRLambda "l_x_neural_out"
+            (IRLambda "sample"
+            (IRLetIn "l_dec_p"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isSmall") (IRDestruct AcFst (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 0)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isLarge") (IRDestruct AcFst (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 1)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "sample")))
+            (IRConst (VFloat 1.0))
+            (IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isCube") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 2)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isSphere") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 3)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isCylinder") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 4)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isRubber") (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 5)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IRApply (IRVar "isMetal") (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_x_neural_out", IRConst (VInt 6)])
+            (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0)))))))))
+            (IRLetIn "l_dec_dim"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isSmall") (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isLarge") (IRDestruct AcFst (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRVar "sample")))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isCube") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isSphere") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isCylinder") (IRDestruct AcFst (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0))))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isRubber") (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IROp OpPlus
+            (IRIf
+            (IRApply (IRVar "isMetal") (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "sample"))))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))))))))
+            (IRConstruct TgTuple
+            [IRVar "l_dec_p",
+            IRConstruct TgTuple
+            [IRVar "l_dec_dim",
+            IRIf
+            (IROp OpEq (IRVar "l_dec_dim") (IRConst (VInt 0)))
+            (IROp OpEq (IRVar "l_dec_p") (IRConst (VFloat 0.0)))
+            (IRConst (VBool False))]])))),
+            "Inference function for neural network function"),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "neural ReadLogits readObj :: (Symbol -> (Size, (Shape, Material)))\nNN1 input Symbol (an opaque handle, passed to the network unchanged)\nNN1 required output PartitionPlan layout (7 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     fst / Size ctor flags: Small|Large\n2..4  softmax     snd / fst / Shape ctor flags: Cube|Sphere|Cylinder\n5..6  softmax     snd / snd / Material ctor flags: Rubber|Metal",
+          refusedVariants = [],
+          sampleDomain = Just
+            (MultiTuple
+            (MultiADT [("Small", []), ("Large", [])])
+            (MultiTuple
+            (MultiADT [("Cube", []), ("Sphere", []), ("Cylinder", [])])
+            (MultiADT [("Rubber", []), ("Metal", [])]))),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "isLargeObj",
+          genFun = Just
+            (IRLambda "o"
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))),
+            "Generates a random sample of the isLargeObj function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a")))))))]])
+            (IRError "p(isLargeObj): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being returned from the isLargeObjfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRVar "sample")
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool False))
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRVar "sample")
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool False))
+            (IRLetIn "l_2_l_0_a"
+            (IRLetIn "l_5_l_3_a" (IRVar "o") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
+            (IRApply (IRVar "isLarge") (IRVar "l_2_l_0_a"))))))))]])
+            (IRError "cdf(isLargeObj): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being less than or equal to the isLargeObj function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLambda "o"
+            (IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "isLargeObj_prob") (IRConst (VBool True))) (IRVar "o")),
+            IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "isLargeObj_prob") (IRConst (VBool False))) (IRVar "o")),
+            IRConst (VList EmptyList)]]),
+            "WriteLogits function for isLargeObj's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group isLargeObj",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "isMetalSphere",
+          genFun = Just
+            (IRLambda "o"
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))),
+            "Generates a random sample of the isMetalSphere function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))))))]])
+            (IRError "p(isMetalSphere): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being returned from the isMetalSpherefunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRVar "sample")
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool False))
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRIf
+            (IRVar "sample")
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool False))
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_6_l_4_a"
+            (IRLetIn "l_9_l_7_a"
+            (IRLetIn "l_12_l_10_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_12_l_10_a")))
+            (IRDestruct AcFst (IRVar "l_9_l_7_a")))
+            (IRApply (IRVar "isSphere") (IRVar "l_6_l_4_a")))
+            (IRLetIn "l_3_l_1_b"
+            (IRLetIn "l_15_l_13_a"
+            (IRLetIn "l_18_l_16_a"
+            (IRLetIn "l_21_l_19_a" (IRVar "o") (IRDestruct AcSnd (IRVar "l_21_l_19_a")))
+            (IRDestruct AcSnd (IRVar "l_18_l_16_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_15_l_13_a")))
+            (IROp OpAnd (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))))))]])
+            (IRError "cdf(isMetalSphere): query value does not conform to return type TBool"))),
+            "Calculates the probability of the sample parameter being less than or equal to the isMetalSphere function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLambda "o"
+            (IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "isMetalSphere_prob") (IRConst (VBool True))) (IRVar "o")),
+            IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply (IRApply (IRVar "isMetalSphere_prob") (IRConst (VBool False))) (IRVar "o")),
+            IRConst (VList EmptyList)]]),
+            "WriteLogits function for isMetalSphere's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group isMetalSphere",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "contrib",
+          genFun = Just
+            (IRLambda "o"
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))),
+            "Generates a random sample of the contrib function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRVar "sample")
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))))))]])
+            (IRError "p(contrib): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being returned from the contribfunction\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "o"
+            (IRIf
+            (IRConformsTo ITInt (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan
+            (IRVar "sample")
+            (IRLetIn "l_3_l_0_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_3_l_1_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConst (VBool False)]])
+            (IRError "cdf(contrib): query value does not conform to return type TInt"))),
+            "Calculates the probability of the sample parameter being less than or equal to the contrib function\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group contrib",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VInt 0, VInt 1, VInt (-1)]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRLambda "a"
+            (IRLambda "b"
+            (IRLambda "c"
+            (IRLetIn "l_3_l_0_a"
+            (IRLetIn "l_7_l_4_a"
+            (IRLetIn "l_11_l_8_a"
+            (IRApply (IRVar "contrib_gen") (IRApply (IRVar "readObj_auto_gen") (IRVar "a")))
+            (IRLetIn "l_11_l_9_b"
+            (IRApply (IRVar "contrib_gen") (IRApply (IRVar "readObj_auto_gen") (IRVar "b")))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b"))))
+            (IRLetIn "l_7_l_5_b"
+            (IRApply (IRVar "contrib_gen") (IRApply (IRVar "readObj_auto_gen") (IRVar "c")))
+            (IROp OpPlus (IRVar "l_7_l_4_a") (IRVar "l_7_l_5_b"))))
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b")))))),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "a"
+            (IRLambda "b"
+            (IRLambda "c"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_147_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_1_b"
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_c"
+            (IRVar "sample")
+            (IRLetIn "l_72_guarded"
+            (IRIf
+            (IRUnaryOp OpNot (IRUnaryOp OpNot (IRVar "l_2_c")))
+            (IRLetIn "l_71_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_1_b"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_6_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_12_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_7_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_6_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_l_8_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_11_l_9_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_7_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_l_8_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_11_l_9_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_13_mat_leaf"
+            (IRVar "l_12_enum_mass")
+            (IRLetIn "l_14_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_20_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_15_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_14_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_19_l_16_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_19_l_17_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_19_l_16_a") (IRVar "l_19_l_17_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_15_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_19_l_16_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_19_l_17_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_19_l_16_a") (IRVar "l_19_l_17_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_21_mat_leaf"
+            (IRVar "l_20_enum_mass")
+            (IRLetIn "l_22_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_28_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_23_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_22_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_27_l_24_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_27_l_25_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_23_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_27_l_24_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_27_l_25_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_29_mat_leaf"
+            (IRVar "l_28_enum_mass")
+            (IRLetIn "l_30_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_36_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_31_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_30_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_35_l_32_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_35_l_33_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_35_l_32_a") (IRVar "l_35_l_33_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_31_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_35_l_32_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_35_l_33_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_35_l_32_a") (IRVar "l_35_l_33_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_37_mat_leaf"
+            (IRVar "l_36_enum_mass")
+            (IRLetIn "l_38_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_44_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_39_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_38_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_43_l_40_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_43_l_41_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_43_l_40_a") (IRVar "l_43_l_41_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_39_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_43_l_40_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_43_l_41_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_43_l_40_a") (IRVar "l_43_l_41_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_45_mat_leaf"
+            (IRVar "l_44_enum_mass")
+            (IRLetIn "l_46_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_52_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_47_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_46_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_51_l_48_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_51_l_49_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_47_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_51_l_48_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_51_l_49_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_53_mat_leaf"
+            (IRVar "l_52_enum_mass")
+            (IRLetIn "l_55_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_54_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_54_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_54_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 3])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_37_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_21_mat_leaf", IRVar "l_53_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_29_mat_leaf", IRVar "l_45_mat_leaf"]]]])
+            (IRLetIn "l_57_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_56_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_56_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_56_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_45_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_21_mat_leaf", IRVar "l_37_mat_leaf"]]]])
+            (IRLetIn "l_59_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_58_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_58_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_58_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_53_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_29_mat_leaf", IRVar "l_37_mat_leaf"]]]])
+            (IRLetIn "l_60_mat_cell"
+            (IROp OpMult (IRVar "l_21_mat_leaf") (IRVar "l_45_mat_leaf"))
+            (IRLetIn "l_61_mat_cell"
+            (IROp OpMult (IRVar "l_29_mat_leaf") (IRVar "l_53_mat_leaf"))
+            (IRLetIn "l_69_l_5_c"
+            (IRVar "l_1_b")
+            (IRLetIn "l_62_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "c"))
+            (IRLetIn "l_70_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_69_l_3_a"
+            (IRDestruct AcFst
+            (IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))
+            (IRLetIn "l_68_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_63_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_62_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a"))
+            (IRLetIn "l_67_l_64_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_67_l_65_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_67_l_64_a") (IRVar "l_67_l_65_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_63_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a"))
+            (IRLetIn "l_67_l_64_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_67_l_65_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_67_l_64_a") (IRVar "l_67_l_65_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IROp OpMult
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 0)))
+            (IRVar "l_55_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 1)))
+            (IRVar "l_57_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt (-1))))
+            (IRVar "l_59_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 2)))
+            (IRVar "l_60_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt (-2))))
+            (IRVar "l_61_mat_cell")
+            (IRConst (VFloat 0.0)))))))
+            (IRVar "l_68_enum_mass")))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRUnaryOp OpNot
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))]]])),
+            IRBuiltin
+            (BTensor [EFixed 5])
+            [IRConst (VInt 0),
+            IRConst (VInt 1),
+            IRConst (VInt (-1)),
+            IRConst (VInt 2),
+            IRConst (VInt (-2))]]])
+            (IRConstruct TgTuple
+            [IRVar "l_70_enum_mass", IROp OpEq (IRVar "l_70_enum_mass") (IRConst (VFloat 0.0))]))))))))))))))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_71_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRVar "l_71_any_shared")]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_142_guarded"
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_2_c"))
+            (IRLetIn "l_141_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_1_b"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_76_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_82_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_77_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_76_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_81_l_78_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_81_l_79_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_81_l_78_a") (IRVar "l_81_l_79_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_77_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_81_l_78_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_81_l_79_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_81_l_78_a") (IRVar "l_81_l_79_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_83_mat_leaf"
+            (IRVar "l_82_enum_mass")
+            (IRLetIn "l_84_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_90_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_85_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_84_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_89_l_86_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_89_l_87_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_89_l_86_a") (IRVar "l_89_l_87_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_85_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_89_l_86_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_89_l_87_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_89_l_86_a") (IRVar "l_89_l_87_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_91_mat_leaf"
+            (IRVar "l_90_enum_mass")
+            (IRLetIn "l_92_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_98_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_93_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_92_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_97_l_94_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_97_l_95_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_97_l_94_a") (IRVar "l_97_l_95_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_93_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_97_l_94_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_97_l_95_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_97_l_94_a") (IRVar "l_97_l_95_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_99_mat_leaf"
+            (IRVar "l_98_enum_mass")
+            (IRLetIn "l_100_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_106_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_101_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_100_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_105_l_102_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_105_l_103_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_105_l_102_a") (IRVar "l_105_l_103_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_101_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_105_l_102_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_105_l_103_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_105_l_102_a") (IRVar "l_105_l_103_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_107_mat_leaf"
+            (IRVar "l_106_enum_mass")
+            (IRLetIn "l_108_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_114_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_109_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_108_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_113_l_110_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_113_l_111_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_113_l_110_a") (IRVar "l_113_l_111_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_109_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_113_l_110_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_113_l_111_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_113_l_110_a") (IRVar "l_113_l_111_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_115_mat_leaf"
+            (IRVar "l_114_enum_mass")
+            (IRLetIn "l_116_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_122_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_117_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_116_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_121_l_118_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_121_l_119_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_121_l_118_a") (IRVar "l_121_l_119_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_117_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_121_l_118_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_121_l_119_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_121_l_118_a") (IRVar "l_121_l_119_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_123_mat_leaf"
+            (IRVar "l_122_enum_mass")
+            (IRLetIn "l_125_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_124_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_124_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_124_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 3])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_107_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_91_mat_leaf", IRVar "l_123_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_99_mat_leaf", IRVar "l_115_mat_leaf"]]]])
+            (IRLetIn "l_127_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_126_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_126_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_126_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_115_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_91_mat_leaf", IRVar "l_107_mat_leaf"]]]])
+            (IRLetIn "l_129_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_128_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_128_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_128_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_123_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_99_mat_leaf", IRVar "l_107_mat_leaf"]]]])
+            (IRLetIn "l_130_mat_cell"
+            (IROp OpMult (IRVar "l_91_mat_leaf") (IRVar "l_115_mat_leaf"))
+            (IRLetIn "l_131_mat_cell"
+            (IROp OpMult (IRVar "l_99_mat_leaf") (IRVar "l_123_mat_leaf"))
+            (IRLetIn "l_139_l_75_c"
+            (IRVar "l_1_b")
+            (IRLetIn "l_132_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "c"))
+            (IRLetIn "l_140_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_139_l_73_a"
+            (IRDestruct AcFst
+            (IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))
+            (IRLetIn "l_138_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_133_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_132_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a"))
+            (IRLetIn "l_137_l_134_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_137_l_135_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_137_l_134_a") (IRVar "l_137_l_135_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_133_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a"))
+            (IRLetIn "l_137_l_134_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_137_l_135_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_137_l_134_a") (IRVar "l_137_l_135_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IROp OpMult
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 0)))
+            (IRVar "l_125_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 1)))
+            (IRVar "l_127_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt (-1))))
+            (IRVar "l_129_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 2)))
+            (IRVar "l_130_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt (-2))))
+            (IRVar "l_131_mat_cell")
+            (IRConst (VFloat 0.0)))))))
+            (IRVar "l_138_enum_mass")))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRUnaryOp OpNot
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))]]])),
+            IRBuiltin
+            (BTensor [EFixed 5])
+            [IRConst (VInt 0),
+            IRConst (VInt 1),
+            IRConst (VInt (-1)),
+            IRConst (VInt 2),
+            IRConst (VInt (-2))]]])
+            (IRConstruct TgTuple
+            [IRVar "l_140_enum_mass", IROp OpEq (IRVar "l_140_enum_mass") (IRConst (VFloat 0.0))]))))))))))))))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_141_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRVar "l_141_any_shared")]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_143_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_144_pB"
+            (IRDestruct AcFst (IRVar "l_142_guarded"))
+            (IRLetIn "l_145_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_146_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_2_c"))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IROp OpMult
+            (IRIf
+            (IRVar "l_2_c")
+            (IRDestruct AcFst (IRVar "l_72_guarded"))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_142_guarded"))))
+            (IRVar "l_143_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_145_dimA") (IRVar "l_146_dimB"))
+            (IRVar "l_143_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_146_dimB") (IRVar "l_145_dimA"))
+            (IRVar "l_144_pB")
+            (IROp OpSub (IRVar "l_143_pA") (IRVar "l_144_pB"))))))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRVar "l_2_c")
+            (IRIf
+            (IRUnaryOp OpNot (IRUnaryOp OpNot (IRVar "l_2_c")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_142_guarded"))))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_145_dimA") (IRVar "l_146_dimB"))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_146_dimB") (IRVar "l_145_dimA"))
+            (IRVar "l_146_dimB")
+            (IRVar "l_145_dimA")))))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IRVar "l_2_c")
+            (IRIf
+            (IRUnaryOp OpNot (IRUnaryOp OpNot (IRVar "l_2_c")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_142_guarded"))))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_145_dimA") (IRVar "l_146_dimB"))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_146_dimB") (IRVar "l_145_dimA"))
+            (IRVar "l_146_dimB")
+            (IRVar "l_145_dimA")))))
+            (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IRVar "l_2_c")
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IRVar "l_2_c")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_72_guarded"))))
+            (IRConst (VBool False)))
+            (IRConst (VBool True))]]]))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_147_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_147_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_147_any_shared")))]]))
+            (IRError "p(main): query value does not conform to return type TBool"))))),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "a"
+            (IRLambda "b"
+            (IRLambda "c"
+            (IRIf
+            (IRConformsTo ITBool (IRVar "sample"))
+            (IRLetIn "l_147_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]])
+            (IRLetIn "l_1_b"
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_c"
+            (IRConst (VBool False))
+            (IRLetIn "l_72_guarded"
+            (IRIf
+            (IRUnaryOp OpNot (IRUnaryOp OpNot (IRVar "l_2_c")))
+            (IRLetIn "l_71_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_1_b"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_6_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_12_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_7_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_6_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_l_8_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_11_l_9_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_7_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_l_8_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_11_l_9_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_13_mat_leaf"
+            (IRVar "l_12_enum_mass")
+            (IRLetIn "l_14_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_20_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_15_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_14_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_19_l_16_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_19_l_17_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_19_l_16_a") (IRVar "l_19_l_17_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_15_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_19_l_16_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_19_l_17_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_19_l_16_a") (IRVar "l_19_l_17_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_21_mat_leaf"
+            (IRVar "l_20_enum_mass")
+            (IRLetIn "l_22_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_28_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_23_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_22_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_27_l_24_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_27_l_25_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_23_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_27_l_24_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_27_l_25_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_29_mat_leaf"
+            (IRVar "l_28_enum_mass")
+            (IRLetIn "l_30_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_36_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_31_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_30_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_35_l_32_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_35_l_33_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_35_l_32_a") (IRVar "l_35_l_33_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_31_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_35_l_32_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_35_l_33_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_35_l_32_a") (IRVar "l_35_l_33_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_37_mat_leaf"
+            (IRVar "l_36_enum_mass")
+            (IRLetIn "l_38_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_44_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_39_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_38_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_43_l_40_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_43_l_41_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_43_l_40_a") (IRVar "l_43_l_41_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_39_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_43_l_40_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_43_l_41_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_43_l_40_a") (IRVar "l_43_l_41_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_45_mat_leaf"
+            (IRVar "l_44_enum_mass")
+            (IRLetIn "l_46_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_52_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_47_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_46_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_51_l_48_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_51_l_49_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_47_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_51_l_48_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_51_l_49_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_53_mat_leaf"
+            (IRVar "l_52_enum_mass")
+            (IRLetIn "l_55_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_54_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_54_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_54_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 3])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_37_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_21_mat_leaf", IRVar "l_53_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_29_mat_leaf", IRVar "l_45_mat_leaf"]]]])
+            (IRLetIn "l_57_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_56_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_56_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_56_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_45_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_21_mat_leaf", IRVar "l_37_mat_leaf"]]]])
+            (IRLetIn "l_59_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_58_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_58_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_58_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_13_mat_leaf", IRVar "l_53_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_29_mat_leaf", IRVar "l_37_mat_leaf"]]]])
+            (IRLetIn "l_60_mat_cell"
+            (IROp OpMult (IRVar "l_21_mat_leaf") (IRVar "l_45_mat_leaf"))
+            (IRLetIn "l_61_mat_cell"
+            (IROp OpMult (IRVar "l_29_mat_leaf") (IRVar "l_53_mat_leaf"))
+            (IRLetIn "l_69_l_5_c"
+            (IRVar "l_1_b")
+            (IRLetIn "l_62_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "c"))
+            (IRLetIn "l_70_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_69_l_3_a"
+            (IRDestruct AcFst
+            (IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))
+            (IRLetIn "l_68_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_63_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_62_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a"))
+            (IRLetIn "l_67_l_64_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_67_l_65_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_67_l_64_a") (IRVar "l_67_l_65_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_63_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a"))
+            (IRLetIn "l_67_l_64_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_67_l_65_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_67_l_64_a") (IRVar "l_67_l_65_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IROp OpMult
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 0)))
+            (IRVar "l_55_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 1)))
+            (IRVar "l_57_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt (-1))))
+            (IRVar "l_59_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt 2)))
+            (IRVar "l_60_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_69_l_3_a") (IRConst (VInt (-2))))
+            (IRVar "l_61_mat_cell")
+            (IRConst (VFloat 0.0)))))))
+            (IRVar "l_68_enum_mass")))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRUnaryOp OpNot
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_69_l_5_c") (IRVar "l_69_l_3_a")))
+            (IRConst (VBool False)))]]])),
+            IRBuiltin
+            (BTensor [EFixed 5])
+            [IRConst (VInt 0),
+            IRConst (VInt 1),
+            IRConst (VInt (-1)),
+            IRConst (VInt 2),
+            IRConst (VInt (-2))]]])
+            (IRConstruct TgTuple
+            [IRVar "l_70_enum_mass", IROp OpEq (IRVar "l_70_enum_mass") (IRConst (VFloat 0.0))]))))))))))))))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_71_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRVar "l_71_any_shared")]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_142_guarded"
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_2_c"))
+            (IRLetIn "l_141_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "l_1_b"))
+            (IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)])
+            (IRLetIn "l_76_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_82_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_77_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_76_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_81_l_78_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_81_l_79_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_81_l_78_a") (IRVar "l_81_l_79_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_77_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_81_l_78_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_81_l_79_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_81_l_78_a") (IRVar "l_81_l_79_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_83_mat_leaf"
+            (IRVar "l_82_enum_mass")
+            (IRLetIn "l_84_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_90_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_85_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_84_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_89_l_86_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_89_l_87_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_89_l_86_a") (IRVar "l_89_l_87_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_85_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_89_l_86_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_89_l_87_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_89_l_86_a") (IRVar "l_89_l_87_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_91_mat_leaf"
+            (IRVar "l_90_enum_mass")
+            (IRLetIn "l_92_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "a"))
+            (IRLetIn "l_98_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_93_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_92_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_97_l_94_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_97_l_95_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_97_l_94_a") (IRVar "l_97_l_95_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_93_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_97_l_94_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_97_l_95_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_97_l_94_a") (IRVar "l_97_l_95_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_99_mat_leaf"
+            (IRVar "l_98_enum_mass")
+            (IRLetIn "l_100_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_106_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_101_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_100_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_105_l_102_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_105_l_103_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_105_l_102_a") (IRVar "l_105_l_103_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_101_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 0))
+            (IRLetIn "l_105_l_102_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_105_l_103_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_105_l_102_a") (IRVar "l_105_l_103_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_107_mat_leaf"
+            (IRVar "l_106_enum_mass")
+            (IRLetIn "l_108_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_114_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_109_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_108_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_113_l_110_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_113_l_111_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_113_l_110_a") (IRVar "l_113_l_111_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_109_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt 1))
+            (IRLetIn "l_113_l_110_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_113_l_111_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_113_l_110_a") (IRVar "l_113_l_111_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_115_mat_leaf"
+            (IRVar "l_114_enum_mass")
+            (IRLetIn "l_116_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "b"))
+            (IRLetIn "l_122_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_117_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_116_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_121_l_118_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_121_l_119_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_121_l_118_a") (IRVar "l_121_l_119_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_117_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRConst (VInt (-1)))
+            (IRLetIn "l_121_l_118_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_121_l_119_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_121_l_118_a") (IRVar "l_121_l_119_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IRLetIn "l_123_mat_leaf"
+            (IRVar "l_122_enum_mass")
+            (IRLetIn "l_125_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_124_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_124_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_124_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 3])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_107_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_91_mat_leaf", IRVar "l_123_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_99_mat_leaf", IRVar "l_115_mat_leaf"]]]])
+            (IRLetIn "l_127_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_126_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_126_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_126_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_115_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_91_mat_leaf", IRVar "l_107_mat_leaf"]]]])
+            (IRLetIn "l_129_mat_cell"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_128_mat_pair"
+            (IROp OpMult
+            (IRDestruct AcFst (IRVar "l_128_mat_pair"))
+            (IRDestruct AcSnd (IRVar "l_128_mat_pair"))),
+            IRBuiltin
+            (BTensor [EFixed 2])
+            [IRConstruct TgTuple [IRVar "l_83_mat_leaf", IRVar "l_123_mat_leaf"],
+            IRConstruct TgTuple [IRVar "l_99_mat_leaf", IRVar "l_107_mat_leaf"]]]])
+            (IRLetIn "l_130_mat_cell"
+            (IROp OpMult (IRVar "l_91_mat_leaf") (IRVar "l_115_mat_leaf"))
+            (IRLetIn "l_131_mat_cell"
+            (IROp OpMult (IRVar "l_99_mat_leaf") (IRVar "l_123_mat_leaf"))
+            (IRLetIn "l_139_l_75_c"
+            (IRVar "l_1_b")
+            (IRLetIn "l_132_nn_raw"
+            (IRApply (IRVar "readObj") (IRVar "c"))
+            (IRLetIn "l_140_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_139_l_73_a"
+            (IRDestruct AcFst
+            (IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))
+            (IRLetIn "l_138_enum_mass"
+            (IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "o"
+            (IRDestruct AcFst
+            (IRLetIn "l_133_callNN"
+            (IRApply (IRApply (IRVar "readObj_auto_prob") (IRVar "l_132_nn_raw")) (IRVar "o"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a"))
+            (IRLetIn "l_137_l_134_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_137_l_135_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_137_l_134_a") (IRVar "l_137_l_135_b")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRVar "l_133_callNN")),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a"))
+            (IRLetIn "l_137_l_134_a"
+            (IRIf
+            (IRApply (IRVar "isLargeObj_gen") (IRVar "o"))
+            (IRConst (VInt 1))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_137_l_135_b"
+            (IRIf
+            (IRApply (IRVar "isMetalSphere_gen") (IRVar "o"))
+            (IRConst (VInt (-1)))
+            (IRConst (VInt 0)))
+            (IROp OpPlus (IRVar "l_137_l_134_a") (IRVar "l_137_l_135_b")))))]]]))),
+            IRBuiltin
+            (BTensor [EFixed 12])
+            [IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Small" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cube" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Sphere" []) (VADT "Metal" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Rubber" []))),
+            IRConst (VTuple (VADT "Large" []) (VTuple (VADT "Cylinder" []) (VADT "Metal" [])))]]])
+            (IROp OpMult
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 0)))
+            (IRVar "l_125_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 1)))
+            (IRVar "l_127_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt (-1))))
+            (IRVar "l_129_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt 2)))
+            (IRVar "l_130_mat_cell")
+            (IRIf
+            (IROp OpEq (IRVar "l_139_l_73_a") (IRConst (VInt (-2))))
+            (IRVar "l_131_mat_cell")
+            (IRConst (VFloat 0.0)))))))
+            (IRVar "l_138_enum_mass")))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRIf
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRUnaryOp OpNot
+            (IRIf
+            (IRConst (VBool True))
+            (IRIsPossible
+            (MultiDiscretes [VInt 0, VInt 1, VInt (-1)])
+            (IROp OpSub (IRVar "l_139_l_75_c") (IRVar "l_139_l_73_a")))
+            (IRConst (VBool False)))]]])),
+            IRBuiltin
+            (BTensor [EFixed 5])
+            [IRConst (VInt 0),
+            IRConst (VInt 1),
+            IRConst (VInt (-1)),
+            IRConst (VInt 2),
+            IRConst (VInt (-2))]]])
+            (IRConstruct TgTuple
+            [IRVar "l_140_enum_mass", IROp OpEq (IRVar "l_140_enum_mass") (IRConst (VFloat 0.0))]))))))))))))))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_141_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRVar "l_141_any_shared")]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_143_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_144_pB"
+            (IRDestruct AcFst (IRVar "l_142_guarded"))
+            (IRLetIn "l_145_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_146_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IRVar "l_2_c"))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "sample")
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRConst (VBool True))
+            (IROp OpMult
+            (IRIf
+            (IRVar "l_2_c")
+            (IRDestruct AcFst (IRVar "l_72_guarded"))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_142_guarded"))))
+            (IRVar "l_143_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_145_dimA") (IRVar "l_146_dimB"))
+            (IRVar "l_143_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_146_dimB") (IRVar "l_145_dimA"))
+            (IRVar "l_144_pB")
+            (IROp OpSub (IRVar "l_143_pA") (IRVar "l_144_pB"))))))
+            (IRIf
+            (IROp OpEq
+            (IRIf
+            (IRVar "l_2_c")
+            (IRIf
+            (IRUnaryOp OpNot (IRUnaryOp OpNot (IRVar "l_2_c")))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_142_guarded"))))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_145_dimA") (IRVar "l_146_dimB"))
+            (IRVar "l_145_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_146_dimB") (IRVar "l_145_dimA"))
+            (IRVar "l_146_dimB")
+            (IRVar "l_145_dimA")))))
+            (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IRVar "l_2_c")
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0)))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "l_1_b")) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRVar "sample")
+            (IRConst (VBool False))
+            (IRIf
+            (IRConst (VBool True))
+            (IRIf
+            (IRVar "l_2_c")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_72_guarded"))))
+            (IRConst (VBool False)))
+            (IRConst (VBool True)))]]))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_147_any_shared"),
+            IRConstruct TgTuple
+            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_147_any_shared"))]]))
+            (IRError "cdf(main): query value does not conform to return type TBool"))))),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
+          writeLogitsFun = Just
+            (IRLambda "a"
+            (IRLambda "b"
+            (IRLambda "c"
+            (IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply
+            (IRApply
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VBool True))) (IRVar "a"))
+            (IRVar "b"))
+            (IRVar "c")),
+            IRConstruct TgCons
+            [IRDestruct AcFst
+            (IRApply
+            (IRApply
+            (IRApply (IRApply (IRVar "main_prob") (IRConst (VBool False))) (IRVar "a"))
+            (IRVar "b"))
+            (IRVar "c")),
+            IRConst (VList EmptyList)]]))),
+            "WriteLogits function for main's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
+          maskVariantOf = Nothing}]
+    [IRADTDecl {irDataName = "Size", irConstructors = [("Small", []), ("Large", [])]},
+      IRADTDecl
+        {irDataName = "Shape", irConstructors = [("Cube", []), ("Sphere", []), ("Cylinder", [])]},
+      IRADTDecl {irDataName = "Material", irConstructors = [("Rubber", []), ("Metal", [])]}]
+    [],
+  fxNeurals =
+    [TabulatedNeural
+        {tnName = "readObj", tnSignature = Just (ITArrow (ITVar 0) (ITList ITFloat)), tnTable = []}],
+  fxQueries = [],
+  fxExpectedFailures = []}
