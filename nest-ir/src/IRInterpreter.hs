@@ -19,7 +19,7 @@ import Control.Monad.Random
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.State.Strict (StateT, runStateT, get, put)
 import Statistics.Distribution.Normal (normalDistr)
-import SPLL.IR.Numerics (normalCDF, logNormalCDF)
+import SPLL.IR.Numerics (normalCDF, logNormalCDF, signDouble)
 import Data.List (isSuffixOf)
 import qualified Data.Map.Strict as Map
 import SPLL.IR.ADT
@@ -407,9 +407,7 @@ generate f oracle adts' globalEnv env [] (IRUnaryOp OpNeg a) = do
 generate f oracle adts' globalEnv env [] (IRUnaryOp OpSign a) = do
   aVal <- generate f oracle adts' globalEnv env [] a
   case aVal of
-    VFloat af | af < 0 -> return $ VFloat (-1)
-    VFloat af | af == 0 -> return $ VFloat (0)
-    VFloat af | af > 0 -> return $ VFloat (1)
+    VFloat af | Just sg <- signDouble af -> return $ VFloat sg
     VInt af | af < 0 -> return $ VInt (-1)
     VInt af | af == 0 -> return $ VInt (0)
     VInt af | af > 0 -> return $ VInt (1)

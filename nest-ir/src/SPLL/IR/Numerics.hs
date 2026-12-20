@@ -1,14 +1,31 @@
--- | The normal CDF and its log, shared by the interpreter ('IRInterpreter')
--- and the optimizer's constant folding ('SPLL.IROptimizer'), so a folded
--- constant and an interpreted one are the same number.
+-- | The normal CDF and its log, and 'OpSign' on a float, shared by the
+-- interpreter ('IRInterpreter') and the optimizer's constant folding
+-- ('SPLL.IROptimizer'), so a folded constant and an interpreted one are the
+-- same number.
 module SPLL.IR.Numerics
   ( normalCDF
+  , signDouble
   , logNormalCDF
   , logNormalCDFAsymptoticBelow
   ) where
 
 import Data.Number.Erf (erfc)
 import Numeric (log1p)
+
+-- | 'OpSign' on a float, as the interpreter defines it: @-1@, @0@ or @1@, so
+-- both signed zeros give @0.0@ (Haskell's 'signum' keeps @-0.0@). 'Nothing'
+-- at NaN, where the interpreter refuses. The constant folder declines to fold
+-- there, leaving the operation for the evaluator (task
+-- ir-optimizer-sign-fold-disagrees-with-interpreter-at-nan-and-negative-zero).
+-- Whether these edges should follow IEEE instead is open in task
+-- opsign-nan-negative-zero-and-int-results-differ-across-engines; either way
+-- this one definition keeps folded and unfolded 'OpSign' together.
+signDouble :: Double -> Maybe Double
+signDouble x
+  | x < 0 = Just (-1)
+  | x == 0 = Just 0
+  | x > 0 = Just 1
+  | otherwise = Nothing
 
 -- | @Phi(x) = erfc(-x / sqrt 2) / 2@: erfc rather than @1 + erf@, which
 -- cancels in the lower tail (task cumulative-normal-upper-tail-cancellation;

@@ -25,7 +25,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (CheckedIR, passOver)
 import SPLL.IR.ADT (fieldAccessorOwners)
 import SPLL.IR.Type (IRADTDecl(..))
-import SPLL.IR.Numerics (normalCDF, logNormalCDF)
+import SPLL.IR.Numerics (normalCDF, logNormalCDF, signDouble)
 import Data.Bits (xor)
 import Data.Either (isLeft)
 import Data.List (maximumBy, foldl', findIndex, partition, intercalate)
@@ -896,7 +896,11 @@ forceUnaryOp OpAbs (VFloat x) = VFloat (abs x)
 forceUnaryOp OpAbs (VInt x) = VInt (abs x)
 forceUnaryOp OpNeg (VFloat x) = VFloat (-x)
 forceUnaryOp OpNeg (VInt x) = VInt (-x)
-forceUnaryOp OpSign (VFloat x) = VFloat (signum x)
+-- The interpreter's own definition ('signDouble'), not 'signum', which keeps
+-- @-0.0@. At NaN, where the interpreter refuses, this answers NaN, which every
+-- fold site's 'isNaNResult' check declines to embed, so the operation stays
+-- for the evaluator.
+forceUnaryOp OpSign (VFloat x) = VFloat (maybe x id (signDouble x))
 forceUnaryOp OpSign (VInt x) = VInt (signum x)
 forceUnaryOp OpNot (VBool x) = VBool (not x)
 -- Same policy as forceOp: an operation on ANY is an unreachable path being

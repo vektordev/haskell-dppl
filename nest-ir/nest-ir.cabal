@@ -107,6 +107,7 @@ test-suite nest-ir-test
       TestGeneratorCensus
       TestIRBackendsAgree
       TestIRTypeCheck
+      TestOptimizerFold
       TestPResult
       TestPythonPrelude
       TestRuntimeNames
