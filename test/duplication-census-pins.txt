@@ -18,6 +18,7 @@ adtConstructorNamedRuntimeTest main.prob=4
 adtConstructorTestNamedRuntimeTest main.integ=6 main.prob=8
 adtNeuralCountingAccum addTerm.prob=3
 adtNeuralCountingFlat countRed.prob=4
+adtTwoFieldCtorInverseOnWildcardSample main.integ=17 main.prob=17
 affineChainEndpoint main.prob=3
 affineChainPartial main__m10.prob=3
 aliasChainOfStructuredDrawAnyMarginal main__m01.prob=3 main__m10.prob=9
@@ -54,11 +55,11 @@ countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10
 crossSlotConditionalSceneEditExceedsParserNesting main.prob=3 main.writeLogits=4 main__m01.prob=144
 crossSlotIntFieldSwapSceneEdit main.prob=720 main.writeLogits=4 main__m01.prob=432 main__m10.prob=432
 ctorRebuildUnderIntFieldComparison finish.prob=3
-ctorTestBesideFstOfPairedDraw main__m01.prob=5
+ctorTestBesideFstOfPairedDraw main__m01.prob=4
 ctorTestFalseBesideValue main.prob=5 main__m01.prob=4
 ctorTestFalseOfCtorApplication main.integ=7 main.prob=7
 ctorTestFalseThroughAccessors main.prob=4
-ctorTestOfAliasedAdtDraw main__m01.prob=6
+ctorTestOfAliasedAdtDraw main__m01.prob=5
 ctorTestOverTransformedDraw main.integ=9 main.prob=9
 ctorTestOverTransformedField main.integ=8 main.prob=8
 curriedHelperEnumArg match.integ=3 match.prob=3
@@ -247,7 +248,7 @@ showcase_either_marginal_injf main.integ=4 main.prob=4
 showcase_observe_inequality main.prob=3
 showcase_poe_with_prior prior.integ=4 prior.prob=4
 singleCtorTestFalseLetFree main.integ=5 main.prob=5
-singleCtorTestFalseWitness main.prob=5
+singleCtorTestFalseWitness main.prob=4
 sndOfPairWrapperStructuredDraw main.prob=10 main__m10.prob=8
 structuredDrawAlias main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawHelperProjectsField main.prob=10
@@ -258,7 +259,7 @@ topKComplementCdfFlip main.integ=4 main.prob=4
 topKComplementCondition main.integ=4 main.prob=4
 topKPrunesInsideCondition main.integ=4 main.prob=4
 trajectoryTailBoundAsTuple main.prob=5 main__m10.prob=5
-tupleCtorTestOfSharedDraw main__m01.prob=5
+tupleCtorTestOfSharedDraw main__m01.prob=4
 tupleDiscreteDistrib main.integ=5 main.prob=5
 tupleOfEithersAny main.integ=5 main.prob=10
 tupleRoundtrip main.prob=25 main__m01.prob=4 main__m10.prob=4
