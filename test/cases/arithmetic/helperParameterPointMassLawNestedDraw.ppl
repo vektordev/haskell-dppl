@@ -1,0 +1,2 @@
+rwh0 z rwv0 = (0.0 * z) + rwv0
+main = draw z = Normal in rwh0 z (draw rwv0 = (draw rwv1 = 0.0 in rwv1) in rwv0)

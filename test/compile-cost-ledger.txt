@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=610K/36G b0=590K/37G
+# total O2=610K/36G b0=590K/38G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -370,6 +370,8 @@ helperParamZeroTimesNormalShifted O2=240/4.4M b0=240/4.4M eval-O2=55K eval-O0=59
 helperParamZeroTimesUniform O2=230/13M b0=230/13M eval-O2=51K eval-O0=61K
 helperParamZeroTimesUniformShifted O2=330/13M b0=330/13M eval-O2=55K eval-O0=80K
 helperParameterNeuralRead O2=520/15M b0=520/15M eval-O2=53K eval-O0=69K
+helperParameterPointMassLaw O2=120/3.5M b0=120/3.5M eval-O2=27K eval-O0=29K
+helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O0=22K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K

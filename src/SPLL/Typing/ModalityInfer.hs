@@ -27,8 +27,10 @@
 --
 -- The engine carries an /internal/ modality 'IMod' whose 'IArr' transfer is a
 -- genuine Haskell closure (not the finite 'SPLL.Typing.Modality.Transfer' map):
--- the closure receives the actual argument modality, family and all, so β-reduced
--- application is lossless. The finite-map 'Mod' of milestone 1 is the /projected/
+-- the closure receives the actual argument's law, modality (family and all) and
+-- justification, so β-reduced application is lossless: a named helper's
+-- parameter is bound as a @draw@'s would be (task
+-- helper-parameter-loses-point-mass-law). The finite-map 'Mod' of milestone 1 is the /projected/
 -- form — produced by 'toMod' (tabulating the closure over the finite ground
 -- input lattice) only when a serialisable value is needed (e.g. rendering an
 -- unapplied lambda's type, or the diff harness). Per design §3-A this is where
@@ -83,7 +85,7 @@ import SPLL.Lang.Types
 import SPLL.Lang.Lang (getTypeInfo, getSubExprs, containedVars, varsOfExpr, isZeroValue, freeVarsExpr, readOnceInPlace, substituteVar)
 import SPLL.Analysis (enumerableDomain, enumerableApplication)
 import SPLL.AutoNeural (planReadOf, planProjectedReadOf)
-import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Control.Monad (guard)
 import Data.List (intercalate, find)
 import SPLL.Typing.Typing (setPType)
@@ -104,7 +106,10 @@ import PredefinedFunctions (isFieldConstructor, isHigherOrder, propagateValuesLa
 data IMod
   = IG GroundMod
   | IProd IMod IMod
-  | IArr GroundMod (IMod -> IMod)
+  | IArr GroundMod (Law -> Law)
+    -- ^ A function: its outer ground (the closure itself, a Dirac for a
+    -- syntactic function) and its transfer, from the argument's law to the
+    -- result's. Callers that know only a modality pass 'bareLaw'.
   | ISum GroundMod IMod IMod
   | IRec GroundMod IMod
   | IWit IMod
@@ -172,7 +177,7 @@ projectI = projectGround . outerI
 -- losslessly through 'projectI'.
 projectNode :: RType -> IMod -> PType
 projectNode t            (IWit m)     = projectNode t m
-projectNode (TArrow a b) (IArr _ phi) = projectNode b (phi (repIMod a))
+projectNode (TArrow a b) (IArr _ phi) = projectNode b (lawMod (phi (bareLaw (repIMod a))))
 projectNode _            m            = projectI m
 
 -- | Marginalise an outer law into a conditional result over the structure
@@ -215,9 +220,18 @@ mixOuterI c (IWit m)     = mixOuterI c m
 -- opaquely through its outer ground (a safe, never-failing fallback for the
 -- ill-typed / unknown-head case).
 applyI :: IMod -> IMod -> IMod
-applyI (IWit f)       arg = applyI f arg   -- a witnessed function is still that function
-applyI (IArr rho phi) arg = applyOuterI rho (phi arg)
-applyI other          arg = applyOuterI (outerI other) arg
+applyI f arg = lawMod (applyLawI f (bareLaw arg))
+
+-- | 'applyI' over laws: the argument's justification reaches the callee's
+-- parameter, and the result keeps the body's justification where the head's
+-- outer law is a Dirac (a syntactic function). Under a random head the result
+-- is a marginal over which function it is, and its justification is dropped.
+applyLawI :: IMod -> Law -> Law
+applyLawI (IWit f)       arg = applyLawI f arg   -- a witnessed function is still that function
+applyLawI (IArr rho phi) arg
+  | gCap rho == Exact = phi arg
+  | otherwise         = bareLaw (applyOuterI rho (lawMod (phi arg)))
+applyLawI other          arg = bareLaw (applyOuterI (outerI other) (lawMod arg))
 
 -- | Pointwise /meet/ of two same-shape modalities — the combinator for @if@/case
 -- branches. The result of a mixture is only as capable as the /weakest/ branch
@@ -238,7 +252,7 @@ meetI (IWit a)     b             = meetI a b
 meetI a            (IWit b)      = meetI a b
 meetI (IG a)       (IG b)        = IG (meetGroundMixture a b)
 meetI (IProd a1 a2)(IProd b1 b2) = IProd (meetI a1 b1) (meetI a2 b2)
-meetI (IArr r1 p1) (IArr r2 p2)  = IArr (meetGroundMixture r1 r2) (\m -> meetI (p1 m) (p2 m))
+meetI (IArr r1 p1) (IArr r2 p2)  = IArr (meetGroundMixture r1 r2) (\l -> bareLaw (meetI (lawMod (p1 l)) (lawMod (p2 l))))
 meetI (ISum t1 a1 b1)(ISum t2 a2 b2) = ISum (meetGroundMixture t1 t2) (meetI a1 a2) (meetI b1 b2)
 meetI (IRec s1 e1) (IRec s2 e2)  = IRec (meetGroundMixture s1 s2) (meetI e1 e2)
 meetI a b = IG (meetGroundMixture (outerI a) (outerI b))
@@ -253,7 +267,7 @@ meetI a b = IG (meetGroundMixture (outerI a) (outerI b))
 topI :: RType -> IMod
 topI (Tuple a b)   = IProd (topI a) (topI b)
 topI (TEither a b) = ISum topGround (topI a) (topI b)
-topI (TArrow _ b)  = IArr topGround (const (topI b))
+topI (TArrow _ b)  = IArr topGround (const (bareLaw (topI b)))
 topI (ListOf a)    = IRec topGround (topI a)
 -- A tensor is a fixed-arity /homogeneous/ product (design tensors-in-core-language
 -- §4.1: an n-ary 'IProd'). Folding 'IProd' at numel 784 is the cost the design's
@@ -272,7 +286,7 @@ topI _             = IG topGround
 repIMod :: RType -> IMod
 repIMod (Tuple a b)   = IProd (repIMod a) (repIMod b)
 repIMod (TEither a b) = ISum topGround (repIMod a) (repIMod b)
-repIMod (TArrow _ b)  = IArr topGround (\arg -> applyOuterI (outerI arg) (repIMod b))
+repIMod (TArrow _ b)  = IArr topGround (\arg -> bareLaw (applyOuterI (outerI (lawMod arg)) (repIMod b)))
 repIMod (ListOf a)    = IRec topGround (repIMod a)
 repIMod (TTensor _ a) = IRec topGround (repIMod a)   -- see 'topI'
 repIMod _             = IG topGround
@@ -285,7 +299,7 @@ subI a            (IWit b)      = subI a b
 subI (IG a)       (IG b)        = leqGround a b
 subI (IProd a1 a2)(IProd b1 b2) = subI a1 b1 && subI a2 b2
 subI (IArr r1 p1) (IArr r2 p2)  =
-  leqGround r1 r2 && and [ subI (p1 (IG g)) (p2 (IG g)) | g <- reprInputs ]
+  leqGround r1 r2 && and [ subI (lawMod (p1 (bareLaw (IG g)))) (lawMod (p2 (bareLaw (IG g)))) | g <- reprInputs ]
 subI (ISum t1 a1 b1)(ISum t2 a2 b2) = leqGround t1 t2 && subI a1 a2 && subI b1 b2
 subI (IRec s1 e1) (IRec s2 e2)  = leqGround s1 s2 && subI e1 e2
 subI _ _ = False
@@ -298,7 +312,7 @@ eqI a b = subI a b && subI b a
 toMod :: IMod -> Mod
 toMod (IG g)      = MGround g
 toMod (IProd a b) = MProd (toMod a) (toMod b)
-toMod (IArr rho p)= MArr rho (mkTransfer (\g -> toMod (p (IG g))))
+toMod (IArr rho p)= MArr rho (mkTransfer (\g -> toMod (lawMod (p (bareLaw (IG g))))))
 toMod (ISum t a b)= MSum t (toMod a) (toMod b)
 toMod (IRec s e)  = MRec s (toMod e)
 toMod (IWit m)    = toMod m   -- the serialisable form carries only the standalone law
@@ -859,7 +873,7 @@ inferE ctx env expr = case expr of
   Expr ti (Lambda x body) ->
     let bodyTy = case rType ti of TArrow _ b -> b; _ -> TFloat
         pctx  = ctx { icPoint = \v -> v == x || icPoint ctx v }
-        arr   = IArr gExact (\m -> let (bl,_,_) = inferE pctx (Map.insert x (bareLaw m) env) body in lawMod bl)
+        arr   = IArr gExact (\l -> let (bl,_,_) = inferE pctx (Map.insert x l env) body in bl)
         (bodyRepLaw, body', ba) = inferE pctx (Map.insert x (bareLaw (lambdaParamMod ti)) env) body
         bodyRepMod = lawMod bodyRepLaw
         -- What the body's law says whatever the argument ('argumentFree'):
@@ -930,8 +944,20 @@ inferE ctx env expr = case expr of
            let (fLaw, f', fa) = inferE ctx env f
                bound = letBoundLaw ctx (cnOf f) argLaw
                certs0 = calleeBindingCerts ctx env ti f arg' argLaw
-               m0 = applyI (lawMod fLaw) (lawMod bound)
-               point = isJust (lawValue (applyLaw fLaw m0 (Expr (setPType ti (projectNode (rType ti) m0)) (Apply f' arg'))))
+               -- The callee's closure binds its parameter to the argument's
+               -- law, not just its modality (task
+               -- helper-parameter-loses-point-mass-law): a point of known
+               -- value stays one, so @h z v = 0.0 * z + v@ applied to a @v@
+               -- drawn as 0.0 is the point 0.0, as inline. Only the parts of
+               -- the law that name no node ('argumentFree') cross: an affine
+               -- form or a plan read would name the caller's nodes inside a
+               -- body the compiler does not compile inline here.
+               res = applyLawI (lawMod fLaw) (paramLaw bound)
+               m0 = lawMod res
+               callLaw mc ex
+                 | isPointMass mc, Just v <- lawValue res = Law mc (JDirac (Just v))
+                 | otherwise = applyLaw fLaw mc ex
+               point = isJust (lawValue (callLaw m0 (Expr (setPType ti (projectNode (rType ti) m0)) (Apply f' arg'))))
                floored = case certs0 of Just [] -> not point; _ -> False
                m | floored = sampleOnlyOf (rType ti)
                  | otherwise = m0
@@ -939,7 +965,7 @@ inferE ctx env expr = case expr of
                certs | point = Nothing
                      | otherwise = certs0
                certAcc = [ (callBindingKey (cnOf expr), Law (IG gExact) (JBinding cs)) | Just cs <- [certs] ]
-           in doneL (applyLaw fLaw m e') e' (certAcc ++ fa ++ aa)
+           in doneL (callLaw m e') e' (certAcc ++ fa ++ aa)
 
   where
     doneL l e acc = (l, e, (cnOf e, l) : acc)
@@ -1081,6 +1107,12 @@ applyLaw fLaw m e = case lawJust fLaw of
   JReturns 1 r@(JStructured _ _) -> Law m r
   JReturns n r | n > 1, IArr _ _ <- m -> Law m (JReturns (n - 1) r)
   _ -> pointOr m e
+
+-- | The law a named callee's parameter is bound to at a call: the argument's
+-- modality, with the part of its justification that names no node of the
+-- caller ('argumentFree'): a point of known value, or a field constructor.
+paramLaw :: Law -> Law
+paramLaw (Law m j) = Law m (fromMaybe (lawJust (bareLaw m)) (argumentFree j))
 
 -- | The part of a function body's justification, inferred under its
 -- parameter's representative, that holds for every argument, where it says
@@ -1319,7 +1351,7 @@ sampleOnlyOf rt = case rt of
   TEither a b -> ISum g (sampleOnlyOf a) (sampleOnlyOf b)
   ListOf a    -> IRec g (sampleOnlyOf a)
   TTensor _ a -> IRec topGround (sampleOnlyOf a)
-  TArrow _ b  -> IArr topGround (const (sampleOnlyOf b))
+  TArrow _ b  -> IArr topGround (const (bareLaw (sampleOnlyOf b)))
   _           -> IG g
   where g = groundMod SampleOnly Infinite FamNone
 

@@ -184,7 +184,7 @@ knownIssuesPins = do
   where
     pinNames =
       [ "appendOntoRecursiveRandomListNoProbability", "connectiveOverRecordWithContinuousFieldRefused"
-      , "helperParameterLosesPointMassLaw", "observeContinuousEqualsChainDim"
+      , "observeContinuousEqualsChainDim"
       , "perValueVetoComplementCancelsConfidentNetwork", "recipComparisonIgnoresSignChange"
       , "sqInverseDropsNonpositivePreimages", "uniformConjunctWithRecursiveCallRefused" ]
 

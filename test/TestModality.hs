@@ -18,7 +18,7 @@ import Test.Tasty.HUnit (testCase, assertBool, assertFailure, (@?=))
 import SPLL.Typing.Modality
 import SPLL.Typing.PType (PType(..))
 import SPLL.Typing.RType (RType(..))
-import SPLL.Typing.ModalityInfer (IMod(..), toMod)
+import SPLL.Typing.ModalityInfer (IMod(..), Law(..), Justification(..), toMod)
 
 -- Handy ground modalities ------------------------------------------------------
 
@@ -244,7 +244,7 @@ applicationTests = testGroup "application rule (applyMod / transfers)"
   , testCase "toMod tabulates an IArr closure so applyMod agrees with it on ground inputs" $
       let body (IG g) = IG (joinGround g normalG)
           body _      = IG bottomGround
-          f = toMod (IArr det body)
+          f = toMod (IArr det (\l -> Law (body (lawMod l)) JUnjustified))
       in mapM_ (\g -> applyMod f (MGround g) @?= toMod (body (IG g))) reprInputs
   ]
   where
