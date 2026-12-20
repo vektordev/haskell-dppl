@@ -16,6 +16,7 @@ import Control.Exception (finally)
 import TestCorpus (corpusTests)
 import CorpusSweep (loadCorpus, timeWholeRun, timelineWholeRun, reportSweeps)
 import ImpactManifest (openManifest, flushManifest, fullTestsRequested)
+import CompileStore (newCompileRegistry, flushCompileRegistry, verifyCompileRegistry, compileDigestCacheFile)
 import TestCompileCost (newCostRun, finishCostRun)
 
 main :: IO ()
@@ -31,9 +32,12 @@ main = do
   -- The compile-cost ledger's run state: its report and, in update mode, the
   -- ledger rewrite happen once, after the tree has run (TestCompileCost).
   costRun <- newCostRun
-  tree <- corpusTests corpus manifest costRun
+  -- The compile digests the keyed sweeps read persist in this binary's own
+  -- cache file (CompileStore's DigestCache), for the same reason.
+  compiles <- newCompileRegistry (compileDigestCacheFile "-corpus")
+  tree <- corpusTests compiles corpus manifest costRun
   -- The per-sweep cost table (CorpusSweep), printed once the tree has run.
-  flip finally (flushManifest manifest >> reportSweeps corpus >> finishCostRun costRun) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus tree)
+  flip finally (flushManifest manifest >> flushCompileRegistry compiles >> reportSweeps corpus >> finishCostRun costRun >> verifyCompileRegistry compiles) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus tree)
 
 -- | Beside 'ImpactManifest.manifestFile', under @.stack-work@.
 corpusManifestFile :: FilePath

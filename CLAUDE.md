@@ -40,7 +40,10 @@ scripts/export-ir-fixtures.sh                             # add IR fixtures for 
   `-corpus`, the live sweep's `nest-live-agreement-manifest`, the fixture
   sweep's `nest-ir/.stack-work/nest-ir-fixture-manifest`). Skipped checks pass
   with the label `skipped: unchanged since <commit>`, and a summary line
-  follows the run. `NEST_FULL_TESTS=1` executes everything. See `docs/testing.md`,
+  follows the run. `NEST_FULL_TESTS=1` executes everything. The compile
+  digests the keys hash persist in `.stack-work/nest-compile-digest-cache`
+  (keyed by the compiler's sources), so with the compiler unchanged a skipped
+  check compiles nothing; `NEST_VERIFY_COMPILE_CACHE=1` checks the cache. See `docs/testing.md`,
   "Impact analysis".
 
 - A run killed for low memory is a suite fault. `scripts/test-memory/test_memory.py`

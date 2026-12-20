@@ -11,9 +11,10 @@
 -- into a key, and only executes when that key is not the one recorded for its
 -- (check, program) slot in the manifest of passes.
 --
--- * The compile is never skipped: the key is computed from the emitted
---   artifact, so the program is always compiled, and a compile that fails has
---   no key and simply runs (and fails). Only execution is skipped.
+-- * The key is computed from the emitted artifact, so the program is
+--   compiled unless its digest is in the persistent compile-digest cache
+--   ("CompileStore"), and a compile that fails has no key and simply runs
+--   (and fails).
 -- * A skipped check still appears in the tasty tree and passes, labelled
 --   @skipped: unchanged since <commit>@; 'flushManifest' prints a summary line
 --   per check ("End2End.Interpreter: 412 unchanged, 9 run") so a skip never reads

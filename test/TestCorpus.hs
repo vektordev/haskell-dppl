@@ -70,7 +70,7 @@ import CorpusSweep
 import TestCaseParser (TestCase(..), Expectation(..), Backend(..))
 import TestTolerances (probTolerance, samplingTolerance)
 import TestSupport (topKConf, bcConf, reasonablyClose)
-import CompileStore (CompileStore, newCompileStore, fetchCompile)
+import CompileStore (CompileStore, CompileRegistry, registryStore, storeConfig, fetchCompile, keyedCompile)
 import ImpactManifest
 import End2EndTesting (programRuntimeFields, shapedCases)
 import Rewrites (commuteSites)
@@ -147,13 +147,13 @@ supportCheckVersion = "corpus-support-v1"
 -- fields and the rows or parameters it samples at, with the interpreter
 -- fingerprint; this module's source joins the harness. A refused compile has
 -- no key, so the check runs.
-samplerKey :: Manifest -> String -> Program -> Either CompilerError CheckedIR -> String -> IO (Maybe String)
-samplerKey _ _ _ (Left _) _ = return Nothing
-samplerKey m version p (Right env) rows = do
+samplerKey :: Manifest -> String -> Program -> String -> Maybe String -> IO (Maybe String)
+samplerKey _ _ _ _ Nothing = return Nothing
+samplerKey m version p rows (Just digest) = do
   h <- harnessFingerprint m
   src <- sourcesFingerprint m ["test/TestCorpus.hs"]
   i <- interpreterFingerprint m
-  return $ Just $ hashKey [ version, h, src, i, show env, programRuntimeFields p, rows, show samplingTolerance ]
+  return $ Just $ hashKey [ version, h, src, i, digest, programRuntimeFields p, rows, show samplingTolerance ]
 
 -- | The p(...) rows of a slice.
 --
@@ -214,14 +214,14 @@ expectedProb e other = error ("malformed probability expectation in .tst corpus 
 -- cdf(x)=(1.0, 0.0) line per program.
 -- | The sweeps keyed by impact analysis record their passes in @manifest@
 -- (today 'Corpus.LogSpaceMatchesLinear', see 'logSpaceKey').
-corpusTests :: Corpus -> Manifest -> CostRun -> IO TestTree
-corpusTests corpus manifest costRun = do
+corpusTests :: CompileRegistry -> Corpus -> Manifest -> CostRun -> IO TestTree
+corpusTests reg corpus manifest costRun = do
   -- The compile-cost ledger (TestCompileCost) sits in the ordinary group and
   -- offers its O2 compiles to that group's default-config store.
-  ordinaryStores <- newStores
+  ordinaryStores <- newStores reg
   let cost = compileCostSweep costRun corpus (stDefault ordinaryStores)
   ordinary <- corpusGroupWith ordinaryStores [cost] ordinaryVariant corpus manifest
-  slowTwin <- corpusGroup slowVariant corpus manifest
+  slowTwin <- corpusGroup reg slowVariant corpus manifest
   return (testGroup "Tests" [ordinary, testGroup "Slow" [slowTwin]])
 
 -- | Which programs a copy of the sweeps runs over, and under which tier.
@@ -255,19 +255,23 @@ slowVariant = Variant "Slow.Corpus (slow)" "Corpus (slow)" Slow OnlySlow
 -- | The compiles of each config the sweeps read ('CompileStore': a property
 -- fetches a program's compiles when that program's rows run, and the test
 -- tree keeps none of them).
+--
+-- The stores are the registry's ('CompileRegistry'), whose digests the keyed
+-- sweeps read through the persistent compile-digest cache.
 data Stores = Stores
-  { stDefault, stTopK005, stBC, stLog, stTopK005Log, stUnopt :: CompileStore }
+  { stRegistry :: CompileRegistry
+  , stDefault, stTopK005, stBC, stLog, stTopK005Log, stUnopt :: CompileStore }
 
-newStores :: IO Stores
-newStores = Stores <$> newCompileStore defaultCompilerConfig
-                   <*> newCompileStore (topKConf 0.05)
-                   <*> newCompileStore bcConf
-                   <*> newCompileStore defaultCompilerConfig {logSpace = True}
-                   <*> newCompileStore (topKConf 0.05) {logSpace = True}
-                   <*> newCompileStore defaultCompilerConfig {optimizerLevel = 0}
+newStores :: CompileRegistry -> IO Stores
+newStores reg = Stores reg <$> registryStore reg defaultCompilerConfig
+                   <*> registryStore reg (topKConf 0.05)
+                   <*> registryStore reg bcConf
+                   <*> registryStore reg defaultCompilerConfig {logSpace = True}
+                   <*> registryStore reg (topKConf 0.05) {logSpace = True}
+                   <*> registryStore reg defaultCompilerConfig {optimizerLevel = 0}
 
-corpusGroup :: Variant -> Corpus -> Manifest -> IO TestTree
-corpusGroup v corpus manifest = newStores >>= \st -> corpusGroupWith st [] v corpus manifest
+corpusGroup :: CompileRegistry -> Variant -> Corpus -> Manifest -> IO TestTree
+corpusGroup reg v corpus manifest = newStores reg >>= \st -> corpusGroupWith st [] v corpus manifest
 
 -- | The variant's sweeps, followed by the extra sweeps given.
 corpusGroupWith :: Stores -> [IO TestTree] -> Variant -> Corpus -> Manifest -> IO TestTree
@@ -294,9 +298,9 @@ corpusGroupWith st extras Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus
       , sweepSelect = samplerPoolEntry, sweepNote = "the empirical frequency of forward samples estimates the .tst density (rows marked no-sample excepted)" } $ \es -> return $
       let name = vPath ++ ".SamplingMatchesPDF" in
       testGroup "SamplingMatchesPDF"
-        [ testProperty n $ once $ ioProperty $ one (stDefault st) n p >>= \envs -> return $ cachedProperty manifest name n
-            (samplerKey manifest samplingCheckVersion p (lookupCompiled envs n) (show groups))
-            (case lookup n knownSamplerMismatches of
+        [ testProperty n $ once $ keyedOne (stDefault st) n p $ \digest withEnvs -> cachedProperty manifest name n
+            (digest >>= samplerKey manifest samplingCheckVersion p (show groups))
+            (withEnvs $ \envs -> case lookup n knownSamplerMismatches of
                Nothing -> ioProperty (conjoin . map rowProperty <$> runGroups envs n mayFail p groups)
                Just doc -> counterexample ("known sampler mismatch [" ++ doc ++ "] no longer observed -- \
                              \fixed? remove its knownSamplerMismatches entry") $ ioProperty $ do
@@ -318,9 +322,9 @@ corpusGroupWith st extras Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus
       , sweepSelect = samplerPoolEntry, sweepNote = "every forward sample of a program with a dim >= 2 row has a finite, positive density" } $ \es -> return $
       let name = vPath ++ ".SamplesInSupport" in
       testGroup "SamplesInSupport"
-        [ testProperty n $ once $ ioProperty $ one (stDefault st) n p >>= \envs -> return $ cachedProperty manifest name n
-            (samplerKey manifest supportCheckVersion p (lookupCompiled envs n) (show paramLists))
-            (conjoin [ counterexample ("at parameters " ++ show params)
+        [ testProperty n $ once $ keyedOne (stDefault st) n p $ \digest withEnvs -> cachedProperty manifest name n
+            (digest >>= samplerKey manifest supportCheckVersion p (show paramLists))
+            (withEnvs $ \envs -> conjoin [ counterexample ("at parameters " ++ show params)
                          (checkSamplesInSupport envs n (ceNoNormalization e) p params 200)
                      | params <- paramLists ])
         | e <- map shapedEntry es
@@ -369,9 +373,9 @@ corpusGroupWith st extras Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus
       { sweepName = vPath ++ ".LogSpaceMatchesLinear", sweepTier = vTier, sweepSlow = vHeader
       , sweepSelect = vSelect, sweepNote = "exp of the log-space answer is the .tst expectation" } $ \es ->
       return $ testGroup "LogSpaceMatchesLinear"
-        [ testProperty n $ once $ ioProperty $ one (stLog st) n p >>= \logEnvs -> return $ cachedProperty manifest (vPath ++ ".LogSpaceMatchesLinear") n
-            (logSpaceKey manifest p (lookupCompiled logEnvs n) rows)
-            (conjoin [ counterexample ("corpus case: " ++ n) (checkLogSpaceMatchesLinear logEnvs n tc) | tc <- rows ])
+        [ testProperty n $ once $ keyedOne (stLog st) n p $ \digest withEnvs -> cachedProperty manifest (vPath ++ ".LogSpaceMatchesLinear") n
+            (digest >>= logSpaceKey manifest p rows)
+            (withEnvs $ \logEnvs -> conjoin [ counterexample ("corpus case: " ++ n) (checkLogSpaceMatchesLinear logEnvs n tc) | tc <- rows ])
         | e <- es
         , let n = ceName e
         , let p = ceProgram e
@@ -439,6 +443,12 @@ corpusGroupWith st extras Variant{vPath, vGroup, vTier, vHeader, vSelect} corpus
     -- One program's compile under a store's config, as the singleton map the
     -- checks read.
     one store n p = Map.singleton n <$> fetchCompile store n p
+    -- A keyed check over one program's compile under a store's config: its
+    -- key reads the compile's digest, from the persistent cache when it can
+    -- ('keyedCompile'), and its body fetches the compile only if it runs.
+    keyedOne store n p k = ioProperty $ do
+      (digest, fetch) <- keyedCompile (stRegistry st) (storeConfig store) n p
+      return (k digest (\body -> ioProperty (body . Map.singleton n <$> fetch)))
     -- One topK compile answers every threshold: the cutoff is a runtime
     -- parameter, so 'withTopKCutoff' re-thresholds the shared compile instead
     -- of recompiling per threshold (task runtime-parametric-topk-threshold).
@@ -465,14 +475,14 @@ logSpaceCheckVersion = "corpus-log-space-v1"
 -- expectation) and the tolerance, with the interpreter fingerprint; this
 -- module's source joins the harness. A refused compile has no key, so the
 -- check runs (and fails, as it always did).
-logSpaceKey :: Manifest -> Program -> Either CompilerError CheckedIR -> [(Program, IRValue, [IRValue], (Double, Int))] -> IO (Maybe String)
-logSpaceKey _ _ (Left _) _ = return Nothing
-logSpaceKey m p (Right env) rows = do
+logSpaceKey :: Manifest -> Program -> [(Program, IRValue, [IRValue], (Double, Int))] -> Maybe String -> IO (Maybe String)
+logSpaceKey _ _ _ Nothing = return Nothing
+logSpaceKey m p rows (Just digest) = do
   h <- harnessFingerprint m
   src <- sourcesFingerprint m ["test/TestCorpus.hs"]
   i <- interpreterFingerprint m
   return $ Just $ hashKey
-    [ logSpaceCheckVersion, h, src, i, show env, programRuntimeFields p
+    [ logSpaceCheckVersion, h, src, i, digest, programRuntimeFields p
     , show [ (inp, params, expected) | (_, inp, params, expected) <- rows ], show probTolerance ]
 
 checkValidPrograms :: (Program, IRValue, [IRValue], (Double, Int)) -> Property

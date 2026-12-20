@@ -25,7 +25,7 @@ import Data.Char (isAlphaNum, isAlpha)
 import SPLL.CodeGenPyTorch
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
-import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, withCompile)
+import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, keyedCompile)
 import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest, sig2)
 import CompileCap (CapOutcome(..), underCap)
 import SPLL.IRUtil (irEnvNodeCount)
@@ -4227,13 +4227,13 @@ interpreterRowInputs p tc = case tc of
   _                                     -> ""
 
 -- | Key of an interpreter-run 'testInterpreter' sweep over one program.
-interpreterKey :: Manifest -> Program -> Either CompilerError CheckedIR -> [TestCase] -> IO (Maybe String)
-interpreterKey _ _ (Left _) _ = return Nothing
-interpreterKey m p (Right env) tcs = do
+interpreterKey :: Manifest -> Program -> [TestCase] -> Maybe String -> IO (Maybe String)
+interpreterKey _ _ _ Nothing = return Nothing
+interpreterKey m p tcs (Just digest) = do
   h <- harnessFingerprint m
   i <- interpreterFingerprint m
   return $ Just $ hashKey
-    [ interpreterCheckVersion, h, i, show env, programRuntimeFields p, show tcs
+    [ interpreterCheckVersion, h, i, digest, programRuntimeFields p, show tcs
     , concatMap (interpreterRowInputs p) tcs, show (probTolerance, writeLogitsSlotTolerance) ]
 
 -- | An interpreter differential over several compiles of one program
@@ -4300,13 +4300,13 @@ batchedKey m torch check (n, src, gs, nets) = do
   return $ Just $ hashKey [batchedCheckVersion, check, h, torch, n, T.unpack src, show gs, show nets]
 
 -- | Key of 'discreteProbsNormalized' on one program.
-normalizationKey :: Manifest -> Program -> Either CompilerError CheckedIR -> IO (Maybe String)
-normalizationKey _ _ (Left _) = return Nothing
-normalizationKey m p (Right env) = do
+normalizationKey :: Manifest -> Program -> Maybe String -> IO (Maybe String)
+normalizationKey _ _ Nothing = return Nothing
+normalizationKey m p (Just digest) = do
   h <- harnessFingerprint m
   i <- interpreterFingerprint m
   return $ Just $ hashKey
-    [ normalizationCheckVersion, h, i, show env, programRuntimeFields p
+    [ normalizationCheckVersion, h, i, digest, programRuntimeFields p
     , show (normalizationDraws p), show normalizationTolerance ]
 
 -- | Key of 'testPython': the exact script it runs (emitted module, mocks,
@@ -4481,32 +4481,38 @@ buildEnd2EndTree reg corpus manifest evalRun path treeName tier slowH = do
   unoptStore <- registryStore reg defaultCompilerConfig{optimizerLevel = 0}
   let opt e = fetchCompile optStore (ceName e) (ceProgram e)
       unopt e = fetchCompile unoptStore (ceName e) (ceProgram e)
-      withOpt e = withCompile optStore (ceName e) (ceProgram e)
-      withUnopt e = withCompile unoptStore (ceName e) (ceProgram e)
+      -- A check's key reads its compile's digest, from the persistent cache
+      -- when it can ('keyedCompile'): a check that is skipped compiles
+      -- nothing, and one that executes fetches the compile in its body.
+      keyedOn conf e k = ioProperty $ do
+        (digest, fetch) <- keyedCompile reg conf (ceName e) (ceProgram e)
+        return (k digest (\body -> ioProperty (body <$> fetch)))
+      optConf = defaultCompilerConfig
+      unoptConf = defaultCompilerConfig{optimizerLevel = 0}
   interp <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = interpreterRouted
     , sweepNote = "every .tst row against the interpreter, at -O2" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Interpreter") n
-                                  (evalKeyed EvalO2 e (interpreterKey manifest p c tcs))
-                                  (interpreterMeasured evalRun EvalO2 e c tcs))
+      in testProperty n (once $ keyedOn optConf e $ \digest withC -> cachedProperty manifest (check "Interpreter") n
+                                  (evalKeyed EvalO2 e (digest >>= interpreterKey manifest p tcs))
+                                  (withC $ \c -> interpreterMeasured evalRun EvalO2 e c tcs))
   -- Re-run every interpreter case at -O0 to confirm the optimizer changes no answer.
   interpUnopt <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Interpreter Unoptimized", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = \e -> interpreterRouted e && recompiledUnopt e
     , sweepNote = "every .tst row against the interpreter at -O0: the optimizer changes no answer" } $ \e ->
       let n = ceName e; p = ceProgram e; tcs = rows e
-      in testProperty n (once $ withUnopt e $ \c -> cachedProperty manifest (check "Interpreter Unoptimized") n
-                                  (evalKeyed EvalO0 e (interpreterKey manifest p c tcs))
-                                  (interpreterMeasured evalRun EvalO0 e c tcs))
+      in testProperty n (once $ keyedOn unoptConf e $ \digest withC -> cachedProperty manifest (check "Interpreter Unoptimized") n
+                                  (evalKeyed EvalO0 e (digest >>= interpreterKey manifest p tcs))
+                                  (withC $ \c -> interpreterMeasured evalRun EvalO0 e c tcs))
   normalization <- corpusSweep corpus SweepSpec
     { sweepName = path ++ ".Normalization", sweepTier = tier, sweepSlow = slowH
     , sweepSelect = \e -> interpreterRouted e && neural e && not (ceNoNormalization e)
     , sweepNote = "a neural program's discrete probabilities sum to one at seeded inputs" } $ \e ->
       let n = ceName e; p = ceProgram e
-      in testProperty n (once $ withOpt e $ \c -> cachedProperty manifest (check "Normalization") n (normalizationKey manifest p c)
-                                  (discreteProbsNormalized p c))
+      in testProperty n (once $ keyedOn optConf e $ \digest withC -> cachedProperty manifest (check "Normalization") n (digest >>= normalizationKey manifest p)
+                                  (withC $ \c -> discreteProbsNormalized p c))
   -- The duplication census reads the same -O0 compiles (design ir-duplication-census).
   census <- if ownsWholeCorpus then (: []) <$> duplicationCensusSweep corpus path unopt else return []
   -- Every scalar module against CPython's static limits, over the same
