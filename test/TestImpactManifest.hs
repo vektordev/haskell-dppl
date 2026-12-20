@@ -18,7 +18,7 @@ import Test.Tasty.HUnit (testCase, assertBool, assertEqual, (@?=))
 import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig)
 import ImpactManifest
-import CompileStore (okDigest)
+import CompileStore (okDigest, newCompileRegistryAt, compileDigest, writeCompileCache, compileCacheStats, keptFingerprints)
 import End2EndTesting (interpreterKey, pythonKey, juliaKey, loadCorpusPair, networkMocks)
 import TestCaseParser (corpusPplPath, isProbTestCase, isCumulTestCase)
 
@@ -33,6 +33,7 @@ impactManifestTests = testGroup "ImpactManifest"
   , testCase "an unreadable manifest is an empty one" corruptManifest
   , testCase "the interpreter closure is the interpreter, not the compiler" closureIsNarrow
   , testCase "a batch checked item by item records only the items that passed" itemsRecordedPerItem
+  , testCase "the compile-digest cache hits on a return to a recent compiler, and keeps the last three" digestCacheFlipFlop
   ]
 
 -- | Run a property once, quietly, and report whether it passed.
@@ -221,3 +222,40 @@ closureIsNarrow = do
   assertBool "MockNN is in it" ("src/MockNN.hs" `elem` files)
   forM_ ["src/SPLL/IRCompiler.hs", "nest-ir/src/SPLL/IROptimizer.hs", "src/SPLL/Parser.hs", "nest-ir/src/SPLL/CodeGenPyTorch.hs"] $ \f ->
     assertBool (f ++ " is not in the interpreter closure") (f `notElem` files)
+
+-- | The persistent compile-digest cache (CompileStore) keeps the entries of
+-- the last 'keptFingerprints' compilers: going A -> B -> A hits on the
+-- return, and a compiler pushed out by three newer ones misses. Compilers are
+-- stood in for by fingerprints. Under NEST_FULL_TESTS the cache is not read,
+-- so only the misses are checked.
+digestCacheFlipFlop :: IO ()
+digestCacheFlipFlop = withManifest $ \file -> do
+  full <- fullTestsRequested
+  path <- corpusPplPath "discreteFloats"
+  (p, _) <- loadCorpusPair (path, take (length path - 4) path ++ ".tst")
+  let run fp = do
+        reg <- newCompileRegistryAt fp file
+        d <- compileDigest reg defaultCompilerConfig "discreteFloats" p
+        stats <- compileCacheStats reg
+        writeCompileCache reg
+        return (d, stats)
+      expectHit fp = do
+        (d, stats) <- run fp
+        if full then stats @?= (0, 1) else stats @?= (1, 0)
+        return d
+      expectMiss fp = do
+        (d, stats) <- run fp
+        stats @?= (0, 1)
+        return d
+  keptFingerprints @?= 3
+  dA <- expectMiss "A"
+  dB <- expectMiss "B"
+  dA' <- expectHit "A"
+  assertEqual "a hit answers the recorded digest" dA dA'
+  assertEqual "the digest names the compile, not the compiler" dA dB
+  _ <- expectMiss "C"
+  _ <- expectMiss "D"
+  -- kept now: D, C, A (B was pushed out)
+  _ <- expectHit "A"
+  _ <- expectMiss "B"
+  return ()
