@@ -25,7 +25,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (CheckedIR, passOver)
 import SPLL.IR.ADT (fieldAccessorOwners)
 import SPLL.IR.Type (IRADTDecl(..))
-import Data.Number.Erf (erfc)
+import SPLL.IR.Numerics (normalCDF, logNormalCDF)
 import Data.Bits (xor)
 import Data.Either (isLeft)
 import Data.List (maximumBy, foldl', findIndex, partition, intercalate)
@@ -620,11 +620,11 @@ enumSumBoundVars expr = case loopBinder expr of
 
 evalConstantDistr :: IRExpr -> IRExpr
 evalConstantDistr (IRDensity IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat ((1 / sqrt (2 * pi)) * exp (-0.5 * x * x)))
-evalConstantDistr (IRCumulative IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat (erfc (-x / sqrt 2) / 2))
+evalConstantDistr (IRCumulative IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat (normalCDF x))
 evalConstantDistr (IRDensity IRUniform Linear (IRConst (VFloat x))) = IRConst (VFloat (if x >= 0 && x <= 1 then 1 else 0))
 evalConstantDistr (IRCumulative IRUniform Linear (IRConst (VFloat x))) = IRConst (VFloat (if x < 0 then 0 else if x > 1 then 1 else x))
 evalConstantDistr (IRDensity IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat ((-0.5) * x * x - 0.5 * log (2 * pi)))
-evalConstantDistr (IRCumulative IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat (log (erfc (-x / sqrt 2) / 2)))
+evalConstantDistr (IRCumulative IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat (logNormalCDF x))
 evalConstantDistr (IRDensity IRUniform Log (IRConst (VFloat x))) = IRConst (VFloat (if x >= 0 && x <= 1 then 0 else (-1)/0))
 evalConstantDistr (IRCumulative IRUniform Log (IRConst (VFloat x))) = IRConst (VFloat (log (if x < 0 then 0 else if x > 1 then 1 else x)))
 evalConstantDistr x = x

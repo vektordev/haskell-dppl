@@ -124,7 +124,24 @@ def log_cumulative_uniform(x):
 def log_density_normal(x):
   return -(x * x) / 2 - 0.5 * math.log(2 * pi)
 
+# Not _log_cdf(cumulative_normal(x)): Phi(x) underflows to 0 near x = -38, and
+# its log to -inf, where the true value is finite (log Phi(-800) is about
+# -320007.6). Below the cutoff the float arm takes the asymptotic series of
+# Mills' ratio, as the interpreter does (SPLL.IR.Numerics.logNormalCDF: same
+# cutoff, same terms); the tensor arm takes torch's log_ndtr, as pythonLibBatched
+# does, which agrees with it to rounding (task
+# log-cumulative-normal-underflows-in-interpreter-deep-lower-tail).
+_LOG_NORMAL_CDF_ASYMPTOTIC_BELOW = -30.0
+
 def log_cumulative_normal(x):
+  t = _torch_for(x)
+  if t is not None:
+    # + 0.0: log_ndtr is -0.0 far in the upper tail; the IR's log of 1.0 is +0.0.
+    return t.special.log_ndtr(x) + 0.0
+  if x < _LOG_NORMAL_CDF_ASYMPTOTIC_BELOW:
+    r = 1.0 / (x * x)
+    series = r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 + r * (-945.0)))))
+    return -0.5 * x * x - math.log(-x) - 0.5 * math.log(2 * math.pi) + math.log1p(series)
   return _log_cdf(cumulative_normal(x))
 
 def _log_cdf(c):

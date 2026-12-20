@@ -1590,6 +1590,11 @@ batchedBodyCases =
       [ lcTensor [IRVar "a0", lcLit 0.5], lcTensor [lcLit 0.125, IRVar "a0"] ])) (VFloat 0.25)
   ]
 
+-- | Points of the log normal CDF's lower tail: past the underflow of Phi
+-- (about -38), both sides of the asymptotic cutoff (-30), and nearer in.
+logNormalCdfTailPoints :: [Double]
+logNormalCdfTailPoints = [-800, -40, -38.5, -30.5, -30, -29.5, -5, 0]
+
 -- | A one-query probability case for a batched pin: @main a0@ answers the
 -- given probability, dimension 0, possible.
 batchedRepro :: IRExpr -> IRValue -> IRCase
@@ -2813,6 +2818,43 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       assertEqual "python disagreements" [] (map idWhy pyD)
       jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
       assertEqual "julia disagreements" [] (map idWhy jlD)
+  -- log-cumulative-normal-underflows-in-interpreter-deep-lower-tail: the log
+  -- normal CDF was log (Phi x), which underflows to -Infinity near x = -38
+  -- where the true value is finite (log Phi(-800) is about -320007.6). The
+  -- interpreter, scalar Python and Julia now take the asymptotic series below
+  -- -30 ('SPLL.IR.Numerics.logNormalCDF'); batched's log_ndtr always did.
+  , testCase "the log normal CDF stays finite deep in the lower tail on the interpreter, scalar Python and Julia" $ do
+      julia <- findExecutable "julia"
+      let c = (repro [("a0", ITFloat)] ITFloat (IRCumulative IRNormal Log (IRVar "a0")) [VFloat (-800)])
+                { icArgs = [ [VFloat a] | a <- logNormalCdfTailPoints ] }
+      outs <- mapM (\as -> (\o -> (as, o)) <$> interpretIRCase c as) (icArgs c)
+      case snd (head outs) of
+        Interpreted (VFloat v) -> assertBool ("interpreter log Phi(-800) = " ++ show v ++ ", want about -320007.6035518")
+                                    (abs (v - (-320007.60355182335)) < 1e-6)
+        o -> assertFailure ("interpreter log Phi(-800): " ++ show o)
+      (_, pyD) <- runIRCasesPython [(c, outs)]
+      assertEqual "python disagreements" [] (map idWhy pyD)
+      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
+      assertEqual "julia disagreements" [] (map idWhy jlD)
+  -- batched-max-log-semiring-finite-where-interpreter-minus-infinity: the
+  -- same underflow, found as batched's finite answer against the
+  -- interpreter's -Infinity (prop_Fuzz_IRBackendsAgree --quickcheck-replay=345689,
+  -- shrunk), plus the tail points through the batched backend.
+  , testCase "batched: the log normal CDF deep in the lower tail agrees with the interpreter" $ do
+      torch <- findTorchPython
+      case torch of
+        Nothing -> noTorch "IR fuzz generator batched log normal CDF tail" >>= maybe (return ()) assertFailure
+        Just py -> do
+          let shrunk = (batchedRepro (IRCumulative IRNormal Log (IRUnaryOp OpLog (IRConst (VFloat 1.0e-300)))) (VFloat 0))
+                         { icShape = Just (SRMaxLog, True) }
+              points = [ (batchedRepro (IRCumulative IRNormal Log (IRVar "a0")) (VFloat a)) { icShape = Just (SRLog, True) }
+                       | a <- logNormalCdfTailPoints ]
+          bcs <- mapM prepareBatchedIRCase (shrunk : points)
+          case sequence bcs of
+            Left why -> assertFailure ("the batched backend does not take a case: " ++ why)
+            Right bs -> do
+              (_, ds) <- runIRCasesBatched py bs
+              assertEqual "batched disagreements" [] (map idWhy ds)
   -- python-float-division-by-zero-raises (formerly a knownDisagreements
   -- family): Python's float division raised ZeroDivisionError on a zero
   -- divisor, where the interpreter and Julia answer IEEE: a signed infinity,

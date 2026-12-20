@@ -221,6 +221,7 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 - `IR/Value`, `IR/Type`, `IR/ADT`, `IR/Neural` — the IR's value vocabulary, `IRType`, the ADT functions' IR-level semantics, and the injected neural oracle.
 - `IR/Semiring`, `IR/SemiringFamily` — the semiring algebra over `IRExpr`, the `PResult` combinators and the compiler monad they run in (the frontend's `SPLL.Semiring` re-exports it), and the family enumeration.
 - `IR/Serialize` — the IR's text format (`Show`/`Read`, versioned), and `IRFixture`: a handover environment with its queries and the interpreter's recorded answers (`docs/testing.md`, "IR fixtures").
+- `IR/Numerics` — the normal CDF and its log (`logNormalCDF`, finite down the lower tail), shared by the interpreter and the optimizer's constant folding; the runtimes mirror it.
 - `IR/PResult` — the layout of a probability/integrate result (fields, packing, projections, the pruned dim, `VProbDim`), and `stripBranchCount`.
 
 `nest-ir/src/`: `IRInterpreter` (reference semantics), `StandardLibrary` (IR

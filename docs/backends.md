@@ -107,6 +107,15 @@ Abramowitz-Stegun `erf` with ~1.5e-7 absolute error. A batched query passed
 as a float32 tensor is still computed in float32 (~1e-7 relative), since a
 caller's tensor keeps its dtype (see above).
 
+The log CDF is never the log of that `Phi(x)` in the deep lower tail:
+`Phi(x)` underflows to 0 near `x = -38`, and its log to `-inf`, where the
+true value is finite (`log Phi(-800)` is about -320007.6). Below `x = -30`
+the interpreter and the folder (`SPLL.IR.Numerics.logNormalCDF`), scalar
+Python's float arm and Julia take the asymptotic series
+`-x^2/2 - log(-x) - log(2 pi)/2 + log1p(-1/x^2 + 3/x^4 - 15/x^6 + 105/x^8 - 945/x^10)`,
+same cutoff, same terms. Batched and scalar Python's tensor arm call torch's
+`log_ndtr`, which agrees to rounding. Change one and change them all.
+
 ## Emitting float literals
 
 Haskell's `show` renders the non-finite doubles as `Infinity`, `-Infinity` and
