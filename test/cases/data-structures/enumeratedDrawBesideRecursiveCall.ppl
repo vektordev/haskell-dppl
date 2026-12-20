@@ -1,0 +1,11 @@
+-- An enumerated Bool draw beside a recursive call that does not read it.
+-- Was known-issues/enumeratedDrawBesideRecursiveCallRefused (refused by
+-- requireDeterministicUnderEnum: "draws fresh randomness by calling
+-- coins_gen, which is on a recursive call cycle"; addendum 1 of docs task
+-- prob-recursion-admitted-without-termination-proof). The call is a tuple
+-- field, so probability mode measures it at the query's own list, one cell
+-- per call (task
+-- draw-intro-of-enumerable-in-enumerated-branch-generate-fallback). Found by
+-- the publication-exploration density probes (a molecule grammar).
+coins = if Uniform < 0.5 then [] else (Uniform < 0.4) : coins
+main = draw e = Uniform < 0.3 in (e, (if e then Normal else Normal + 1.0, coins))

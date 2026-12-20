@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=600K/36G b0=590K/37G
+# total O2=610K/36G b0=590K/37G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -261,6 +261,8 @@ drawSingleReadInPlaceCompare O2=190/5.0M b0=8/1.3M eval-O2=44K eval-O0=49K
 drawSingleReadInPlaceMap O2=810/20M b0=810/20M eval-O2=99K eval-O0=320K
 drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
 drawnArgumentChainInNamedCallee O2=540/21M b0=540/21M eval-O2=71K eval-O0=100K
+drawnCoinRecursiveAdtTree O2=410/11M b0=380/9.7M eval-O2=870K eval-O0=2.5M
+drawnCoinRecursiveIntList O2=1.2K/64M b0=630/33M eval-O2=490K eval-O0=820K
 drawnIsRightTestReadsFromRightOfLeft O2=460/25M b0=250/29M eval-O2=60K eval-O0=140K
 drawnTupleMixtureHelperField O2=120/4.1M b0=120/4.1M eval-O2=14K eval-O0=15K
 either O2=130/2.9M b0=130/2.9M eval-O2=41K eval-O0=48K
@@ -300,6 +302,7 @@ enumLetGatesFreshMixedDim O2=450/14M b0=190/7.3M eval-O2=95K eval-O0=120K
 enumLetGatesFreshTupleDims O2=690/21M b0=250/8.8M eval-O2=120K eval-O0=150K
 enumNeuralBoolGatesFreshDraw O2=400/28M b0=300/24M eval-O2=110K eval-O0=160K
 enumNeuralDeadBranchFreshDraw O2=220/47M b0=190/35M eval-O2=50K eval-O0=97K
+enumeratedDrawBesideRecursiveCall O2=3.0K/90M b0=1.6K/61M eval-O2=380K eval-O0=700K
 enumeratedEitherSelectOnDomainConstant O2=450/24M b0=250/28M eval-O2=120K eval-O0=270K
 eqFalseOfContinuousDraw O2=110/4.8M b0=110/4.8M eval-O2=38K eval-O0=50K
 eqFalseOfDiscreteDraw O2=230/8.0M b0=73/15M eval-O2=52K eval-O0=87K

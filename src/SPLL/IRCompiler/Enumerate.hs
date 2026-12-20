@@ -30,7 +30,7 @@ import Data.Maybe
 import Data.List ((\\), find, elemIndex, nub, intercalate, sort, partition)
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
-import Control.Monad (foldM, forM)
+import Control.Monad (foldM, forM, unless)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Graph (stronglyConnComp, flattenSCC)
@@ -1275,6 +1275,46 @@ requireDeterministicUnderEnum meta what src ir =
       , "(task self-recursive-prob-nondeterministic-fallback)" ]
   where cn = chainName (getTypeInfo src)
 
+-- | Whether every reference in a source operand to a function on a call cycle
+-- is a /constructor-guarded/ call: reached from the operand's root only through
+-- @if@ arms, @let@/@draw@ bodies and the fields of a data constructor (list
+-- @Cons@, tuple, @left@/@right@, a user ADT constructor), with at least one
+-- constructor on the way, and with no cyclic reference in its arguments.
+--
+-- 'forwardOrInfer' needs no refusal for such an operand (task
+-- draw-intro-of-enumerable-in-enumerated-branch-generate-fallback): handing it
+-- to 'toIRInference' measures the constructor by its field inverses, so the
+-- recursive call is measured at a field of the query value -- a strict
+-- substructure of it, never the same value. The enumeration it re-enters is a
+-- different, smaller query, and the recursion bottoms out with the value. This
+-- is the shape of a recursive generator spelled with its coin drawn first,
+-- @draw z = Uniform > 0.5 in if z then [] else Normal : main@, which the
+-- undrawn @if Uniform > 0.5 then [] else Normal : main@ already answers
+-- through the same inverse.
+--
+-- Conservative on everything else: a cyclic reference in an @if@ condition, a
+-- binding's argument, a constructor field under any other operation
+-- (@tail main@, whose inverse keeps the query's length) or anywhere outside a
+-- constructor is not guarded, and 'requireDeterministicUnderEnum' decides it
+-- as before, and so is an operand with no cyclic reference in its source at
+-- all (its generate code can still reach one, through a closure).
+constructorGuardedRecursion :: CompilerMetadata -> Expr -> Bool
+constructorGuardedRecursion meta src = not (noRef src) && go False src
+  where
+    cyc = Set.fromList [ take (length n - 4) n | n <- Set.toList (cyclicGenNames meta Set.\\ detGenNames meta)
+                                                  , "_gen" == drop (length n - 4) n ]
+    ctors = Set.fromList (["Cons", "TCons", "left", "right"]
+                          ++ [ c | decl <- adtDecls meta, (c, _) <- constructors decl ])
+    go guarded e = case e of
+      Expr _ (IfThenElse c a b) -> noRef c && go guarded a && go guarded b
+      Expr _ (Apply (Expr _ (Lambda _ lBody)) arg) -> noRef arg && go guarded lBody
+      Expr _ (InjF (Named c) args) | Set.member c ctors -> all (go True) args
+      _ | (Expr _ (Var n), args) <- flattenApplySpine e, Set.member n cyc ->
+            guarded && all noRef args
+      _ -> noRef e
+    noRef (Expr _ (Var n)) = not (Set.member n cyc)
+    noRef e = all noRef (getSubExprs e)
+
 -- | The function whose body contains the node, with its parameter names; the
 -- context 'recursiveDrawCalls' needs to tell a call that changes an argument
 -- from one that does not. 'Nothing' when no declaration contains it.
@@ -1548,13 +1588,17 @@ forwardBinding meta l v compileBody = do
 -- That is the shape 'requireDeterministicUnderEnum' was written for (task
 -- self-recursive-prob-nondeterministic-fallback). A call to a recursive
 -- function is refused unless every chain of calls from it back into the
--- enclosing function changes an argument ('reentersUnchanged').
+-- enclosing function changes an argument ('reentersUnchanged'), or the call
+-- is a constructor field ('constructorGuardedRecursion': @... else Normal :
+-- main@ measures @main@ at the query's tail) and the delegated result needs no
+-- run-time density guard.
 forwardOrInfer :: CompilerMetadata -> Bool -> Expr -> IRExpr
                -> [(String, Expr, IRExpr)] -> CompilerMonad PResult -> CompilerMonad PResult
 forwardOrInfer meta cumulative whole sample operands forward
   | all (null . randomDrawSites (detGenNames meta) . thd3) operands = forward
   | otherwise = do
-      mapM_ (\(what, src, ir) -> requireDeterministicUnderEnum meta what src ir) operands
+      mapM_ (\(what, src, ir) -> unless (delegationExact && constructorGuardedRecursion meta src)
+                                    (requireDeterministicUnderEnum meta what src ir)) operands
       res <- toIRInference meta cumulative (reinferRecovered meta (recoveredVars meta) whole) sample
       -- A delegated body can be a density (@if b then Normal else Normal +
       -- 3.0@), and whether it is one is in general a RUNTIME fact: @(x,
@@ -1572,7 +1616,7 @@ forwardOrInfer meta cumulative whole sample operands forward
       -- CDF value is a mass by construction), or a type with no 'TFloat'
       -- leaf, which no density ever measures -- and the optimizer folds it
       -- away where the dim is a literal 0.
-      if cumulative || floatFree (adtDecls meta) (rType (getTypeInfo whole)) || dimAwareEnum meta
+      if delegationExact
         then return res
         else do
           -- A pruned result ('prunedP') is a zero, summed as one.
@@ -1585,6 +1629,12 @@ forwardOrInfer meta cumulative whole sample operands forward
                           ++ " enumerated-sum-over-density-body)"
           return (onProb (\p -> IRIf isMass p refusal) res)
   where thd3 (_, _, x) = x
+        -- Whether the delegated result is returned as it is, with no run-time
+        -- guard that raises on a density ('constructorGuardedRecursion' only
+        -- lifts the refusal then: a recursive generator over a list of reals
+        -- stays a static refusal rather than becoming a run-time raise, task
+        -- enumerated-sum-over-list-of-reals-density-raises).
+        delegationExact = cumulative || floatFree (adtDecls meta) (rType (getTypeInfo whole)) || dimAwareEnum meta
 
 -- | A static upper bound on the dim of a point probability of a value of the
 -- type: its number of real leaves, the larger alternative for a sum type.

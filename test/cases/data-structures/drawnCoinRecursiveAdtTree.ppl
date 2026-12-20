@@ -1,0 +1,7 @@
+-- recursiveAdtMultiCtor with its coin drawn first: both recursive calls are
+-- fields of the Node constructor, measured at the query's subtrees (task
+-- draw-intro-of-enumerable-in-enumerated-branch-generate-fallback). Its rows
+-- agree with recursiveAdtMultiCtor's.
+data DTree = Leaf | Node l::DTree, r::DTree
+genT = draw z = Uniform < 0.6 in if z then Leaf else Node genT genT
+main = genT

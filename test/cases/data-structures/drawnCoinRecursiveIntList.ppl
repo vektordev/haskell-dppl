@@ -1,0 +1,8 @@
+-- nestedIfEmptyListIntCdf with its stopping coin drawn first: the else branch
+-- of the enumerated conditional over z is a recursive call under Cons, which
+-- probability mode measures at the query's tail rather than refusing it as a
+-- generate-backed fallback (task
+-- draw-intro-of-enumerable-in-enumerated-branch-generate-fallback). Its rows
+-- agree with nestedIfEmptyListIntCdf's.
+rec = draw z = Uniform < 0.5 in if z then [] else (if Uniform < 0.5 then 1 : rec else 2 : rec)
+main = rec

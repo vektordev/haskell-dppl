@@ -59,6 +59,18 @@ would make "does my program infer?" unpredictable from the source. The refusal
 is an absent probability/integrate variant with a recorded reason (see "A
 static refusal is an absent variant" in `modality-and-admission.md`), so `generate` still works.
 
+One shape on a call cycle is delegated after all: a recursive call that is a
+constructor field, reached from the operand only through `if` arms, `let`
+bodies and constructor fields (`draw z = Uniform > 0.5 in if z then [] else
+Normal : main`; `IRCompiler.Enumerate.constructorGuardedRecursion`). Delegated,
+the constructor is measured by its field inverses, so the call is measured at a
+strict substructure of the query and the recursion ends with the value. It
+needs the delegated result to be exact (no run-time density guard above), so a
+list of reals stays refused until that guard goes (task
+`enumerated-sum-over-list-of-reals-density-raises`; corpus
+`data-structures/drawnCoinRecursive{IntList,AdtTree}`,
+`enumeratedDrawBesideRecursiveCall`; known-issues `drawnCoinGaussList`).
+
 The purity verdict is the optimizer's own `isPureGiven` (an `IRSample`, or a
 `_gen` reference not proven deterministic), told which generators are
 deterministic by `CompilerMetadata.detGenNames` — built once per compile from

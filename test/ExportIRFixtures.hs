@@ -241,6 +241,9 @@ knownFixtureFailures =
   , ("showcase_poe_with_prior", textBackends shortCircuit [5])
   , ("clevrSceneEnumAttrs", textBackends consOrder [5])
   , ("drawBoundListElementGuardsEmptyTail", textBackends consOrder [2])
+  -- (Uniform < 0.4) : coins, a drawn head onto a recursive tail; recognised by
+  -- that shape and the differing draw counts, not replayed head-first.
+  , ("enumeratedDrawBesideRecursiveCall", textBackends consOrder [5])
   , ("drawSingleReadInPlaceMap", textBackends consOrder [3])
   , ("listOfFieldReads", textBackends consOrder [6])
   , ("map", textBackends consOrder [9])

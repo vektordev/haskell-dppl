@@ -1,0 +1,8 @@
+-- gaussList with its stopping coin drawn first. The recursive call is a Cons
+-- field (measurable at the query's tail), but the enumerated sum over z sums
+-- densities over a list of reals, which has no static dim bound, so the
+-- probability variant stays refused as a generate-backed fallback rather than
+-- raising at run time. Tasks
+-- draw-intro-of-enumerable-in-enumerated-branch-generate-fallback,
+-- enumerated-sum-over-list-of-reals-density-raises.
+main = draw z = Uniform > 0.5 in if z then [] else Normal : main
