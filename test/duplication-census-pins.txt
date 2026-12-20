@@ -44,6 +44,7 @@ clevrEqualLargeMetalSphereNatural main.integ=4 main.prob=4 total.prob=4
 clevrSceneEnumAttrs color.prob=4 shape.prob=4
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
+collapseMixtureDrawBoundCondition main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
 computedLetInLambdaPassedToNestedLambda main.integ=3 main.prob=3
 constantListCdfComponentwise main.integ=4 main.prob=8
