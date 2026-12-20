@@ -1,0 +1,2 @@
+h q = draw r = q in (fst r, snd r)
+main = draw e = (Normal, Uniform) in h e
