@@ -148,6 +148,7 @@ data DigestCache = DigestCache
   , dcVerify      :: Bool                                   -- ^ NEST_VERIFY_COMPILE_CACHE: compile on a hit too, and compare
   , dcOld         :: Map.Map String (Bool, String)          -- ^ as loaded, this compiler's
   , dcOthers      :: [(String, Map.Map String (Bool, String))]  -- ^ as loaded, earlier compilers', most recent first
+  , dcWasLatest   :: Bool                                   -- ^ this compiler was the file's most recent
   , dcNew         :: MVar (Map.Map String (Bool, String))   -- ^ computed this run
   , dcStats       :: MVar (Int, Int)                        -- ^ hits, misses
   , dcMismatches  :: MVar [String]
@@ -186,7 +187,8 @@ newCompileRegistryAt fp file = do
       _ -> []
   let old = maybe Map.empty id (lookup fp loaded)
       others = [ e | e@(f, _) <- loaded, f /= fp ]
-  cache <- DigestCache file fp (not full) verify old others <$> newMVar Map.empty <*> newMVar (0, 0) <*> newMVar []
+      wasLatest = map fst (take 1 loaded) == [fp]
+  cache <- DigestCache file fp (not full) verify old others wasLatest <$> newMVar Map.empty <*> newMVar (0, 0) <*> newMVar []
   CompileRegistry <$> newMVar Map.empty <*> newMVar Map.empty <*> pure cache
   where
     parseRow row = case splitOn row of
@@ -203,11 +205,13 @@ envFlag v = (`elem` [Just "1", Just "true", Just "yes"]) <$> lookupEnv v
 
 -- | Write the cache back: this compiler's entries (this run's over the loaded
 -- ones) first, then those of the most recent earlier compilers, up to
--- 'keptFingerprints' in all. A no-op when this run computed nothing.
+-- 'keptFingerprints' in all. A no-op when this run computed nothing and this
+-- compiler is already the file's most recent (a run that only hit still
+-- makes its compiler the most recent, so it is the last to be dropped).
 writeCompileCache :: CompileRegistry -> IO ()
 writeCompileCache (CompileRegistry _ _ dc) = do
   new <- readMVar (dcNew dc)
-  unless (Map.null new) $ do
+  unless (Map.null new && dcWasLatest dc) $ do
     let kept = take keptFingerprints ((dcFingerprint dc, Map.union new (dcOld dc)) : dcOthers dc)
         tmp = dcFile dc ++ ".tmp"
         body = unlines (cacheHeader : intercalate "\t" ("fingerprints" : map fst kept)

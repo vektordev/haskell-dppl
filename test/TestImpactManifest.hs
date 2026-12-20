@@ -258,4 +258,10 @@ digestCacheFlipFlop = withManifest $ \file -> do
   -- kept now: D, C, A (B was pushed out)
   _ <- expectHit "A"
   _ <- expectMiss "B"
+  -- kept now: B, A, D. A run that only hits makes its compiler the most
+  -- recent too: A then outlives D through the next new compiler.
+  _ <- expectHit "A"
+  _ <- expectMiss "E"
+  _ <- expectHit "A"
+  _ <- expectMiss "D"
   return ()

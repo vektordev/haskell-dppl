@@ -1145,10 +1145,16 @@ them (above); the generators' own coverage of effects and sharing is
 
 **The compile-digest cache** (prototype, branch `proto-compile-digest-cache`).
 A key needs the compile's digest, not the compile: `CompileStore`'s registry
-keeps each digest on disk, keyed by the compiler fingerprint (every `.hs`
-under `src/` and `nest-ir/src/`, both `package.yaml`s, `stack.yaml` and its
-lock, the GHC version: the file holds one fingerprint's entries), `show` of
-the `CompilerConfig` and `show` of the parsed `Program`. On a hit a check
+keeps each digest on disk, keyed by the compiler fingerprint, `show` of the
+`CompilerConfig` and `show` of the parsed `Program`. The fingerprint
+(`test/CompilerFingerprint.hs`) hashes every `.hs` under `src/` and
+`nest-ir/src/`, both `package.yaml`s, `stack.yaml` and its lock and the GHC
+version when the test binary is compiled (a Template Haskell splice that
+registers each file with `addDependentFile`), so it names the compiler the
+binary links, not the sources on disk: a binary run after an edit but before
+a rebuild records nothing under the edited sources. The file keeps the last
+three compilers' entries, so returning to a recent one (a reverted edit,
+another branch) hits again. On a hit a check
 that is skipped compiles nothing; one that executes compiles in its body. The
 file is `.stack-work/nest-compile-digest-cache` (the corpus binary's
 `-corpus`). The keyed sweeps above read it, `KnownIssues` included; a summary
