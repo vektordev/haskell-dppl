@@ -250,6 +250,7 @@ knownFixtureFailures =
   , ("partialInjFMapPlus", textBackends consOrder [11])
   , ("mapPartialApplicationOverDrawnRandomList", textBackends uncurried [3])
   , ("mapPartialApplicationOverSharedDraw", textBackends uncurried [0, 1, 2, 3])
+  , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])
   , ("planRecursiveHelperOnDrawnRead", [ExpectedFailure "python" pythonHoist [7]])
   , ("planRecursiveHelperOnInlineRead", [ExpectedFailure "python" pythonHoist [7]])
   ]

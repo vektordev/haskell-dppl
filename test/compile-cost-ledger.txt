@@ -446,6 +446,7 @@ mapLambdaCapturesParameter O2=650/21M b0=460/16M eval-O2=270K eval-O0=1.0M
 mapLambdaNestedOverSharedDraws O2=190/5.7M b0=24/1.8M eval-O2=140K eval-O0=260K
 mapLambdaOverSharedDraw O2=550/18M b0=360/12M eval-O2=340K eval-O0=1.3M
 mapMultList O2=810/19M b0=810/19M eval-O2=210K eval-O0=610K
+mapPartialApplicationAliasedParam O2=880/20M b0=880/20M eval-O2=93K eval-O0=800K
 mapPartialApplicationOverDrawnRandomList O2=840/22M b0=840/22M eval-O2=92K eval-O0=370K
 mapPartialApplicationOverSharedDraw O2=260/8.8M b0=71/2.7M eval-O2=61K eval-O0=100K
 mapPartialApplicationParameterRandomList O2=440/10M b0=440/10M eval-O2=77K eval-O0=190K
@@ -794,7 +795,9 @@ strictGreaterThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
 strictLessThanChainShared O2=410/8.9M b0=45/1.9M eval-O2=1.6M eval-O0=4.9M
 strictLessThanSharedOperand O2=340/21M b0=19/2.5M eval-O2=45K eval-O0=72K
 structuredDrawAlias O2=430/31M b0=430/31M eval-O2=27K eval-O0=67K
+structuredDrawAliasCorrelatedFields O2=570/47M b0=570/47M eval-O2=56K eval-O0=190K
 structuredDrawHelperProjectsField O2=480/27M b0=480/27M eval-O2=62K eval-O0=160K
+structuredDrawHelperReadsWholeTuple O2=490/29M b0=490/29M eval-O2=53K eval-O0=150K
 subtree O2=58/1.7M b0=58/1.7M eval-O2=29K eval-O0=33K
 symbolChosenByDrawBoundCoin O2=510/21M b0=460/22M eval-O2=59K eval-O0=73K
 symbolChosenByInlineCoin O2=340/19M b0=340/19M eval-O2=46K eval-O0=60K
