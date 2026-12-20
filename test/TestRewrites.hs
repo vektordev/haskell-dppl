@@ -112,7 +112,9 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 --   83 of 798 /Rewrite/ tests red, owned by draw-intro-of-gaussian-read-by-syntax-rules-refuses
 --   (closed: the Gaussian and log-normal extractors and collapse's moments
 --   enter a binding read once in place, and a collapse's operand is no
---   draw-intro site; its 20 programs and seed 20261017 pass promoted,
+--   draw-intro site; 20 programs pass promoted, among them
+--   drawGaussianConvolvedThroughExp and helperParamZeroScale*; seed 20261017
+--   moved on to arrowApplyLetBoundCurriedRandomFunction, and
 --   affineChainPartial's toIRNormalParams row stays with
 --   admitted-binding-refused-by-engine-construction),
 --   draw-intro-of-constant-or-gaussian-binding-no-engine-applies,
