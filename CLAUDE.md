@@ -174,7 +174,9 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `IRCompiler/Gaussian` — the Normal engines: `toIRNormal`, moments, affine forms, the joint affine Gaussian, log-normal parameters.
 - `IRCompiler/Affine` — the pure part of the affine/joint-Gaussian machinery: `AffineForm`, its collapse, tuple-field paths, the Cholesky density.
 - `Semiring` — re-exports `SPLL.IR.Semiring` (nest-ir), the `PResult` combinators over the linear/log/max-product semirings.
-- `AutoNeural` — generated readLogits/writeLogits functions and partition plans for neural declarations.
+- `AutoNeural` — generated readLogits/writeLogits functions for neural declarations; re-exports `PartitionPlan`.
+- `PartitionPlan` — partition plans (a target type's logit layout), a network input's flat packing, and the writeLogits Gaussian check; kept free of the compiler's semiring machinery (interpreter fingerprint, `docs/testing.md`).
+- `RunCompiled` — the `run*C` entry points (run a compiled program in the interpreter with mock networks); `Prelude` re-exports them.
 - `CompileWarnings` — compile-time warnings (non-blocking diagnostics), computed by `Prelude.programWarnings`/`compiledWarnings`.
 - `CompilerConfig` — `CompilerConfig` and the defaults (re-exports `SemiringFamily`, defined in `SPLL.IR.SemiringFamily`); `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
 - `Prelude` — `compile`, smart constructors and the `run*` query entry points.
