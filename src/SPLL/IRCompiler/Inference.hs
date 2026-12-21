@@ -751,6 +751,63 @@ toIRInference meta cumulative e@(Expr TypeInfo {rType=rt, chainName=cn} (InjF (N
           meta' = meta { zeroGuardedProducts = Set.insert cn (zeroGuardedProducts meta) }
       rest <- guardedSubInference meta [notIR isZero] (toIRInference meta' cumulative e sample)
       return (zipResult (IRIf isZero) dirac rest)
+-- A Float product whose deterministic factor is infinite (task
+-- zero-divisor-probability-disagrees-with-generate): @Uniform / 0.0@ is
+-- @Uniform * recip 0.0@, and generate computes it in IEEE arithmetic
+-- (principles generate-defines-the-distribution, ir-floats-are-ieee-754):
+-- @x * inf@ is @+inf@ for @x > 0@, @-inf@ for @x < 0@ and NaN at @x = 0@. So
+-- the product is two point masses at the infinities, and NaN (which no query
+-- matches and no CDF counts) for the operand's mass at zero. The inversion
+-- below has no answer there: @c / inf@ is 0 at every finite @c@, the Jacobian
+-- @1 / inf@ is 0, which 'scaleCoV' read as a decreasing transform, so
+-- @P(Uniform / 0.0 <= -0.5)@ came out 1. For a factor @f@ of sign @s@:
+--
+--   P(X * f <= c) = P(X * s < 0)          for c < +inf
+--                 = P(X /= 0)             for c = +inf
+--   P(X * f = +inf) = P(X * s > 0),  P(X * f = -inf) = P(X * s < 0)
+--
+-- and every finite point is impossible. A factor that is only possibly
+-- infinite branches on it at run time, as the zero-factor clause above does.
+toIRInference meta cumulative e@(Expr TypeInfo {rType=TFloat, chainName=cn} (InjF (Named "mult") [left, right])) sample
+  | Just (factor, operand, alwaysInfinite) <- infiniteFactor left right
+  , not (cn `Set.member` infiniteGuardedProducts meta) = do
+      f <- toIRGenerate meta factor
+      v <- mkVariable "factor"
+      setVariables [(v, f)]
+      let sr = semiringOf meta
+          isInf = IROp OpEq (IRUnaryOp OpAbs (IRVar v)) posInf
+          infiniteArm = do
+            let metaU = unpruned meta
+            below <- strictCdf meta operand const0
+            (_, above) <- toIRInference metaU True operand const0 >>= complementPair sr
+            (_, nonZero) <- toIRInference metaU False operand const0 >>= complementPair sr
+            -- Every answer is a mass (dim 0), and only a finite point is
+            -- impossible: read off the sample, not the sub-results, so the
+            -- probability is the one field that reads their block.
+            let positive = IROp OpGreaterThan (IRVar v) const0
+                probOf = unP . rProb
+                toPos = IRIf positive (probOf above) (probOf below)
+                toNeg = IRIf positive (probOf below) (probOf above)
+                isAnyS = IRUnaryOp OpIsAny sample
+                atInf x = IRIf isAnyS constFalseIR (IROp OpEq sample x)
+                cdfProb = IRIf isAnyS (srOne sr) (IRIf (atInf posInf) (probOf nonZero) toNeg)
+                pointProb = IRIf isAnyS (srOne sr)
+                              (IRIf (atInf posInf) toPos (IRIf (atInf negInf) toNeg (srZero sr)))
+                pointImposs = IRIf isAnyS constFalseIR
+                                (IRIf (atInf posInf) constFalseIR (IRUnaryOp OpNot (atInf negInf)))
+            return $ if cumulative
+              then mass cdfProb
+              else (mass pointProb) { rImposs = pointImposs }
+      if alwaysInfinite
+        then infiniteArm
+        else do
+          let meta' = meta { infiniteGuardedProducts = Set.insert cn (infiniteGuardedProducts meta) }
+          infRes <- guardedSubInference meta [isInf] infiniteArm
+          rest <- guardedSubInference meta [notIR isInf] (toIRInference meta' cumulative e sample)
+          return (zipResult (IRIf isInf) infRes rest)
+  where
+    posInf = IRConst (VFloat (1 / 0))
+    negInf = IRConst (VFloat (-1 / 0))
 -- The CDF of a neural read (task neural-int-read-cdf-returns-pmf). The
 -- network's _auto_prob is a point mass, so the cumulative query sums it over
 -- the read's enumerated domain, each value weighted by whether it lies at or
@@ -2022,6 +2079,25 @@ runtimeZeroFactor a b = case (det a, det b) of
     isZeroLit (VFloat 0) = True
     isZeroLit (VInt 0) = True
     isZeroLit _ = False
+
+-- | The factor of a Float product that is deterministic, may be infinite
+-- (its 'DiscreteValues' set, or its literal, holds an infinity) and
+-- multiplies a random operand, with that operand and whether every value the
+-- factor may take is infinite (then no run-time branch is needed). See the
+-- infinite-factor clause of 'toIRInference'.
+infiniteFactor :: Expr -> Expr -> Maybe (Expr, Expr, Bool)
+infiniteFactor a b = case (det a, det b) of
+  (True, False) | mayBeInfiniteFloat a -> Just (a, b, alwaysInfinite a)
+  (False, True) | mayBeInfiniteFloat b -> Just (b, a, alwaysInfinite b)
+  _ -> Nothing
+  where
+    det x = pType (getTypeInfo x) == Deterministic
+    alwaysInfinite (Expr _ (Constant _)) = True
+    alwaysInfinite (Expr ti _) = case [ vs | DiscreteValues (MultiDiscretes vs) <- tags ti ] of
+      (vs : _) -> all isInf vs
+      _ -> False
+    isInf (VFloat d) = isInfinite d
+    isInf _ = False
 
 -- | Whether @body@ is one call of the binder @f@ -- @f a1 .. an@, @n >= 1@ --
 -- with every argument deterministic and free of @f@: the one body shape whose

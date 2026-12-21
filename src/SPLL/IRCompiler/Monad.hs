@@ -145,6 +145,10 @@ data CompilerMetadata = CompilerMetadata {
   -- already branched on at run time ('runtimeZeroFactor'), so the recursive
   -- compile of the nonzero arm takes the ordinary inversion.
   zeroGuardedProducts :: Set.Set ChainName,
+  -- | The Float 'mult' nodes whose deterministic factor is already branched
+  -- on for an infinite value at run time ('infiniteFactor'), so the
+  -- recursive compile of the finite arm takes the ordinary inversion.
+  infiniteGuardedProducts :: Set.Set ChainName,
   -- | Function parameters an engine has bound to a lambda it can see, under
   -- the fresh names 'enterBindingScope' gives them: a call through one is a
   -- binding of that lambda's parameter ('callBindingAt').

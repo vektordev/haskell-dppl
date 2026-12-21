@@ -1,0 +1,1 @@
+main = Uniform / (if 3.0 < 2.0 then 0.0 else 0.5)

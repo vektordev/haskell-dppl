@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=620K/36G b0=590K/38G
+# total O2=620K/37G b0=590K/38G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -906,6 +906,12 @@ writeLogits_continuous_under_sum O2=800/35M b0=800/35M eval-O2=5.1M eval-O0=21M
 writeLogits_dead_arm O2=600/23M b0=600/23M eval-O2=8.7M eval-O0=27M
 writeLogits_read_passthrough O2=4.7K/310M b0=4.7K/310M eval-O2=39M eval-O0=140M
 writeLogits_sum_wider_than_registry O2=530/6.3M b0=530/6.3M eval-O2=38M eval-O0=160M
+zeroDivisorCdf O2=67/3.0M b0=67/2.9M eval-O2=20K eval-O0=27K
+zeroDivisorComparison O2=44/5.3M b0=44/5.2M eval-O2=13K eval-O0=26K
+zeroDivisorGaussian O2=74/3.3M b0=74/3.3M eval-O2=27K eval-O0=32K
+zeroDivisorSignedInfinities O2=74/12M b0=74/12M eval-O2=15K eval-O0=35K
+zeroDivisorStaticSet O2=80/15M b0=80/15M eval-O2=13K eval-O0=30K
+zeroDivisorStaticSetFinite O2=100/17M b0=100/16M eval-O2=16K eval-O0=57K
 zeroFactorCurriedHelperShifted O2=120/3.4M b0=120/3.3M eval-O2=14K eval-O0=14K
 zeroFactorDoubleNegated O2=60/2.3M b0=60/2.3M eval-O2=14K eval-O0=14K
 zeroFactorHelper O2=110/3.0M b0=110/2.9M eval-O2=27K eval-O0=29K

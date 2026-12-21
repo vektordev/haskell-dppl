@@ -289,3 +289,5 @@ wrappedHoAdt main.prob=4
 writeLogits_continuous_under_sum side.integ=4 side.prob=8
 writeLogits_dead_arm side.integ=3 side.prob=6
 writeLogits_read_passthrough guarded.prob=18 main.prob=18 swap.prob=18
+zeroDivisorStaticSet main.integ=4 main.prob=4
+zeroDivisorStaticSetFinite main.integ=4 main.prob=4

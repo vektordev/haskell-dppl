@@ -368,9 +368,13 @@ branches were effectively never reached.
 division production adds it back on purpose, because what the compiler does
 with a zero divisor is exactly what is under test. A literal zero divisor is
 now a draw (0.5% of draws at scale 1), and the shrinker can reach one, so a
-counterexample that minimizes to `x / 0.0` may be the division-by-zero
-semantics gap (`zero-divisor-probability-disagrees-with-generate`) rather than
-the bug that was first found. `tyOfTypedExpr` recovers `recip` by hand, since
+counterexample that minimizes to `x / 0.0` is measured as IEEE arithmetic
+(two point masses at the infinities, task
+`zero-divisor-probability-disagrees-with-generate`), but a divisor that is
+zero only at run time (a helper's parameter, a random divisor) is still a
+known gap (`runtime-zero-divisor-probability-disagrees-with-generate`), so a
+counterexample that minimizes to one may be that rather than the bug that was
+first found. `tyOfTypedExpr` recovers `recip` by hand, since
 the catalog does not cover it.
 
 The coverage property tabulates both: a `boundary constant` row (which ones a

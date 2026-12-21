@@ -63,6 +63,7 @@ module SPLL.Lang.Lang (
 , InjFName(..)
 , isStaticZero
 , isZeroValue
+, mayBeInfiniteFloat
 ) where
 
 import SPLL.Lang.Types
@@ -786,6 +787,22 @@ isStaticZero (Expr _ (Constant v)) = isZeroValue v
 isStaticZero (Expr ti _) = case [ mv | DiscreteValues mv <- tags ti ] of
   (MultiDiscretes [v] : _) -> isZeroValue v
   _ -> False
+
+-- | Whether a Float node may evaluate to an infinity, by what is known of it
+-- statically: a literal infinity, or a 'DiscreteValues' set holding one
+-- (@recip 0.0@, so @x / 0.0@). A product with such a factor is not affine in
+-- its other operand: @x * inf@ is a signed infinity, NaN at @x = 0@ (task
+-- zero-divisor-probability-disagrees-with-generate), so 'SPLL.Typing.ModalityInfer'
+-- gives it no affine form and 'SPLL.IRCompiler' measures it as point masses.
+mayBeInfiniteFloat :: Expr -> Bool
+mayBeInfiniteFloat (Expr _ (Constant v)) = isInfiniteValue v
+mayBeInfiniteFloat (Expr ti _) = case [ mv | DiscreteValues mv <- tags ti ] of
+  (MultiDiscretes vs : _) -> any isInfiniteValue vs
+  _ -> False
+
+isInfiniteValue :: Value -> Bool
+isInfiniteValue (VFloat d) = isInfinite d
+isInfiniteValue _ = False
 
 isZeroValue :: Value -> Bool
 isZeroValue (VFloat 0) = True

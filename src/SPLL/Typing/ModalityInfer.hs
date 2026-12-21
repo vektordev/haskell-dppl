@@ -83,7 +83,7 @@ import Data.Graph (SCC(..), stronglyConnComp)
 import SPLL.Lang.Types
   ( Expr(..), ExprF(..), Program(..), TypeInfo(..), InjFName(..), ChainName, ADTDecl, CompilerError, FnDecl
   , Value, GenericValue(..), GenericList(..), Tag(..), MultiValue, GenericMultiValue(..) )
-import SPLL.Lang.Lang (getTypeInfo, getSubExprs, containedVars, varsOfExpr, isZeroValue, freeVarsExpr, readOnceInPlace, substituteVar)
+import SPLL.Lang.Lang (getTypeInfo, getSubExprs, containedVars, varsOfExpr, isZeroValue, mayBeInfiniteFloat, freeVarsExpr, readOnceInPlace, substituteVar)
 import SPLL.Analysis (enumerableDomain, enumerableApplication)
 import SPLL.AutoNeural (planReadOf, planProjectedReadOf)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
@@ -806,8 +806,11 @@ inferE ctx env expr = case expr of
         laws = [ al | (al,_,_) <- rs ]
         es'  = [ e  | (_,e,_) <- rs ]
         acc  = concat [ a | (_,_,a) <- rs ]
+        -- A product with a possibly infinite factor (@x / 0.0@) is not
+        -- affine: @x * inf@ is a signed infinity ('mayBeInfiniteFloat').
         affine = case affineInjF fname (zipWith (affineOf . cnOf) args laws) of
-                   Just c | not (Map.null (acLatents c)) -> Just c
+                   Just c | not (Map.null (acLatents c))
+                          , not (fname == "mult" && any mayBeInfiniteFloat args) -> Just c
                    _ -> Nothing
         -- A higher-order builtin (@map f xs@) applies its function operand,
         -- so the operand enters the combination as what an application of it

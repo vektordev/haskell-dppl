@@ -1,0 +1,2 @@
+f k = Uniform / k
+main = f 0.0
