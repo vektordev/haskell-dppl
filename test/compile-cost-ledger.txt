@@ -441,6 +441,7 @@ listOfFieldReads O2=7.2K/710M b0=7.2K/710M eval-O2=4.5M eval-O0=5.3M
 listSignatureEmptyArmFirst O2=220/41M b0=220/41M eval-O2=39K eval-O0=260K
 logNormal O2=93/1.6M b0=93/1.5M eval-O2=55K eval-O0=57K
 logNormalOfAliasedNormalHelper O2=170/4.4M b0=170/4.3M eval-O2=57K eval-O0=59K
+logNormalPlusZero O2=93/1.7M b0=93/1.6M eval-O2=36K eval-O0=36K
 logNormalThroughFunction O2=410/7.0M b0=410/7.0M eval-O2=110K eval-O0=110K
 logNormalThroughFunctionAliased O2=280/9.3M b0=280/9.2M eval-O2=57K eval-O0=86K
 longListConstant O2=8.6K/440M b0=8.6K/440M eval-O2=45K eval-O0=1.1M

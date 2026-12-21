@@ -206,7 +206,10 @@ on `z`, and the node goes to the accessor equation, which answers it.
 The `PLogNormal` catch-all has no law to read, since no justification
 describes a lognormal (task `lognormal-log-affine-justification`). Its gate
 is structural and named as such: `logNormalExtractable`, the shapes
-`toIRLogNormalParams` has an equation for. Below the gate, both scalar
+`toIRLogNormalParams` has an equation for. An injf identity (`x + 0`, in the
+modality also with a point at zero, and `neg (neg x)`, read off the syntax by
+`ModalityInfer.injFIdentityOperand`) is its log-normal operand in the
+modality and in both of those, which must agree. Below the gate, both scalar
 extractors read a call through the callee's normal function where it has
 one, and otherwise enter a call or a lambda redex whose arguments are all
 constants as the bindings it is (`viaConstantCall`), so a callee whose body

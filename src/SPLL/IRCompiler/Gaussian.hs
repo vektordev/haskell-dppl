@@ -747,6 +747,10 @@ normalDiffComparison meta strictLess left right sample = do
 
 -- | Recursively extract (mu_log, sigma) as IRExprs from a PLogNormal-typed expression.
 toIRLogNormalParams :: CompilerMetadata -> Expr -> CompilerMonad (IRExpr, IRExpr)
+-- An identity (@x + 0@, @neg (neg x)@) is its log-normal operand
+-- ('ModalityInfer.injFIdentityOperand', which typed it so).
+toIRLogNormalParams meta e
+  | Just x <- ModalityInfer.injFIdentityOperand e, pType (getTypeInfo x) == PLogNormal = toIRLogNormalParams meta x
 toIRLogNormalParams meta (Expr _ (InjF (Named "exp") [e]))
   | pType (getTypeInfo e) == PNormal = toIRNormalParams meta e
 toIRLogNormalParams meta (Expr _ (InjF (Named "mult") [e0, e1]))
@@ -870,8 +874,9 @@ codegenLaw meta e = case recoveredVars meta of
 -- declaration's name is a call of its probability function, and a
 -- conditional is a mixture its own equation measures.
 logNormalExtractable :: CompilerMetadata -> Expr -> Bool
-logNormalExtractable meta (Expr ti nd)
+logNormalExtractable meta e@(Expr ti nd)
   | isTArrowType (rType ti) = False
+  | Just x <- ModalityInfer.injFIdentityOperand e, pType (getTypeInfo x) == PLogNormal = logNormalExtractable meta x
   | otherwise = case nd of
       InjF (Named "exp") [a] -> pType (getTypeInfo a) == PNormal
       InjF (Named "mult") [a, b] -> any ((== PLogNormal) . pType . getTypeInfo) [a, b]

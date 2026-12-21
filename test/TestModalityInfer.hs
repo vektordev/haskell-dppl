@@ -208,6 +208,20 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
           assertEqual "" PNormal (mainPType "main = 2.0 * Normal")
       , testCase "exp of a Normal is LogNormal" $
           assertEqual "" PLogNormal (mainPType "main = exp(Normal)")
+      -- An injf identity is its operand, family and all (task
+      -- rewrite-integration-injf-identity-drops-lognormal-ptype): plus and
+      -- neg have no log-normal closure, so each read alone floored to
+      -- Integrate.
+      , testCase "a LogNormal plus a literal zero stays LogNormal" $ do
+          assertEqual "" PLogNormal (mainPType "main = exp(Normal) + 0.0")
+          assertEqual "" PLogNormal (mainPType "main = 0.0 + exp(Normal)")
+          assertEqual "" PLogNormal (mainPType "main = draw z = 0.0 in exp(Normal) + z")
+      , testCase "a doubly negated LogNormal stays LogNormal, zeros between" $ do
+          assertEqual "" PLogNormal (mainPType "main = - (- (exp(Normal)))")
+          assertEqual "" PLogNormal (mainPType "main = 0.0 + (- (0.0 + (- (exp(Normal)))))")
+      , testCase "a LogNormal plus a nonzero constant, or negated once, is not LogNormal" $ do
+          assertEqual "" Integrate (mainPType "main = exp(Normal) + 1.0")
+          assertEqual "" Integrate (mainPType "main = - (exp(Normal))")
       , testCase "sum of two continuous laws has no closed density (Bottom)" $
           -- Only sampling survives two infinite-support operands
           -- ('marginalize'), matching PInfer2's resolvePlusCons.

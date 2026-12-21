@@ -1,0 +1,5 @@
+-- A log-normal plus a literal zero is the log-normal: an injf identity is
+-- its operand, family and all (task
+-- rewrite-integration-injf-identity-drops-lognormal-ptype). LogNormal(0, 1).
+-- Not slow, so Slow.RewriteIntegration checks its PType under every rewrite.
+main = exp Normal + 0.0

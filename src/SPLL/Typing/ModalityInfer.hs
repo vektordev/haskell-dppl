@@ -40,6 +40,7 @@ module SPLL.Typing.ModalityInfer
   ( addModalityPTypeInfo
   , collapseMomentable
   , collapsePoint
+  , injFIdentityOperand
   , perNodeOuterGrounds
   , IMod(..)
   , Law(..)
@@ -840,8 +841,24 @@ inferE ctx env expr = case expr of
         zeroFactor
           | fname `elem` ["mult", "multI"] = listToMaybe [ v | Just v <- map lawValue laws, isZeroValue v ]
           | otherwise = Nothing
-        e'   = Expr (setPType ti (projectI (lawMod l))) (InjF name es')
-    in doneL l e' acc
+        -- An identity (@x + 0@, @neg (neg x)@) is its operand, whose law it
+        -- keeps where the rules above lose it: they read each node by its
+        -- own operator, and @plus@/@neg@ have no log-normal closure, so @exp
+        -- Normal + 0.0@ fell to the generic floor and lost the family
+        -- ('injFIdentityOperand'; task
+        -- rewrite-integration-injf-identity-drops-lognormal-ptype). Only a
+        -- log-normal operand takes it: every other family's law (an affine
+        -- form, a floor) already passes through these operators unchanged.
+        -- A zero operand is a literal or any point at zero (@draw z = 0.0 in
+        -- x + z@), read off its law.
+        lId = case injFIdentityOperandWith zeroArg (Expr ti (InjF name args)) of
+          Just x | (lx, _, _) <- inferE ctx env x
+                 , projectI (lawMod lx) == PLogNormal
+                 , projectI (lawMod l) /= PLogNormal -> lx
+          _ -> l
+        zeroArg a = literalZero a || or [ maybe False isZeroValue (lawValue al) | (a', al) <- zip args laws, a' == a ]
+        e'   = Expr (setPType ti (projectI (lawMod lId))) (InjF name es')
+    in doneL lId e' acc
 
   -- The arms are inferred under an environment in which every random variable
   -- the condition reads has been /conditioned/ on the condition's outcome:
@@ -1961,6 +1978,37 @@ tryNormalClosure "mult" [(PLogNormal, _), (PLogNormal, _)] = Just PLogNormal
 tryNormalClosure "mult" [(PLogNormal, _), (Deterministic, v)] | positiveScale v = Just PLogNormal
 tryNormalClosure "mult" [(Deterministic, v), (PLogNormal, _)] | positiveScale v = Just PLogNormal
 tryNormalClosure _      _                           = Nothing
+
+-- | The operand of an injective identity, read off the syntax: @x + 0@ and
+-- @0 + x@ (a literal zero), and @neg (neg x)@, possibly with such zeros added
+-- in between (the injf-identity rewrite family spells it @0 + neg (0 + neg
+-- x)@). The node's value is the operand's, so its law is too. Shared by the
+-- modality's InjF rule and the log-normal extractor
+-- ('IRCompiler.Gaussian.toIRLogNormalParams'), which must agree on what is
+-- log-normal (task rewrite-integration-injf-identity-drops-lognormal-ptype).
+injFIdentityOperand :: Expr -> Maybe Expr
+injFIdentityOperand = injFIdentityOperandWith literalZero
+
+-- | 'injFIdentityOperand' with the test for a zero operand of the node itself
+-- given (the modality also reads a point's law); zeros nested under a @neg@
+-- are literals.
+injFIdentityOperandWith :: (Expr -> Bool) -> Expr -> Maybe Expr
+injFIdentityOperandWith isZero e = case node e of
+  InjF (Named p) [a, b]
+    | p `elem` ["plus", "plusI"], isZero b -> Just a
+    | p `elem` ["plus", "plusI"], isZero a -> Just b
+  InjF (Named n) [a]
+    | n `elem` ["neg", "negI"]
+    , Expr _ (InjF (Named n') [x]) <- dropZeros a, n' == n -> Just x
+  _ -> Nothing
+  where
+    dropZeros x = case node x of
+      InjF (Named p) [_, _] | p `elem` ["plus", "plusI"], Just y <- injFIdentityOperand x -> dropZeros y
+      _ -> x
+
+literalZero :: Expr -> Bool
+literalZero (Expr _ (Constant v)) = isZeroValue v
+literalZero _ = False
 
 -- | A scale statically known to be strictly positive.
 positiveScale :: Maybe Value -> Bool
