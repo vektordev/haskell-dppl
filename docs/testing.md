@@ -856,7 +856,13 @@ things on it:
 - under `-O0`, `topK 0` and branch counting it still answers its rows as its
   default compile does. A refusal under a config is hard too;
 - its forward sampler matches its densities (`samplingCheck`), so agreeing
-  variants are in the sampling-vs-PDF pool as well;
+  variants are in the sampling-vs-PDF pool as well. The check is
+  deterministic: each query point draws from a seed hashed from the program,
+  the point and its parameters. It is a sequential test per point: pass within
+  `samplingTolerance` (0.1), fail outside it only when the miss is also more
+  than 5 standard errors, else double the draws (2000 up to 256000, where 5
+  standard errors fit inside the tolerance, so a miss there fails). The
+  false-positive rate is at most about 5e-6 per point;
 - the `PType` of `main` equals the original's, by strict equality;
 - its branch count at each row against the original's. This one is only
   logged: a branch count measures the path a compile takes, and a rewrite

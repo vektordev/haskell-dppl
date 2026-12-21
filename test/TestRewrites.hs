@@ -31,7 +31,9 @@ import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.QSem (newQSem, signalQSem, waitQSem)
 import Control.Exception (AllocationLimitExceeded(..), SomeException, bracket_, evaluate, finally, fromException, throwIO, try)
 import Control.Monad (forM, replicateM)
-import Control.Monad.Random.Lazy (evalRandIO)
+import Control.Monad.Random.Lazy (runRand)
+import Numeric (readHex)
+import System.Random (mkStdGen)
 import Data.Int (Int64)
 import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import Data.Maybe (isJust, isNothing)
@@ -418,25 +420,91 @@ judgeWith hardRefusal known site origOut rewritten compiled qs = do
 -- query point where a window estimate is meaningful (a scalar or a tuple of
 -- scalars, with dim 0 or dim equal to the continuous coordinate count, and at
 -- most 1 -- a higher-dimensional estimate needs prohibitively many draws).
+--
+-- Deterministic: each point draws from a generator seeded by a hash of the
+-- program, the point and its parameters ('samplingSeed'), so a full run and a
+-- lone rerun draw the same samples. Each point is a sequential test
+-- ('samplingStep'): it passes once the estimate is within 'samplingTolerance'
+-- of the compiled answer, fails once it is outside the tolerance /and/
+-- 'samplingZ' standard errors away, and otherwise doubles its draws, up to
+-- 'samplingMaxDraws', where the tolerance always exceeds 'samplingZ' standard
+-- errors (task rewrite-integration-sampling-check-flaky).
 samplingCheck :: Program -> CheckedIR -> [(Query, (Double, Int))] -> IO Verdict
 samplingCheck p env rows = do
-    results <- forM rows $ \((s, params), (pr, d)) ->
-      if not (estimable s d) then return Nothing
-      else Just <$> estimateAgrees (runGenC p env params) s pr d (2000 :: Int) (3 :: Int)
-    return $ case [r | Just r <- results] of
+    let results = [ estimateAt (runGenC p env params) s params pr d | ((s, params), (pr, d)) <- rows, estimable s d ]
+    return $! case results of
       [] -> SampleUnchecked "no query point with a sampleable shape"
       rs | all fst rs -> SampledOk
          | otherwise -> SampleMismatch (intercalate "; " [m | (False, m) <- rs])
   where
     estimable s d = sampleable s && (d == 0 || (d == 1 && floatCoords s == 1))
-    estimateAgrees gen s pr d n retries = do
-      drawn <- evalRandIO (replicateM n gen)
-      let eps = if d == 0 then 1e-9 else 0.05
-          inside = length (filter (within eps s) drawn)
-          est = fromIntegral inside / fromIntegral n / (eps ^ d)
-      if abs (est - pr) <= samplingTolerance then return (True, "")
-      else if retries > 0 then estimateAgrees gen s pr d (2 * n) (retries - 1 :: Int)
-      else return (False, "sampled " ++ show est ++ ", compiled " ++ show pr ++ " at " ++ show s)
+    estimateAt gen s params pr d = go (mkStdGen (samplingSeed p s params)) 0 0 samplingFirstDraws
+      where
+        matchEps = if d == 0 then 1e-9 else samplingWindow d
+        go g n inside batch =
+          let (drawn, g') = runRand (replicateM batch gen) g
+              inside' = inside + length (filter (within matchEps s) drawn)
+              n' = n + batch
+          in case samplingStep pr d n' inside' of
+               SamplePass -> (True, "")
+               SampleMore -> go g' n' inside' n'
+               SampleFail -> (False, "sampled " ++ show (samplingEstimate d n' inside') ++ ", compiled " ++ show pr
+                                     ++ " at " ++ show s ++ " (" ++ show n' ++ " draws, standard error "
+                                     ++ show (samplingStdErr pr d n') ++ ")")
+
+-- | One step of the sequential per-point test of 'samplingCheck', after @n@
+-- draws of which @inside@ fell in the point's window.
+data SampleStep = SamplePass | SampleMore | SampleFail
+  deriving (Eq, Show)
+
+-- | Judge @inside@ hits out of @n@ draws against the compiled answer @pr@ of
+-- dim @d@. Pass within 'samplingTolerance'. Outside it, fail only when the
+-- miss is also more than 'samplingZ' standard errors of the estimate under
+-- @pr@ (a binomial count with hit probability @pr * window@), else draw more;
+-- at 'samplingMaxDraws' a miss fails regardless. The false-positive rate per
+-- point is at most the sum over the (at most eight) steps of the two-sided
+-- tail beyond 'samplingZ', about 8 * 5.7e-7 = 4.6e-6, and for a correct
+-- sampler the seed is fixed, so a given tree passes or fails every time.
+-- At 'samplingMaxDraws' the standard error of a dim-1 estimate is at most
+-- sqrt (0.25 / 256000) / 0.05 = 0.0198, so 'samplingZ' of them (0.099) is
+-- inside the tolerance and any miss beyond it is a real one: the check is
+-- exactly as strict as the tolerance, as before.
+samplingStep :: Double -> Int -> Int -> Int -> SampleStep
+samplingStep pr d n inside
+  | dev <= samplingTolerance = SamplePass
+  | dev > samplingZ * samplingStdErr pr d n || n >= samplingMaxDraws = SampleFail
+  | otherwise = SampleMore
+  where dev = abs (samplingEstimate d n inside - pr)
+
+-- | The window estimate of a dim-@d@ answer from @inside@ hits out of @n@.
+samplingEstimate :: Int -> Int -> Int -> Double
+samplingEstimate d n inside = fromIntegral inside / fromIntegral n / samplingWindow d
+
+-- | The standard error of 'samplingEstimate' when the answer is @pr@.
+samplingStdErr :: Double -> Int -> Int -> Double
+samplingStdErr pr d n = sqrt (q * (1 - q) / fromIntegral n) / w
+  where w = samplingWindow d
+        q = min 1 (max 0 (pr * w))
+
+-- | The window width per continuous coordinate, raised to the dim: an atom
+-- (dim 0) is matched exactly, a density (dim 1) over a window of 0.05.
+samplingWindow :: Int -> Double
+samplingWindow 0 = 1
+samplingWindow _ = 0.05
+
+samplingZ :: Double
+samplingZ = 5
+
+samplingFirstDraws, samplingMaxDraws :: Int
+samplingFirstDraws = 2000
+samplingMaxDraws = 256000
+
+-- | The seed of a sampling-check point: a hash of the program (so each
+-- rewrite has its own), the point and its parameters.
+samplingSeed :: Program -> IRValue -> [IRValue] -> Int
+samplingSeed p s params = case readHex (take 15 (hashKey [show p, show s, show params])) of
+  ((k, _) : _) -> k
+  [] -> 0
 
 sampleable :: IRValue -> Bool
 sampleable (VFloat _) = True
@@ -602,7 +670,39 @@ sitesOf fam src = map variantSite (variants fam (parseSrc "unit" src))
 
 unitTests :: TestTree
 unitTests = testGroup "Units"
-  [ -- The integration sweep's PType metric reads main's root PType off the
+  [ -- The sampling check's sequential step (task
+    -- rewrite-integration-sampling-check-flaky). The flake's numbers: 0.8875
+    -- against a compiled 1.0 after 16000 draws is 3.3 standard errors, a
+    -- sampling fluctuation, so it draws more rather than failing; the same miss
+    -- at the draw cap, or one beyond 5 standard errors, is a real one.
+    testCase "sampling check: a miss within 5 standard errors draws more, a significant one fails" $ do
+      samplingStep 1.0 1 16000 710 @?= SampleMore
+      samplingStep 2.0 1 16000 1504 @?= SampleMore
+      samplingStep 1.0 1 16000 800 @?= SamplePass
+      samplingStep 1.0 1 256000 14400 @?= SampleFail
+      samplingStep 1.0 1 2000 150 @?= SampleFail
+      samplingStep 0.5 0 2000 1300 @?= SampleFail
+      samplingStep 0.0 1 2000 20 @?= SampleFail
+  , testCase "sampling check: a density off by more than the tolerance fails at the draw cap at worst" $
+      -- Five standard errors at the cap fit inside the tolerance for any
+      -- dim-1 answer, so the step never runs out of draws undecided.
+      assertBool "tolerance covers 5 standard errors at the cap"
+        (and [ samplingZ * samplingStdErr pr 1 samplingMaxDraws < samplingTolerance | pr <- [0.5, 1, 5, 10, 20] ])
+  , testCase "sampling check: deterministic, and catches a density 0.15 off" $ do
+      let p = parseSrc "u" "main = Uniform"
+          q = (VFloat 0.5, [])
+      Right env <- compileTimed p
+      ok <- samplingCheck p env [(q, (1.0, 1))]
+      case ok of
+        SampledOk -> return ()
+        v -> assertFailure ("a correct density does not pass: " ++ verdictLine v)
+      off1 <- samplingCheck p env [(q, (1.15, 1))]
+      off2 <- samplingCheck p env [(q, (1.15, 1))]
+      case off1 of
+        SampleMismatch _ -> return ()
+        v -> assertFailure ("a density 0.15 off passes: " ++ verdictLine v)
+      verdictLine off1 @?= verdictLine off2
+  , -- The integration sweep's PType metric reads main's root PType off the
     -- modality snapshot; a Nothing on both sides would compare equal and
     -- check nothing.
     testCase "mainPTypeOf reads main's root PType" $ do
