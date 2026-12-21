@@ -860,9 +860,10 @@ things on it:
   deterministic: each query point draws from a seed hashed from the program,
   the point and its parameters. It is a sequential test per point: pass within
   `samplingTolerance` (0.1), fail outside it only when the miss is also more
-  than 5 standard errors, else double the draws (2000 up to 256000, where 5
+  than 6 standard errors, else double the draws (2000 up to 512000, where 6
   standard errors fit inside the tolerance, so a miss there fails). The
-  false-positive rate is at most about 5e-6 per point;
+  false-positive rate is at most 2e-8 per point, about 2e-4 per run of the
+  sweep's ~10900 points;
 - the `PType` of `main` equals the original's, by strict equality;
 - its branch count at each row against the original's. This one is only
   logged: a branch count measures the path a compile takes, and a rewrite

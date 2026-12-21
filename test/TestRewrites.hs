@@ -428,7 +428,11 @@ judgeWith hardRefusal known site origOut rewritten compiled qs = do
 -- of the compiled answer, fails once it is outside the tolerance /and/
 -- 'samplingZ' standard errors away, and otherwise doubles its draws, up to
 -- 'samplingMaxDraws', where the tolerance always exceeds 'samplingZ' standard
--- errors (task rewrite-integration-sampling-check-flaky).
+-- errors (task rewrite-integration-sampling-check-flaky). Before, a point
+-- failed when four rounds of 2000..16000 fresh draws all missed by more than
+-- the tolerance, whatever the standard error: a density of 2 (standard error
+-- 0.047 at 16000 draws) failed one time in 1600, and over the ~10900 points of
+-- a Slow.RewriteIntegration run that was one red run in about 28.
 samplingCheck :: Program -> CheckedIR -> [(Query, (Double, Int))] -> IO Verdict
 samplingCheck p env rows = do
     let results = [ estimateAt (runGenC p env params) s params pr d | ((s, params), (pr, d)) <- rows, estimable s d ]
@@ -462,13 +466,13 @@ data SampleStep = SamplePass | SampleMore | SampleFail
 -- miss is also more than 'samplingZ' standard errors of the estimate under
 -- @pr@ (a binomial count with hit probability @pr * window@), else draw more;
 -- at 'samplingMaxDraws' a miss fails regardless. The false-positive rate per
--- point is at most the sum over the (at most eight) steps of the two-sided
--- tail beyond 'samplingZ', about 8 * 5.7e-7 = 4.6e-6, and for a correct
--- sampler the seed is fixed, so a given tree passes or fails every time.
--- At 'samplingMaxDraws' the standard error of a dim-1 estimate is at most
--- sqrt (0.25 / 256000) / 0.05 = 0.0198, so 'samplingZ' of them (0.099) is
--- inside the tolerance and any miss beyond it is a real one: the check is
--- exactly as strict as the tolerance, as before.
+-- point is at most the sum over the (at most nine) steps of the two-sided
+-- tail beyond 'samplingZ', 9 * 2.0e-9 = 1.8e-8, about 2e-4 over a whole
+-- Slow.RewriteIntegration run; and the seed is fixed, so a given tree passes
+-- or fails every time. At 'samplingMaxDraws' the standard error of a dim-1
+-- estimate is at most sqrt (0.25 / 512000) / 0.05 = 0.0140, so 'samplingZ' of
+-- them (0.084) is inside the tolerance and any miss beyond it is a real one:
+-- the check is exactly as strict as the tolerance, as before.
 samplingStep :: Double -> Int -> Int -> Int -> SampleStep
 samplingStep pr d n inside
   | dev <= samplingTolerance = SamplePass
@@ -493,11 +497,11 @@ samplingWindow 0 = 1
 samplingWindow _ = 0.05
 
 samplingZ :: Double
-samplingZ = 5
+samplingZ = 6
 
 samplingFirstDraws, samplingMaxDraws :: Int
 samplingFirstDraws = 2000
-samplingMaxDraws = 256000
+samplingMaxDraws = 512000
 
 -- | The seed of a sampling-check point: a hash of the program (so each
 -- rewrite has its own), the point and its parameters.
@@ -671,22 +675,24 @@ sitesOf fam src = map variantSite (variants fam (parseSrc "unit" src))
 unitTests :: TestTree
 unitTests = testGroup "Units"
   [ -- The sampling check's sequential step (task
-    -- rewrite-integration-sampling-check-flaky). The flake's numbers: 0.8875
-    -- against a compiled 1.0 after 16000 draws is 3.3 standard errors, a
-    -- sampling fluctuation, so it draws more rather than failing; the same miss
-    -- at the draw cap, or one beyond 5 standard errors, is a real one.
-    testCase "sampling check: a miss within 5 standard errors draws more, a significant one fails" $ do
+    -- rewrite-integration-sampling-check-flaky). The flakes' numbers: 0.8875
+    -- against a compiled 1.0 after 16000 draws is 3.3 standard errors, 1.88
+    -- against 2.0 is 2.5, sampling fluctuations, so they draw more rather than
+    -- failing; the same miss at the draw cap, or one beyond 6 standard errors,
+    -- is a real one.
+    testCase "sampling check: a miss within 6 standard errors draws more, a significant one fails" $ do
       samplingStep 1.0 1 16000 710 @?= SampleMore
       samplingStep 2.0 1 16000 1504 @?= SampleMore
       samplingStep 1.0 1 16000 800 @?= SamplePass
-      samplingStep 1.0 1 256000 14400 @?= SampleFail
-      samplingStep 1.0 1 2000 150 @?= SampleFail
+      samplingStep 1.0 1 512000 28800 @?= SampleFail
+      samplingStep 1.0 1 2000 150 @?= SampleMore
+      samplingStep 1.0 1 2000 170 @?= SampleFail
       samplingStep 0.5 0 2000 1300 @?= SampleFail
       samplingStep 0.0 1 2000 20 @?= SampleFail
   , testCase "sampling check: a density off by more than the tolerance fails at the draw cap at worst" $
-      -- Five standard errors at the cap fit inside the tolerance for any
+      -- Six standard errors at the cap fit inside the tolerance for any
       -- dim-1 answer, so the step never runs out of draws undecided.
-      assertBool "tolerance covers 5 standard errors at the cap"
+      assertBool "tolerance covers 6 standard errors at the cap"
         (and [ samplingZ * samplingStdErr pr 1 samplingMaxDraws < samplingTolerance | pr <- [0.5, 1, 5, 10, 20] ])
   , testCase "sampling check: deterministic, and catches a density 0.15 off" $ do
       let p = parseSrc "u" "main = Uniform"
