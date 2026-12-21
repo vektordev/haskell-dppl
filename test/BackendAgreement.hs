@@ -615,10 +615,12 @@ data BatchedCase = BatchedCase
 --
 -- Only the inference queries go through this arm (the batched backend emits
 -- no @normal_params@ or @writeLogits@), and of those not the ones the
--- interpreter answers with a NaN: every batched return goes through
--- @check_result@, which raises on a NaN by design (task
--- batched-adt-cdf-refusal-becomes-nan), and it would take the whole batch
--- with it. @interpArgs@ are what the interpreter takes for @main@.
+-- interpreter answers with a NaN. Those were left out when every batched
+-- return's @check_result@ raised on any NaN (task
+-- batched-adt-cdf-refusal-becomes-nan) and would have taken the whole batch
+-- with it; it now raises only on an unmasked @poison()@ (task
+-- batched-normal-params-nan-guard-raises-where-interpreter-answers), so the
+-- exclusion is conservative rather than needed. @interpArgs@ are what the interpreter takes for @main@.
 prepareBatchedCase :: [IRValue] -> AgreementCase -> IO (Either String BatchedCase)
 prepareBatchedCase interpArgs c = do
   compiled <- try (evaluate (forceEither (compile defaultCompilerConfig{batched = True} (acProgram c))))

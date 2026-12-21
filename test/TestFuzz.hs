@@ -630,6 +630,10 @@ knownOverPromises =
     -- correlated fields has no closed form.
   , ("with a singular covariance", "affine-gaussian-rank-deficient-joint-law")
   , ("cannot compute a cumulative distribution of correlated Gaussian tuple fields", "ptype-density-integral-split-per-variant-admission")
+    -- Class A of that ticket: the cumulative refusal through a binding read
+    -- more than once. Seed 209408 reaches it once the optimizer crash of
+    -- ir-type-error-int-float-in-optimized-prob-variant no longer stops it.
+  , ("it is read more than once, so the slots it reaches are correlated", "ptype-density-integral-split-per-variant-admission")
   ]
 
 

@@ -222,6 +222,17 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
       , testCase "a LogNormal plus a nonzero constant, or negated once, is not LogNormal" $ do
           assertEqual "" Integrate (mainPType "main = exp(Normal) + 1.0")
           assertEqual "" Integrate (mainPType "main = - (exp(Normal))")
+      -- dev's spellings of the same cases (ef292b3, the twin fix of the same task)
+      , testCase "an arithmetic identity over a LogNormal stays LogNormal" $
+          -- Task rewrite-integration-injf-identity-drops-lognormal-ptype: the
+          -- generic floor dropped the family at plus/neg, so the rewrite
+          -- sweep's e + 0.0 and 0.0 - (0.0 - e) turned PLogNormal into Integrate.
+          mapM_ (\src -> assertEqual src PLogNormal (mainPType src))
+            [ "main = exp(Normal) + 0.0", "main = 0.0 + exp(Normal)"
+            , "main = 0.0 + (- (0.0 + (- exp(Normal))))", "main = - (- exp(Normal))" ]
+      , testCase "a nonzero shift or a single negation of a LogNormal is not LogNormal" $
+          mapM_ (\src -> assertEqual src Integrate (mainPType src))
+            [ "main = exp(Normal) + 1.0", "main = - exp(Normal)" ]
       , testCase "sum of two continuous laws has no closed density (Bottom)" $
           -- Only sampling survives two infinite-support operands
           -- ('marginalize'), matching PInfer2's resolvePlusCons.

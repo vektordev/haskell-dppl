@@ -1,0 +1,10 @@
+-- Fuzz replay 209408 (prop_Fuzz_AdmissionTotality), shrunk. Both arms build
+-- `if b then Left ANY else Right ANY` while inverting isLeft (right [..]): one
+-- arm at Either _ [Int], the other at Either _ [Float]. The Normal's cdf at the
+-- guard folds to a constant, so both arms became unconditional and CSE bound
+-- the two copies to one cse_N, which the IR checker (monomorphic let) rejected:
+-- "the optimizer produced IR that violates the IR contract: IR type error in
+-- main_prob: cannot match Int with Float". CSE now refuses a repeat whose type
+-- the subtree leaves open. Docs task
+-- ir-type-error-int-float-in-optimized-prob-variant.
+main = if Normal < 1.5949393520837427 then isLeft (right [if Uniform < 0.5 then 2 else 1]) else isLeft (right [Uniform])

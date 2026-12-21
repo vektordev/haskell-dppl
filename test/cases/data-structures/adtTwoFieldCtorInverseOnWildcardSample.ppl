@@ -1,0 +1,2 @@
+data Some = Pair a::Float, b::Float | Opt99 rhs94::Bool, rhs::Some depth 2
+main = draw v3 = Pair Normal Normal in draw v2 = (if isOpt99 v3 then v3 else Opt99 False v3) in rhs94 v2

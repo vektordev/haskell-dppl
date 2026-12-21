@@ -126,7 +126,18 @@ function log_density_IRNormal(x)
     return -0.5 * x^2 - 0.5 * log(2 * pi)
 end
 
+# Not log(cumulative_IRNormal(x)) everywhere: Phi(x) underflows to 0 near
+# x = -38, and its log to -Inf, where the true value is finite. Below the cutoff
+# this is the asymptotic series of Mills' ratio, as the interpreter's
+# (SPLL.IR.Numerics.logNormalCDF: same cutoff, same terms). Plain arithmetic, so
+# an AD number passes through it (task
+# log-cumulative-normal-underflows-in-interpreter-deep-lower-tail).
 function log_cumulative_IRNormal(x)
+    if x < -30.0
+        r = 1.0 / (x * x)
+        series = r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 + r * (-945.0)))))
+        return -0.5 * x * x - log(-x) - 0.5 * log(2 * pi) + log1p(series)
+    end
     c = cumulative_IRNormal(x)
     return c <= 0.0 ? -Inf : log(c)
 end

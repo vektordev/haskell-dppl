@@ -25,7 +25,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (CheckedIR, passOver)
 import SPLL.IR.ADT (fieldAccessorOwners)
 import SPLL.IR.Type (IRADTDecl(..))
-import Data.Number.Erf (erfc)
+import SPLL.IR.Numerics (normalCDF, logNormalCDF, signDouble)
 import Data.Bits (xor)
 import Data.Either (isLeft)
 import Data.List (maximumBy, foldl', findIndex, partition, intercalate)
@@ -620,11 +620,11 @@ enumSumBoundVars expr = case loopBinder expr of
 
 evalConstantDistr :: IRExpr -> IRExpr
 evalConstantDistr (IRDensity IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat ((1 / sqrt (2 * pi)) * exp (-0.5 * x * x)))
-evalConstantDistr (IRCumulative IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat (erfc (-x / sqrt 2) / 2))
+evalConstantDistr (IRCumulative IRNormal Linear (IRConst (VFloat x))) = IRConst (VFloat (normalCDF x))
 evalConstantDistr (IRDensity IRUniform Linear (IRConst (VFloat x))) = IRConst (VFloat (if x >= 0 && x <= 1 then 1 else 0))
 evalConstantDistr (IRCumulative IRUniform Linear (IRConst (VFloat x))) = IRConst (VFloat (if x < 0 then 0 else if x > 1 then 1 else x))
 evalConstantDistr (IRDensity IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat ((-0.5) * x * x - 0.5 * log (2 * pi)))
-evalConstantDistr (IRCumulative IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat (log (erfc (-x / sqrt 2) / 2)))
+evalConstantDistr (IRCumulative IRNormal Log (IRConst (VFloat x))) = IRConst (VFloat (logNormalCDF x))
 evalConstantDistr (IRDensity IRUniform Log (IRConst (VFloat x))) = IRConst (VFloat (if x >= 0 && x <= 1 then 0 else (-1)/0))
 evalConstantDistr (IRCumulative IRUniform Log (IRConst (VFloat x))) = IRConst (VFloat (log (if x < 0 then 0 else if x > 1 then 1 else x)))
 evalConstantDistr x = x
@@ -896,7 +896,11 @@ forceUnaryOp OpAbs (VFloat x) = VFloat (abs x)
 forceUnaryOp OpAbs (VInt x) = VInt (abs x)
 forceUnaryOp OpNeg (VFloat x) = VFloat (-x)
 forceUnaryOp OpNeg (VInt x) = VInt (-x)
-forceUnaryOp OpSign (VFloat x) = VFloat (signum x)
+-- The interpreter's own definition ('signDouble'), not 'signum', which keeps
+-- @-0.0@. At NaN, where the interpreter refuses, this answers NaN, which every
+-- fold site's 'isNaNResult' check declines to embed, so the operation stays
+-- for the evaluator.
+forceUnaryOp OpSign (VFloat x) = VFloat (maybe x id (signDouble x))
 forceUnaryOp OpSign (VInt x) = VInt (signum x)
 forceUnaryOp OpNot (VBool x) = VBool (not x)
 -- Same policy as forceOp: an operation on ANY is an unreachable path being
@@ -1308,6 +1312,11 @@ data AnnIR = AnnIR
                             -- a generator reference (see 'isPure'). Sharing an
                             -- impure repeat would collapse independent draws.
   , annBound   :: Set.Set String  -- names bound by binders anywhere in the subtree
+  , annOpen    :: !Bool     -- the IR type may leave a part undetermined by the
+                            -- subtree itself (see 'typeOpenNode'). Two equal
+                            -- copies of such a subtree can sit at different
+                            -- types, and the IR's let is monomorphic, so CSE
+                            -- must not bind them to one name.
   }
 
 annotateIR :: OptEnv -> IRExpr -> AnnIR
@@ -1315,7 +1324,7 @@ annotateIR det e = mkAnnIR det e (map (annotateIR det) (getIRSubExprs e))
 
 -- | Annotate a node whose children are already annotated.
 mkAnnIR :: OptEnv -> IRExpr -> [AnnIR] -> AnnIR
-mkAnnIR det e kids = AnnIR e kids h sz smp bnd
+mkAnnIR det e kids = AnnIR e kids h sz smp bnd (typeOpenNode e kids)
   where
     h = foldl' hashMix (headHash e) (map annHash kids)
     sz = if null kids then 1 else sum (map annSize kids)
@@ -1328,6 +1337,84 @@ mkAnnIR det e kids = AnnIR e kids h sz smp bnd
       IRLetIn n _ _   -> Set.insert n kidsBound
       IRLambda n _    -> Set.insert n kidsBound
       _               -> kidsBound
+
+-- | Whether a node's IR type may have a part its subtree leaves undetermined,
+-- so that two structurally equal copies of it can be checked at different
+-- types (task ir-type-error-int-float-in-optimized-prob-variant: the two arms
+-- of an if each built @if b then Left ANY else Right ANY@, one as an
+-- @Either _ [Int]@, the other as an @Either _ [Float]@; CSE bound both to one
+-- @cse_N@, and the checker, whose let does not generalise, rejected it).
+-- Conservative: True whenever in doubt, which only costs a hoist.
+--
+-- Free variables count as determined: a local is monomorphic in the checker,
+-- and a global is called at the type the frontend monomorphised it to. The
+-- standard library's polymorphic functions take their result type from their
+-- arguments, which is the 'IRApply' rule below.
+typeOpenNode :: IRExpr -> [AnnIR] -> Bool
+typeOpenNode e kids = case e of
+  IRConst v -> valueTypeOpen v
+  IRVar _ -> False
+  IRSample _ -> False
+  IRDensity{} -> False
+  IRCumulative{} -> False
+  IRIsPossible{} -> False
+  IRConformsTo{} -> False
+  IRError _ -> True
+  IRIf{} -> allOpen (drop 1 kids)
+  IRSelect{} -> allOpen (drop 1 kids)
+  IROp op _ _ -> case op of
+    OpPlus -> allOpen kids
+    OpMult -> allOpen kids
+    OpSub -> allOpen kids
+    OpMax -> allOpen kids
+    _ -> False                 -- a comparison, a boolean or a fixed numeric type
+  IRUnaryOp op _ -> case op of
+    OpNeg -> allOpen kids
+    OpSign -> allOpen kids
+    OpAbs -> allOpen kids
+    _ -> False
+  IRConstruct TgTuple _ -> anyOpen kids
+  IRConstruct TgCons _ -> allOpen kids
+  IRConstruct _ _ -> True      -- Left/Right: the other side is free
+  IRDestruct acc _ -> case acc of
+    AcIsLeft -> False
+    AcIsRight -> False
+    AcTheta _ -> False
+    AcSubtree _ -> False
+    _ -> anyOpen kids
+  IRLetIn{} -> anyOpen kids
+  IRLambda{} -> True           -- the parameter's type comes from the use site
+  IRApply{} -> anyOpen (take 1 kids)
+  -- A builtin's result follows from its arguments; a lambda argument (the
+  -- function of a map) has its parameter fixed by the mapped tensor or list,
+  -- so it is judged by its body.
+  IRBuiltin (BTensor _) _ -> allOpen kids
+  IRBuiltin _ _ -> any builtinArgOpen kids
+  where
+    allOpen ks = not (null ks) && all annOpen ks
+    anyOpen = any annOpen
+    builtinArgOpen k = case (annExpr k, annKids k) of
+      (IRLambda{}, [b]) -> annOpen b
+      _ -> annOpen k
+
+-- | Whether a constant's type has a part the constant does not fix: a
+-- marginal-query hole, an error, an empty list, the other side of an
+-- 'Either', a closure's parameter.
+valueTypeOpen :: IRValue -> Bool
+valueTypeOpen v = case v of
+  VList l -> listOpen l
+  VTuple x y -> valueTypeOpen x || valueTypeOpen y
+  VEither _ -> True
+  VTensor _ xs -> null xs || all valueTypeOpen xs
+  VClosure{} -> True
+  VAny -> True
+  VAnyExcept _ -> True
+  VError _ -> True
+  _ -> False
+  where
+    listOpen l = case l of
+      ListCont x rest -> valueTypeOpen x && listOpen rest
+      _ -> True
 
 -- | Replace every subtree structurally equal to `sub` by `rep`, rebuilding
 -- annotations only along changed paths and sharing untouched subtrees.
@@ -1401,7 +1488,8 @@ bestCommonSubexpr annIR =
                    -- runtime never happens. Measured: a minimum of 4 leaves cuts
                    -- planEnumRecDeepCount's -O3 compile from 5.8s to 1.1s and
                    -- loses the entire -O3 runtime win.
-                   , not (annImpure a) ]
+                   , not (annImpure a)
+                   , not (annOpen a) ]
     (candidates, blocked) = partition captureSafe repeated
     captureSafe a = not (any (`Set.member` bound) (freeVarsIR (annExpr a)))
 

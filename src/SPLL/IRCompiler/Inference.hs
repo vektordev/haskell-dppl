@@ -184,6 +184,27 @@ toIRInferenceSave meta cumulative expr sample = do
   o <- scoped (toIRInference meta cumulative expr sample)
   anySafeShared (semiringOf meta) sample o
 
+-- | Answer a wildcard sample of a user-ADT constructor application with the
+-- marginal (mass 1, dim 0, no branches) ahead of the constructor's inversion.
+--
+-- The inverses' applicability test lets a wildcard through ('isConstrGuard':
+-- @ANY@ stands for a value of every constructor), but each inverse reads its
+-- field with the accessor, which raises on @ANY@ in every backend -- before
+-- the Any-safe operand inference ('toIRInferenceSave') can test the
+-- recovered field. A constructor is total, so a wildcard observation of its
+-- application is the whole measure; 'anySafeShared' is the same wrapper
+-- 'toIRInferenceSave' puts around an operand. Task
+-- admission-totality-adt-field-lookup-on-vany-crash: @Slot Normal@ measured
+-- on the wildcard field @rhs v2@ that inverting a sibling constructor
+-- (@Opt99 False v3@) left. Builtin constructors (lists, tuples, @left@ /
+-- @right@) keep their own wildcard handling.
+anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
+anyAtUserConstructor meta name sample act
+  | name `elem` concatMap (map fst . constructors) (adtDecls meta) = do
+      o <- scoped act
+      anySafeShared (semiringOf meta) sample o
+  | otherwise = act
+
 -- | Does every value of this type necessarily contribute dimension 0 -- i.e.
 -- is it discrete through and through?
 --
@@ -1068,7 +1089,9 @@ toIRInference _ cumulative (Expr TypeInfo{rType=rt, chainName=cnApp} (Apply l v)
 -- additive PlusConstraint) semantics. Fires for >= 1 probabilistic parameter;
 -- the all-deterministic case is handled by the generate-and-compare branch below.
 toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
-  | isFieldConstructor (adtDecls meta) name && countProbParams params >= 1 = do
+  | isFieldConstructor (adtDecls meta) name && countProbParams params >= 1 =
+  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
+  anyAtUserConstructor meta (resolveInjF rt name) sample $ do
   let resolvedName = resolveInjF rt name
   let localAdts = adtDecls meta
   FPair fwd inversions <- instantiate mkVariable localAdts resolvedName
@@ -1445,12 +1468,14 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
   -- Unpruned when the cumulative CoV below may flip it through a complement.
   let metaOp = covOperandMeta cumulative invDeriv meta
   let operandAt c = guardedSubInference metaOp [appTest] (probF metaOp c (params !! probIdx) invExpr)
-  paramRes <- operandAt cumulative
-  -- Scale the result according to the CoV formula (the point mass at the
-  -- bound joins a decreasing CDF flip), then test whether the inversion is
-  -- applicable.
-  scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
-  return (guardP (semiringOf meta) [appTest] scaled)
+  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
+  anyAtUserConstructor meta resolvedName sample $ do
+    paramRes <- operandAt cumulative
+    -- Scale the result according to the CoV formula (the point mass at the
+    -- bound joins a decreasing CDF flip), then test whether the inversion is
+    -- applicable.
+    scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
+    return (guardP (semiringOf meta) [appTest] scaled)
 -- Enumerate-both discrete path for forward-only binary InjFs (and/or). No point
 -- inverse exists, so loop the |L|x|R| grid and keep cells where forward(l,r) == sample,
 -- accumulating pLeft(l) * pRight(r). Mirrors the cumulative double-enum path below.

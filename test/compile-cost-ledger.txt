@@ -24,6 +24,7 @@ adtCoin O2=100/26M b0=100/26M eval-O2=29K eval-O0=1.2M
 adtConstructorNamedJuliaModule O2=300/17M b0=300/17M eval-O2=180K eval-O0=500K
 adtConstructorNamedRuntimeTest O2=130/19M b0=130/19M eval-O2=110K eval-O0=930K
 adtConstructorTestNamedRuntimeTest O2=110/48M b0=110/48M eval-O2=15K eval-O0=980K
+adtCtorInverseOnWildcardSample O2=780/29M b0=780/29M eval-O2=140K eval-O0=1.0M
 adtCtorTestBehindEqGuardsAccessor O2=420/11M b0=420/11M eval-O2=65K eval-O0=130K
 adtFieldNamesAB O2=320/18M b0=320/18M eval-O2=500K eval-O0=1.3M
 adtFloatChainDeep O2=330/11M b0=330/11M eval-O2=770K eval-O0=2.4M
@@ -38,6 +39,7 @@ adtNeuralCountingAccum O2=890/31M b0=690/26M eval-O2=620 eval-O0=620
 adtNeuralCountingFlat O2=620/16M b0=750/18M eval-O2=620 eval-O0=620
 adtNeuralSingleCtorNested O2=320/7.6M b0=260/6.8M eval-O2=380 eval-O0=380
 adtNullaryOneTwoField O2=400/24M b0=400/24M eval-O2=670K eval-O0=1.8M
+adtTwoFieldCtorInverseOnWildcardSample O2=240/30M b0=240/30M eval-O2=93K eval-O0=1.8M
 adtUnreachableCtor O2=75/3.3M b0=75/3.2M eval-O2=110K eval-O0=410K
 affineChainEndpoint O2=250/7.7M b0=250/7.6M eval-O2=100K eval-O0=140K
 affineChainPartial O2=500/15M b0=500/15M eval-O2=57K eval-O0=68K
@@ -278,6 +280,7 @@ eitherLiteralConstant O2=240/16M b0=240/16M eval-O2=40K eval-O0=160K
 eitherLiteralConstantAlone O2=89/2.1M b0=89/2.1M eval-O2=22K eval-O0=24K
 eitherMarginalNeural O2=350/5.0M b0=260/3.0M eval-O2=170K eval-O0=180K
 eitherNeural O2=350/4.9M b0=260/3.0M eval-O2=620 eval-O0=620
+eitherOfIntAndFloatListsInTwoArmsSharedByCse O2=670/46M b0=670/46M eval-O2=23K eval-O0=34K
 either_arith_inv O2=330/11M b0=330/11M eval-O2=40K eval-O0=63K
 either_both_cont O2=360/29M b0=360/29M eval-O2=68K eval-O0=220K
 either_branch_disc O2=160/16M b0=160/16M eval-O2=63K eval-O0=250K

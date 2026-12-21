@@ -25,6 +25,7 @@ library
       SPLL.IntermediateRepresentation
       SPLL.IR.ADT
       SPLL.IR.Neural
+      SPLL.IR.Numerics
       SPLL.IR.PResult
       SPLL.IR.Semiring
       SPLL.IR.SemiringFamily
@@ -106,6 +107,7 @@ test-suite nest-ir-test
       TestGeneratorCensus
       TestIRBackendsAgree
       TestIRTypeCheck
+      TestOptimizerFold
       TestPResult
       TestPythonPrelude
       TestRuntimeNames
