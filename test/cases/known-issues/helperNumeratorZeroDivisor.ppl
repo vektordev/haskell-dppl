@@ -1,0 +1,2 @@
+f z = z / 0.0
+main = f Uniform

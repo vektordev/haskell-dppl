@@ -198,6 +198,11 @@ knownDivergences =
   -- Pinned by known-issues/recordFieldTestThroughHelperDropsField and
   -- recordFieldTestThroughPairWrapperDropsField (task
   -- connective-over-record-with-continuous-field-refused found them).
+  -- A product with an infinite factor whose random operand is a named
+  -- helper's parameter (`rwh0 z = z / 0.0`): the call's binding is point
+  -- inverted through c / inf = 0, as a helper's zero divisor is (0.0 at dim 1
+  -- for 0.25). Pinned by known-issues/helperNumeratorZeroDivisor.
+  , Known "zeroDivisorBoundNumerator" HelperExtract "extract (mult z (recip 0.0))" "runtime-zero-divisor-probability-disagrees-with-generate"
   ] ++ concat
   [ [ Known prog HelperExtract "extract (" helperReread, Known prog TupleLaw "pair-fst h" helperReread ]
   | prog <- [ "connectiveOverRecordWithContinuousField", "connectiveOverRecordWithContinuousFieldIf"

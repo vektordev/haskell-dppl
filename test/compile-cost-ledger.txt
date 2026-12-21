@@ -906,6 +906,8 @@ writeLogits_continuous_under_sum O2=800/35M b0=800/35M eval-O2=5.1M eval-O0=21M
 writeLogits_dead_arm O2=600/23M b0=600/23M eval-O2=8.7M eval-O0=27M
 writeLogits_read_passthrough O2=4.7K/310M b0=4.7K/310M eval-O2=39M eval-O0=140M
 writeLogits_sum_wider_than_registry O2=530/6.3M b0=530/6.3M eval-O2=38M eval-O0=160M
+zeroDivisorBoundNumerator O2=74/13M b0=74/13M eval-O2=15K eval-O0=35K
+zeroDivisorBoundNumeratorCdf O2=67/3.2M b0=67/3.2M eval-O2=19K eval-O0=27K
 zeroDivisorCdf O2=67/3.0M b0=67/2.9M eval-O2=20K eval-O0=27K
 zeroDivisorComparison O2=44/5.3M b0=44/5.2M eval-O2=13K eval-O0=26K
 zeroDivisorGaussian O2=74/3.3M b0=74/3.3M eval-O2=27K eval-O0=32K

@@ -1,0 +1,1 @@
+main = (draw z = Uniform - 0.25 in z / 0.0) == (0.0 - (1.0 / 0.0))

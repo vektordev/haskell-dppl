@@ -116,6 +116,22 @@ inPlaceApplicable meta rt binding
     arg = bindArg binding
     lamBody = bindBody binding
 
+-- | Whether @e@ multiplies a Float value reading @x@ by a factor that may be
+-- infinite ('mayBeInfiniteFloat') and does not read @x@: point inversion
+-- through such a product divides by an infinity ('applyBinding'). A read
+-- through a nested binding counts (@(\\w -> w / 0.0) x@, a second draw-intro).
+infiniteProductOf :: String -> Expr -> Bool
+infiniteProductOf x0 = go (Set.singleton x0)
+  where
+    go xs e = case e of
+      Expr TypeInfo{rType = TFloat} (InjF (Named "mult") [a, b])
+        | scales xs a b || scales xs b a -> True
+      Expr _ (Apply (Expr _ (Lambda y b)) arg)
+        | readsAny xs arg -> go (Set.insert y xs) b || go xs arg
+      _ -> any (go xs) (getSubExprs e)
+    readsAny xs y = not (Set.null (Set.intersection xs (freeVarsExpr y)))
+    scales xs f o = mayBeInfiniteFloat f && not (readsAny xs f) && readsAny xs o
+
 -- | The set-witness engine's applicability to a binding: the shape walk of
 -- 'SPLL.Typing.ForwardChaining.worldsShape' over its body, as the modality
 -- engine's let rule asks it.
@@ -235,7 +251,18 @@ applyBinding meta cumulative rt binding sample = do
    -- than once (its occurrences in both arms count), where the set-witness
    -- engine splits the same if and answers it.
    let condKnown cn = not cumulative && pType (getTypeInfo (reinferRecovered meta (recoveredVars meta) (exprWithCN meta cn))) == Deterministic
-   let pointInversion = if fieldWitnessUnfolded then Nothing
+   -- Nor through a product whose other factor may be infinite (@z / 0.0@):
+   -- its inverse @c / inf = 0@ and Jacobian @1 / inf = 0@ measure no IEEE
+   -- product, which is two point masses at the infinities, and the
+   -- set-witness engine's interval for it is no better. Such a binding is
+   -- compiled in place, where the infinite-factor clause of 'toIRInference'
+   -- measures the product as a node (task
+   -- zero-divisor-probability-disagrees-with-generate; the draw-intro rewrite
+   -- of its corpus programs found the gap). Where in place does not apply
+   -- (the variable read twice), the engines answer as before.
+   let inPlaceOnly = infiniteProductOf (bindVar binding) (bindBody binding)
+         && isJust (inPlaceApplicable meta rt binding)
+   let pointInversion = if fieldWitnessUnfolded || inPlaceOnly then Nothing
                         else toInvExprMaybeWith condKnown condKnown clauses localAdts lChainName
    -- A binding whose certificate is an affine Gaussian form, all of whose
    -- uses flow affinely into one density leaf, needs no witness at all: it is
@@ -690,8 +717,9 @@ applyBinding meta cumulative rt binding sample = do
               Right <$> affineCollapse x lamBody
          JointAffineEngine -> jointAffineApplicable meta rt binding <&> \ja _ ->
               jointAffineApply meta cumulative binding ja sample
-         WorldsEngine -> setWitnessApplicable meta binding <&> \_ diag ->
-              Right <$> setWitnessApply meta cumulative rt binding diag sample
+         WorldsEngine | inPlaceOnly -> Nothing
+                      | otherwise -> setWitnessApplicable meta binding <&> \_ diag ->
+                          Right <$> setWitnessApply meta cumulative rt binding diag sample
          -- Last, after the set-witness engine's fallback below too: that
          -- one can answer where the set-witness predicate, only its
          -- necessary condition, declined (the all-ANY mask variant of
@@ -710,6 +738,9 @@ applyBinding meta cumulative rt binding sample = do
    -- where it refuses, the in-place engine answers if it applies.
    let fallback diag = case inPlaceApplicable meta rt binding of
          Nothing -> setWitnessApply meta cumulative rt binding diag sample
+         Just (inPlaceMeta, inPlace) | inPlaceOnly -> do
+           compiledFrom (engineLabel InPlaceEngine)
+           toIRInference inPlaceMeta cumulative inPlace sample
          Just (inPlaceMeta, inPlace) -> do
            sw <- (Right <$> scoped (setWitnessApply meta cumulative rt binding diag sample)) `catchError` (return . Left)
            case sw of
