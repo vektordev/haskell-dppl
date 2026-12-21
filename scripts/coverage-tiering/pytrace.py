@@ -1,11 +1,14 @@
 """Line coverage of the NeST Python runtimes, for coverage_tiering.py.
 
-The test suite runs emitted Python as ``python3 <script>`` (or ``-c <code>``).
-coverage_tiering.py puts a ``python3`` shim on PATH (and points
-NEST_TORCH_PYTHON at a second one) that runs ``<real python> pytrace.py
-<original args>``. This file then runs the original program unchanged and, at
-exit, appends the lines it executed in ``pythonLib.py`` / ``pythonLibBatched.py``
-to ``$NEST_COV_DIR/py-<pid>.txt`` as ``<file>:<line>`` rows.
+The test suite runs emitted Python as ``python3 <script>``, ``python3 -c
+<code>``, with interpreter flags (``-u``, ``-W ...``) in front, and keeps a
+torch worker process alive across many queries. coverage_tiering.py puts a
+``python3`` shim on PATH (and points NEST_TORCH_PYTHON at a second one) that
+runs the real interpreter, unchanged arguments and all, with a directory on
+PYTHONPATH whose ``sitecustomize.py`` calls ``install()`` below. At exit, the
+process appends the lines it executed in ``pythonLib.py`` /
+``pythonLibBatched.py`` to ``$NEST_COV_DIR/py-<pid>.txt`` as
+``<file>:<line>`` rows.
 
 It uses ``sys.monitoring`` (Python >= 3.12): LINE events are disabled for every
 code object outside the two runtime files, so the overhead elsewhere is one
@@ -14,7 +17,6 @@ this needs only the standard library.
 """
 import atexit
 import os
-import runpy
 import sys
 
 TARGETS = {"pythonLib.py", "pythonLibBatched.py"}
@@ -31,7 +33,7 @@ def _line(code, line):
 
 def _dump():
     out = os.environ.get("NEST_COV_DIR")
-    if not out or not hits:
+    if not out or not hits or not os.path.isdir(out):
         return
     path = os.path.join(out, "py-%d.txt" % os.getpid())
     with open(path, "a") as f:
@@ -39,31 +41,24 @@ def _dump():
             f.write("%s:%d\n" % (name, line))
 
 
-def main():
-    mon = sys.monitoring
+def install():
+    mon = getattr(sys, "monitoring", None)
+    if mon is None:
+        return
     tool = mon.COVERAGE_ID
-    mon.use_tool_id(tool, "nest-pytrace")
+    try:
+        mon.use_tool_id(tool, "nest-pytrace")
+    except ValueError:
+        return  # another tool (coverage.py, a debugger) holds the id
     mon.register_callback(tool, mon.events.LINE, _line)
     mon.set_events(tool, mon.events.LINE)
     atexit.register(_dump)
 
-    args = sys.argv[1:]
-    if args and args[0] == "-c":
-        code = args[1]
-        sys.argv = ["-c"] + args[2:]
-        sys.path.insert(0, "")
-        exec(compile(code, "<string>", "exec"), {"__name__": "__main__"})
-    elif not args or args[0] == "-":
-        code = sys.stdin.read()
-        sys.argv = ["-"] + args[1:]
-        sys.path.insert(0, "")
-        exec(compile(code, "<stdin>", "exec"), {"__name__": "__main__"})
-    else:
-        script = args[0]
-        sys.argv = args
-        sys.path[0] = os.path.dirname(os.path.abspath(script))
-        runpy.run_path(script, run_name="__main__")
 
-
-if __name__ == "__main__":
-    main()
+def write_sitecustomize(directory):
+    """The PYTHONPATH directory the shims use (coverage_tiering.py)."""
+    os.makedirs(directory, exist_ok=True)
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(directory, "sitecustomize.py"), "w") as f:
+        f.write("import sys\nsys.path.insert(0, %r)\nimport pytrace\nsys.path.remove(%r)\n"
+                "pytrace.install()\n" % (here, here))

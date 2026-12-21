@@ -119,6 +119,10 @@ tests:
     - template-haskell
     # CorpusSweep: the clock wrapper's IsTest instance re-tags testOptions.
     - tagged
+    # CoverageAttribution: per-test tick snapshots for the coverage-tiering tool.
+    - hpc
+    - directory
+    - filepath
   # The Corpus tasty group, split into its own executable/process so its
   # ~8x-duplicated full-corpus compile isn't held resident (via tasty's own
   # TestTree retention) for the rest of a combined `stack test` run -- see

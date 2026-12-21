@@ -1254,34 +1254,50 @@ critical path before cutting coverage.
 
 Before demoting a test to `Slow` for its cost, ask what the default suite
 would lose. `scripts/coverage-tiering/coverage_tiering.py` answers that
-offline (docs-repo task `coverage-informed-test-tiering`). It builds an HPC
-build into `.stack-work-coverage`, partitions the default tier into units
-(one per corpus program across every corpus sweep, one per non-corpus test
-group two levels deep, one per `Corpus` property), runs the instrumented
-binary once per unit with its own `HPCTIXFILE`, and runs a greedy weighted
-set cover over the units' tick sets with their summed test times as cost.
-Units outside the cover execute nothing the cover does not, so they are
-demotion candidates. It writes `report.csv` and `report.md` under
-`.stack-work-coverage/tiering/`. A human decides the moves.
+offline (docs-repo task `coverage-informed-test-tiering`). It builds both
+packages with HPC into `.stack-work-coverage`, partitions the default tier of
+the three binaries into units (one per corpus program across every sweep its
+`slow` header would take it out of, in both frontend binaries; one per sweep
+that reads every program regardless, such as the compile-cost ledger; one per
+other test group two levels deep; one per `Corpus` property), records each
+unit's ticks, and runs a greedy weighted set cover over the units' tick sets
+with their summed test times as cost. Units outside the cover execute nothing
+the cover does not, so they are demotion candidates. It writes `report.csv`
+and `report.md` under `.stack-work-coverage/tiering/`. A human decides the
+moves.
 
 ```bash
-scripts/coverage-tiering/coverage_tiering.py all -j 4   # build, timings, units, run, analyze
-scripts/coverage-tiering/coverage_tiering.py analyze    # redo the report from existing runs
-scripts/coverage-tiering/coverage_tiering.py estimate   # main binary's wall time without the candidates
+scripts/coverage-tiering/coverage_tiering.py all -j 4          # build, timings, units, run, analyze
+scripts/coverage-tiering/coverage_tiering.py --slow all -j 4   # also the Slow tier: promotion candidates
+scripts/coverage-tiering/coverage_tiering.py analyze           # redo the report from existing runs
+scripts/coverage-tiering/coverage_tiering.py estimate          # main binary's wall time without the candidates
 ```
 
 The `timings` step runs the uninstrumented suite with `NEST_FULL_TESTS=1`, so
-run it on an idle machine. The `run` step is resumable and takes about an
-hour on 4 cores: each unit process spends ~15 s building the tree before it
-runs anything. `haskell-dppl-exe` subprocesses are covered through a shim on
-`PATH`. Python subprocesses run under `pytrace.py`, which records the lines of
-`pythonLib.py`/`pythonLibBatched.py` they execute. Julia is not covered, so
-units holding Julia checks are always kept. The report states the other
-caveats. Tick coverage is not value coverage, and coverage moves with the
-code, so re-run it when the suite has grown materially. Nor does it see
-population assertions: a check with a floor on the corpus it reads goes red
-when its programs are demoted, though no tick is lost ("Population checks
-live in `Slow`" above).
+run it on an idle machine. The main binary spends about 100 s (instrumented,
+one capability) building its tree, too much to pay once per unit, so `run`
+runs it in a few shards instead: with `NEST_COV_PER_TEST=<dir>` the binary
+records each test's ticks on its own (`test/CoverageAttribution.hs`: it
+snapshots and clears the counters around each test, one test at a time;
+`NEST_COV_ONLY=<file>` limits a run to the listed tests). A value two tests
+share counts for the one that forced it first, which keeps the cover sound.
+The `Corpus` and IR binaries start in about a second and run once per unit.
+`haskell-dppl-exe` subprocesses are covered through a shim on `PATH`. Python
+subprocesses run under `pytrace.py`, which records the lines of
+`pythonLib.py`/`pythonLibBatched.py` they execute (a persistent torch worker's
+lines are lost in a shard). Julia is not covered, so units that run it are
+always kept. The report states the other caveats. Tick coverage is not value
+coverage, and coverage moves with the code, so re-run it when the suite has
+grown materially. Nor does it see population assertions: a check with a floor
+on the corpus it reads goes red when its programs are demoted, though no tick
+is lost ("Population checks live in `Slow`" above).
+
+With `--slow`, the Slow tier is measured too (each `slow` program across the
+sweeps its header puts it in, each Slow-only group), and the report adds what
+the Slow tier executes that no default unit does, with the cheapest
+interpreter-only slow units that would bring it into the default tier
+(promotion candidates). Units that run a backend are not eligible, since the
+default tier runs none but the interpreter.
 
 ## Test suite memory
 

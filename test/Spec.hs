@@ -10,6 +10,7 @@ import Test.QuickCheck hiding (verbose)
 import Test.Tasty (TestTree, testGroup, defaultMain, localOption)
 import Test.Tasty.QuickCheck (testProperties, QuickCheckMaxRatio(..))
 import System.Environment (lookupEnv, setEnv)
+import CoverageAttribution (coverageWholeRun)
 import Data.Maybe (isNothing)
 
 import SPLL.Examples
@@ -733,5 +734,5 @@ main = do
   runSlow <- lookupEnv "NEST_SLOW_TESTS"
   let slow = testGroup "Slow" $
         if isNothing runSlow then [] else [slowInternals, slowIrContract, slowE2e, slowLiveAgreement, memoSweep, slowBatchedPy, batchedLogSpace, backendUnits, slowPlanDiff, slowVariants, juliaFreeNames, rewriteCorpus, rewriteSequences, rewriteIntegration, ofToggleCorpus, fuzzTests, backendCoverage, irGeneratorCoverage, generateCensus]
-  flip finally (flushManifest manifest >> flushCompileRegistry compiles >> closeFixtureRun fixtureRun >> reportSweeps corpus >> finishEvalRun evalRun >> verifyCompileRegistry compiles) $ defaultMain =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
+  flip finally (flushManifest manifest >> flushCompileRegistry compiles >> closeFixtureRun fixtureRun >> reportSweeps corpus >> finishEvalRun evalRun >> verifyCompileRegistry compiles) $ defaultMain =<< coverageWholeRun =<< timelineWholeRun (timeWholeRun corpus $ testGroup "Tests"
     (defaultTrees ++ [ slow, aspirational, superSlow ]))
