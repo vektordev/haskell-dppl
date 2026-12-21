@@ -58,6 +58,7 @@ import ScalingCheck (Point(..), Verdict(..), climb, expandTemplate)
 import TestTolerances (probTolerance)
 import End2EndTesting (shapeNeuralTestCase, programRuntimeFields)
 import ImpactManifest
+import CompileStore (CompileRegistry, compileDigest)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
 import TestCompileCost (checkPinLedger)
@@ -78,15 +79,15 @@ knownIssueBaseNames = do
 
 -- | The @broken@ and @wrong-result@ pins record their passes in @manifest@
 -- ('ImpactManifest'; see 'knownIssueKey').
-knownIssuesTests :: Manifest -> IO TestTree
-knownIssuesTests manifest = do
+knownIssuesTests :: CompileRegistry -> Manifest -> IO TestTree
+knownIssuesTests reg manifest = do
   names <- knownIssueBaseNames
   -- A `slow`-headered pin runs only under NEST_SLOW_TESTS, like the slow
   -- programs of the ordinary corpus. The header is read here, while the tree
   -- is built, so a skipped pin is absent rather than a passing no-op.
   runSlow <- maybe False (const True) <$> lookupEnv "NEST_SLOW_TESTS"
   kept <- filterM (\n -> (runSlow ||) . not <$> isSlow n) names
-  return $ testGroup "KnownIssues" (map (knownIssueTest manifest) kept)
+  return $ testGroup "KnownIssues" (map (knownIssueTest reg manifest) kept)
   where
     isSlow n = do
       let tstPath = knownIssuesDir </> (n ++ ".tst")
@@ -94,8 +95,8 @@ knownIssuesTests manifest = do
       (_, slow, _, _) <- either error return (parseTestCasesFromString tstPath src)
       length src `seq` return slow
 
-knownIssueTest :: Manifest -> String -> TestTree
-knownIssueTest manifest baseName = testCaseInfo baseName $ do
+knownIssueTest :: CompileRegistry -> Manifest -> String -> TestTree
+knownIssueTest reg manifest baseName = testCaseInfo baseName $ do
   let pplPath = knownIssuesDir </> (baseName ++ ".ppl")
       tstPath = knownIssuesDir </> (baseName ++ ".tst")
   tstSrc <- readFile tstPath
@@ -117,7 +118,7 @@ knownIssueTest manifest baseName = testCaseInfo baseName $ do
     -- rest are checks on the compile itself, which the manifest never skips.
     Just ef | executesProgram ef -> do
       prog <- parseProgram pplPath
-      r <- cachedAction manifest "KnownIssues" baseName (knownIssueKey manifest prog backends ef tcs)
+      r <- cachedAction manifest "KnownIssues" baseName (knownIssueKey reg baseName manifest prog backends ef tcs)
                         (checkExpectFailure baseName prog backends ef tcs)
       return (either ("skipped: unchanged since " ++) (const "") r)
     Just ef -> do
@@ -139,14 +140,17 @@ knownIssueCheckVersion = "known-issue-v3"
 -- the interpreter fingerprint. This module's source joins the harness. A
 -- refused compile is keyed by its message; one that crashes has no key, so
 -- the pin runs, which costs only that compile again.
-knownIssueKey :: Manifest -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO (Maybe String)
-knownIssueKey m prog _ ef tcs = do
+knownIssueKey :: CompileRegistry -> String -> Manifest -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO (Maybe String)
+knownIssueKey reg name m prog _ ef tcs = do
   h <- harnessFingerprint m
   src <- sourcesFingerprint m ["test/TestKnownIssues.hs"]
   i <- interpreterFingerprint m
-  let compiled = compile defaultCompilerConfig prog
+  -- The compile's digest, from the persistent cache when it can: a skipped
+  -- pin compiles nothing. Named apart from the corpus programs, whose names
+  -- the registry also holds.
+  compiled <- compileDigest reg defaultCompilerConfig ("known-issues/" ++ name) prog
   return $ Just $ hashKey
-    [knownIssueCheckVersion, h, src, i, show ef, show compiled, programRuntimeFields prog, show tcs, show probTolerance]
+    [knownIssueCheckVersion, h, src, i, show ef, compiled, programRuntimeFields prog, show tcs, show probTolerance]
 
 checkExpectFailure :: String -> Program -> [Backend] -> ExpectFailure -> [TestCase] -> IO ()
 checkExpectFailure name _ _ ExpectGrowthAbove{} _ =

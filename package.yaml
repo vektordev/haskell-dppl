@@ -115,6 +115,8 @@ tests:
     # ImpactManifest: the content hash of each check's consumed artifact.
     - cryptohash-sha256
     - bytestring
+    # CompilerFingerprint: the compiler's source hash, taken at compile time.
+    - template-haskell
     # CorpusSweep: the clock wrapper's IsTest instance re-tags testOptions.
     - tagged
   # The Corpus tasty group, split into its own executable/process so its
@@ -144,6 +146,8 @@ tests:
     - TestDuplicationCensus
     - TestPythonLimits
     - CompileStore
+    - CompilerFingerprint
+    - SourceFingerprints
     - CompileCap
     - TestCompileCost
     ghc-options:
@@ -166,5 +170,7 @@ tests:
     - temporary
     - cryptohash-sha256
     - bytestring
+    # CompilerFingerprint: the compiler's source hash, taken at compile time.
+    - template-haskell
     # CorpusSweep: the clock wrapper's IsTest instance re-tags testOptions.
     - tagged

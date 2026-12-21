@@ -15,7 +15,7 @@ module MockNN
 import SPLL.IntermediateRepresentation
 import SPLL.Lang.Types
 import SPLL.Lang.Lang
-import SPLL.AutoNeural
+import SPLL.PartitionPlan
 import SPLL.Typing.RType
 import SPLL.IR.Neural (NeuralOracle, NeuralPrimitive(..), neuralOracle)
 
@@ -71,7 +71,7 @@ planHasTensor plan = case plan of
   _              -> False
 
 -- | Where one logit of the plan-aware mock comes from: an input slot (by flat
--- 'SPLL.AutoNeural.inputSlots' position; @0.0@ past the input's end) or a
+-- 'SPLL.PartitionPlan.inputSlots' position; @0.0@ past the input's end) or a
 -- constant.
 data MockSlot = FromInput Int | MockConst Double
   deriving (Show, Eq)
@@ -124,7 +124,7 @@ planAwareMockLogits inputTy plan v = map pick (planAwareMockSlots plan)
     pick (MockConst c) = c
 
 -- | The shaped-input mock: the input flattened in its packing order
--- ('SPLL.AutoNeural.inputSlots': element-major, tuple fields left to right,
+-- ('SPLL.PartitionPlan.inputSlots': element-major, tuple fields left to right,
 -- tensor elements row-major), then truncated to the plan's @n@ logits, or padded
 -- with @1.0@ when the input is shorter. It is a fixed affine map (a projection
 -- plus a constant), so an exact density can be pinned against it: a

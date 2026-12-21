@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=620K/36G b0=600K/38G
+# total O2=620K/36G b0=590K/38G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -352,7 +352,7 @@ gaussListTheta O2=660/16M b0=660/16M eval-O2=50K eval-O0=77K
 gaussianTrajectory4 O2=3.8K/140M b0=3.8K/140M eval-O2=330K eval-O0=390K
 gaussianTrajectory8 O2=3.2K/160M b0=3.2K/160M eval-O2=160K eval-O0=480K
 greaterThan O2=150/3.5M b0=150/3.5M eval-O2=72K eval-O0=78K
-gridLatinNet O2=1.5K/79M b0=capped@2.0G eval-O2=130M eval-O0=140M
+gridLatinNet O2=1.5K/79M b0=280/130M eval-O2=130M eval-O0=140M
 gridSumNet O2=1.0K/67M b0=260/14M eval-O2=20M eval-O0=22M
 gtEnumerateBoth O2=320/14M b0=320/14M eval-O2=87K eval-O0=150K
 gtPolyInt O2=540/34M b0=540/34M eval-O2=160K eval-O0=930K
@@ -621,7 +621,7 @@ perValueVetoGuardPair O2=4.6K/170M b0=2.5K/92M eval-O2=5.1M eval-O0=62M
 perValueVetoIndexedRead O2=1.6K/57M b0=1.3K/47M eval-O2=660K eval-O0=820K
 piecewiseDivideByNegativeCdf O2=300/12M b0=300/12M eval-O2=25K eval-O0=28K
 piecewiseFoldingTransformCdf O2=300/12M b0=300/12M eval-O2=58K eval-O0=79K
-planCrossSlotConditionalAllAny O2=2.1K/73M b0=12K/530M eval-O2=1.6M eval-O0=3.8M
+planCrossSlotConditionalAllAny O2=2.1K/73M b0=2.8K/170M eval-O2=1.6M eval-O0=3.8M
 planCtorFieldPartialAny O2=1.9K/120M b0=1.9K/120M eval-O2=350K eval-O0=5.1M
 planEnumContAffine O2=230/5.6M b0=230/5.6M eval-O2=57K eval-O0=60K
 planEnumContCmp O2=270/5.7M b0=270/5.7M eval-O2=79K eval-O0=85K
@@ -815,7 +815,7 @@ sndCall O2=280/5.3M b0=280/5.3M eval-O2=92K eval-O0=100K
 sndOfDrawBoundTupleNormal O2=60/1.9M b0=60/1.8M eval-O2=27K eval-O0=27K
 sndOfPairWrapperStructuredDraw O2=430/31M b0=430/31M eval-O2=40K eval-O0=140K
 sndOutOfLambdaRedexNormal O2=60/1.6M b0=60/1.5M eval-O2=13K eval-O0=13K
-splitReadFieldChain O2=1.1K/39M b0=capped@2.0G eval-O2=6.3M eval-O0=14M
+splitReadFieldChain O2=1.1K/39M b0=2.2K/250M eval-O2=6.3M eval-O0=14M
 sqLogNormal O2=100/1.7M b0=100/1.7M eval-O2=57K eval-O0=59K
 sqrtLogNormal O2=100/1.7M b0=100/1.7M eval-O2=56K eval-O0=57K
 sqrtLogNormalOfDrawBound O2=100/1.9M b0=100/1.9M eval-O2=56K eval-O0=57K

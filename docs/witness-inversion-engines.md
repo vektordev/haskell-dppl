@@ -526,6 +526,20 @@ field; corpus `neural/crossSlotIntFieldSwapSceneEdit`, task
 slice (`planRefWorlds`) still crosses its fields' wildcard splits, so a
 partial-`ANY` query over an object kept whole costs 2^fields worlds.
 
+The fields left crossed are pinned instead where the leaves they share are
+few discrete regions (task `budget-zero-default-tier-compiles-take-minutes`):
+one world per joint slot assignment of the shared leaves, under which each
+field's worlds read only private leaves and collapse. Exact by distributivity;
+taken only when the assignments are fewer than the cross product.
+`neural/splitReadFieldChain` (six Bool answers over three shared fields of
+one read) went from 512 crossed worlds, 47 s and 5.8 MB at budget 0 to 8
+pinned worlds, 0.13 s and 42 KB. A collapsed field measured as a `WFactor`
+binds its block once, where it is collapsed, as a `WMass` field does; it used
+to be re-bound inside every world it was crossed into. Separately,
+`planInvertBool` builds both outcomes of `&&`, `||` and `not` from one
+traversal of the operands: one traversal per outcome was 2^n traversals for a
+chain of n connectives (`neural/gridLatinNet`, 5.7 million `planInvert` calls).
+
 An `if` whose condition is a comparison of a plan-dependent sum against a
 deterministic bound, and whose branch observation factors (`planConjShape`),
 goes through `planInvertIfConj` (task

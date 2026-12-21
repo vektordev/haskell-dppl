@@ -18,6 +18,7 @@ import Test.Tasty.HUnit (testCase, assertBool, assertEqual, (@?=))
 import SPLL.Prelude (compile)
 import SPLL.CompilerConfig (defaultCompilerConfig)
 import ImpactManifest
+import CompileStore (okDigest, newCompileRegistryAt, compileDigest, writeCompileCache, compileCacheStats, keptFingerprints)
 import End2EndTesting (interpreterKey, pythonKey, juliaKey, loadCorpusPair, networkMocks)
 import TestCaseParser (corpusPplPath, isProbTestCase, isCumulTestCase)
 
@@ -32,6 +33,9 @@ impactManifestTests = testGroup "ImpactManifest"
   , testCase "an unreadable manifest is an empty one" corruptManifest
   , testCase "the interpreter closure is the interpreter, not the compiler" closureIsNarrow
   , testCase "a batch checked item by item records only the items that passed" itemsRecordedPerItem
+  , testCase "the compile-digest cache hits on a return to a recent compiler, and keeps the last three" digestCacheFlipFlop
+  , testCase "a slot hits on a return to a recent key, and keeps the last three" manifestFlipFlop
+  , testCase "a v1 manifest is read as one key per slot" manifestV1Accepted
   ]
 
 -- | Run a property once, quietly, and report whether it passed.
@@ -86,7 +90,7 @@ corpusKeys m pair = do
   (p, (_, _, _, tcs)) <- loadCorpusPair pair
   let c = compile defaultCompilerConfig p
       queries = filter (\x -> isProbTestCase x || isCumulTestCase x) tcs
-  i  <- interpreterKey m p c tcs
+  i  <- interpreterKey m p tcs (okDigest c)
   py <- pythonKey m (networkMocks p) c queries
   jl <- juliaKey m c queries (networkMocks p)
   return [i, py, jl]
@@ -195,6 +199,47 @@ actionPassThenSkip = withManifest $ \file -> do
   readIORef ran >>= (@?= 3)
   manifestStats m2 >>= (@?= Map.fromList [("A", (1, 1))])
 
+-- | A slot keeps the keys of its last three passes, most recent first: going
+-- A -> B -> A (a revert, a branch switch and back) hits on the return, a hit
+-- makes its key the most recent, and a key pushed out by three newer ones
+-- misses. Each step is a run of its own (opened, checked, written back).
+manifestFlipFlop :: IO ()
+manifestFlipFlop = withManifest $ \file -> do
+  let step k = do
+        m <- openManifest file False
+        r <- cachedAction m "A" "prog" (return (Just (hashKey [k]))) (return ())
+        writeManifest m
+        return (either (const True) (const False) r)
+      expectHit k = step k >>= assertBool ("key " ++ k ++ " hits")
+      expectMiss k = step k >>= assertBool ("key " ++ k ++ " misses") . not
+  expectMiss "A"
+  expectMiss "B"
+  expectHit "A"
+  expectHit "B"
+  expectMiss "C"
+  -- kept now: C, B, A
+  expectHit "A"
+  -- kept now: A, C, B
+  expectMiss "D"
+  -- kept now: D, A, C (B was pushed out)
+  expectMiss "B"
+  -- kept now: B, D, A
+  expectHit "A"
+  expectHit "D"
+  expectMiss "C"
+  rows <- drop 1 . lines <$> readFile file
+  length rows @?= 3
+
+manifestV1Accepted :: IO ()
+manifestV1Accepted = withManifest $ \file -> do
+  writeFile file (unlines ["nest-impact-manifest v1", "A/prog\t" ++ hashKey ["a"] ++ "\tabc1234"])
+  m <- openManifest file False
+  r <- cachedAction m "A" "prog" (return (Just (hashKey ["a"]))) (return ())
+  r @?= Left "abc1234"
+  writeManifest m
+  header <- takeWhile (/= '\n') <$> readFile file
+  header @?= "nest-impact-manifest v2"
+
 corruptManifest :: IO ()
 corruptManifest = withManifest $ \file -> do
   writeFile file "not a manifest\n"
@@ -214,9 +259,57 @@ corruptManifest = withManifest $ \file -> do
 -- through the emitted IR, which is in the key already).
 closureIsNarrow :: IO ()
 closureIsNarrow = do
-  files <- interpreterClosure
+  let files = interpreterClosure
   assertBool "IRInterpreter is in its closure" ("nest-ir/src/IRInterpreter.hs" `elem` files)
-  assertBool "Prelude (the run*C entry points) is in it" ("src/SPLL/Prelude.hs" `elem` files)
+  assertBool "RunCompiled (the run*C entry points) is in it" ("src/SPLL/RunCompiled.hs" `elem` files)
   assertBool "MockNN is in it" ("src/MockNN.hs" `elem` files)
-  forM_ ["src/SPLL/IRCompiler.hs", "nest-ir/src/SPLL/IROptimizer.hs", "src/SPLL/Parser.hs", "nest-ir/src/SPLL/CodeGenPyTorch.hs"] $ \f ->
+  assertBool "PartitionPlan (the mock's slot layout) is in it" ("src/SPLL/PartitionPlan.hs" `elem` files)
+  -- The compile driver and the compiler's semiring machinery are not: their
+  -- effect on a check is the emitted IR, which the key holds already.
+  forM_ [ "src/SPLL/IRCompiler.hs", "nest-ir/src/SPLL/IROptimizer.hs", "src/SPLL/Parser.hs", "nest-ir/src/SPLL/CodeGenPyTorch.hs"
+        , "src/SPLL/Prelude.hs", "src/SPLL/AutoNeural.hs", "src/SPLL/Semiring.hs", "nest-ir/src/SPLL/IR/Semiring.hs"
+        , "nest-ir/src/SPLL/IR/PResult.hs", "src/SPLL/CompilerConfig.hs" ] $ \f ->
     assertBool (f ++ " is not in the interpreter closure") (f `notElem` files)
+
+-- | The persistent compile-digest cache (CompileStore) keeps the entries of
+-- the last 'keptFingerprints' compilers: going A -> B -> A hits on the
+-- return, and a compiler pushed out by three newer ones misses. Compilers are
+-- stood in for by fingerprints. Under NEST_FULL_TESTS the cache is not read,
+-- so only the misses are checked.
+digestCacheFlipFlop :: IO ()
+digestCacheFlipFlop = withManifest $ \file -> do
+  full <- fullTestsRequested
+  path <- corpusPplPath "discreteFloats"
+  (p, _) <- loadCorpusPair (path, take (length path - 4) path ++ ".tst")
+  let run fp = do
+        reg <- newCompileRegistryAt fp file
+        d <- compileDigest reg defaultCompilerConfig "discreteFloats" p
+        stats <- compileCacheStats reg
+        writeCompileCache reg
+        return (d, stats)
+      expectHit fp = do
+        (d, stats) <- run fp
+        if full then stats @?= (0, 1) else stats @?= (1, 0)
+        return d
+      expectMiss fp = do
+        (d, stats) <- run fp
+        stats @?= (0, 1)
+        return d
+  keptFingerprints @?= 3
+  dA <- expectMiss "A"
+  dB <- expectMiss "B"
+  dA' <- expectHit "A"
+  assertEqual "a hit answers the recorded digest" dA dA'
+  assertEqual "the digest names the compile, not the compiler" dA dB
+  _ <- expectMiss "C"
+  _ <- expectMiss "D"
+  -- kept now: D, C, A (B was pushed out)
+  _ <- expectHit "A"
+  _ <- expectMiss "B"
+  -- kept now: B, A, D. A run that only hits makes its compiler the most
+  -- recent too: A then outlives D through the next new compiler.
+  _ <- expectHit "A"
+  _ <- expectMiss "E"
+  _ <- expectHit "A"
+  _ <- expectMiss "D"
+  return ()

@@ -29,7 +29,7 @@ permanently.
   anything else is a `UnificationFail` naming both tensor types. No shape
   variables, no broadcasting. `matches _ _ = False` degrades silently on a new
   constructor, so a new `RType` constructor means grepping for every match.
-- **Input layout.** `AutoNeural.inputSlots` is the flat packing order:
+- **Input layout.** `PartitionPlan.inputSlots` (re-exported by `AutoNeural`) is the flat packing order:
   element-major, tuple fields left to right, tensor elements row-major.
   `makeForwardDecl` prints it (`inputLayoutString`) above the output layout in
   every read-logits group's doc comment. It is the *mocks'* packing order, not

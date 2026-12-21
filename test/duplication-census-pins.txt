@@ -183,7 +183,7 @@ ownDrawSlotsSelfContained main.integ=3 main.prob=3
 partialInjFMapPlus main.prob=3
 perValueVetoGuardPair parenGuard.prob=3
 planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
-planCtorFieldPartialAny main.prob=18
+planCtorFieldPartialAny main.prob=16
 planEnumContFree existsRed.integ=3 existsRed.prob=3
 planEnumRecChain existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
 planEnumRecChainMaterialized existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
@@ -212,10 +212,10 @@ planOverBudgetTupleConst main.integ=3 main.prob=3 numRed.prob=4
 planOverBudgetTupleOuter main.integ=3 main.prob=3 main__m1.integ=3 main__m1.prob=3 numRed.prob=4
 planRecursiveHelperOnDrawnRead main.integ=3 main.prob=3
 planRecursiveHelperOnInlineRead main.integ=3 main.prob=3
-planSceneFloatPassthroughFactored main.prob=18
-planSceneFloatPassthroughSharedSlot main.prob=105 main__m01.prob=18 main__m10.prob=18
+planSceneFloatPassthroughFactored main.prob=16
+planSceneFloatPassthroughSharedSlot main.prob=105 main__m01.prob=16 main__m10.prob=16
 planSceneRebuildPerFieldDraws main.prob=18
-planSceneRebuildShiftedFloatLeaf main.prob=8
+planSceneRebuildShiftedFloatLeaf main.prob=6
 planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
