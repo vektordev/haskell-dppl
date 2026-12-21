@@ -607,6 +607,7 @@ orDetRightFalse O2=120/2.9M b0=120/2.9M eval-O2=40K eval-O0=44K
 orDetRightTrue O2=110/2.5M b0=110/2.5M eval-O2=37K eval-O0=41K
 orHelperOverTwoDraws O2=1.1K/29M b0=120/3.9M eval-O2=110K eval-O0=160K
 orInsideListOverRecordDraw O2=1.5K/47M b0=27/2.7M eval-O2=270K eval-O0=1.4M
+orOverRecursiveCall O2=580/22M b0=580/22M eval-O2=160K eval-O0=270K
 orWithDeterministicOperand O2=130/38M b0=130/38M eval-O2=15K eval-O0=100K
 ouChainRecursive O2=630/77M b0=630/77M eval-O2=210K eval-O0=810K
 ouChainRecursiveAliasedState O2=630/250M b0=630/250M eval-O2=210K eval-O0=850K
@@ -879,6 +880,7 @@ uniform O2=57/1.3M b0=57/1.3M eval-O2=41K eval-O0=43K
 uniformBelowRandomThreshold O2=190/4.4M b0=8/730K eval-O2=65K eval-O0=74K
 uniformBelowSharedLatentThreshold O2=690/23M b0=450/15M eval-O2=66K eval-O0=87K
 uniformConjunctParamEquality O2=300/22M b0=300/22M eval-O2=89K eval-O0=350K
+uniformConjunctWithRecursiveCall O2=1.2K/58M b0=1.2K/58M eval-O2=170K eval-O0=290K
 uniformDiv O2=67/5.0M b0=67/4.9M eval-O2=35K eval-O0=57K
 uniformIf O2=130/18M b0=130/18M eval-O2=39K eval-O0=160K
 uniformLog O2=76/2.0M b0=76/1.9M eval-O2=69K eval-O0=74K
