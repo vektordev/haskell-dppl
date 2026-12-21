@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=610K/36G b0=590K/38G
+# total O2=620K/36G b0=600K/38G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -178,6 +178,12 @@ comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M eval-O2=97K eval-O0=200K
 comparisonSiblingJacobian O2=320/12M b0=320/12M eval-O2=16K eval-O0=30K
 computedLetInLambdaPassedToNestedLambda O2=100/9.3M b0=100/9.3M eval-O2=44K eval-O0=100K
 conditionalApply O2=280/16M b0=670/27M eval-O2=100K eval-O0=350K
+connectiveOfUntaggedRandomBools O2=720/110M b0=720/110M eval-O2=54K eval-O0=320K
+connectiveOverRecordWithContinuousField O2=450/33M b0=450/33M eval-O2=130K eval-O0=3.5M
+connectiveOverRecordWithContinuousFieldIf O2=540/39M b0=540/38M eval-O2=130K eval-O0=3.6M
+connectiveOverRecordWithContinuousFieldInline O2=340/30M b0=340/30M eval-O2=120K eval-O0=3.5M
+connectiveOverRecordWithContinuousFieldOr O2=480/29M b0=480/29M eval-O2=150K eval-O0=2.6M
+connectiveOverRecordWithContinuousFieldSum O2=320/40M b0=320/40M eval-O2=35K eval-O0=500K
 consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
 constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K

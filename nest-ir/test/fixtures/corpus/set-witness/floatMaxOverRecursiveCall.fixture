@@ -1,0 +1,2715 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "floatMaxOverRecursiveCall",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "coin",
+          genFun = Just
+            (IRIf
+            (IRLetIn "l_3_l_0_a"
+            (IRSample IRUniform)
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VFloat 0.5))
+            (IROp OpLessThan (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 2.0)),
+            "Generates a random sample of the coin function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0))))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_10_pB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_10_pB")
+            (IROp OpPlus (IRVar "l_9_pA") (IRVar "l_10_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0))))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_12_dimB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_12_dimB")
+            (IRVar "l_11_dimA"))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0))))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))))
+            (IRConst (VBool True)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 1.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 1.0))))))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 2.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 2.0)))))))
+            (IRConst (VBool True)))
+            (IROp OpAnd (IRVar "l_13_impA") (IRVar "l_14_impB"))))))))))))))))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "p(coin): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being returned from the coinfunction\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_10_pB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_9_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_10_pB")
+            (IROp OpPlus (IRVar "l_9_pA") (IRVar "l_10_pB")))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IRIf
+            (IRVar "l_13_impA")
+            (IRVar "l_12_dimB")
+            (IRIf
+            (IRVar "l_14_impB")
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_11_dimA") (IRVar "l_12_dimB"))
+            (IRVar "l_11_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_12_dimB") (IRVar "l_11_dimA"))
+            (IRVar "l_12_dimB")
+            (IRVar "l_11_dimA"))))))))))))))))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 0.0))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))))))))))))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IRLetIn "l_2_fixed_bound"
+            (IRConst (VFloat 0.5))
+            (IRLetIn "l_4_condleafP"
+            (IRLetIn "l_3_cdf"
+            (IRCumulative IRUniform Linear (IRVar "l_2_fixed_bound"))
+            (IRIf
+            (IRConst (VBool False))
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_3_cdf"))
+            (IRVar "l_3_cdf")))
+            (IRLetIn "l_5_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_6_pB"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_7_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_8_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_4_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_5_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_6_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_6_pB"))))
+            (IRLetIn "l_9_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 1.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_10_pB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_1_condF")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 2.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_11_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_12_dimB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpLessThan (IRVar "l_7_dimA") (IRVar "l_8_dimB"))
+            (IRVar "l_7_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_8_dimB") (IRVar "l_7_dimA"))
+            (IRVar "l_8_dimB")
+            (IRVar "l_7_dimA")))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_13_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRLetIn "l_14_impB"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VBool True)))
+            (IROp OpAnd (IRVar "l_13_impA") (IRVar "l_14_impB"))))))))))))))))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]]))
+            (IRError "cdf(coin): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being less than or equal to the coin function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group coin",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VFloat 1.0, VFloat 2.0]),
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "mx",
+          genFun = Just
+            (IRLambda "n"
+            (IRIf
+            (IRLetIn "l_3_l_0_a"
+            (IRVar "n")
+            (IRLetIn "l_3_l_1_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRConst (VFloat 0.0))
+            (IRApply
+            (IRLambda "p"
+            (IRApply
+            (IRLambda "m"
+            (IRIf
+            (IRLetIn "l_7_l_4_a"
+            (IRVar "p")
+            (IRLetIn "l_7_l_5_b"
+            (IRVar "m")
+            (IROp OpGreaterThan (IRVar "l_7_l_4_a") (IRVar "l_7_l_5_b"))))
+            (IRVar "p")
+            (IRVar "m")))
+            (IRApply
+            (IRVar "mx_gen")
+            (IRLetIn "l_11_l_8_a"
+            (IRVar "n")
+            (IRLetIn "l_11_l_9_b"
+            (IRLetIn "l_14_l_12_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_14_l_12_a")))
+            (IROp OpPlus (IRVar "l_11_l_8_a") (IRVar "l_11_l_9_b")))))))
+            (IRVar "coin_gen"))),
+            "Generates a random sample of the mx function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRLambda "n"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_102_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_6_condleafP"
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_7_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_8_pB"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_9_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_10_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_impB"
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))))))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IRVar "l_11_impB")
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_8_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_8_pB")))))
+            (IRLetIn "l_96_armF"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_95_mixd_paired"
+            (IRLetIn "l_93_mixd_red"
+            (IRLetIn "l_91_mixd_axis_axis"
+            (IRBuiltin BMap
+            [IRLambda "p"
+            (IRLetIn "l_92_mixd_body"
+            (IRLetIn "l_12_call"
+            (IRApply (IRVar "coin_prob") (IRVar "p"))
+            (IRLetIn "l_47_world"
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "p"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "p") (IRVar "sample"))))
+            (IRLetIn "l_33_scoped_set"
+            (IRLetIn "l_31_call"
+            (IRApply
+            (IRApply (IRVar "mx_integ") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_27_l_24_a"
+            (IRVar "n")
+            (IRLetIn "l_27_l_25_b"
+            (IRLetIn "l_30_l_28_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_30_l_28_a")))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))
+            (IRLetIn "l_32_ivl_mass"
+            (IROp OpSub (IRDestruct AcFst (IRVar "l_31_call")) (IRConst (VFloat 0.0)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpGreaterThan (IRVar "l_32_ivl_mass") (IRConst (VFloat 0.0)))
+            (IRVar "l_32_ivl_mass")
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "l_32_ivl_mass") (IRConst (VFloat 0.0)))]]])))
+            (IRLetIn "l_42_except_pt"
+            (IRLetIn "l_41_call"
+            (IRApply
+            (IRApply (IRVar "mx_prob") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_37_l_34_a"
+            (IRVar "n")
+            (IRLetIn "l_37_l_35_b"
+            (IRLetIn "l_40_l_38_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_40_l_38_a")))
+            (IROp OpPlus (IRVar "l_37_l_34_a") (IRVar "l_37_l_35_b")))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_41_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_call"))]]]))
+            (IRLetIn "l_43_pA"
+            (IRDestruct AcFst (IRVar "l_33_scoped_set"))
+            (IRLetIn "l_44_pB"
+            (IRDestruct AcFst (IRVar "l_42_except_pt"))
+            (IRLetIn "l_45_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_46_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_42_except_pt")))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRVar "l_44_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))
+            (IRVar "l_43_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_45_dimA") (IRVar "l_46_dimB"))
+            (IRVar "l_43_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_46_dimB") (IRVar "l_45_dimA"))
+            (IRVar "l_44_pB")
+            (IROp OpSub (IRVar "l_43_pA") (IRVar "l_44_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRVar "l_46_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))
+            (IRVar "l_45_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_45_dimA") (IRVar "l_46_dimB"))
+            (IRVar "l_45_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_46_dimB") (IRVar "l_45_dimA"))
+            (IRVar "l_46_dimB")
+            (IRVar "l_45_dimA")))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))),
+            IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))]]])))))))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_85_world"
+            (IRIf
+            (IRApply (IRLambda "ast21" (IRConst (VBool True))) (IRVar "sample"))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRUnaryOp OpNot
+            (IROp OpLessThan
+            (IRVar "sample")
+            (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))))
+            (IRLetIn "l_84_choice"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRLetIn "l_75_int_ivl"
+            (IRLetIn "l_55_call"
+            (IRApply
+            (IRApply (IRVar "mx_integ") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_51_l_48_a"
+            (IRVar "n")
+            (IRLetIn "l_51_l_49_b"
+            (IRLetIn "l_54_l_52_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_54_l_52_a")))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))
+            (IRLetIn "l_63_call"
+            (IRApply
+            (IRApply (IRVar "mx_prob") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_59_l_56_a"
+            (IRVar "n")
+            (IRLetIn "l_59_l_57_b"
+            (IRLetIn "l_62_l_60_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_62_l_60_a")))
+            (IROp OpPlus (IRVar "l_59_l_56_a") (IRVar "l_59_l_57_b")))))
+            (IRLetIn "l_64_pA"
+            (IRDestruct AcFst (IRVar "l_55_call"))
+            (IRLetIn "l_65_pB"
+            (IRDestruct AcFst (IRVar "l_63_call"))
+            (IRLetIn "l_66_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRLetIn "l_67_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRLetIn "l_68_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_69_pB"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRVar "l_65_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRVar "l_64_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_66_dimA") (IRVar "l_67_dimB"))
+            (IRVar "l_64_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_67_dimB") (IRVar "l_66_dimA"))
+            (IRVar "l_65_pB")
+            (IROp OpSub (IRVar "l_64_pA") (IRVar "l_65_pB"))))))
+            (IRLetIn "l_70_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_71_dimB"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRVar "l_67_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRVar "l_66_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_66_dimA") (IRVar "l_67_dimB"))
+            (IRVar "l_66_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_67_dimB") (IRVar "l_66_dimA"))
+            (IRVar "l_67_dimB")
+            (IRVar "l_66_dimA")))))
+            (IRLetIn "l_72_impB"
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call"))))
+            (IRLetIn "l_73_ivl_mass"
+            (IRIf
+            (IRVar "l_72_impB")
+            (IRVar "l_68_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_70_dimA") (IRVar "l_71_dimB"))
+            (IRVar "l_68_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_71_dimB") (IRVar "l_70_dimA"))
+            (IRVar "l_69_pB")
+            (IROp OpSub (IRVar "l_68_pA") (IRVar "l_69_pB")))))
+            (IRLetIn "l_74_ivl_dim"
+            (IRIf
+            (IRVar "l_72_impB")
+            (IRVar "l_70_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_70_dimA") (IRVar "l_71_dimB"))
+            (IRVar "l_70_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_71_dimB") (IRVar "l_70_dimA"))
+            (IRVar "l_71_dimB")
+            (IRVar "l_70_dimA"))))
+            (IRConstruct TgTuple
+            [IRVar "l_73_ivl_mass",
+            IRConstruct TgTuple
+            [IRVar "l_74_ivl_dim",
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRIf
+            (IROp OpEq (IRVar "l_74_ivl_dim") (IRConst (VInt 0)))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "l_73_ivl_mass") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False))]]]))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_75_int_ivl"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_75_int_ivl")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_75_int_ivl"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_75_int_ivl")))]]]))
+            (IRLetIn "l_83_call"
+            (IRApply
+            (IRApply (IRVar "mx_prob") (IRVar "sample"))
+            (IRLetIn "l_79_l_76_a"
+            (IRVar "n")
+            (IRLetIn "l_79_l_77_b"
+            (IRLetIn "l_82_l_80_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_82_l_80_a")))
+            (IROp OpPlus (IRVar "l_79_l_76_a") (IRVar "l_79_l_77_b")))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_83_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_83_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRApply (IRLambda "ast21" (IRConst (VFloat 1.0))) (IRVar "sample")))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_83_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_83_call"))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_84_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_84_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_choice")))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_86_pA"
+            (IRDestruct AcFst (IRVar "l_47_world"))
+            (IRLetIn "l_87_pB"
+            (IRDestruct AcFst (IRVar "l_85_world"))
+            (IRLetIn "l_88_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_47_world")))
+            (IRLetIn "l_89_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_85_world")))
+            (IRLetIn "l_90_enum_weight"
+            (IRDestruct AcFst (IRVar "l_12_call"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRVar "l_87_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_85_world"))))
+            (IRVar "l_86_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_88_dimA") (IRVar "l_89_dimB"))
+            (IRVar "l_86_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_89_dimB") (IRVar "l_88_dimA"))
+            (IRVar "l_87_pB")
+            (IROp OpPlus (IRVar "l_86_pA") (IRVar "l_87_pB")))))))
+            (IRVar "l_90_enum_weight"),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRVar "l_89_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_85_world"))))
+            (IRVar "l_88_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_88_dimA") (IRVar "l_89_dimB"))
+            (IRVar "l_88_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_89_dimB") (IRVar "l_88_dimA"))
+            (IRVar "l_89_dimB")
+            (IRVar "l_88_dimA"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IROp OpPlus
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_85_world"))))),
+            IROp OpOr
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool False))
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_85_world"))))))
+            (IROp OpEq (IRVar "l_90_enum_weight") (IRConst (VFloat 0.0)))]]])))))))))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_92_mixd_body")))
+            (IRConst (VInt 0))))
+            (IRDestruct AcFst (IRVar "l_92_mixd_body"))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_92_mixd_body")))
+            (IRConst (VInt 1))))
+            (IRDestruct AcFst (IRVar "l_92_mixd_body"))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_92_mixd_body")))
+            (IRConst (VInt 0))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_body")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))]]])),
+            IRBuiltin (BTensor [EFixed 2]) [IRConst (VFloat 1.0), IRConst (VFloat 2.0)]])
+            (IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_91_mixd_axis_axis_0" (IRDestruct AcFst (IRVar "l_91_mixd_axis_axis_0")),
+            IRVar "l_91_mixd_axis_axis"]],
+            IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_91_mixd_axis_axis_1"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_91_mixd_axis_axis_1"))),
+            IRVar "l_91_mixd_axis_axis"]],
+            IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_91_mixd_axis_axis_2"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_axis_axis_2")))),
+            IRVar "l_91_mixd_axis_axis"]],
+            IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_91_mixd_axis_axis_3"
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_axis_axis_3")))),
+            IRVar "l_91_mixd_axis_axis"]]]]]))
+            (IRLetIn "l_94_mixd_dim"
+            (IRIf
+            (IROp OpGreaterThan
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_93_mixd_red"))))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpEq (IRVar "l_94_mixd_dim") (IRConst (VInt 0)))
+            (IRDestruct AcFst (IRVar "l_93_mixd_red"))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_93_mixd_red"))),
+            IRConstruct TgTuple
+            [IRVar "l_94_mixd_dim",
+            IRConstruct TgTuple
+            [IROp OpEq
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_93_mixd_red"))))
+            (IRConst (VFloat 0.0)),
+            IRConst (VFloat 0.0)]]])))
+            (IRConstruct TgTuple
+            [IROp OpMult (IRVar "l_1_condF") (IRDestruct AcFst (IRVar "l_95_mixd_paired")),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IRVar "l_11_impB")
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_10_dimB")
+            (IRVar "l_9_dimA"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_95_mixd_paired"))),
+            IRConstruct TgTuple
+            [IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_mixd_paired"))),
+            IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IROp OpOr
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_mixd_paired"))))
+            (IROp OpAnd
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_95_mixd_paired")))
+            (IRConst (VInt 0)))
+            (IROp OpEq (IRDestruct AcFst (IRVar "l_95_mixd_paired")) (IRConst (VFloat 0.0)))))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_97_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 0.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 0.0)))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_98_pB"
+            (IRDestruct AcFst (IRVar "l_96_armF"))
+            (IRLetIn "l_99_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_100_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_96_armF")))
+            (IRLetIn "l_101_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpOr
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 0.0)))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRVar "sample") (IRConst (VFloat 0.0)))))))
+            (IRConst (VBool True)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_101_impA")
+            (IRVar "l_98_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_96_armF"))))
+            (IRVar "l_97_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_99_dimA") (IRVar "l_100_dimB"))
+            (IRVar "l_97_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_100_dimB") (IRVar "l_99_dimA"))
+            (IRVar "l_98_pB")
+            (IROp OpPlus (IRVar "l_97_pA") (IRVar "l_98_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_101_impA")
+            (IRVar "l_100_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_96_armF"))))
+            (IRVar "l_99_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_99_dimA") (IRVar "l_100_dimB"))
+            (IRVar "l_99_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_100_dimB") (IRVar "l_99_dimA"))
+            (IRVar "l_100_dimB")
+            (IRVar "l_99_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_96_armF"))))),
+            IROp OpAnd
+            (IRVar "l_101_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_96_armF"))))]]]))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_102_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_102_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_102_any_shared")))]]))
+            (IRError "p(mx): query value does not conform to return type TFloat"))),
+            "Calculates the probability of the sample parameter being returned from the mxfunction\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRLambda "n"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_101_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_6_condleafP"
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_7_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_8_pB"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_9_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_10_dimB"
+            (IRConst (VInt 0))
+            (IRLetIn "l_11_impB"
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))))))
+            (IRLetIn "l_0_condT"
+            (IRVar "l_6_condleafP")
+            (IRLetIn "l_1_condF"
+            (IRIf
+            (IRVar "l_11_impB")
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_7_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_8_pB")
+            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_8_pB")))))
+            (IRLetIn "l_95_armF"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0))))
+            (IRLetIn "l_94_mixd_paired"
+            (IRLetIn "l_92_mixd_red"
+            (IRLetIn "l_90_mixd_axis_axis"
+            (IRBuiltin BMap
+            [IRLambda "p"
+            (IRLetIn "l_91_mixd_body"
+            (IRLetIn "l_12_call"
+            (IRApply (IRVar "coin_prob") (IRVar "p"))
+            (IRLetIn "l_47_world"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "p") (IRVar "sample")))
+            (IRLetIn "l_33_scoped_set"
+            (IRLetIn "l_31_call"
+            (IRApply
+            (IRApply (IRVar "mx_integ") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_27_l_24_a"
+            (IRVar "n")
+            (IRLetIn "l_27_l_25_b"
+            (IRLetIn "l_30_l_28_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_30_l_28_a")))
+            (IROp OpPlus (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b")))))
+            (IRLetIn "l_32_ivl_mass"
+            (IROp OpSub (IRDestruct AcFst (IRVar "l_31_call")) (IRConst (VFloat 0.0)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpGreaterThan (IRVar "l_32_ivl_mass") (IRConst (VFloat 0.0)))
+            (IRVar "l_32_ivl_mass")
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "l_32_ivl_mass") (IRConst (VFloat 0.0)))]]])))
+            (IRLetIn "l_42_except_pt"
+            (IRLetIn "l_41_call"
+            (IRApply
+            (IRApply (IRVar "mx_prob") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_37_l_34_a"
+            (IRVar "n")
+            (IRLetIn "l_37_l_35_b"
+            (IRLetIn "l_40_l_38_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_40_l_38_a")))
+            (IROp OpPlus (IRVar "l_37_l_34_a") (IRVar "l_37_l_35_b")))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_41_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_41_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_41_call"))]]]))
+            (IRLetIn "l_43_pA"
+            (IRDestruct AcFst (IRVar "l_33_scoped_set"))
+            (IRLetIn "l_44_pB"
+            (IRDestruct AcFst (IRVar "l_42_except_pt"))
+            (IRLetIn "l_45_dimA"
+            (IRConst (VInt 0))
+            (IRLetIn "l_46_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_42_except_pt")))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRVar "l_44_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))
+            (IRVar "l_43_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_45_dimA") (IRVar "l_46_dimB"))
+            (IRVar "l_43_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_46_dimB") (IRVar "l_45_dimA"))
+            (IRVar "l_44_pB")
+            (IROp OpSub (IRVar "l_43_pA") (IRVar "l_44_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRVar "l_46_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))
+            (IRVar "l_45_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_45_dimA") (IRVar "l_46_dimB"))
+            (IRVar "l_45_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_46_dimB") (IRVar "l_45_dimA"))
+            (IRVar "l_46_dimB")
+            (IRVar "l_45_dimA")))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))),
+            IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_42_except_pt"))))]]])))))))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_84_world"
+            (IRLetIn "l_83_int_ivl"
+            (IRIf
+            (IRUnaryOp OpNot
+            (IROp OpGreaterThan
+            (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p"))
+            (IRApply (IRLambda "ast21" (IRVar "ast21")) (IRVar "sample"))))
+            (IRLetIn "l_55_call"
+            (IRApply
+            (IRApply (IRVar "mx_integ") (IRApply (IRLambda "ast21" (IRVar "ast21")) (IRVar "sample")))
+            (IRLetIn "l_51_l_48_a"
+            (IRVar "n")
+            (IRLetIn "l_51_l_49_b"
+            (IRLetIn "l_54_l_52_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_54_l_52_a")))
+            (IROp OpPlus (IRVar "l_51_l_48_a") (IRVar "l_51_l_49_b")))))
+            (IRLetIn "l_63_call"
+            (IRApply
+            (IRApply (IRVar "mx_integ") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_59_l_56_a"
+            (IRVar "n")
+            (IRLetIn "l_59_l_57_b"
+            (IRLetIn "l_62_l_60_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_62_l_60_a")))
+            (IROp OpPlus (IRVar "l_59_l_56_a") (IRVar "l_59_l_57_b")))))
+            (IRLetIn "l_71_call"
+            (IRApply
+            (IRApply (IRVar "mx_prob") (IRApply (IRLambda "ast19" (IRVar "ast19")) (IRVar "p")))
+            (IRLetIn "l_67_l_64_a"
+            (IRVar "n")
+            (IRLetIn "l_67_l_65_b"
+            (IRLetIn "l_70_l_68_a" (IRConst (VInt 1)) (IRUnaryOp OpNeg (IRVar "l_70_l_68_a")))
+            (IROp OpPlus (IRVar "l_67_l_64_a") (IRVar "l_67_l_65_b")))))
+            (IRLetIn "l_72_pA"
+            (IRDestruct AcFst (IRVar "l_63_call"))
+            (IRLetIn "l_73_pB"
+            (IRDestruct AcFst (IRVar "l_71_call"))
+            (IRLetIn "l_74_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRLetIn "l_75_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_71_call")))
+            (IRLetIn "l_76_pA"
+            (IRDestruct AcFst (IRVar "l_55_call"))
+            (IRLetIn "l_77_pB"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRVar "l_73_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_71_call")))
+            (IRVar "l_72_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_74_dimA") (IRVar "l_75_dimB"))
+            (IRVar "l_72_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_75_dimB") (IRVar "l_74_dimA"))
+            (IRVar "l_73_pB")
+            (IROp OpSub (IRVar "l_72_pA") (IRVar "l_73_pB"))))))
+            (IRLetIn "l_78_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRLetIn "l_79_dimB"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRVar "l_75_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_71_call")))
+            (IRVar "l_74_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_74_dimA") (IRVar "l_75_dimB"))
+            (IRVar "l_74_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_75_dimB") (IRVar "l_74_dimA"))
+            (IRVar "l_75_dimB")
+            (IRVar "l_74_dimA")))))
+            (IRLetIn "l_80_impB"
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_63_call")))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_71_call"))))
+            (IRLetIn "l_81_ivl_mass"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRVar "l_77_pB")
+            (IRIf
+            (IRVar "l_80_impB")
+            (IRVar "l_76_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_78_dimA") (IRVar "l_79_dimB"))
+            (IRVar "l_76_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_79_dimB") (IRVar "l_78_dimA"))
+            (IRVar "l_77_pB")
+            (IROp OpSub (IRVar "l_76_pA") (IRVar "l_77_pB"))))))
+            (IRLetIn "l_82_ivl_dim"
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call")))
+            (IRVar "l_79_dimB")
+            (IRIf
+            (IRVar "l_80_impB")
+            (IRVar "l_78_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_78_dimA") (IRVar "l_79_dimB"))
+            (IRVar "l_78_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_79_dimB") (IRVar "l_78_dimA"))
+            (IRVar "l_79_dimB")
+            (IRVar "l_78_dimA")))))
+            (IRConstruct TgTuple
+            [IRVar "l_81_ivl_mass",
+            IRConstruct TgTuple
+            [IRVar "l_82_ivl_dim",
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRIf
+            (IRIf
+            (IROp OpEq (IRVar "l_82_ivl_dim") (IRConst (VInt 0)))
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRVar "l_81_ivl_mass") (IRConst (VFloat 0.0))))
+            (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IROp OpAnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_call"))) (IRVar "l_80_impB"))]]])))))))))))))))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_83_int_ivl"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_83_int_ivl")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_83_int_ivl"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_83_int_ivl")))]]]))
+            (IRLetIn "l_85_pA"
+            (IRDestruct AcFst (IRVar "l_47_world"))
+            (IRLetIn "l_86_pB"
+            (IRDestruct AcFst (IRVar "l_84_world"))
+            (IRLetIn "l_87_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_47_world")))
+            (IRLetIn "l_88_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_84_world")))
+            (IRLetIn "l_89_enum_weight"
+            (IRDestruct AcFst (IRVar "l_12_call"))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRVar "l_86_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_world"))))
+            (IRVar "l_85_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_87_dimA") (IRVar "l_88_dimB"))
+            (IRVar "l_85_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_88_dimB") (IRVar "l_87_dimA"))
+            (IRVar "l_86_pB")
+            (IROp OpPlus (IRVar "l_85_pA") (IRVar "l_86_pB"))))))
+            (IRVar "l_89_enum_weight"),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRVar "l_88_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_world"))))
+            (IRVar "l_87_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_87_dimA") (IRVar "l_88_dimB"))
+            (IRVar "l_87_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_88_dimB") (IRVar "l_87_dimA"))
+            (IRVar "l_88_dimB")
+            (IRVar "l_87_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_world")))),
+            IROp OpOr
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_world"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_84_world")))))
+            (IROp OpEq (IRVar "l_89_enum_weight") (IRConst (VFloat 0.0)))]]])))))))))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_91_mixd_body")))
+            (IRConst (VInt 0))))
+            (IRDestruct AcFst (IRVar "l_91_mixd_body"))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_91_mixd_body")))
+            (IRConst (VInt 1))))
+            (IRDestruct AcFst (IRVar "l_91_mixd_body"))
+            (IRConst (VFloat 0.0)),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_body")))))
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_91_mixd_body")))
+            (IRConst (VInt 0))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)),
+            IRIf
+            (IRUnaryOp OpNot
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_91_mixd_body")))))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0))]]])),
+            IRBuiltin (BTensor [EFixed 2]) [IRConst (VFloat 1.0), IRConst (VFloat 2.0)]])
+            (IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_90_mixd_axis_axis_0" (IRDestruct AcFst (IRVar "l_90_mixd_axis_axis_0")),
+            IRVar "l_90_mixd_axis_axis"]],
+            IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_90_mixd_axis_axis_1"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_90_mixd_axis_axis_1"))),
+            IRVar "l_90_mixd_axis_axis"]],
+            IRConstruct TgTuple
+            [IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_90_mixd_axis_axis_2"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_90_mixd_axis_axis_2")))),
+            IRVar "l_90_mixd_axis_axis"]],
+            IRBuiltin
+            (BReduce ROpAdd 0)
+            [IRBuiltin BMap
+            [IRLambda "l_90_mixd_axis_axis_3"
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_90_mixd_axis_axis_3")))),
+            IRVar "l_90_mixd_axis_axis"]]]]]))
+            (IRLetIn "l_93_mixd_dim"
+            (IRIf
+            (IROp OpGreaterThan
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_red"))))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VInt 0))
+            (IRConst (VInt 1)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IROp OpEq (IRVar "l_93_mixd_dim") (IRConst (VInt 0)))
+            (IRDestruct AcFst (IRVar "l_92_mixd_red"))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_92_mixd_red"))),
+            IRConstruct TgTuple
+            [IRVar "l_93_mixd_dim",
+            IRConstruct TgTuple
+            [IROp OpEq
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_92_mixd_red"))))
+            (IRConst (VFloat 0.0)),
+            IRConst (VFloat 0.0)]]])))
+            (IRConstruct TgTuple
+            [IROp OpMult (IRVar "l_1_condF") (IRDestruct AcFst (IRVar "l_94_mixd_paired")),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IRVar "l_11_impB")
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_9_dimA") (IRVar "l_10_dimB"))
+            (IRVar "l_9_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_10_dimB") (IRVar "l_9_dimA"))
+            (IRVar "l_10_dimB")
+            (IRVar "l_9_dimA"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_94_mixd_paired"))),
+            IRConstruct TgTuple
+            [IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_94_mixd_paired"))),
+            IROp OpOr
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IROp OpOr
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_94_mixd_paired"))))
+            (IROp OpAnd
+            (IROp OpEq
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_94_mixd_paired")))
+            (IRConst (VInt 0)))
+            (IROp OpEq (IRDestruct AcFst (IRVar "l_94_mixd_paired")) (IRConst (VFloat 0.0)))))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_96_pA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpMult
+            (IRVar "l_0_condT")
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VFloat 1.0))
+            (IRIf
+            (IROp OpLessThan (IRVar "sample") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_97_pB"
+            (IRDestruct AcFst (IRVar "l_95_armF"))
+            (IRLetIn "l_98_dimA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IROp OpPlus (IRConst (VInt 0)) (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_99_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_95_armF")))
+            (IRLetIn "l_100_impA"
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0))))
+            (IRUnaryOp OpNot
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VBool True)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b")))))
+            (IRConst (VBool True))
+            (IROp OpEq
+            (IRConst (VBool True))
+            (IRLetIn "l_5_l_2_a"
+            (IRVar "n")
+            (IRLetIn "l_5_l_3_b"
+            (IRConst (VInt 0))
+            (IROp OpEq (IRVar "l_5_l_2_a") (IRVar "l_5_l_3_b"))))))))
+            (IRConst (VBool True)))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_100_impA")
+            (IRVar "l_97_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_armF"))))
+            (IRVar "l_96_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_98_dimA") (IRVar "l_99_dimB"))
+            (IRVar "l_96_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_99_dimB") (IRVar "l_98_dimA"))
+            (IRVar "l_97_pB")
+            (IROp OpPlus (IRVar "l_96_pA") (IRVar "l_97_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRVar "l_100_impA")
+            (IRVar "l_99_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_armF"))))
+            (IRVar "l_98_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_98_dimA") (IRVar "l_99_dimB"))
+            (IRVar "l_98_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_99_dimB") (IRVar "l_98_dimA"))
+            (IRVar "l_99_dimB")
+            (IRVar "l_98_dimA")))),
+            IRConstruct TgTuple
+            [IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRVar "l_0_condT") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 1.0)))
+            (IRIf
+            (IROp OpEq (IRVar "l_1_condF") (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_armF"))))),
+            IROp OpAnd
+            (IRVar "l_100_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_95_armF"))))]]]))))))))))))))))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_101_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_101_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_101_any_shared")))]]))
+            (IRError "cdf(mx): query value does not conform to return type TFloat"))),
+            "Calculates the probability of the sample parameter being less than or equal to the mx function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group mx",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing},
+      IRFunGroup
+        {groupName = "main",
+          genFun = Just
+            (IRApply (IRVar "mx_gen") (IRConst (VInt 2)),
+            "Generates a random sample of the main function"),
+          probFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_1_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_0_call"
+            (IRApply (IRApply (IRVar "mx_prob") (IRVar "sample")) (IRConst (VInt 2)))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_0_call"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_0_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_0_call"))]]])))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_1_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_1_any_shared")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_any_shared")))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
+            (IRError "p(main): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          integFun = Just
+            (IRLambda "sample"
+            (IRIf
+            (IRConformsTo ITFloat (IRVar "sample"))
+            (IRLetIn "l_1_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_0_call"
+            (IRApply (IRApply (IRVar "mx_integ") (IRVar "sample")) (IRConst (VInt 2)))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_0_call"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_0_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_0_call"))]]])))
+            (IRLetIn "l_r"
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_1_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_1_any_shared")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_any_shared")))]]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_r"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
+            (IRError "cdf(main): query value does not conform to return type TFloat")),
+            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "Function group main",
+          refusedVariants = [],
+          sampleDomain = Just (MultiDiscretes [VFloat 1.0, VFloat 2.0, VFloat 0.0]),
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries =
+    [FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VFloat 1.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.25) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VFloat 2.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.75) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QIntegrate,
+          fqArgs = [VFloat 1.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.25) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QIntegrate,
+          fqArgs = [VFloat 1.5],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.25) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QIntegrate,
+          fqArgs = [VFloat 2.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 1.0) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QGenerate,
+          fqArgs = [],
+          fqDraws =
+            ([0.5704856317890112,
+            0.6921988099625639,
+            0.31521101389244754,
+            0.8077742112250799,
+            0.1300925767393134,
+            1.2134645832446944e-2,
+            0.7824597990192435,
+            0.5068728974718029,
+            0.7257707409388146,
+            0.5919301499767782,
+            0.8028218964202686,
+            0.4764985694908136,
+            0.18033395056152934,
+            8.179296848090112e-2,
+            0.22341614070136406,
+            0.7871777940066578,
+            0.3402066460086206,
+            0.37478682592984514,
+            0.2496315623280615,
+            0.4509676165368235,
+            0.42124705260817175,
+            0.4800454186551929,
+            0.2673393375861146,
+            0.7053680558548453,
+            0.4055977355539805,
+            3.3199059868496916e-2,
+            0.47244249085818035,
+            0.4471568836184926,
+            0.3494523692762218,
+            0.12176483939813976,
+            0.3738197233575449,
+            0.2662150291222649,
+            0.41545124735850447,
+            0.3833844385600723,
+            0.7222785689994514,
+            0.3787011023126643,
+            0.7138258559448553,
+            0.8884561815412518,
+            0.8120637447488683,
+            0.7525592957572187,
+            6.650883010471642e-2,
+            0.4174623254103892,
+            7.711042559897063e-2,
+            0.43697957879762206,
+            0.4625153514075334,
+            0.3894308641981111,
+            4.982626601069562e-2,
+            0.640368580236947,
+            0.43301680576772983,
+            0.6836483605993502,
+            0.2908567765803527,
+            4.733836363032129e-2,
+            0.8899977073503563,
+            3.591230463375994e-2,
+            0.22097211871315225,
+            0.42515886232097233,
+            0.25676482579817406,
+            0.26486666013384697,
+            0.8345194357059482,
+            0.3904177690492666,
+            7.360152351695504e-2,
+            0.9891008270138872,
+            0.835065804872247,
+            0.648289865748543,
+            0.6209346411836008,
+            0.21968149449829855,
+            0.9912003720831357,
+            0.40758149643916797,
+            0.5393005796604535,
+            0.6956109005226562,
+            0.742668120812996,
+            0.4579957092611514,
+            0.47517796304301285,
+            5.444401531442988e-3,
+            0.7971790929039316,
+            0.7715072941520399,
+            0.39853615157777533,
+            0.8159556124073806,
+            0.7296632039816628,
+            0.9463830032609004,
+            0.20197579234671525,
+            0.31162651310957246,
+            7.293003929029629e-2,
+            0.7224582477402397,
+            0.17154076493424342,
+            6.2404033144216275e-2,
+            0.8525098509056015,
+            0.1039974142403356,
+            0.6691843853481485,
+            0.11724774757904344,
+            0.9478055535947836,
+            0.694968102855329,
+            0.24009785338556933,
+            0.45775532537330454,
+            0.5073648992549917,
+            0.10080836622766143,
+            0.9725195262120125,
+            0.44681873409174,
+            0.7385220160642317,
+            0.14417181237160903,
+            0.6204038509437636,
+            0.7360734303143988,
+            0.9964303578781591,
+            0.35905018345126527,
+            0.629939164776775,
+            0.30584854966900454,
+            0.931665931140656,
+            0.44389270209978005,
+            0.9116546940592848,
+            0.4206761003251537,
+            0.6144241254156393,
+            0.1593959877952552,
+            0.4544299423361735,
+            0.4200642442901513,
+            0.24191548182365052,
+            0.23897037272592958,
+            0.856614260277521,
+            0.5370851963593651,
+            0.79531520141109,
+            0.3032237327961175,
+            0.8978722999557596,
+            0.9829602084219609,
+            0.5209111609711774,
+            0.9512308932708861,
+            5.883366715537541e-2,
+            0.35854380982898837,
+            0.6741282861090606,
+            0.5329189776198238,
+            8.598000070522238e-2,
+            0.9255964226395859,
+            0.6390004294177389,
+            0.7833930825557374,
+            0.31956818700838907,
+            0.34431746466339863,
+            0.5652364678730689,
+            0.6420370832662399,
+            0.6143634690114215,
+            0.8288837148959574,
+            9.504404131281052e-2,
+            0.9125874395394111,
+            8.276612481315881e-2,
+            0.3344026313273213,
+            0.7292219645203712,
+            0.10319739890412016,
+            0.3069894121810669,
+            0.3045850322571346,
+            0.3914279877242136,
+            0.8095548963378534,
+            0.2976996389247457,
+            0.7642431177925919,
+            0.674442503857714,
+            0.7503362865503371,
+            0.31051276939491657,
+            0.7218234805592565,
+            0.20224848057897382,
+            0.7549454874858287,
+            0.2549107060696255,
+            0.4796710862844482,
+            0.20966910200287547,
+            3.589767325305426e-2,
+            0.6642321499121916,
+            0.38040721623732876,
+            0.3743064637000739,
+            0.4196599874260889,
+            0.528376026461814,
+            0.9428276552435542,
+            0.4938037001639135,
+            0.6939480439646912,
+            0.7110343499841957,
+            0.7444075933610288,
+            0.29533536506365243,
+            0.8289579391566354,
+            0.9646543421204854,
+            0.8088622914404218,
+            0.7346724394115793,
+            0.991273911582008,
+            0.24381281493469698,
+            0.5983575432607554,
+            0.9506382750369525,
+            0.39349189262149287,
+            0.3668687027191596,
+            0.992856432924196,
+            4.987910948451635e-3,
+            0.41971132179560067,
+            0.39424148234388623,
+            0.43713230743458686,
+            0.5723247833831409,
+            0.22246008192375322,
+            0.6665413360404698,
+            0.30191358206362384,
+            0.801477899258674,
+            0.6160385329065173,
+            5.5998844069291676e-2,
+            0.20761322575452723,
+            0.9861174381075527,
+            2.1375010026278063e-2,
+            0.5266678878406161,
+            0.6157412387328904,
+            0.695209570892726,
+            7.615015369586986e-2,
+            0.934902740624382,
+            0.9669375964072972,
+            0.8728344405085917,
+            4.2382334744088146e-2,
+            2.1055435600067618e-2,
+            3.2403086158945604e-2,
+            0.15624481006734425,
+            0.3635950260301556,
+            0.890421091301856,
+            0.9148733116129479,
+            0.7772311926312719,
+            0.5599713480084909,
+            0.40898577201206976,
+            0.12500865660839922,
+            0.4143303589208496,
+            0.24273262817807084,
+            6.150353606282122e-2,
+            0.5581734422442983,
+            0.7924082013480314,
+            0.1778305541779559,
+            0.1898780863565388,
+            0.961181299586268,
+            0.2876764493430791,
+            0.8867243245627474,
+            0.2104961151704252,
+            0.34067709562319637,
+            0.2992226634043291,
+            2.9657982498690894e-3,
+            0.5263124980237995,
+            0.6907075176105943,
+            0.26480055359748333,
+            0.27075049087480996,
+            6.879350036295584e-2,
+            0.21022523586164865,
+            0.575982591103434,
+            0.8591100570260488,
+            0.299238885102858,
+            3.69650235096437e-2,
+            0.178127508288077,
+            0.8924433715208043,
+            0.9873720848504856,
+            0.89665583798057,
+            0.8228191785591614,
+            0.7862396616712798,
+            0.2886222020105589,
+            0.5947398555989807,
+            0.3319093499669634,
+            0.48958765748700295,
+            0.49510651891788626,
+            0.9510892380917275,
+            0.8081342656024452,
+            0.997033198338772,
+            0.7546473485095979,
+            0.2948902440109066,
+            0.5833871964607764,
+            0.184042504402954],
+            [-0.38437544380544325,
+            0.5272131802949448,
+            -1.6243191451297456,
+            0.98384049794897,
+            -0.38858532753614533,
+            1.2280843476433776,
+            0.8148071488915469,
+            0.3772991475026615,
+            0.48226740755533604,
+            -0.49741774700348257,
+            -1.0472624193384625,
+            0.17275405571092198,
+            3.9379552873096704e-2,
+            -0.29607629396062896,
+            -0.45384910091560016,
+            -0.3134936767631351,
+            -0.8079799361295688,
+            1.3480891699243747,
+            3.760281170685001e-2,
+            -3.6752207081881774e-2,
+            -0.7230391744702315,
+            -1.9017176240625697,
+            0.21540480360414174,
+            0.36249700892670755,
+            -0.10608461705927699,
+            0.9249869431204978,
+            0.5518582493875424,
+            -1.1291643819220867,
+            1.2324739719368596,
+            -0.9229999219145073,
+            0.6852990433124113,
+            0.7593888140627897,
+            -1.1927917926155214,
+            -0.3144205752074415,
+            0.8634462747397612,
+            -1.5813836406860635,
+            -0.6634924639137837,
+            -0.42275813512241844,
+            4.349099850115211e-2,
+            4.5187723920642506e-2,
+            -0.7617046769975293,
+            0.27806826036278487,
+            -1.6709934802961566,
+            0.11229135023065193,
+            0.529864575674983,
+            -1.2109936362064502,
+            0.6389297414830588,
+            -0.4197407805127622,
+            -1.885141412167473,
+            1.7135287773679064,
+            -0.19899004822426514,
+            5.088627377347684e-2,
+            0.12166002335269888,
+            -0.8642008909680153,
+            7.87676778529445e-2,
+            -0.17317718905462318,
+            -3.407726960397443e-2,
+            -0.9113381713193025,
+            0.15768494261971902,
+            -0.8564056375504421,
+            0.6308027527034481,
+            0.19628154933562705,
+            0.32238798464955915,
+            9.022066118680602e-3,
+            0.7553970361025169,
+            1.1385455254688053,
+            1.648955571055255,
+            0.9686038427661005,
+            -0.10796851652122284,
+            -0.4307151678517119,
+            0.8250050564050098,
+            -9.318339883764074e-2,
+            9.294598759907714e-2,
+            0.48904232816500126,
+            -0.6699768631585601,
+            0.9327494892533669,
+            9.689570896878404e-2,
+            0.1498065282574049,
+            -0.766593439487602,
+            0.6361943174313259,
+            -1.4217878120570948,
+            0.9585721646940484,
+            1.01543313155469,
+            0.8504132631519298,
+            -0.489212961432961,
+            -1.3969763608111132,
+            -2.1363409484686606,
+            0.32065274027331014,
+            0.8726062695983209,
+            0.12976191699732734,
+            0.16552857304133872,
+            0.45255727688300396,
+            0.91408806976477,
+            -1.022320526465268,
+            -0.6475568233104505,
+            0.6333866919637303,
+            -1.3095766444500392,
+            -1.1405822080240022,
+            0.732586087867999,
+            6.169636414398473e-2,
+            -0.11795592675591815,
+            -1.1073904297604058,
+            -1.5992248743625737,
+            -1.6314084788218017,
+            0.29033401384187957,
+            8.844539106638086e-3,
+            -0.17054929110532513,
+            1.662849341925173,
+            -0.259371442122998,
+            0.28757326780279363,
+            0.3143383109239318,
+            1.3264971753022798,
+            1.1529041170850265,
+            -0.24026935910840885,
+            0.9884134407653219,
+            -1.4721245307398316e-2,
+            0.5007256341467183,
+            7.016364619013647e-2,
+            4.322167622098993e-2,
+            -0.22029176699995967,
+            -0.7918336010563142,
+            -2.2872251123546405,
+            0.24918579852995723,
+            -0.7439158444418313,
+            0.16430500729896944,
+            0.8882512840260677,
+            -1.2446396976388943,
+            1.5676364023671667,
+            1.4870073286148904,
+            -0.39476368206295104,
+            -0.5765374389392045,
+            -1.4685255528585466,
+            -0.7187134681437256,
+            -0.9804296029493172,
+            -0.27330571354593264,
+            0.43780072010347376,
+            1.9341096207616206,
+            1.299061982873795,
+            -1.2420771833962398,
+            -0.6008996208105044,
+            0.20028896715472916,
+            -0.35379348869223387,
+            0.21500849080239304,
+            -0.16960259217503992,
+            1.62025816575982,
+            0.4020326540220024,
+            0.14813541954230425,
+            0.41617421708617586,
+            2.517985045844002,
+            -0.1097585125402818,
+            -0.1885472534584315,
+            0.1228836031886512,
+            0.6985445223815999,
+            1.9482166785199027,
+            2.4535836653884697,
+            -2.6733352720105104,
+            -1.4557541185980558,
+            0.19216500879342216,
+            0.24908348667949312,
+            0.6914053351981964,
+            0.32123720909561926,
+            -0.6787976837267323,
+            0.5152134259959084,
+            0.7340913401005683,
+            1.68674894509732,
+            1.5642347797112839,
+            -0.5116651715022371,
+            -0.5302497990042624,
+            0.4090081136877808,
+            1.4733656047620611,
+            -1.2157893676872888,
+            1.2834022957544744,
+            -0.5987151505582449,
+            0.3268308912937415,
+            -0.5717109288077675,
+            1.2013258137927407,
+            2.5972552862829703,
+            0.41280778660496775,
+            -1.2480020597981636,
+            2.0488550514090527,
+            -0.8686715246290105,
+            0.17153296052961067,
+            1.3645886391518045,
+            1.78778610672453,
+            -1.6052333790185451,
+            -0.8080833165636693,
+            0.5695577388648922,
+            -0.44002222259138674,
+            -0.8287905431593615,
+            -1.0499703090812256,
+            -0.47556830915297865,
+            0.11787549373376754,
+            -0.1523359273291793,
+            -1.1680577776840655,
+            -0.27629866068711756,
+            0.33900543791368387,
+            1.4324408377737115,
+            1.6367321484268913,
+            -1.691171647376318,
+            -0.13988088407916843,
+            0.7783345291533791,
+            -1.1281331130126573,
+            1.4683368463924544,
+            -8.742754966077514e-2,
+            -2.3132489531426605,
+            -0.30513842716277506,
+            1.6129547256903138,
+            1.100244831684939,
+            -0.9430468294930144,
+            0.1046661075104313,
+            0.8860542047547586,
+            -0.5587053553781972,
+            0.6561853466297178,
+            -0.15970728940833528,
+            0.10396764680040038,
+            0.7567883946449728,
+            0.1160219374823773,
+            5.7012521498859214e-2,
+            -0.6453535953368804,
+            1.3310339919563596,
+            0.5740456563472024,
+            -0.6853522705457339,
+            0.6835399274685238,
+            -1.4847409940493397,
+            0.5983057076087729,
+            -0.9134122674290828,
+            -1.0464116239331098,
+            0.2546072585501343,
+            -1.6997546796210103,
+            1.2787208616372396,
+            -0.44763698579625744,
+            1.2686850399428273,
+            -0.18088573425223345,
+            0.7593028216007675,
+            -0.1631145086752266,
+            -1.5367492065918273,
+            -2.1397186906783583,
+            -1.3684350400598095,
+            1.074470561627189,
+            -1.0500638397287119,
+            -0.4602123093960025,
+            1.3252513005446123,
+            -0.22819765626827618,
+            -0.2438775079016313,
+            1.7281976973556656,
+            1.0575986146051082,
+            -0.10614122683349042,
+            0.3875300464611659,
+            -1.5195665877055917,
+            0.9012860934610034,
+            1.8580690929890145,
+            0.41253847956413636,
+            0.15484847722352663,
+            1.681675420232229,
+            -1.0106154685587374,
+            2.1338948169304826]),
+          fqAnswer = VTuple (VInt 2) (VFloat 2.0)}],
+  fxExpectedFailures = []}

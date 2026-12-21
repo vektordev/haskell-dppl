@@ -3535,11 +3535,22 @@ admissionOracleTests = testGroup "Admission oracle"
   , testCase "finite-by-type is not an enumerable domain: a clean Bottom, not an over-promise" $ do
       -- Task finiteness-single-producer: two untagged random Bools combined
       -- were 'Finite' by their type, keepD admitted a density, and the IR
-      -- compiler refused both inference variants (the refusal bucket).
-      rep <- oracleOn "main = isLeft (if Uniform < 0.5 then left Normal else right 1.0) && isLeft (if Uniform < 0.3 then left Normal else right 2.0)"
+      -- compiler refused both inference variants (the refusal bucket). The
+      -- repro was their @&&@, which since task
+      -- connective-over-record-with-continuous-field-refused has a rule that
+      -- needs no 'Fin' (the @if@ spelling's; see the next case), so the
+      -- generic combination here is @==@, which still has none.
+      rep <- oracleOn "main = isLeft (if Uniform < 0.5 then left Normal else right 1.0) == isLeft (if Uniform < 0.3 then left Normal else right 2.0)"
       assertNoViolation rep
       assertEqual "verdict" (Just Bottom) (verdictOf "main" rep)
       assertEqual "outcomes" [(ModeGenerate, "value")] (outcomesOf "main" rep)
+  , testCase "a connective of two untagged random Bools is the if spelling: admitted and answered" $ do
+      -- The former repro of the case above: @a && b@ is typed and compiled as
+      -- @if a then b else False@, which needs no enumerable domain.
+      rep <- oracleOn "main = isLeft (if Uniform < 0.5 then left Normal else right 1.0) && isLeft (if Uniform < 0.3 then left Normal else right 2.0)"
+      assertNoViolation rep
+      assertEqual "verdict" (Just Integrate) (verdictOf "main" rep)
+      assertEqual "over-promises" [] (map renderViolation (overPromises rep))
   , testCase "every known violation family names a doc" $
       assertEqual "entries without a doc" [] [ n | (n, d) <- knownAdmissionCrashes ++ knownOverPromises, null d ]
   ]

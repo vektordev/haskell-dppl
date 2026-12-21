@@ -183,10 +183,10 @@ knownIssuesPins = do
     return (Just (name, p, map (shapeNeuralTestCase p) (tstCases tst)))
   where
     pinNames =
-      [ "appendOntoRecursiveRandomListNoProbability", "connectiveOverRecordWithContinuousFieldRefused"
+      [ "appendOntoRecursiveRandomListNoProbability"
       , "observeContinuousEqualsChainDim"
       , "perValueVetoComplementCancelsConfidentNetwork", "recipComparisonIgnoresSignChange"
-      , "sqInverseDropsNonpositivePreimages", "uniformConjunctWithRecursiveCallRefused" ]
+      , "sqInverseDropsNonpositivePreimages" ]
 
 -- | The programs @nest-ir-test@'s runtime tests ("TestPythonPrelude") run,
 -- and whether each is compiled for the batched backend. Their checks are
@@ -222,7 +222,7 @@ knownFixtureFailures =
   , ("lessThan", textBackends shortCircuit [4])
   , ("uniformConjunctParamEquality", textBackends shortCircuit [5])
   , ("andInsideListOverDraws", textBackends shortCircuit [2])
-  , ("uniformConjunctWithRecursiveCallRefused", textBackends shortCircuit [0, 1])
+  , ("uniformConjunctWithRecursiveCall", textBackends shortCircuit [3, 4])
   , ("mapPartialApplicationRandomList", textBackends uncurried [3])
   , ("mapPartialApplicationParameterRandomList", textBackends uncurried [4, 5])
   , ("arrowApplyLetBoundCurriedRandomFunction", textBackends uncurried [7])
@@ -239,6 +239,7 @@ knownFixtureFailures =
   , ("pointFreeAliasChainCalledTwice", textBackends shortCircuit [3])
   , ("drawChainExceedsStaticBlocks", textBackends shortCircuit [0])
   , ("showcase_poe_with_prior", textBackends shortCircuit [5])
+  , ("connectiveOfUntaggedRandomBools", textBackends shortCircuit [4])
   , ("clevrSceneEnumAttrs", textBackends consOrder [5])
   , ("drawBoundListElementGuardsEmptyTail", textBackends consOrder [2])
   -- (Uniform < 0.4) : coins, a drawn head onto a recursive tail; recognised by

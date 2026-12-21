@@ -1,0 +1,3 @@
+data Object = Nil | Obj x::Float
+main = draw o = (if Uniform < 0.3 then Nil else Obj Normal) in f o
+f o = (isNil o) || (isNil o)

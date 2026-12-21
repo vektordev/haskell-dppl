@@ -22,7 +22,10 @@ reader is `marginalize`'s `keepD` (a finite side makes the marginal density a
 finite sum), and only an enumeration can cash that promise. A random `if`
 condition does not go through `marginalize`: its rule (`mixtureGround`)
 mirrors the codegen, which weights each arm by `p(cond)` and its complement,
-so it needs the condition analytic but never finite.
+so it needs the condition analytic but never finite. `&&`/`||` take the same
+rule where the generic floor leaves them below `DensInt` (two random operands,
+neither enumerable): IRCompiler compiles such a connective as its `if`
+spelling (`a && b` as `if a then b else False`).
 
 ## An `if`'s arms see a gated variable's conditioned law
 

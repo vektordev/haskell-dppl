@@ -1429,6 +1429,21 @@ toIRInference meta cumulative (Expr _ (InjF (Named name) [a, b])) sample
       return (IRVar v)
   let decides = if absorbing then dv else IRUnaryOp OpNot dv
   return (zipResult (IRIf decides) absorbed r)
+-- A Boolean connective of two random operands that the enumerate-both grid
+-- below cannot loop over (not both enumerable): @a && b@ is compiled as
+-- @if a then b else False@ and @a || b@ as @if a then True else b@, the
+-- equation ModalityInfer's connective rule mirrors (task
+-- connective-over-record-with-continuous-field-refused). Operands that share
+-- a draw reach here only under the binding that draws it, whose engine
+-- inverts the connective as a whole, as it does the @if@ spelling.
+toIRInference meta cumulative (Expr ti (InjF (Named name) [a, b])) sample
+  | name `elem` ["and", "or"]
+  , pType (getTypeInfo a) /= Deterministic, pType (getTypeInfo b) /= Deterministic
+  , not (isEnumerable (tags (getTypeInfo a)) && isEnumerable (tags (getTypeInfo b))) = do
+  let lit = Expr ti { pType = Deterministic, chainName = chainName ti ++ "_connective_literal", tags = [] }
+                 (Constant (VBool (name == "or")))
+      asIf = if name == "and" then IfThenElse a b lit else IfThenElse a lit b
+  toIRInference meta cumulative (Expr ti asIf) sample
 --
 -- Not for a forward-only InjF (@and@/@or@): it has no inverse to solve for the
 -- probabilistic operand, and asking 'inversionFor' for one was an uncaught

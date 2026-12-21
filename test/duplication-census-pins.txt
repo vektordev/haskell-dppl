@@ -49,6 +49,12 @@ collapseMixture main.integ=3 main.prob=4
 collapseMixtureDrawBoundCondition main.integ=3 main.prob=4
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
 computedLetInLambdaPassedToNestedLambda main.integ=3 main.prob=3
+connectiveOfUntaggedRandomBools main.integ=6 main.prob=8
+connectiveOverRecordWithContinuousField main.integ=27 main.prob=27
+connectiveOverRecordWithContinuousFieldIf main.integ=27 main.prob=27
+connectiveOverRecordWithContinuousFieldInline main.integ=27 main.prob=27
+connectiveOverRecordWithContinuousFieldOr main.integ=27 main.prob=27
+connectiveOverRecordWithContinuousFieldSum main.prob=3
 constantListCdfComponentwise main.integ=4 main.prob=8
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10

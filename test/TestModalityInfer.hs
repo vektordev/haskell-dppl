@@ -388,9 +388,15 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
         -- (an @isLeft@ of a random Either), so no IRCompiler equation can
         -- enumerate them. Finite-by-type let 'marginalize''s keepD promise a
         -- density here, and the probability variant was then refused with
-        -- "found no way to convert to IR".
+        -- "found no way to convert to IR". (The repro was their @&&@, which
+        -- now takes its @if@ spelling's rule, below; @==@ still has none.)
       , testCase "a combination of untagged finite-typed Bools has no closed density (Bottom)" $
           assertEqual "" Bottom $ mainPType
+            "main = isLeft (if Uniform < 0.5 then left Normal else right 1.0) == isLeft (if Uniform < 0.3 then left Normal else right 2.0)"
+        -- A connective of the same two is @if a then b else False@, which IRCompiler
+        -- compiles that way (task connective-over-record-with-continuous-field-refused).
+      , testCase "a connective of untagged random Bools takes the if rule (Integrate)" $
+          assertEqual "" Integrate $ mainPType
             "main = isLeft (if Uniform < 0.5 then left Normal else right 1.0) && isLeft (if Uniform < 0.3 then left Normal else right 2.0)"
         -- ... while a random condition needs no finiteness fact at all: the
         -- if equation weights each arm by p(cond) and its complement and never

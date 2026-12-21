@@ -830,7 +830,25 @@ inferE ctx env expr = case expr of
           | Just pl <- projectedLaw fname laws m0 = pl
           | isPointMass m0, Just v <- foldedValue (icADTs ctx) fname laws
                                                   = Law m0 (JDirac (Just v))
+          | Just mc <- connectiveMixture          = pointOr mc (Expr ti (InjF name es'))
           | otherwise                             = pointOr m0 (Expr ti (InjF name es'))
+        -- @a && b@ is @if a then b else False@ and @a || b@ is @if a then
+        -- True else b@, and IRCompiler compiles a connective the floor
+        -- cannot admit by that spelling ('connectiveAsIf'). So where the
+        -- generic floor leaves it below 'DensInt' -- two random operands
+        -- neither of which has an enumerable domain, as two Bool reads of
+        -- one draw of a record with a Float field: no finite side for
+        -- 'marginalize' to sum over -- it takes the @if@ rule's verdict
+        -- ('mixOuterI'), which needs no 'Fin' (task finiteness-single-producer
+        -- step 4; task connective-over-record-with-continuous-field-refused).
+        -- The literal arm is 'gExact'; the operands' laws are the ones the
+        -- floor read. Where the floor already admits the node, its verdict
+        -- stands.
+        connectiveMixture
+          | fname `elem` ["and", "or"], [la, lb] <- laws
+          , gCap (outerI m0) < DensInt
+          = Just (mixOuterI (outerI (lawMod la)) (meetI (lawMod lb) (IG gExact)))
+          | otherwise = Nothing
         -- mult(0, y) = 0 for every y, whatever y's own law: a point mass, not
         -- (as 'injFMod' would say) whatever family y belongs to (task
         -- mult-inversion-unguarded-at-zero). Read off the operands' laws (a
