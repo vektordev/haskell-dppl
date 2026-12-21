@@ -1739,9 +1739,10 @@ batchedRefusalTable =
 -- the ADT-cdf refusal is exactly the kind of thing that contract already
 -- excludes -- but to make the existing NaN self-diagnosing: every emitted
 -- forward/integrate/generate return is routed through
--- @pythonLibBatched.check_result@, which raises naming the two live causes
--- (a malformed float op, or an unmasked @poison()@) rather than returning
--- @NaN@ silently.
+-- @pythonLibBatched.check_result@, which raises naming the unmasked
+-- @poison()@ rather than returning @NaN@ silently. It recognises the poison by
+-- its NaN payload; a genuine NaN is returned as the interpreter answers it
+-- (task batched-normal-params-nan-guard-raises-where-interpreter-answers).
 --
 -- 'adtValuedProgSrc' in "TestRejection" pins the *scalar*/interpreter refusal
 -- on a recursive ADT (@DTree@), which is batched-ineligible for an unrelated

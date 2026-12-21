@@ -59,6 +59,7 @@ module SPLL.Typing.ModalityInfer
   , renderJustification
   , jointAffineMaxSlots
   , lawValue
+  , identityOperand
   , inferProgram
   , bindingLawEnv
   , bareLawOfPType
@@ -815,7 +816,20 @@ inferE ctx env expr = case expr of
           | Just pl <- projectedLaw fname laws m0 = pl
           | isPointMass m0, Just v <- foldedValue (icADTs ctx) fname laws
                                                   = Law m0 (JDirac (Just v))
+          | Just il <- identityLaw                = il
           | otherwise                             = pointOr m0 (Expr ti (InjF name es'))
+        -- An arithmetic identity over a log-normal (@e + 0.0@, @0.0 + e@,
+        -- @neg (neg e)@ read through such sums; 'identityOperand') is that
+        -- log-normal: its law is the operand's. The generic floor would drop
+        -- the family at @plus@/@neg@, which is right for any other operand
+        -- (task rewrite-integration-injf-identity-drops-lognormal-ptype).
+        -- 'IRCompiler.Gaussian.toIRLogNormalParams' reads through the same
+        -- shapes. A Gaussian operand needs none of this: the affine algebra
+        -- keeps it 'PNormal'.
+        identityLaw = do
+          inner <- identityOperand expr
+          let (il, _, _) = inferE ctx env inner
+          if projectI (lawMod il) == PLogNormal then Just il else Nothing
         -- mult(0, y) = 0 for every y, whatever y's own law: a point mass, not
         -- (as 'injFMod' would say) whatever family y belongs to (task
         -- mult-inversion-unguarded-at-zero). Read off the operands' laws (a
@@ -1896,6 +1910,25 @@ injFMod adtsDecl name gaussian mods vals =
         dropFamily (IG g)   = IG g { gFam = FamNone }
         dropFamily (IWit m) = IWit (dropFamily m)
         dropFamily m        = m
+
+-- | The operand an arithmetic identity node returns unchanged: @e + 0.0@ and
+-- @0.0 + e@ (a literal zero), and @neg (neg e)@ where either @neg@ may be
+-- wrapped in such sums (the rewrite sweep's @0.0 + neg (0.0 + neg e)@). The
+-- result is itself read through any further identities. 'Nothing' at any
+-- other node. Used to keep the log-normal family through identities
+-- ('inferE'), and by the log-normal extractor, which follows the same shapes.
+identityOperand :: Expr -> Maybe Expr
+identityOperand (Expr _ (InjF (Named "plus") [a, b]))
+  | isZeroLit b = Just (peelIdentities a)
+  | isZeroLit a = Just (peelIdentities b)
+  where isZeroLit (Expr _ (Constant (VFloat z))) = z == 0
+        isZeroLit _ = False
+identityOperand (Expr _ (InjF (Named "neg") [a]))
+  | Expr _ (InjF (Named "neg") [b]) <- peelIdentities a = Just (peelIdentities b)
+identityOperand _ = Nothing
+
+peelIdentities :: Expr -> Expr
+peelIdentities e = maybe e id (identityOperand e)
 
 -- ---------------------------------------------------------------------------
 -- tryNormalClosure (ported verbatim from PInfer2 — the family precision layer)

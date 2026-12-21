@@ -903,8 +903,8 @@ crash-freedom of codegen is `prop_Fuzz_TypedCompileNeverCrashes`'s job, and
 its known batched crashes (`no infix form for OpMod`/`OpIntDiv`) are filed
 there. Only `probability` and `integrate` queries go through this arm (the
 batched backend emits no normal or writeLogits bodies), and not the ones the
-interpreter answers with a NaN: every batched return goes through
-`check_result`, which raises on a NaN by design. Each program's points of one
+interpreter answers with a NaN (an exclusion from when `check_result` raised
+on every NaN; it now raises only on an unmasked `poison()`). Each program's points of one
 kind are **one** batched call, built as the batched fixture sweep builds them
 (`End2EndTesting.batchSamples`): one float32 structure-of-arrays literal, or the host bucketing
 wrapper when a point carries structure (an `ANY`, a list, an `Either`, an
@@ -1044,9 +1044,9 @@ emits, this property draws `IREnv`s directly, within the IR type contract
   backend sees select-shaped IR (drawn selects and ones the pass made) without
   the compiler's batched admission, and called on a float64 batch of its
   first parameter, the others broadcast. A refusal is tabulated by reason. A
-  NaN result raises by design (`check_result`), which agrees with an
-  interpreter answer holding a NaN; when a whole batch raises, each point is
-  called alone. A case with a drawn select whose arm may raise is skipped
+  genuine NaN result is returned and compared as a value (`check_result`
+  raises only on an unmasked `poison()`, recognised by its NaN payload); when
+  a whole batch raises, each point is called alone. A case with a drawn select whose arm may raise is skipped
   (both arms of a select are evaluated; the precondition is stated at
   `IRTypeCheck.inferExpr`). The arm runs in one long-lived torch process per
   test process, so torch is imported once. No torch fails the property

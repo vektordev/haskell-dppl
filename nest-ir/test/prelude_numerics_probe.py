@@ -49,7 +49,7 @@ FLOAT_PATH = {
   "safe_exp":               ("real", [-3.0, -0.2, 0.0, 0.37, 2.5]),
   "safe_log":               ("real", [1e-8, 0.37, 1.0, 7.5]),
   "cumulative_normal":      ("real", [-3.0, -1.3, 0.0, 0.37, 2.2]),
-  "log_cumulative_normal":  ("real", [-3.0, -1.3, 0.0, 0.37, 2.2]),
+  "log_cumulative_normal":  ("real", [-800.0, -40.0, -30.5, -29.5, -3.0, -1.3, 0.0, 0.37, 2.2]),
   "cumulative_uniform":     ("real", [0.01, 0.37, 0.99]),
   "log_cumulative_uniform": ("real", [0.01, 0.37, 0.99]),
   "density_normal":         ("real", [-2.0, 0.0, 0.37, 1.5]),

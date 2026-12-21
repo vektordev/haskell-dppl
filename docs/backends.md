@@ -78,11 +78,16 @@ changing any answer (task `emitted-runtime-differentiability-gaps`):
   function without `--noTypeCheck`. A batch-shaped or integer tensor is still
   refused. The Julia guard tests `isa Real && !(isa Integer)` rather than
   `isa AbstractFloat`, which a ForwardDiff `Dual` is not.
-- **`pythonLibBatched.check_result`** raises a `ValueError` on a NaN eagerly.
-  That test is a data-dependent branch, which `torch.export` refuses, so while
-  tracing (`torch.compiler.is_compiling()`) it records the same check as
-  `torch._assert_async(no NaN, message)` instead: the exported module raises a
-  `RuntimeError` with the same message. The eager path stays a `ValueError`,
+- **`pythonLibBatched.check_result`** raises a `ValueError` eagerly on an
+  unmasked `poison()` (a refusal arm nothing selected away) reaching a return.
+  It recognises the poison by its NaN payload (`_POISON_BITS`, high mantissa
+  bits: it survives `torch.where`, a float32 round trip and NaN-propagating
+  arithmetic; `torch.maximum`/`torch.logsumexp` make a fresh NaN and drop it).
+  A genuine NaN (a NaN argument or literal) is returned, as the interpreter
+  answers it. That test is a data-dependent branch, which `torch.export`
+  refuses, so while tracing (`torch.compiler.is_compiling()`) it records the
+  same check as `torch._assert_async(no poison, message)` instead: the
+  exported module raises a `RuntimeError` with the same message. The eager path stays a `ValueError`,
   because `_assert_async` on an accelerator is a device-side assert.
 - **`juliaLib`'s `cumulative_IRNormal`** keeps the libm `erfc` call for the
   types that convert to `Float64` losslessly (IEEE floats, integers,
@@ -106,6 +111,15 @@ already links (`ccall((:erfc, Base.Math.libm), ...)`), because Base has no
 Abramowitz-Stegun `erf` with ~1.5e-7 absolute error. A batched query passed
 as a float32 tensor is still computed in float32 (~1e-7 relative), since a
 caller's tensor keeps its dtype (see above).
+
+The log CDF is never the log of that `Phi(x)` in the deep lower tail:
+`Phi(x)` underflows to 0 near `x = -38`, and its log to `-inf`, where the
+true value is finite (`log Phi(-800)` is about -320007.6). Below `x = -30`
+the interpreter and the folder (`SPLL.IR.Numerics.logNormalCDF`), scalar
+Python's float arm and Julia take the asymptotic series
+`-x^2/2 - log(-x) - log(2 pi)/2 + log1p(-1/x^2 + 3/x^4 - 15/x^6 + 105/x^8 - 945/x^10)`,
+same cutoff, same terms. Batched and scalar Python's tensor arm call torch's
+`log_ndtr`, which agrees to rounding. Change one and change them all.
 
 ## Emitting float literals
 
