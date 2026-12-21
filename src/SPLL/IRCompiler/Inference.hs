@@ -627,9 +627,8 @@ toIRInference meta False (Expr _ (InjF (Named "gt") [left, right])) sample
   | pType (getTypeInfo left) == Deterministic = do --p(x | const > var)
     var <- mkVariable "fixed_bound"
     l <- toIRGenerate meta left
-    bound <- strictBelowBound right l
-    setVariables [(var, bound)]
-    integ <- toIRInference (unpruned meta) True right (IRVar var)  -- complemented below, see 'unpruned'
+    setVariables [(var, l)]
+    integ <- strictCdf meta right (IRVar var)  -- complemented below, see 'unpruned'
     -- 'complementWhen' rather than a let-bound CDF and its complement, so a
     -- normal upper tail keeps its precision ('upperTailComplement')
     returnExpr <- complementWhen (semiringOf meta) (notIR sample) (unP (rProb integ))
@@ -659,9 +658,8 @@ toIRInference meta False (Expr _ (InjF (Named "lt") [left, right])) sample
   | pType (getTypeInfo right) == Deterministic = do --p(x | var < const)
     var <- mkVariable "fixed_bound"
     r <- toIRGenerate meta right
-    bound <- strictBelowBound left r
-    setVariables [(var, bound)]
-    integ <- toIRInference (unpruned meta) True left (IRVar var)  -- complemented below, see 'unpruned'
+    setVariables [(var, r)]
+    integ <- strictCdf meta left (IRVar var)  -- complemented below, see 'unpruned'
     -- 'complementWhen' rather than a let-bound CDF and its complement, so a
     -- normal upper tail keeps its precision ('upperTailComplement')
     returnExpr <- complementWhen (semiringOf meta) (notIR sample) (unP (rProb integ))
@@ -701,8 +699,8 @@ toIRInference meta False (Expr _ (InjF (Named cmp) [left, right])) sample
     mTbl <- materializeOperandTable meta enumE
     returnO <- scoped $ do
       pE <- operandProb meta mTbl enumE (IRVar bnd)
-      cdfAt <- if cdfBelow then strictBelowBound cdfE (IRVar bnd) else return (IRVar bnd)
-      integ <- toIRInference (unpruned meta) True cdfE cdfAt  -- complemented below, see 'unpruned'
+      integ <- if cdfBelow then strictCdf meta cdfE (IRVar bnd)
+                           else toIRInference (unpruned meta) True cdfE (IRVar bnd)  -- complemented below, see 'unpruned'
       pCmp <- complementWhen sr (if cdfBelow then notIR sample else sample) (unP (rProb integ))
       return (srTimes sr pE pCmp)
     let (outerBinds, body') = hoistInvariantBindings bnd (closeExpr returnO id)
@@ -2033,3 +2031,23 @@ knot = Recur
   , recInferenceSave = toIRInferenceSave
   , recGenerate      = Generate.toIRGenerate
   }
+
+-- | The mass of @side@ strictly below @b@, for a comparison whose True
+-- outcome is "the random side lies below the bound": the inclusive CDF at
+-- 'strictBelowBound' for an Int or a Float with listed atoms. A Float that
+-- may hold atoms nobody listed (a recursive call's result is untagged,
+-- 'SPLL.Analysis.applyTags') loses its atom at @b@ from the CDF instead,
+-- @CDF(b) - P(side = b)@ by 'mixSubP', where a density leaves the CDF alone;
+-- an atomless side ('atomlessFloat') keeps the plain CDF (task
+-- float-max-over-random-recursive-call-wrong-point-mass). Both operands are
+-- compiled 'unpruned': the caller complements the result.
+strictCdf :: CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult
+strictCdf meta side b
+  | rType (getTypeInfo side) == TFloat
+  , isNothing (discreteFloatAtoms side)
+  , not (atomlessFloat side) = do
+      let metaSub = unpruned meta
+      cdfRes <- toIRInference metaSub True side b
+      ptRes <- toIRInference metaSub False side b
+      mixSubP (semiringOf meta) (rBranches cdfRes) cdfRes ptRes
+  | otherwise = strictBelowBound side b >>= toIRInference (unpruned meta) True side

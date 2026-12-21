@@ -162,6 +162,7 @@ clevrEqualLargeMetalSphere O2=3.5K/180M b0=3.3K/240M eval-O2=260 eval-O0=260
 clevrEqualLargeMetalSphereNatural O2=1.9K/74M b0=1.8K/98M eval-O2=260 eval-O0=260
 clevrEqualLargeMetalSphereSplit O2=1.7K/74M b0=1.5K/63M eval-O2=260 eval-O0=260
 clevrSceneEnumAttrs O2=1.5K/170M b0=1.5K/170M eval-O2=1.4M eval-O0=16M
+closedBoundFloatAtomDisjunction O2=340/67M b0=340/67M eval-O2=17K eval-O0=47K
 coin O2=240/14M b0=240/14M eval-O2=200K eval-O0=1.1M
 collapseConditionDrawBoundThreshold O2=95/20M b0=95/20M eval-O2=36K eval-O0=61K
 collapseConditionThroughCall O2=550/23M b0=550/23M eval-O2=140K eval-O0=170K
@@ -322,6 +323,8 @@ floatEquality O2=76/1.6M b0=76/1.6M eval-O2=22K eval-O0=26K
 floatEqualityBehindHelperCall O2=130/2.5M b0=130/2.4M eval-O2=24K eval-O0=25K
 floatInputComputed O2=240/6.9M b0=240/6.8M eval-O2=47K eval-O0=51K
 floatInputGaussian O2=230/6.1M b0=230/6.0M eval-O2=47K eval-O0=49K
+floatMaxOverRecursiveCall O2=1.5K/110M b0=140/45M eval-O2=1.8M eval-O0=4.1M
+floatMaxOverRecursiveCallInt O2=1.0K/100M b0=140/45M eval-O2=540K eval-O0=1.7M
 fnClassShadowsCtor O2=150/8.4M b0=150/8.4M eval-O2=52K eval-O0=340K
 fnClassShadowsRuntimeTuple O2=380/18M b0=380/18M eval-O2=46K eval-O0=120K
 fst O2=57/2.8M b0=57/2.8M eval-O2=41K eval-O0=59K

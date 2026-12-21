@@ -1,0 +1,11 @@
+main = draw v = (if Uniform < 0.5 then 1.0 else Normal) in if (v < 1.0) || (v == 1.0) then left () else right v
+-- Was the known-issues pin closedBoundFloatAtomDisjunction (docs task
+-- set-witness-null-set-boundary-conventions, row 3): `||` observed True is
+-- the first operand's True worlds plus the second's inside the first's False
+-- worlds. Both polarities of `v < 1.0` were closed at 1.0, so the atom of
+-- mass 0.5 at 1.0 was in [-inf, 1] and again in [1, inf] meet {1}: p(Left ())
+-- answered 1.4207 for an event of probability 0.5 + 0.5 Phi(1) = 0.9207.
+-- Fixed by task float-max-over-random-recursive-call-wrong-point-mass: for a
+-- variable that may hold atoms, `v < 1.0` True is [-inf, 1] minus the point
+-- 1 and a closed lower bound counts its atom. p(Right 1.0) is still the
+-- atom-blind point membership of closedBoundFloatAtom, so it has no row.

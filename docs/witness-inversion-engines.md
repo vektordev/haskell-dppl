@@ -174,6 +174,21 @@ the remaining boundary inconsistencies (both polarities closed, Float atoms,
 a removed point hiding a query point) are task
 `set-witness-null-set-boundary-conventions`.
 
+**Atoms the tags do not list.** A Float variable whose `DiscreteValues` tag
+is missing may still have atoms: a recursive call's result is left untagged
+(`Analysis.applyTags`). Unless the bound variable is certainly atomless
+(`atomlessFloat`: a Normal, a Uniform, a Gaussian `pType`, a shift, negation,
+`exp` or `if` mixture of those), `comparisonWorlds` gives the strict half of
+a Float comparison its bound removed (`v < b` True is `[-inf, b] \ b`), and
+`measureSet` counts a closed lower bound's atom (`CDF(hi) - (CDF(lo) - P(v =
+lo))`). Both point terms go through `mixSubP`, so a density leaves the mass
+alone. The letfree comparison equations take the same strict mass
+(`Inference.strictCdf`), and a two-stage inversion carries a bound closure
+onto x as its excepted side (`invertOntoValue`), not split into its closed
+side. Only measures change: a point query at the bound is still a member of
+both polarities. Corpus `set-witness/floatMaxOverRecursiveCall` (task
+`float-max-over-random-recursive-call-wrong-point-mass`).
+
 A nested `let` between the source and the constraint — `let x = Normal in
 let y = x + 1.0 in if y > 0.0 then 1.0 else 0.0`, which the parser desugars
 to `Apply (Lambda y b) e` — is inverted *through* the inner binding in two

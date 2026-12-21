@@ -551,7 +551,7 @@ setWitnessApply meta0 cumulative rt binding planDiag sample = do
         TBool  -> True
         _      -> False
   worldsM <- if cumulative && not intervalTarget then return Nothing else
-    scoped (invertToWorlds meta occs bodyExpr target) >>= inlineIfJust
+    scoped (invertToWorlds meta { boundMayHaveAtoms = not (atomlessFloat v) } occs bodyExpr target) >>= inlineIfJust
   case worldsM of
     -- A cumulative query the engine cannot invert (e.g. the multivariate CDF of
     -- a correlated tuple) is refused like any other shape: only the integrate
@@ -765,12 +765,27 @@ measureSet meta v (WPoint p cov) = do
 -- continuous variable that is @CDF(hi) - CDF(lo)@, below. An Int variable has
 -- an atom at @lo@ that belongs to the set: 'measureIntInterval'.
 measureSet meta v (WInterval lo hi)
-  | rType (getTypeInfo v) == TInt = measureIntInterval meta v (\e -> return (IROp OpSub e (IRConst (VInt 1)))) lo hi
+  | rType (getTypeInfo v) == TInt = measureIntInterval meta v (\e -> toIRInference (unpruned meta) True v (IROp OpSub e (IRConst (VInt 1)))) lo hi
 -- A Float variable whose 'DiscreteValues' tag is a finite set of atoms has an
 -- atom at @lo@ just as an Int has: the mass below @lo@ is the CDF at the
 -- largest atom under it ('atomBelow'), not at @lo@ (task
 -- set-witness-discrete-float-strict-comparison-at-atom).
-  | Just ds <- discreteFloatAtoms v = measureIntInterval meta v (atomBelow ds) lo hi
+  | Just ds <- discreteFloatAtoms v = measureIntInterval meta v (\e -> atomBelow ds e >>= cdfStrictlyAt) lo hi
+-- A Float variable that may carry atoms the tags do not list (a recursive
+-- call's result is left untagged, 'Analysis.applyTags') has an atom at a
+-- finite @lo@ that belongs to the closed set too: the mass strictly below
+-- @lo@ is @CDF(lo) - P(v = lo)@, the point's measure subtracted by 'mixSubP',
+-- so a density there leaves the CDF alone (task
+-- float-max-over-random-recursive-call-wrong-point-mass).
+  | rType (getTypeInfo v) == TFloat, WFinite _ <- lo, not (atomlessFloat v) =
+      measureIntInterval meta v strictlyBelow lo hi
+  where
+    cdfStrictlyAt e = toIRInference (unpruned meta) True v e
+    strictlyBelow e = do
+      let metaSub = unpruned meta
+      cdfRes <- toIRInference metaSub True v e
+      ptRes <- toIRInference metaSub False v e
+      mixSubP (semiringOf meta) (rBranches cdfRes) cdfRes ptRes
 measureSet meta v (WInterval lo hi) = do
   let sr = semiringOf meta
   (cdfHi, bcHi) <- cdfAtBound meta v hi
@@ -832,12 +847,24 @@ measureSet meta _ WEmpty = return (impossibleP (semiringOf meta))
 measureSet meta v (WExcept WFull p) = do
   let metaSub = unpruned meta
   exceptMeasure meta p (anyMarginal metaSub False v) (toIRInferenceSave metaSub False v p)
+-- An interval of an atomless Float minus a point is the interval's measure:
+-- the point is a null set, so its density is not compiled at all.
+measureSet meta v (WExcept s@(WInterval _ _) _)
+  | rType (getTypeInfo v) == TFloat, atomlessFloat v = measureSet meta v s
 measureSet meta v (WExcept s p) = do
   let metaSub = unpruned meta
   sRes <- scopedMeasureSet metaSub v s
   let rt = rType (getTypeInfo v)
   ptO <- scoped (measureSet metaSub v (WPoint p const1))
-  ptRes <- guardedResult (semiringOf meta) "except_pt" [memberGuard rt p s] ptO
+  -- A point that is one of the interval's own bounds (the strict half of a
+  -- comparison, 'comparisonWorlds') is a member by construction. Testing it
+  -- (@not (p > p)@) put the point's compile under a branch batched mode
+  -- cannot split, which refuses a recursive callee there.
+  let isOwnBound = case s of
+        WInterval lo hi -> any (\b -> b == WFinite p) [lo, hi]
+        _ -> False
+      guards = [memberGuard rt p s | not isOwnBound]
+  ptRes <- guardedResult (semiringOf meta) "except_pt" guards ptO
   mixSubP (semiringOf meta) (rBranches sRes) sRes ptRes
 -- Each side is measured in its own scope and keeps its own bindings, so
 -- the untaken side's work sits under the selecting 'IRIf' rather than being
@@ -912,10 +939,10 @@ cdfAtBound meta v (WFinite e) = do
 -- finite (the CDFs are evaluated only under it, so log space never takes the
 -- log of a negative difference), and when the measure comes out a zero mass.
 --
--- @below@ maps the lower end to a point whose CDF is the mass strictly below
--- it: @lo - 1@ for an Int, the next atom down for a discrete Float
--- ('atomBelow').
-measureIntInterval :: CompilerMetadata -> Expr -> (IRExpr -> CompilerMonad IRExpr) -> WBound -> WBound -> CompilerMonad PResult
+-- @below@ maps the lower end to the mass strictly below it: the CDF at @lo -
+-- 1@ for an Int, at the next atom down for a discrete Float ('atomBelow'),
+-- and @CDF(lo) - P(v = lo)@ for a Float that may hold atoms nobody listed.
+measureIntInterval :: CompilerMetadata -> Expr -> (IRExpr -> CompilerMonad PResult) -> WBound -> WBound -> CompilerMonad PResult
 measureIntInterval meta _ _ WPosInf _ = return (impossibleP (semiringOf meta))
 measureIntInterval meta _ _ _ WNegInf = return (impossibleP (semiringOf meta))
 measureIntInterval meta v below lo hi = do
@@ -926,7 +953,7 @@ measureIntInterval meta v below lo hi = do
       WFinite e -> cdfAt e
       _         -> return (mass (srOne sr))
     loRes <- case lo of
-      WFinite e -> below e >>= cdfAt
+      WFinite e -> below e
       _         -> return (impossibleP sr)
     let bc = case (hi, lo) of
           (WFinite _, _) -> rBranches hiRes
@@ -1084,6 +1111,14 @@ occurrenceType occs e = case e of
 closeNullExcept :: WSet -> WSet
 closeNullExcept s | isBoundClosure s = s
 closeNullExcept (WExcept s p) = case closeNullExcept s of
+  -- A bound closure minus another point: @ivl@ minus @q@ (unless @q@ is a
+  -- bound) minus @p@ is @ivl@ minus @p@, closed, minus @q@ under the same
+  -- choice. Distributing @p@ over both sides as below re-closed the inner
+  -- @ivl@ minus @q@ into the very closure it came from, without end (two
+  -- strict comparisons on one Float, task
+  -- float-max-over-random-recursive-call-wrong-point-mass).
+  bc@(WChoice c a (WExcept _ q)) | isBoundClosure bc ->
+    let a' = closeNullExcept (WExcept a p) in WChoice c a' (WExcept a' q)
   WChoice c a b -> WChoice c (closeNullExcept (WExcept a p)) (closeNullExcept (WExcept b p))
   ivl@(WInterval lo hi) | Just c <- boundTest p lo hi -> WChoice c ivl (WExcept ivl p)
   s' -> WExcept s' p
@@ -1382,6 +1417,15 @@ invertOntoValue meta occs e ys = do
                       -- @isRight s@ among them has held) and BEFORE the
                       -- x-guards (whose transport of that same value is only
                       -- meaningful on the chosen side).
+                      -- A bound closure ('closeNullExcept') is one set
+                      -- whose choice only decides a point query's
+                      -- membership; it is measured from its excepted side.
+                      -- Split like any choice, its closed side carried a
+                      -- strict comparison's bound atom onto x as a member
+                      -- (task float-max-over-random-recursive-call-wrong-point-mass).
+                      -- The excepted side transports, and x's own inversion
+                      -- closes it again.
+                      WChoice _ _ sb | isBoundClosure setY -> through gY fY sb
                       WChoice c sa sb -> do
                         wa <- through (gY ++ [c]) fY sa
                         wb <- through (gY ++ [notIR c]) fY sb
@@ -1556,7 +1600,17 @@ transportDirect meta occs exprBody target = case filter (`elem` subtreeCNs exprB
           WPoint v _ | hasAnyExceptExpr v -> return Nothing
           _ | not (null factors), hasAnyExceptExpr value -> return Nothing
           set -> return (Just [DrawWorld [unlessAny (applyTo guard s)] (wildcardSide set) factors])
-    WInterval lo hi -> case toSeededMonotoneInvExpr (fcData meta) (adtDecls meta) bodyCN occ of
+    WInterval lo hi -> transportInterval occ lo hi (const id)
+    -- The strict half of a comparison on a Float side ('comparisonWorlds'):
+    -- an interval minus its own bound. The removed point is transported by
+    -- the same monotone inverse as the bound, so it stays that interval's
+    -- bound.
+    WExcept (WInterval lo hi) p -> transportInterval occ lo hi (\g s' -> WExcept s' (IRApply (IRLambda bodyCN g) p))
+    _ -> return Nothing
+  _ -> return Nothing
+  where
+    bodyCN = chainName (getTypeInfo exprBody)
+    transportInterval occ lo hi wrap = case toSeededMonotoneInvExpr (fcData meta) (adtDecls meta) bodyCN occ of
       Nothing -> return Nothing
       Just (g0, dir) -> do
         g <- pruneDeadLetIns <$> materializeAnchors meta g0
@@ -1571,10 +1625,7 @@ transportDirect meta occs exprBody target = case filter (`elem` subtreeCNs exprB
               MonDec -> (flipInf (tr hi), flipInf (tr lo))
         -- No residue factor: the monotone table has no field-constructor
         -- step, so an interval never transports through one.
-        return (Just [DrawWorld [] (WInterval lo' hi') []])
-    _ -> return Nothing
-  _ -> return Nothing
-  where bodyCN = chainName (getTypeInfo exprBody)
+        return (Just [DrawWorld [] (wrap g (WInterval lo' hi')) []])
 
 -- | Folds a wildcard test ('invReadsAny' applied to a target) as far as its
 -- literals decide it: 'OpIsAny' of a constant, a projection of a constant
@@ -1775,14 +1826,26 @@ comparisonWorlds meta occs isGT lop rop target
     -- there counted an atom at @b@ on both halves (task
     -- set-witness-discrete-float-strict-comparison-at-atom).
     splitOn side b flipped = do
-      (below, above) <- case rType (getTypeInfo side) of
+      let sideType = rType (getTypeInfo side)
+      (below, above) <- case sideType of
             TInt -> return (IROp OpSub b (IRConst (VInt 1)), IROp OpPlus b (IRConst (VInt 1)))
             _ | Just ds <- discreteFloatAtoms side -> (,) <$> atomBelow ds b <*> atomAbove ds b
             _ -> return (b, b)
-      let -- (side below b, side at or above b) and (side at or below b, side above b)
-          ltT = WInterval WNegInf (WFinite below)
+      let -- A Float side with no known atoms may still have one at @b@: a
+          -- recursive call's result is left untagged ('Analysis.applyTags'),
+          -- whatever it enumerates over. Unless the bound variable is
+          -- certainly atomless ('boundMayHaveAtoms'), the strict half is then
+          -- the closed interval minus the point @b@, measured as the
+          -- interval's mass minus @P(side = b)@ ('measureSet', 'mixSubP'): an
+          -- atom's mass is subtracted, a density leaves the mass untouched (task
+          -- float-max-over-random-recursive-call-wrong-point-mass).
+          strict s
+            | sideType == TFloat, boundMayHaveAtoms meta, isNothing (discreteFloatAtoms side) = WExcept s b
+            | otherwise = s
+          -- (side below b, side at or above b) and (side at or below b, side above b)
+          ltT = strict (WInterval WNegInf (WFinite below))
           ltF = WInterval (WFinite b) WPosInf
-          gtT = WInterval (WFinite above) WPosInf
+          gtT = strict (WInterval (WFinite above) WPosInf)
           gtF = WInterval WNegInf (WFinite b)
       let (setT, setF) = if isGT /= flipped then (gtT, gtF) else (ltT, ltF)
       wsT <- invertToWorlds meta occs side setT

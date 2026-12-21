@@ -42,6 +42,7 @@ cdfFstOfTupleWithEither main.integ=4 main.prob=8
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
 clevrEqualLargeMetalSphereNatural main.integ=4 main.prob=4 total.prob=4
 clevrSceneEnumAttrs color.prob=4 shape.prob=4
+closedBoundFloatAtomDisjunction main.prob=5
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 collapseMixtureDrawBoundCondition main.integ=3 main.prob=4

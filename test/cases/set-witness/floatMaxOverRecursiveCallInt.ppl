@@ -1,0 +1,5 @@
+-- The Int twin of floatMaxOverRecursiveCall: Int comparisons already stepped
+-- a strict bound one integer inward, so this one was right all along.
+coin = if Uniform < 0.5 then 1 else 2
+mx n = if n == 0 then 0 else (draw p = coin in draw m = mx (n - 1) in if p > m then p else m)
+main = mx 2

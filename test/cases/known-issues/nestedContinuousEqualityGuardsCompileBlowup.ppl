@@ -1,1 +1,10 @@
 main = draw x = Normal in if x == 0.0 then 0 else if 1.0 < x then (if 1.0 == x then 1 else 2) else 2
+--
+-- The compile no longer hangs since task
+-- float-max-over-random-recursive-call-wrong-point-mass: 'closeNullExcept'
+-- re-closed a bound closure minus a second point into itself without end.
+-- What is left is the answer: the rows are the ticket's stated expectation
+-- for p(1) and p(2) (its p(0), the density phi(0) at dim 1, is right now),
+-- and p(1) still comes out as the density at 1 (dim 1) under the closed-bound
+-- convention (set-witness-null-set-boundary-conventions), so the pin is
+-- `broken` now, not `hang`.

@@ -1,0 +1,10 @@
+-- Task float-max-over-random-recursive-call-wrong-point-mass: the max of two
+-- fair coins over {1.0, 2.0}, the second one a recursive call. The recursive
+-- call's result is untagged (Analysis leaves a recursive call site without a
+-- DiscreteValues tag), so the set-witness engine measured m < p as the closed
+-- [-inf, p], CDF(p), which counts the atom at p: p(1.0) answered 0.5 and
+-- p(2.0) 1.0. The cdf rows held only because the integrate variant's two
+-- worlds misplaced the same atom in opposite directions.
+coin = if Uniform < 0.5 then 1.0 else 2.0
+mx n = if n == 0 then 0.0 else (draw p = coin in draw m = mx (n - 1) in if p > m then p else m)
+main = mx 2

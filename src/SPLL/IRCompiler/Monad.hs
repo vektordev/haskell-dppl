@@ -42,6 +42,7 @@ module SPLL.IRCompiler.Monad (
   compareValueExpr,
   listSpine,
   discreteFloatAtoms,
+  atomlessFloat,
   atomBelow,
   atomAbove,
   symbolCdfMessage,
@@ -196,6 +197,12 @@ data CompilerMetadata = CompilerMetadata {
   -- backend, or the backends answer through different engines and prune
   -- differently under topK (task batched-topk-noisy-if-fold-of-reads-disagrees).
   inTabulatedLeaf :: Bool,
+  -- | Whether the variable the set-witness engine is inverting onto may
+  -- carry atoms ('SPLL.IRCompiler.Worlds.setWitnessApply'): then a strict
+  -- comparison on a Float side removes its bound ('comparisonWorlds'). False
+  -- outside that engine and for an atomless variable, where the bound is a
+  -- null set and the closed interval measures the same.
+  boundMayHaveAtoms :: Bool,
   -- | The translators' recursive entry points ('Recur'), so an engine
   -- module calls back into them without importing the module that
   -- defines them. Always 'SPLL.IRCompiler.Inference.knot'.
@@ -841,6 +848,25 @@ discreteFloatAtoms e
         -- known-issues pin).
         asFloat (VFloat d) | not (isNaN d || isInfinite d) = Just d
         asFloat _ = Nothing
+
+-- | A Float node that certainly has no atom: a standard Normal or Uniform, a
+-- Gaussian or log-normal one ('pType'), an @if@ mixture of such, or a shift,
+-- negation, @exp@, @log@ or nonzero constant scaling of one by deterministic
+-- operands. Conservative: anything else may have atoms, and
+-- 'SPLL.IRCompiler.Worlds.measureSet' then measures a closed bound's point as well.
+atomlessFloat :: Expr -> Bool
+atomlessFloat e = case e of
+  Expr ti _ | pType ti `elem` [PNormal, PLogNormal] -> True
+  Expr _ (Var "Normal") -> True
+  Expr _ (Var "Uniform") -> True
+  Expr _ (IfThenElse _ a b) -> atomlessFloat a && atomlessFloat b
+  Expr _ (InjF (Named n) ps)
+    | n `elem` ["plus", "neg", "exp", "log"]
+    , [r] <- filter ((/= Deterministic) . pType . getTypeInfo) ps -> atomlessFloat r
+  Expr _ (InjF (Named "mult") [a, b])
+    | Expr _ (Constant (VFloat c)) <- a, c /= 0 -> atomlessFloat b
+    | Expr _ (Constant (VFloat c)) <- b, c /= 0 -> atomlessFloat a
+  _ -> False
 
 -- | IR for the largest atom strictly below @e@, or a value below every atom
 -- when there is none: the point whose CDF is the mass strictly below @e@.
