@@ -1,0 +1,1 @@
+main = draw v = (if Uniform < 0.5 then 1.0 else Normal) in if v < 1.0 then v == 1.0 else False

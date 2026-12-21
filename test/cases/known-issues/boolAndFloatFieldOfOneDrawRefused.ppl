@@ -1,0 +1,1 @@
+main = draw h = (Uniform < 0.3, Normal) in (fst h) && ((snd h) > 0.0)

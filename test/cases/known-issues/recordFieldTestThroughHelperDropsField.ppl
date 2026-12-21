@@ -1,0 +1,3 @@
+data P = P a::Bool, b::Bool, x::Float
+rwh0 q = a q
+main = draw h = P (Uniform < 0.3) (Uniform < 0.5) Normal in if rwh0 h then b h else False

@@ -192,8 +192,24 @@ knownDivergences =
   -- `x < 0.5` rewritten to a negation inside an if condition over a
   -- continuous arm: p(f x) 1/3 becomes 2/3 at the fifth row.
   , Known "rewriteProbeHelperIfGate" CompareFlip "compare-negate" "compare-negate-in-if-condition-over-continuous-arm-doubles-density"
+  -- Two Bool field tests of one draw of a record with a Float field: a read
+  -- moved behind a helper or into `fst (h, 0.0)` loses its constraint in the
+  -- set-witness engine (0.3 for 0.15), in the `if` spelling as in `&&`/`||`.
+  -- Pinned by known-issues/recordFieldTestThroughHelperDropsField and
+  -- recordFieldTestThroughPairWrapperDropsField (task
+  -- connective-over-record-with-continuous-field-refused found them).
+  ] ++ concat
+  [ [ Known prog HelperExtract "extract (" helperReread, Known prog TupleLaw "pair-fst h" helperReread ]
+  | prog <- [ "connectiveOverRecordWithContinuousField", "connectiveOverRecordWithContinuousFieldIf"
+            , "connectiveOverRecordWithContinuousFieldOr", "connectiveOverRecordWithContinuousFieldInline" ] ] ++
+  -- `v < 1.0` flipped to `not ((1.0 < v) || (1.0 == v))` beside `v == 1.0`:
+  -- the strict half keeps the atom at 1.0 as a member (1.4207 for 0.9207).
+  -- Refused until `||` of two untagged operands took the if rule; pinned by
+  -- known-issues/strictComparisonMeetsItsAtom.
+  [ Known "closedBoundFloatAtomDisjunction" CompareFlip "compare-negate (lt v 1.0)" nullSetBoundary
   ]
   where
+    nullSetBoundary = "set-witness-null-set-boundary-conventions"
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
