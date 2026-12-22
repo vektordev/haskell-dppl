@@ -21,6 +21,7 @@ import Control.Monad (when)
 import Control.Exception (SomeException, evaluate, try)
 import SPLL.DuplicationCensus (censusEnv, defaultMinSize, renderCensus)
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), defaultStageDiffOpts, stageDiff, renderStageReport)
+import SPLL.SanityCheck (SanityOpts(..), defaultSanityOpts, sanityCheck, sanityFailed, renderSanityReport)
 
 data GlobalOpts = GlobalOpts {
   inputFile :: String,
@@ -67,6 +68,11 @@ data CommandOpts =
     againstFile :: String,
     samplesD :: [IRValue],
     paramsD :: [IRValue]
+  }
+  | SanityCheckCmd {
+    secondsS :: Double,
+    seedS :: Int,
+    paramsS :: Maybe [IRValue]
   } deriving Show
 
 readLanguage :: ReadM CodeGenTarget
@@ -204,6 +210,7 @@ parseGlobalOpts = GlobalOpts
           <> command "probability" (info parseProbabilityOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of a given value to be the output of the program"))
           <> command "cumulative" (info parseIntegrateOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of the program output to be less than the given sample"))
           <> command "stagediff" (info parseStageDiffOpts (progDesc "Compiles the input program and a second one that should denote the same distribution (a rewrite of it) side by side, and reports the first pipeline stage whose output differs more than the rewrite explains (design transformation-differential-testing, isolation loop). Exits 1 if some stage diverges."))
+          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values: draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there. Reports P(match), which starts at 50% and moves with the evidence, and the worst test point. Neural programs run on mock networks. Compiles exactly, in linear space and scalar mode, whatever -k, --logSpace and --batched say. Exits 1 if P(match) is below 1%, or if the program has no sampler or no density."))
         )
 
 parseCompileOpts :: Parser CommandOpts
@@ -268,6 +275,29 @@ parseStageDiffOpts = StageDiffCmd
             ( short 'p'
             <> metavar "PARAMS"
             <> help "Parameters passed to both main functions, as for probability."))
+
+parseSanityCheckOpts :: Parser CommandOpts
+parseSanityCheckOpts = SanityCheckCmd
+        <$> option positiveSeconds
+            ( long "time"
+            <> short 't'
+            <> metavar "SECONDS"
+            <> value 10
+            <> showDefault
+            <> help "How long to draw samples for. Compiling comes on top. Memory use does not grow with it.")
+        <*> option auto
+            ( long "seed"
+            <> metavar "SEED"
+            <> value 0
+            <> showDefault
+            <> help "Seed of the draws and of the parameters picked for main.")
+        <*> optional (option readValueList
+            ( short 'p'
+            <> metavar "PARAMS"
+            <> help "Parameters passed to the main function, as for probability. Without it they are drawn from the parameters' types, with a random mock network for a Symbol."))
+  where
+    positiveSeconds = auto >>= \s ->
+      if s > 0 && s <= 1e9 then return s else readerError "the time must be a positive number of seconds"
 
 -- Entry point for the program, parse CLI arguments and pass execution to transpile
 main :: IO ()
@@ -334,6 +364,10 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
       report <- stageDiff (defaultStageDiffOpts quiet) { sdQueries = [ (x, params) | x <- xs ] } prog prog'
       putStr (renderStageReport report)
       maybe (return ()) (const (exitWith (ExitFailure 1))) (firstDivergence report)
+    SanityCheckCmd{secondsS=seconds, seedS=seed, paramsS=params} -> do
+      report <- sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params } prog
+      putStr (renderSanityReport report)
+      when (sanityFailed report) (exitWith (ExitFailure 1))
 
 parseProgram :: FilePath -> IO Program
 --parseProgram path = return testLambdaParameter

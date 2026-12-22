@@ -24,6 +24,7 @@ stack run -- -i file.ppl generate
 stack run -- -i file.ppl probability -x 0.5               # P(X=0.5)
 stack run -- -i file.ppl cumulative -x 0.5                # P(X<=0.5)
 stack run -- -i a.ppl stagediff -j b.ppl -x 0.5           # first stage where two equivalent programs diverge
+stack run -- -i a.ppl sanity-check -t 10                  # do its samples match its density? (no expected values needed)
 
 stack test --ta '-l'                                      # list test names
 stack test --ta '-p "/End2End.Interpreter/ && /dice/"'    # select tests
@@ -182,6 +183,8 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `Prelude` — `compile`, smart constructors and the `run*` query entry points.
 - `DuplicationCensus` — counts copies of large subtrees in unoptimized IR, the tripwire for exponential compile blowups (`docs/testing.md`, "Duplication census").
 - `StageDiff` — compiles two equivalent programs side by side and names the first stage that diverges (`docs/testing.md`, "Rewrite invariance").
+- `SanityCheck` — the CLI `sanity-check`: checks a program without expected values, its samples against its density (`docs/testing.md`, "`sanity-check`").
+- `SanityCheck/SampleDensity` — the statistics of that check, on any sampler and density; streaming, so memory does not grow with the draws.
 - `Examples` — hand-built example programs.
 
 `src/`: `PredefinedFunctions` (InjF table: forward, inverse, derivatives),
