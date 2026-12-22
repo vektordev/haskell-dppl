@@ -30,7 +30,6 @@ module SPLL.SanityCheck
   , renderSanityReport
   , matchThreshold
   , programSubject
-  , pointSubject
   , subjectWith
   , validLogits
   , mainArguments
@@ -359,7 +358,7 @@ contractOutcome notes = case [ cnConfig n ++ ", " ++ stage ++ ": " ++ msg | n <-
 runQueries :: SanityOpts -> Program -> CompilerConfig -> CheckedIR -> [IRValue]
            -> IO (Either String SampleCheck, [(Check, Outcome)], [CompileNote])
 runQueries opts prog conf env args = do
-  sampled <- try (withHeapLimit (soHeapBytes opts) (checkFor (soSeconds opts) (programSubject prog env args) (soSeed opts)))
+  sampled <- try (withHeapLimit (soHeapBytes opts) (checkFor (soSeconds opts) subj (soSeed opts)))
              >>= either (\e -> maybe (throwIO e) (return . Left . ("while sampling, " ++)) (outgrew e)) (return . Right)
   marginal <- if pruneAnyChecks conf then return (NotChecked "--pruneAnyChecks drops ANY queries") else do
     r <- within opts (querySeconds opts) (ask (prob env VAny))
@@ -381,13 +380,7 @@ runQueries opts prog conf env args = do
       against ("--countBranches", conf { countBranches = True })
               [(BranchCountingNeutral, id, withExact (countingChangesNothing configTolerance))]
   perValue <- if null marked then return [] else (\os -> [(PerValueAgrees, mergeOutcomes os)]) <$> mapM perValueCheck marked
-  -- Check 1 has already placed every draw it made, by the same density unless @main@ is
-  -- a per-value function.
-  counts <- if point == "main" then return (scCounts <$> sampled) else
-    either (Left . ("while sampling, " ++)) (maybe (Left "no draws") Right) <$>
-      within opts (2 * querySeconds opts) (surveyDraws (querySeconds opts) subj (soSeed opts) maxSupportDraws)
-  let
-      fromDraws verdict = case counts of
+  let fromDraws verdict = case scCounts <$> sampled of -- check 1 has placed every draw it made
         Left why -> NotChecked why
         Right c | drawsMade c == 0 -> NotChecked "not a single draw finished in time"
                 | otherwise -> maybe (Held (show (drawsMade c) ++ " draws")) (Failed . (: [])) (verdict c)
@@ -397,7 +390,7 @@ runQueries opts prog conf env args = do
          , concat [note0, noteLog, noteTopK, noteCount] )
   where
     oracle = checkOracle prog
-    subj = pointSubject prog env args
+    subj = programSubject prog env args
     point = pointName prog "main"
     prob e = runProbWith oracle e point args
     cdf e = runIntegWith oracle e point args
@@ -513,17 +506,11 @@ brief s = case splitAt 200 s of
   (_, []) -> s
   (start, _) -> start ++ "..."
 
--- | A compiled program's @main@ at the given arguments: a compile without topK. What
--- check 1 judges. A per-value @main@ answers it with a vector, which is no density
--- (docs-repo task sanity-check-command-check-1-fails-correct-programs); 'pointSubject'
--- is the subject that has one.
+-- | A compiled program's @main@ at the given arguments: a compile without topK. A
+-- per-value @main@ answers its own query with a vector, so the density is its point
+-- query ('pointName').
 programSubject :: Program -> CheckedIR -> [IRValue] -> Subject
-programSubject prog env = subjectWith (checkOracle prog) env ("main", "main")
-
--- | 'programSubject', but for a per-value @main@ the density is its point query
--- ('pointName'). What every other check asks.
-pointSubject :: Program -> CheckedIR -> [IRValue] -> Subject
-pointSubject prog env = subjectWith (checkOracle prog) env ("main", pointName prog "main")
+programSubject prog env = subjectWith (checkOracle prog) env ("main", pointName prog "main")
 
 -- | The sampler of one compiled function and the density of another, at the same
 -- arguments.

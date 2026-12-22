@@ -262,9 +262,12 @@ evidence.
   cannot rise above about 67%: all its test points amount to one independent
   point. Errors around 2% or below are not seen.
 - **Not checked by it:** manifolds (`(x, x + x)` has two floats and a 1-dim density;
-  the report gives the share of such draws), and a `main` with an `Enumerated`
-  signature. The other checks cover that `main` through its `main__point`
-  (`pointSubject`).
+  the report gives the share of such draws). A `main` with an `Enumerated` signature is
+  judged through its `main__point` (`programSubject`).
+- **Narrow mass costs evidence, not a false alarm.** Where a density mixes scales, the
+  uniform points in a box can miss most of its mass. The densities at the draws in the
+  box show that, and such a point is left out (`massVariance`, `maxMassVariance`). In
+  short runs few points may remain; more draws shrink the boxes and bring them back.
 
 ## Corpus sweeps
 
