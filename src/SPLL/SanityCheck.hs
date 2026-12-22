@@ -682,6 +682,8 @@ renderSampleCheck failed args sc =
   ++ worst
   ++ [ printf "  not checked: %s of the draws have a density on a lower-dimensional manifold" (share (drawsOnManifold counts))
      | drawsOnManifold counts > 0 ]
+  ++ [ printf "  not checked: %s of the draws have no density that this check reads, e.g. %s" (share (drawsNoDensity counts)) (brief why)
+     | Just why <- [firstNoDensity counts] ]
   where
     counts = scCounts sc
     made = drawsMade counts
