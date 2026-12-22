@@ -12,6 +12,7 @@ import Data.List (isInfixOf, unfoldr)
 import System.Random (StdGen, mkStdGen, random, randomR, split)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase)
+import Text.Printf (printf)
 
 import SPLL.CompileCap (PointCap(..))
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
@@ -37,7 +38,21 @@ sanityCheckTests = testGroup "SanityCheck"
           , ("wrong sigma", continuous normals (normal 1.2), low)
           , ("density 1.1 times too high", continuous normals (\xs -> 1.1 * normal 1 xs), low)
           , ("wrong mixture weights", continuous mixtureDraw (mixture 0.6), low) ]
-      , d <- [1, 4] ]
+      , d <- [1, 4, 8] ]
+  , testGroup "density doubled on a 5% tail"
+      [ testCase (show d ++ "-D") $ matchAfter ns (continuous normals doubledTail d) >>= low
+      | (d, ns) <- [(1, [2000, 8000]), (8, [2000, 32000])] ]
+  , testGroup "two scales in one density" $
+      -- A uniform point rarely lands in the narrow part, which may hold most of a box.
+      [ testCase (printf "correct: %g at %g, the rest at %g" w narrow wide) $ do
+          ms <- mapM (\seed -> map scMatch <$> checkRounds (twoScales w narrow wide w) seed [500, 2000, 8000]) [1 .. 6]
+          assertBool (show ms) (minimum (concat ms) > 0.2 && minimum (map last ms) > 0.5)
+      | (w, narrow, wide) <- [(0.9, 0.01, 100), (0.9, 0.01, 10), (0.5, 1e-4, 1), (0.5, 1e-6, 1)] ]
+      ++
+      [ testCase "the narrow part's weight is wrong" $
+          matchAfter [2000, 8000] (twoScales 0.5 1e-4 1 0.6) >>= low
+      , testCase "the narrow part is only in the density" $
+          matchAfter [2000, 8000] (twoScales 0 1e-4 1 0.3) >>= low ]
   , testGroup "mixed distributions"
       [ testCase "a point mass inside a box is not part of its density" $
           matchAfter rounds (Subject atomOrNormal (atomOrNormalDensity 0.3)) >>= high
@@ -76,6 +91,19 @@ sanityCheckTests = testGroup "SanityCheck"
           assertBool "one point at 1e8 to 1" (combine 100 (18 : replicate 99 0) < 0.01)
       , testCase "points that share all their draws count once" $
           close (combine 1 [-3]) (combine 1 [-3, -3])
+      , testCase "two values of a coin are one independent point, so P(match) stays below 2/3" $ do
+          m <- matchAfter [2000, 8000] (Subject (VBool . coin 0.3) (\v -> Right (if v == VBool True then 0.3 else 0.7, 0)))
+          assertBool (show m) (m > 0.6 && m < 2 / 3)
+      ]
+  , testGroup "the variance of a box's computed probability"
+      [ testCase "an even density over many points" $ close 0 (massVariance (Average 1000 2 1) 2)
+      , testCase "few effective points count for less than their variance says" $
+          -- 20 effective points: 0.049, and five times that on top.
+          close (0.049 * 6) (massVariance (Average 1000 2 50) 2)
+      , testCase "the draws show narrow mass that the points missed" $
+          close (0.049 * 6) (massVariance (Average 1000 2 1) 100)
+      , testCase "a density wrong by a factor is no less certain" $
+          close (massVariance (Average 1000 2 3) 6) (massVariance (Average 1000 20 3) 60)
       ]
   , testGroup "programs"
       [ testCase "a compiled program matches itself" $ do
@@ -85,6 +113,14 @@ sanityCheckTests = testGroup "SanityCheck"
           a <- subjectOf "main = (Normal, Uniform < 0.3)"
           b <- subjectOf "main = (Normal * 1.2, Uniform < 0.3)"
           matchAfter [2000, 8000] a { subjectDensity = subjectDensity b } >>= low
+      , testCase "a per-value program is judged by its density" $ do
+          let src = "gen = (if Uniform < 0.5 then 1 else 2, Uniform < 0.3)\nmain :: (Enumerated Int, Bool)\nmain = gen"
+          r <- check 1 src
+          assertBool (renderSanityReport r) (not (sanityFailed r) && "worst point" `isInfixOf` renderSanityReport r)
+          a <- subjectOf src
+          b <- subjectOf "main = (if Uniform < 0.6 then 1 else 2, Uniform < 0.3)"
+          matchAfter [500, 2000] a >>= high
+          matchAfter [2000, 8000] b { subjectDensity = subjectDensity a } >>= low
       , testCase "parameters are drawn by their types, a Symbol as a mock network" $ do
           p <- parsed "neural net :: (Symbol -> Int) of [0, 1, 2]\nmain s x = (net s, x + Normal)"
           case mainArguments p (mkStdGen 1) of
@@ -264,7 +300,7 @@ coin :: Double -> StdGen -> Bool
 coin p g = fst (random g) < p
 
 normal :: Double -> [Double] -> Double
-normal s xs = product [ exp (-0.5 * (x / s) ^ (2 :: Int)) / (sqrt (2 * pi) * s) | x <- xs ]
+normal s xs = exp (-0.5 * sum [ (x / s) ^ (2 :: Int) | x <- xs ]) / (sqrt (2 * pi) * s) ^ length xs
 
 unitCube :: [Double] -> Double
 unitCube xs = if all (\x -> x >= 0 && x <= 1) xs then 1 else 0
@@ -272,6 +308,18 @@ unitCube xs = if all (\x -> x >= 0 && x <= 1) xs then 1 else 0
 mixture :: Double -> [Double] -> Double
 mixture w xs = w * shifted 3 + (1 - w) * shifted (-3)
   where shifted by = normal 1 (zipWith (+) (by : repeat 0) xs)
+
+-- | A normal at 1, with the density doubled beyond the 95th percentile of the first
+-- coordinate.
+doubledTail :: [Double] -> Double
+doubledTail xs = normal 1 xs * (if take 1 xs > [1.645] then 2 else 1)
+
+-- | Normals of two widths: the first with weight @w@ in the sampler, @w'@ in the
+-- density.
+twoScales :: Double -> Double -> Double -> Double -> Subject
+twoScales w narrow wide w' = Subject
+  (\g -> let (g1, g2) = split g in VFloat ((if coin w g1 then narrow else wide) * head (normals 1 g2)))
+  (float (\x -> (w' * normal narrow [x] + (1 - w') * normal wide [x], 1)))
 
 -- | 0.0 with probability 0.3, else a standard normal.
 atomOrNormal :: StdGen -> IRValue

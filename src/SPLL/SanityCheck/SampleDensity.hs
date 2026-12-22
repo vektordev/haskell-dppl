@@ -17,7 +17,16 @@
 --
 -- where @f@ is the share of the draws in the box (a box over most of each
 -- coordinate's range averages errors away) and @d@ the dimension. The ratio of
--- the two likelihoods is the point's Bayes factor, 'pointLogBF'.
+-- the two likelihoods is the point's Bayes factor, 'logBF'.
+--
+-- == Narrow mass
+--
+-- Uniform points can miss a narrow part of the density that holds much of a box's
+-- mass, and nothing about the points they give shows it. The fresh draws do show it:
+-- they land there as often as it has mass. So the variance of the computed
+-- probability is taken from the densities at the draws in the box too, and the larger
+-- estimate counts ('massVariance'). A box whose computed probability is then too
+-- uncertain to tell a mismatch by gives no evidence ('maxMassVariance').
 --
 -- == Combining the points
 --
@@ -41,7 +50,8 @@
 -- It does not grow with the number of draws, so a longer run costs time only
 -- (Viktor, 2026-12-22). A round's boxes are fixed before it starts; each fresh
 -- draw is then compared with all of them, added to the counts ('Tally') and
--- dropped. The density points of a box are running sums. What is kept: at most
+-- dropped. The density points of a box are running sums, as are the densities at the
+-- draws in it. What is kept: at most
 -- 'maxPoints' test points, their pairwise shared-hit counts, and up to twice
 -- 'maxEarlier' earlier draws, which size the next round's boxes, and the densities
 -- of up to 'maxSeen' values without floats.
@@ -59,6 +69,8 @@ module SPLL.SanityCheck.SampleDensity
   , shapeOf
   , floatsOf
   , sameAtom
+  , Average(..)
+  , massVariance
   , combine
   , pointMatch
   , worstPoint
@@ -132,6 +144,11 @@ data SampleCheck = SampleCheck
   , scPoints :: [PointResult]
   , scCounts :: DrawCounts
   } deriving (Show, Eq)
+
+-- | The most variance the log of a box's computed probability may have: the variance
+-- of the log ratio at a wrong point. It amounts to some 22 effective density points.
+maxMassVariance :: Double
+maxMassVariance = spread * spread
 
 -- | Slack for numerical error, on the log ratio.
 slack :: Double
@@ -209,8 +226,9 @@ newtype Shape = Shape T.Text deriving (Eq, Ord)
 shapeOf :: IRValue -> Shape
 shapeOf = Shape . T.pack . show . runIdentity . overFloats (const (Identity 0))
 
--- | A draw, reduced to what the comparisons read.
-data Draw = Raised | Draw !Shape !(U.Vector Double) !Support
+-- | A draw, reduced to what the comparisons read: its shape, floats, support and
+-- density (0 without one).
+data Draw = Raised | Draw !Shape !(U.Vector Double) !Support !Double
 
 -- | Catch only synchronous exceptions, so the clock's 'timeout' still gets through.
 trySync :: IO a -> IO (Either SomeException a)
@@ -267,8 +285,8 @@ densityAt subj v = either (Left . firstLine . show) id <$> trySync (evaluate for
 firstLine :: String -> String
 firstLine = takeWhile (/= '\n')
 
--- | Draw a value and place it; with it, the value and its density.
-drawOne :: Run -> StdGen -> IO (Draw, IRValue, Double)
+-- | Draw a value and place it; with it, the value.
+drawOne :: Run -> StdGen -> IO (Draw, IRValue)
 drawOne run@(Run subj _ counts) g = do
   r <- trySync $ evaluate $ let v = subjectDraw subj g in length (show v) `seq` v
   case r of
@@ -279,14 +297,15 @@ drawOne run@(Run subj _ counts) g = do
           !shape = shapeOf v
       dens <- densityOfDraw run shape xs v
       let support = supportOf (U.length xs) dens
-      placed <- evaluate (Draw shape xs support)
+          density = case support of { NoDensity _ -> 0; _ -> either (const 0) fst dens }
+      placed <- evaluate (Draw shape xs support density)
       count (countPlace support v)
-      return (placed, v, either (const 0) fst dens)
+      return (placed, v)
   where
     raised msg = do
       count (\c -> c { drawsMade = drawsMade c + 1, drawsRaised = drawsRaised c + 1
                      , firstRaise = maybe (Just $! forceText (firstLine msg)) Just (firstRaise c) })
-      return (Raised, VError "", 0)
+      return (Raised, VError "")
     count f = readIORef counts >>= evaluate . f >>= writeIORef counts
 
 -- | Count a draw that gave a value. The example it leaves is text, so that it does
@@ -329,7 +348,7 @@ noneEarlier = Earlier 0 Map.empty
 keepDraw :: Earlier -> Draw -> Earlier
 keepDraw (Earlier m by) d = case d of
   Raised -> Earlier (m + 1) by
-  Draw s xs sup -> Earlier (m + 1) (Map.insertWith (\_ old -> kept : old) s [kept] by)
+  Draw s xs sup _ -> Earlier (m + 1) (Map.insertWith (\_ old -> kept : old) s [kept] by)
     where !kept = Kept (boxable sup) xs
 
 joinEarlier :: Earlier -> Earlier -> Earlier
@@ -363,7 +382,14 @@ data Target = Target
     -- ^ The box is at its smallest in some coordinate, because draws repeat there.
     -- It may hold every draw, and still is not wide.
   , tgLogProb :: !Double          -- ^ log of the computed probability
-  , tgDensityVar :: !Double       -- ^ the variance 'tgLogProb' has from averaging
+  , tgAverage :: !(Maybe Average) -- ^ what it was averaged from; a point mass was not
+  }
+
+-- | The density at uniform points in a box, relative to the centre's.
+data Average = Average
+  { avPoints :: !Double   -- ^ how many points
+  , avMean :: !Double     -- ^ their mean
+  , avUneven :: !Double   -- ^ their mean square over their squared mean, at least 1
   }
 
 -- | Set up a test point for a round of @n@ fresh draws, or say why it can give no
@@ -375,13 +401,14 @@ target subj (Earlier m by) n c g = case cSupport c of
   PointMass
     | max (fromIntegral before / fromIntegral m) (cDensity c) * fromIntegral n < minExpectedHits ->
         none "too rare to count"
-    | otherwise -> return (Right (Target c atom True (log (cDensity c)) 0))
+    | otherwise -> return (Right (Target c atom True (log (cDensity c)) Nothing))
     where atom = U.map (const atomRadius) (cFloats c)
           before = length [ () | Kept _ xs <- mine, inBox (cFloats c) atom xs ]
   FullDensity d
     | mg < 2 || expected < minExpectedHits -> none "too few draws of its shape"
-    | otherwise -> fmap (\(logMean, v) -> Target c half (U.or (U.zipWith (<=) half tiny)) (logMean + logVolume) v)
-                     <$> boxDensity subj c d half (max 1 (min n (ceiling (2 * expected)))) g
+    | otherwise -> fmap (\av -> Target c half (U.or (U.zipWith (<=) half tiny))
+                                       (log (cDensity c) + log (avMean av) + logVolume) (Just av))
+                     <$> boxDensity subj c d half n g
     where
       old = [ xs | Kept True xs <- mine ]
       mg = length old
@@ -404,13 +431,12 @@ target subj (Earlier m by) n c g = case cSupport c of
 inBox :: U.Vector Double -> U.Vector Double -> U.Vector Double -> Bool
 inBox c half xs = U.and (U.zipWith3 (\a b w -> abs (a - b) <= w) xs c half)
 
--- | The log of the mean density over a box, from @k@ uniform points, and the
--- variance of that log.
-boxDensity :: Subject -> Centre -> Int -> U.Vector Double -> Int -> StdGen -> IO (Either String (Double, Double))
+-- | Average the density over a box, from @k@ uniform points.
+boxDensity :: Subject -> Centre -> Int -> U.Vector Double -> Int -> StdGen -> IO (Either String Average)
 boxDensity subj c d half k = go 0 0 0
   where
     -- Sums of the density relative to the centre's, and of its square.
-    go :: Int -> Double -> Double -> StdGen -> IO (Either String (Double, Double))
+    go :: Int -> Double -> Double -> StdGen -> IO (Either String Average)
     go !i !w !w2 g
       | i == k = return (finish w w2)
       | otherwise = do
@@ -421,16 +447,26 @@ boxDensity subj c d half k = go 0 0 0
             Right (x, d') -> let y = if d' == d || isNaN x then x / cDensity c else 0
                              in go (i + 1) (w + y) (w2 + y * y) g'
     finish w w2
-      | w > 0 && not (isInfinite w2) = Right (log (cDensity c) + log mean, var / kk / (mean * mean) * (1 + 100 / ess))
+      | w > 0 && not (isInfinite w2) = Right (Average kk (w / kk) (max 1 (kk * w2 / (w * w))))
       | w == 0 = Left "density 0 throughout its box"
       | otherwise = Left "no finite density over its box"
-      where
-        kk = fromIntegral k
-        mean = w / kk
-        var = max 0 (w2 / kk - mean * mean)
-        -- The last factor above: a few points that dominate the mean hide how
-        -- uncertain it is.
-        ess = w * w / w2
+      where kk = fromIntegral k
+
+-- | The variance of the log of a box's computed probability, given the mean density
+-- (relative to the centre's) at the draws in the box.
+--
+-- The variance depends on the mean square of the density over the box. The points
+-- estimate that, but not what they missed. If the density is right, draws come in
+-- proportion to it, and the mean density at the draws, over the box's mean density,
+-- is the same number. It includes every part with mass enough to matter.
+-- A density wrong by a constant factor leaves that ratio as it is.
+massVariance :: Average -> Double -> Double
+massVariance av atDraws = (uneven - 1) / avPoints av * (1 + 100 * uneven / avPoints av)
+  where
+    uneven = max (avUneven av) (atDraws / avMean av)
+    -- The last factor above: the mean is no better than its number of effective
+    -- points, @avPoints / uneven@, and with a few of them the log ratio is far from
+    -- normal.
 
 -- ---------------------------------------------------------------------------
 -- Counting a round's fresh draws
@@ -438,6 +474,8 @@ boxDensity subj c d half k = go 0 0 0
 -- | A round's counts, updated in place by each fresh draw.
 data Tally = Tally
   { tlHits :: UM.IOVector Int    -- ^ per target
+  , tlDensity :: UM.IOVector Double
+    -- ^ per target, the sum of the densities at its hits, relative to the centre's
   , tlShared :: UM.IOVector Int  -- ^ per pair of targets @i < j@, at @j (j - 1) / 2 + i@
   , tlShapes :: UM.IOVector Int  -- ^ per shape of a target, the draws a box may count
   , tlBy :: Map.Map Shape (Int, [(Int, Target)])
@@ -447,7 +485,7 @@ newTally :: [Target] -> IO Tally
 newTally ts = do
   let j = length ts
       by = Map.fromListWith (flip (++)) [ (cShape (tgCentre t), [(i, t)]) | (i, t) <- zip [0 ..] ts ]
-  Tally <$> UM.replicate j 0 <*> UM.replicate (j * (j - 1) `div` 2) 0 <*> UM.replicate (Map.size by) 0
+  Tally <$> UM.replicate j 0 <*> UM.replicate j 0 <*> UM.replicate (j * (j - 1) `div` 2) 0 <*> UM.replicate (Map.size by) 0
         <*> pure (snd (Map.mapAccum (\i xs -> (i + 1, (i, xs))) 0 by))
 
 pairIndex :: Int -> Int -> Int
@@ -455,16 +493,17 @@ pairIndex i j = j * (j - 1) `div` 2 + i
 
 countDraw :: Tally -> Draw -> IO ()
 countDraw _ Raised = return ()
-countDraw tl (Draw s xs sup) = case Map.lookup s (tlBy tl) of
+countDraw tl (Draw s xs sup density) = case Map.lookup s (tlBy tl) of
   Nothing -> return ()
   Just (sh, ts) -> do
     when (boxable sup) $ UM.modify (tlShapes tl) (+ 1) sh
-    let hit = [ i | (i, t) <- ts
+    let hit = [ (i, density / cDensity (tgCentre t)) | (i, t) <- ts
                   , boxable sup || cSupport (tgCentre t) == PointMass
                   , inBox (cFloats (tgCentre t)) (tgHalf t) xs ]
-    forM_ hit $ \j -> do
+    forM_ hit $ \(j, y) -> do
       UM.modify (tlHits tl) (+ 1) j
-      forM_ (takeWhile (< j) hit) $ \i -> UM.modify (tlShared tl) (+ 1) (pairIndex i j)
+      UM.modify (tlDensity tl) (+ y) j
+      forM_ (takeWhile (< j) (map fst hit)) $ \i -> UM.modify (tlShared tl) (+ 1) (pairIndex i j)
 
 -- | A judged target: its evidence, and the share of the round that hit it.
 data Judged = Judged Evidence Double
@@ -472,14 +511,17 @@ data Judged = Judged Evidence Double
 judge :: Int -> Tally -> (Int, Target) -> IO (Either String Judged)
 judge n tl (i, t) = do
   hits <- UM.read (tlHits tl) i
+  atHits <- UM.read (tlDensity tl) i
   ofShape <- maybe (return 0) (UM.read (tlShapes tl) . fst) (Map.lookup (cShape c) (tlBy tl))
   let h = fromIntegral hits :: Double
+      massVar = maybe 0 (\av -> massVariance av (atHits / h)) (tgAverage t)
       evidence count s = Judged (Evidence l v (logBF l v s)) (h / fromIntegral n)
         where l = log (count / fromIntegral n) - tgLogProb t
-              v = (1 - count / fromIntegral n) / count + tgDensityVar t
+              v = (1 - count / fromIntegral n) / count + (if hits == 0 then 0 else massVar)
   return $ case cSupport c of
     FullDensity d
       | hits == 0 -> Left "no draws in its box"
+      | not (massVar <= maxMassVariance) -> Left "the density over its box is too uneven to average"
       | otherwise -> Right (evidence h (if tgRepeats t then spread
                                        else spread * (1 - (h / fromIntegral ofShape) ** (1 / fromIntegral d))))
     -- No hit where many were due is evidence too: a density reported as a mass
@@ -597,7 +639,7 @@ drawFresh run n use = go 0 noneEarlier
       | i == n = return acc
       | otherwise = do
           let (g1, g') = split g
-          (d, _, _) <- drawOne run g1
+          (d, _) <- drawOne run g1
           use d
           go (i + 1) (if i < maxEarlier then keepDraw acc d else acc) g'
 
@@ -613,7 +655,7 @@ oneRound run@(Run subj _ _) pg n = do
       earlier@(Earlier m _) = pgEarlier pg
       old = pgResult pg
   candidates <- mapM (drawOne run) (take wanted (unfoldr (Just . split) gCentres))
-  let centres = foldl addCentre (pgCentres pg) [ Centre v s xs sup p | (Draw s xs sup, v, p) <- candidates ]
+  let centres = foldl addCentre (pgCentres pg) [ Centre v s xs sup p | (Draw s xs sup p, v) <- candidates ]
   set <- mapM (uncurry (target subj earlier n)) (zip centres (unfoldr (Just . split) gBoxes))
   let targets = zip [0 ..] [ t | Right t <- set ]
   tl <- newTally (map snd targets)
