@@ -283,10 +283,19 @@ evidence.
 - **Not checked by it:** manifolds (`(x, x + x)` has two floats and a 1-dim density;
   the report gives the share of such draws). A `main` with an `Enumerated` signature is
   judged through its `main__point` (`programSubject`).
-- **Narrow mass costs evidence, not a false alarm.** Where a density mixes scales, the
-  uniform points in a box can miss most of its mass. The densities at the draws in the
-  box show that, and such a point is left out (`massVariance`, `maxMassVariance`). In
-  short runs few points may remain; more draws shrink the boxes and bring them back.
+- **Narrow mass costs evidence, and P(match) does not show it.** Where a density mixes
+  scales, the uniform points in a box can miss most of its mass. The densities at the
+  draws in the box show that, and the box's variance grows (`massVariance`). The variance
+  is what prevents a false alarm: it brings such a point's Bayes factor close to 1.
+  Above `maxMassVariance` the point is left out, which only decides whether an
+  uninformative point counts in `J` and `J_eff`.
+- **P(match) speaks for the judged points only.** The points left out are those where an
+  error in a narrow part would show, so P(match) can read high on a density that is wrong
+  there: with a tenth of the mass at sd 1e-4 in 4-D and the density giving it half, a
+  run of 6400 draws judges about half of its points and reports a match, and 12800 draws
+  find the mismatch. The report says how many points were left out and counts them by
+  reason (`leftOut`); read P(match) with that beside it. More draws shrink the boxes and
+  bring such points back.
 
 ## Corpus sweeps
 
