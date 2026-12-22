@@ -57,6 +57,7 @@ import Control.Exception (SomeException, evaluate, try, throwIO)
 import Control.Monad (forM, when)
 import qualified Crypto.Hash.SHA256 as SHA256
 import qualified Data.ByteString.Char8 as BC
+import qualified Data.ByteString.Lazy.Char8 as BLC
 import qualified Data.ByteString as BS
 import Data.Char (intToDigit)
 import Data.Bits (shiftR, (.&.))
@@ -543,7 +544,11 @@ unchanged :: Manifest -> String -> String -> Bool
 unchanged m slot key = not (mFull m) && key `elem` Map.findWithDefault [] slot (mOld m)
 
 record :: Manifest -> [(String, String)] -> IO ()
-record m kvs = modifyMVar_ (mNew m) (\new -> return (foldr (uncurry Map.insert) new kvs))
+record m kvs = do
+  -- Forced here: an unforced key holds its fixture and the emitted module, and
+  -- the flush would then render and hash those of the whole run together.
+  mapM_ (\(slot, key) -> evaluate (length slot + length key)) kvs
+  modifyMVar_ (mNew m) (\new -> return (foldr (uncurry Map.insert) new kvs))
 
 hashKey :: [String] -> String
 hashKey parts = hexDigest (SHA256.hash (BC.pack (intercalate "\0" parts)))
@@ -719,10 +724,12 @@ fixtureRunPresence fr = do
   tools <- runTools fr
   return (unwords [ b ++ "=" ++ either (maybe "absent" (const "broken")) (const "present") t | (b, t) <- tools ])
 
--- | A fixture held in memory: its slot name and its IR. The digest is that
--- of its serialized text, as for a fixture file.
+-- | A fixture held in memory: its slot name and its IR. The digest is that of
+-- its 'show', hashed as it is made. Not of its serialized text: laying that
+-- out ('serializeFixture') holds the whole term's tokens, gigabytes for a
+-- fixture of 5 MB (@wideTupleTypeCheck@).
 fixtureFromIR :: String -> IRFixture -> Fixture
-fixtureFromIR name fx = Fixture name (hexDigest (SHA256.hash (BC.pack (serializeFixture fx)))) (Right fx)
+fixtureFromIR name fx = Fixture name (hexDigest (SHA256.hashlazy (BLC.pack (show fx)))) (Right fx)
 
 -- | Run each fixture on the backends listed with it (of 'backends'), one
 -- process per backend, with the handover IR put through the backend passes
