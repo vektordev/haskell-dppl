@@ -901,6 +901,7 @@ renderSampleCheck failed args sc =
   ++ [ printf "  P(match) = %s, P(mismatch) = %s" (percent (scMatch sc)) (percent (1 - scMatch sc))
      , printf "  %d test points judged by %d fresh draws (%d draws in all, %d rounds)"
          (length [ () | PointResult { prEvidence = Right _ } <- scPoints sc ]) (scRoundDraws sc) made (scRounds sc) ]
+  ++ gaps
   ++ worst
   ++ [ printf "  not checked: %s of the draws have a density on a lower-dimensional manifold" (share (drawsOnManifold counts))
      | drawsOnManifold counts > 0 ]
@@ -912,6 +913,15 @@ renderSampleCheck failed args sc =
     verdict | failed = "FAILED"
             | null worst = "no evidence"
             | otherwise = "ok"
+    -- What P(match) does not speak for, or why there is nothing for it to speak for.
+    gaps
+      | scRounds sc == 0 = [ "  no test point: no round of draws finished in the time" ]
+      | null (scPoints sc) = [ "  no test point: every draw for one raised" ]
+      | null (leftOut sc) = []
+      | otherwise =
+          [ printf "  %d of %d test points left out, and P(match) says nothing about them:"
+              (sum (map snd (leftOut sc))) (length (scPoints sc))
+          , "    " ++ intercalate "; " [ show n ++ ": " ++ why | (why, n) <- leftOut sc ] ]
     worst = case worstPoint sc of
       Nothing -> []
       Just (p, ev) ->

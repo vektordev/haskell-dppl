@@ -28,6 +28,12 @@
 -- estimate counts ('massVariance'). A box whose computed probability is then too
 -- uncertain to tell a mismatch by gives no evidence ('maxMassVariance').
 --
+-- That variance is what keeps such a box from raising a false alarm: it widens both
+-- likelihoods until the Bayes factor is near 1. The threshold only decides whether
+-- such a point, which says next to nothing, counts in @J@ and @J_eff@ below. P(match)
+-- speaks for the judged points alone, so it can read high on a density that is wrong
+-- in a narrow part while many points are left out ('leftOut').
+--
 -- == Combining the points
 --
 -- If the program is wrong, an unknown share @phi@ of its points is, uniformly on
@@ -77,6 +83,7 @@ module SPLL.SanityCheck.SampleDensity
   , combine
   , pointMatch
   , worstPoint
+  , leftOut
   , trySync
   ) where
 
@@ -86,9 +93,9 @@ import Control.Monad.State (State, evalState, state)
 import Data.Functor.Const (Const(..))
 import Data.Functor.Identity (Identity(..))
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.List (foldl', maximumBy, unfoldr)
+import Data.List (foldl', maximumBy, sortOn, unfoldr)
 import qualified Data.Map.Strict as Map
-import Data.Ord (comparing)
+import Data.Ord (Down(..), comparing)
 import qualified Data.Text as T
 import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as UM
@@ -127,7 +134,8 @@ data PointResult = PointResult
   { prValue :: IRValue
   , prSupport :: Support
   , prEvidence :: Either String Evidence
-    -- ^ 'Left': no evidence, and why.
+    -- ^ 'Left': no evidence, and why. 'leftOut' counts the points by this text, so
+    -- it names a kind of reason and holds nothing particular to the point.
   } deriving (Show, Eq)
 
 -- | What became of the draws made so far, in a round that finished or not.
@@ -172,6 +180,7 @@ data SampleCheck = SampleCheck
 
 -- | The most variance the log of a box's computed probability may have: the variance
 -- of the log ratio at a wrong point. It amounts to some 22 effective density points.
+-- A point above it is left out: not counted in @J@ or @J_eff@, and reported.
 maxMassVariance :: Double
 maxMassVariance = spread * spread
 
@@ -445,7 +454,7 @@ data Average = Average
 target :: Subject -> Earlier -> Int -> Centre -> StdGen -> IO (Either String Target)
 target subj (Earlier m by) n c g = case cSupport c of
   OnManifold    -> none "on a lower-dimensional manifold"
-  NoDensity why -> none why
+  NoDensity _   -> none "no usable density at the point"
   PointMass
     | max (fromIntegral before / fromIntegral m) (cDensity c) * fromIntegral n < minExpectedHits ->
         none "too rare to count"
@@ -491,7 +500,7 @@ boxDensity subj c d half k = go 0 0 0
           let (p, g') = uniformIn (cFloats c) half g
           r <- densityAt subj (withFloats (cValue c) p)
           case r of
-            Left err -> return (Left ("the density raised nearby: " ++ err))
+            Left _ -> return (Left "the density raised nearby")
             Right (x, d') -> let y = if d' == d || isNaN x then x / cDensity c else 0
                              in go (i + 1) (w + y) (w2 + y * y) g'
     finish w w2
@@ -655,6 +664,11 @@ worstPoint :: SampleCheck -> Maybe (PointResult, Evidence)
 worstPoint sc = case [ (p, e) | p@PointResult { prEvidence = Right e } <- scPoints sc ] of
   [] -> Nothing
   ps -> Just (maximumBy (comparing (evLogBF . snd)) ps)
+
+-- | Why test points gave no evidence, with how many for each reason, the most
+-- frequent first. P(match) does not speak for these points.
+leftOut :: SampleCheck -> [(String, Int)]
+leftOut sc = sortOn (Down . snd) (Map.toList (Map.fromListWith (+) [ (why, 1) | PointResult { prEvidence = Left why } <- scPoints sc ]))
 
 -- ---------------------------------------------------------------------------
 -- Rounds

@@ -63,6 +63,40 @@ sanityCheckTests = testGroup "SanityCheck"
           matchAfter [2000, 8000] (twoScales 0.5 1e-4 1 0.6) >>= low
       , testCase "the narrow part is only in the density" $
           matchAfter [2000, 8000] (twoScales 0 1e-4 1 0.3) >>= low ]
+  , testGroup "points left out" $
+      let uneven = "the density over its box is too uneven to average"
+          judged sc = length [ () | PointResult { prEvidence = Right _ } <- scPoints sc ]
+          -- A tenth of the mass at sd 1e-4, which the uniform points of a box miss.
+          narrowRun = last <$> checkRounds (twoScales 0.1 1e-4 1 0.1) 100 [500, 2000]
+          report sc = renderSanityReport (SanityReport [] [] (Right sc) [] Nothing)
+      in [ testCase "a box whose draws show mass that its points missed is left out" $ do
+             sc <- narrowRun
+             assertEqual "left out" [(uneven, length (scPoints sc))] (leftOut sc)
+             assertEqual "P(match)" 0.5 (scMatch sc)
+         , testCase "an even density over a box is judged" $ do
+             sc <- last <$> checkRounds (continuous normals (normal 1) 4) 100 [500, 2000]
+             assertEqual "left out" [] (leftOut sc)
+             assertBool "no gap to report" (not ("left out" `isInfixOf` report sc))
+         , testCase "the report counts them by reason, also without any evidence" $ do
+             sc <- narrowRun
+             let n = show (length (scPoints sc))
+                 text = report sc
+             assertBool text (all (`isInfixOf` text)
+               [ "no evidence", "P(match) = 50.0%", n ++ " of " ++ n ++ " test points left out", n ++ ": " ++ uneven ])
+         , testCase "each reason has its own count, the commonest first" $ do
+             sc <- narrowRun
+             let point why = PointResult (VFloat 0) (FullDensity 1) (Left why)
+                 mixed = sc { scPoints = map point ["rare", "wide", "wide"]
+                                ++ [ PointResult (VFloat 0) (FullDensity 1) (Right (Evidence 0 1 0)) ] }
+                 text = report mixed
+             assertEqual "counts" [("wide", 2), ("rare", 1)] (leftOut mixed)
+             assertEqual "judged" 1 (judged mixed)
+             assertBool text (all (`isInfixOf` text) ["1 test points judged", "3 of 4 test points left out", "2: wide; 1: rare"])
+         , testCase "without a test point the report says why" $ do
+             sc <- narrowRun
+             let text = report sc { scRounds = 0, scPoints = [] }
+             assertBool text ("no round of draws finished" `isInfixOf` text)
+         ]
   , testGroup "mixed distributions"
       [ testCase "a point mass inside a box is not part of its density" $
           matchAfter rounds (Subject atomOrNormal (atomOrNormalDensity 0.3)) >>= high
