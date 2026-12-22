@@ -88,6 +88,10 @@ cliTests = testGroup "CLI"
             assertBool out ("FAILED (check 6)" `isInfixOf` out)
           withSanityCheck src ["-t", "1", "--mayFail"] $ \code out ->
             assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess)
+      , testCase "a program whose density does not finish exits 2" $
+          withSanityCheck "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0" ["-t", "1"] $ \code out -> do
+            assertBool ("expected exit 2:\n" ++ out) (code == ExitFailure 2)
+            assertBool out ("INCOMPLETE (the density" `isInfixOf` out)
       , testCase "a crash in the compile-time warnings is a finding, not a crash of the command" $ do
           -- known-issues/fuzzUnionMultiValuesOppositeEither. When it is fixed, any
           -- program that crashes the front end will do.

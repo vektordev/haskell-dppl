@@ -447,9 +447,11 @@ per function (helpers at canonical arguments), reading the verdicts from
 so the verdict is known even when the compile crashes. Four buckets: value,
 refusal (a `Left`, a `VError`, or an `IRError` the interpreter raises,
 recognised by its `Error during interpretation:` prefix), promised-absent
-(below), crash. A crash is the violation. While sampling, a field accessor
-applied to another constructor is no crash either: helpers run at made-up
-arguments, which may be outside their domain (`programRaise`).
+(below), crash. A crash is the violation. A field accessor applied to another
+constructor is no crash in a helper, in any mode: helpers run at made-up
+arguments, which may be outside their domain (`programRaise`). In `main` it is
+one. An evaluation the caller cuts short (`aoEval`) is `Unfinished`. The draws
+come from a seed; in the property, from the generated program's.
 
 `prop_Fuzz_AdmissionTotality` (Slow) runs it over the typed generator, with
 `knownAdmissionCrashes` excepting filed crash families by message, each

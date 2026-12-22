@@ -47,20 +47,24 @@ module SPLL.SanityCheck.Admission
   , admissionCheck
   , admissionCheckAt
   , EvalLimit
+  , AdmissionOpts(..)
   , admissionVerdicts
   , admissionReport
   , violations
   , overPromises
   , refusals
+  , unfinished
   , outcomeBucket
   , canonicalValue
   , renderViolation
+  , irErrorRaise
   ) where
 
 import Control.Exception (evaluate, SomeException)
-import Control.Monad.Random (evalRandIO)
+import Control.Monad.Random (evalRand)
 import Data.List (find, isPrefixOf)
 import Data.Maybe (isJust, isNothing)
+import System.Random (StdGen, mkStdGen, split)
 
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (getTypeInfo)
@@ -94,8 +98,10 @@ data Outcome
     -- violation this oracle exists for.
   | Skipped String
     -- ^ Nothing to check: no argument could be built for a parameter, or the
-    -- sampled program itself failed at run time (a partial destructor out of
-    -- its domain, which is a well-typed program's legitimate behaviour).
+    -- program itself failed at run time (a partial destructor out of its domain,
+    -- which is a well-typed program's legitimate behaviour).
+  | Unfinished
+    -- ^ Cut short by the caller's limit ('aoEval'), so nothing is known.
   deriving (Show, Eq)
 
 -- | One exercised variant of one top-level function.
@@ -145,6 +151,11 @@ refusals :: AdmissionReport -> [Check]
 refusals (NotTyped _) = []
 refusals (Checked _ cs) = [ c | c@Check{ckOutcome = Refusal msg} <- cs, msg /= absentNote ]
 
+-- | The evaluations that were cut short.
+unfinished :: AdmissionReport -> [Check]
+unfinished (NotTyped _) = []
+unfinished (Checked _ cs) = [ c | c@Check{ckOutcome = Unfinished} <- cs ]
+
 -- | The tabulation bucket of an outcome.
 outcomeBucket :: Outcome -> String
 outcomeBucket Value       = "value"
@@ -152,6 +163,7 @@ outcomeBucket (Refusal _) = "refusal"
 outcomeBucket (PromisedAbsent _) = "promised-absent"
 outcomeBucket (Crash _)   = "crash"
 outcomeBucket (Skipped _) = "skipped"
+outcomeBucket Unfinished  = "unfinished"
 
 absentNote :: String
 absentNote = "admitted, but the compiled group has no such function"
@@ -172,9 +184,9 @@ renderViolation (Check f pt m o) =
 -- with a neural declaration needs its mock-network symbol). Every other
 -- function's parameters are filled with 'canonicalValue's of their types, and a
 -- function with a parameter no value can be built for (an arrow, a symbol) is
--- checked for existence only.
-admissionCheck :: CompilerConfig -> Program -> [IRValue] -> IO AdmissionReport
-admissionCheck conf p mainArgs = admissionCheckAt conf p [mainArgs]
+-- checked for existence only. The seed is that of the draws.
+admissionCheck :: CompilerConfig -> Int -> Program -> [IRValue] -> IO AdmissionReport
+admissionCheck conf seed p mainArgs = admissionCheckAt conf seed p [mainArgs]
 
 -- | 'admissionCheck' with @main@ checked at each of several argument tuples:
 -- a parameterised @main@ is the conditional distribution @p(a | x)@, and the
@@ -182,17 +194,27 @@ admissionCheck conf p mainArgs = admissionCheckAt conf p [mainArgs]
 -- compile serves them all; @main@'s generate, probability and integrate
 -- checks are made once per tuple. An empty list checks @main@ for existence
 -- only, like a function with a parameter no value can be built for.
-admissionCheckAt :: CompilerConfig -> Program -> [[IRValue]] -> IO AdmissionReport
-admissionCheckAt conf p mainArgSets = do
+admissionCheckAt :: CompilerConfig -> Int -> Program -> [[IRValue]] -> IO AdmissionReport
+admissionCheckAt conf seed p mainArgSets = do
   typed <- admissionVerdicts conf p
   case typed of
     Left why -> return (NotTyped why)
     Right tp -> trySync (evaluate (forceShow (compile conf p)))
-                  >>= admissionReport (fmap Just) conf p mainArgSets tp
+                  >>= admissionReport (AdmissionOpts (fmap Just) (fmap Just) (mkStdGen seed) False) conf p mainArgSets tp
 
--- | How to run one evaluation of a compiled variant: 'Nothing' when it was cut
--- short, which the report counts as 'Skipped'.
+-- | How to run something within a limit: 'Nothing' when it was cut short.
 type EvalLimit = forall a. IO a -> IO (Maybe a)
+
+data AdmissionOpts = AdmissionOpts
+  { aoEval :: EvalLimit
+    -- ^ For one evaluation of a compiled variant.
+  , aoCompile :: EvalLimit
+    -- ^ For the compile that tells which variant a crash of the compiler is in.
+  , aoGen :: StdGen
+    -- ^ Where the draws come from.
+  , aoMainMayRaise :: Bool
+    -- ^ May @main@'s sampler fail by design?
+  }
 
 -- | The program with the modality engine's verdicts on it ('admissionTyped'), or
 -- why there are none.
@@ -207,34 +229,35 @@ admissionVerdicts conf p = do
 -- | The contract, given the verdicts ('admissionVerdicts') and what the compile
 -- of the same program made of it. A variant the configuration switches off
 -- (@noProbability@, @noIntegrate@) is not asked for.
-admissionReport :: EvalLimit -> CompilerConfig -> Program -> [[IRValue]] -> Program
+admissionReport :: AdmissionOpts -> CompilerConfig -> Program -> [[IRValue]] -> Program
                 -> Either SomeException (Either CompilerError CheckedIR) -> IO AdmissionReport
-admissionReport limit conf p mainArgSets tp compiled = do
+admissionReport opts conf p mainArgSets tp compiled = do
   let verdicts = [ (nm, pType (getTypeInfo b)) | (nm, b) <- functions tp ]
   checks <- case compiled of
     Left e -> describe e >>= compileCrash verdicts
     Right (Left err) ->
       -- Typing succeeded, so this refusal came from IR compilation itself.
       return [ Check nm pt ModeCompile (Refusal err) | (nm, pt) <- verdicts ]
-    Right (Right env) -> concat <$> mapM (checkFunction env) verdicts
+    Right (Right env) -> concat <$> mapM (uncurry (checkFunction env)) (zip (gens (aoGen opts)) verdicts)
   return (Checked verdicts checks)
   where
+    gens g = let (g1, g') = split g in g1 : gens g'
+
     -- A crash forcing the whole compile cannot be pinned to one function's
     -- variant directly: the generate-backed guard and the optimizer both walk
     -- every group. Recompiling generate-only separates the two halves of the
     -- contract: if that succeeds, an admitted function's inference variant is
     -- what crashed; if it does not, generate did.
     compileCrash verdicts msg = do
-      genOnly <- limit (trySync (evaluate (forceShow (compile conf { noProbability = True, noIntegrate = True } p))))
-      let genOk = case genOnly of
-            Just (Right (Right _)) -> True
-            _               -> False
-          blamed
-            | genOk     = [ (nm, pt,  ModeProbability) | (nm, pt) <- verdicts, admitted pt ]
-            | otherwise = [ (nm, pt,  ModeGenerate) | (nm, pt) <- verdicts ]
-      return [ Check nm pt m (Crash ("compile (generate-only " ++ (if genOk then "succeeds" else "crashes too") ++ "): " ++ msg)) | (nm, pt, m) <- blamed ]
+      genOnly <- aoCompile opts (trySync (evaluate (forceShow (compile conf { noProbability = True, noIntegrate = True } p))))
+      let (modes, how) = case genOnly of
+            Just (Right (Right _)) -> ([ (nm, pt, ModeProbability) | (nm, pt) <- verdicts, admitted pt ], "succeeds")
+            Just _  -> ([ (nm, pt, ModeGenerate) | (nm, pt) <- verdicts ], "crashes too")
+            -- Which half it is in stays open.
+            Nothing -> ([ (nm, pt, ModeCompile) | (nm, pt) <- verdicts ], "ran into its limit")
+      return [ Check nm pt m (Crash ("compile (generate-only " ++ how ++ "): " ++ msg)) | (nm, pt, m) <- modes ]
 
-    checkFunction env (nm, pt) = case find ((== nm) . groupName) (groups (checkedEnv env)) of
+    checkFunction env gen (nm, pt) = case find ((== nm) . groupName) (groups (checkedEnv env)) of
       Nothing -> return [Check nm pt ModeCompile (Refusal "no compiled group")]
       Just grp
         -- An admitted variant absent WITH a recorded reason is the IR compiler
@@ -248,15 +271,15 @@ admissionReport limit conf p mainArgSets tp compiled = do
         | otherwise -> (++ promised) <$> case argsFor nm of
             Nothing -> return [Check nm pt ModeGenerate (Skipped "no argument value for a parameter")]
             Just [] -> return [Check nm pt ModeGenerate (Skipped "no argument value for a parameter")]
-            Just sets -> concat <$> mapM checkAt sets
+            Just sets -> concat <$> mapM (uncurry checkAt) (zip (gens gen) sets)
         where
-          checkAt as = do
-            sampled <- limit (trySync (evalRandIO (runGenNamedC p env nm as) >>= evaluate . forceShow))
+          checkAt g as = do
+            sampled <- aoEval opts (trySync (evaluate (forceShow (evalRand (runGenNamedC p env nm as) g))))
             case sampled of
-              Nothing -> return [Check nm pt ModeGenerate (Skipped cutShort)]
+              Nothing -> return [Check nm pt ModeGenerate Unfinished]
               Just (Left e) -> do
                 msg <- describe e
-                return $ case programRaise msg of
+                return $ case (if madeUp || aoMainMayRaise opts then programRaise else irErrorRaise) msg of
                   Just m  -> [Check nm pt ModeGenerate (Skipped ("sample raised: " ++ m))]
                   Nothing -> [Check nm pt ModeGenerate (Crash msg)]
               Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (Skipped ("sample failed at run time: " ++ msg))]
@@ -266,6 +289,8 @@ admissionReport limit conf p mainArgSets tp compiled = do
                     ig <- infer ModeIntegrate (runIntegNamedC p env nm as x)
                     return ([Check nm pt ModeGenerate Value] ++ pr ++ ig)
                 | otherwise -> return [Check nm pt ModeGenerate Value]
+          -- Is the argument one that this module picked, and the function never sees?
+          madeUp = nm /= "main"
           -- Existence is checked whether or not an argument can be built.
           promised = [ Check nm pt m (PromisedAbsent (showRefusal r))
                      | (m, lbl, present) <- variants, wanted m, not present
@@ -282,20 +307,22 @@ admissionReport limit conf p mainArgSets tp compiled = do
           -- would only answer 'Left' with the reason.
           infer m r
             | not (wanted m) || or [ not present | (m', _, present) <- variants, m' == m ] = return []
-            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome r
+            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome madeUp r
 
-    evalOutcome r = do
-      out <- limit (trySync (evaluate (forceShow r)))
+    evalOutcome madeUp r = do
+      out <- aoEval opts (trySync (evaluate (forceShow r)))
       case out of
-        Nothing -> return (Skipped cutShort)
+        Nothing -> return Unfinished
         Just (Left e) -> do
           msg <- describe e
-          return $ maybe (Crash msg) Refusal (irErrorRaise msg)
+          return $ case (irErrorRaise msg, programRaise msg) of
+            (Just m, _) -> Refusal m
+            (_, Just m) | madeUp -> Skipped ("raised at the argument made up for it: " ++ m)
+            _ -> Crash msg
         Just (Right (Left err))         -> return (Refusal err)
         Just (Right (Right (VError m))) -> return (Refusal m)
         Just (Right (Right _))          -> return Value
 
-    cutShort = "did not finish in the time or memory given"
     perValue = [ sigName sg | sg <- signatures p, not (null (sigEnumerated sg)) ]
 
     groups (IREnv gs _ _) = gs
@@ -340,9 +367,10 @@ irErrorRaise msg = case breakOn "Error during interpretation: " msg of
       | null hay = Nothing
       | otherwise = breakOn needle (tail hay)
 
--- | A raise of the program's own while sampling: an 'IRError', or a field accessor
--- applied to another constructor, which the interpreter throws ('SPLL.IR.ADT'). A
--- helper is sampled at a made-up argument, which may well be outside its domain.
+-- | A raise of the program's own: an 'IRError', or a field accessor applied to another
+-- constructor, which the interpreter throws ('SPLL.IR.ADT'). A helper is run at a
+-- made-up argument, which may well be outside its domain, in any mode. @main@'s
+-- arguments are real, so there an accessor's raise is a crash.
 programRaise :: String -> Maybe String
 programRaise msg
   | "No match in field accessor " `isPrefixOf` msg = Just (takeWhile (/= '\n') msg)
