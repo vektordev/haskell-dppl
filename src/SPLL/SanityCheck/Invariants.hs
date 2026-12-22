@@ -16,10 +16,12 @@ module SPLL.SanityCheck.Invariants
   , countingChangesNothing
   , logMatchesLinear
   , neverInflates
+  , evident
   , tooSmall
-  , outsideLinear
+  , linearLoses
     -- * One compile
   , anyIsOne
+  , anyIsAtMostOne
   , raisedProblem
   , supportProblem
   , logSupportProblem
@@ -82,10 +84,10 @@ absoluteAt tol d = if d == 0 then tolProbability tol else tolDensity tol
 configTolerance :: Tolerance
 configTolerance = Tolerance probabilityFloor densityFloor 1e-6
 
--- | Some ten thousand times the rounding error of one sum near 1 (1e-16), for programs
--- that add up many terms.
+-- | A hundred times the rounding error of one sum near 1 (1e-16), for programs that add
+-- up many terms. No two compiles in the corpus differ by more than 1e-15.
 probabilityFloor :: Double
-probabilityFloor = 1e-12
+probabilityFloor = 1e-14
 
 -- | Below this a 'Double' loses digits, and then is 0.
 densityFloor :: Double
@@ -141,22 +143,32 @@ neverInflates exact pruned = case (exact, pruned) of
   (VProbDim _ _, v) -> notAResult v
   (v, _) -> notAResult v
 
--- | Do two answers at this dimension agree whatever they are, because both are below
--- the tolerance? Or are both infinite? Then their agreement is no evidence: that is what
--- linear space makes of densities it cannot hold.
-tooSmall :: Tolerance -> Int -> Double -> Double -> Bool
-tooSmall tol d p q = max (abs p) (abs q) <= absoluteAt tol d || (isInfinite p && p == q)
+-- | A judgement of two answers at a drawn value, unless its agreement is no evidence
+-- ('tooSmall'): then 'Nothing'. A disagreement always counts.
+evident :: Tolerance -> Int -> Double -> Double -> Verdict -> Maybe Verdict
+evident tol d p q verdict
+  | verdict == Nothing && tooSmall tol d p q = Nothing
+  | otherwise = Just verdict
 
--- | Can linear space have lost a density of this log and dimension, so that the
--- linear answer is 0, infinite or NaN and not wrong?
---
--- A 'Double' holds logs from -745 to 709. A density of a moderate log can get lost too,
--- if the product passes through a number out of that range on the way, as with fifty
--- coordinates of scale 1000 and then fifty of scale 0.001. So each dimension gets some
--- room: 30, a scale of 1e13. In a few dimensions, a 0 where the log is moderate is an
--- error. Probabilities get none: a product of them only ever falls.
-outsideLinear :: Double -> Int -> Bool
-outsideLinear logp d = not (isNaN logp || isInfinite logp) && abs logp + 30 * fromIntegral d >= 700
+-- | Is the agreement of two answers at this dimension no evidence? So it is if both are
+-- so small that the tolerance hides an error of 1% ('absoluteAt'), or both infinite,
+-- which is what linear space makes of densities it cannot hold.
+tooSmall :: Tolerance -> Int -> Double -> Double -> Bool
+tooSmall tol d p q = max (abs p) (abs q) <= 100 * absoluteAt tol d || (isInfinite p && p == q)
+
+-- | Is a linear answer of 0, infinity or NaN what a 'Double' makes of the density of this
+-- log, so that it is not wrong? Only if the density itself is out of its range: below
+-- the smallest number with all its digits (a log of -708), or above the largest (709).
+-- A product that leaves the range on its way to a density within it does give a wrong
+-- answer.
+linearLoses :: Double -> Double -> Bool
+linearLoses p logp
+  | isNaN logp || isInfinite logp = False
+  | p == 0 = tiny
+  | isInfinite p = p > 0 && huge
+  | otherwise = isNaN p && (tiny || huge)
+  where tiny = exp logp < 2.2250738585072014e-308
+        huge = isInfinite (exp logp)
 
 -- ---------------------------------------------------------------------------
 -- One compile
@@ -167,19 +179,33 @@ anyIsOne v = case v of
   VProbDim p _ -> unless' (abs (p - 1) < 1e-6) ("P(ANY) = " ++ show p)
   _ -> notAResult v
 
--- | The sampler never raises, unless the program may fail by design.
+-- | The same of a program that may raise, whose runs that do have no mass.
+anyIsAtMostOne :: IRValue -> Verdict
+anyIsAtMostOne v = case v of
+  VProbDim p _ -> unless' (p >= -1e-6 && p <= 1 + 1e-6) ("P(ANY) = " ++ show p)
+  _ -> notAResult v
+
+-- | The sampler never raises, unless the program may fail by design; and it never
+-- crashes.
 raisedProblem :: Bool -> DrawCounts -> Verdict
-raisedProblem mayFail c =
-  unless' (mayFail || drawsRaised c == 0) ("the sampler raised on " ++ ofDraws (drawsRaised c) c (firstRaise c))
+raisedProblem mayFail c
+  | drawsCrashed c > 0 = Just ("the sampler crashed on " ++ ofDraws (drawsCrashed c) c (firstCrash c))
+  | otherwise = unless' (mayFail || drawsRaised c == 0) ("the sampler raised on " ++ ofDraws (drawsRaised c) c (firstRaise c))
 
 -- | Every value the sampler gives has a finite, positive density.
 supportProblem :: DrawCounts -> Verdict
-supportProblem c = withoutDensity (drawsNoDensity c + drawsOutOfRange c) c (maybe (firstOutOfRange c) Just (firstNoDensity c))
+supportProblem c = case logSupportProblem False c of
+  Nothing -> withoutDensity (drawsOutOfRange c) c (firstOutOfRange c)
+  bad -> bad
 
 -- | The same where a density that is 0, infinite or NaN in linear space is judged by
--- its answer in log space, which the caller asks for ('drawsOutOfRange').
-logSupportProblem :: DrawCounts -> Verdict
-logSupportProblem c = withoutDensity (drawsNoDensity c) c (firstNoDensity c)
+-- its answer in log space, which the caller asks for ('drawsOutOfRange'). May the
+-- program raise by design, then so may its density.
+logSupportProblem :: Bool -> DrawCounts -> Verdict
+logSupportProblem mayFail c
+  | drawsNoDensity c > 0 = withoutDensity (drawsNoDensity c) c (firstNoDensity c)
+  | mayFail = Nothing
+  | otherwise = withoutDensity (drawsDensityRaised c) c (firstDensityRaise c)
 
 withoutDensity :: Int -> DrawCounts -> Maybe String -> Verdict
 withoutDensity k c example = unless' (k == 0) (ofDraws k c example ++ " has no finite, positive density")

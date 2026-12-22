@@ -212,7 +212,8 @@ are only called once per program, for crash-freedom.
 
 `stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS] [--mayFail]`
 checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails, or 2 if none does
-but the densities of its draws took too long to judge (`INCOMPLETE`). The program's
+but one ran out of time or had no value to judge at (`INCOMPLETE`; "What a run can say"
+below). The program's
 own samples are the query points. `Symbol` parameters get a random mock network, other
 parameters a value of their type; `-p` overrides both. The mock of a network with a
 shaped input is normalised here (`validLogits`), since its projection of the input need
@@ -223,8 +224,8 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 | 1 | samples and density disagree: P(match) below 1%, or no sampler or no density | `SanityCheck.SampleDensity` |
 | 2 | `-O0` (under `-O 0`: `-O2`) answers differently, `p` and `cdf` | `Invariants.sameAnswer`: `Corpus.UnoptimizedMatchesOptimized` |
 | 4 | a compile runs into its cap | `CompileCap`: the performance pins, the cost ledger |
-| 5 | a sample has no finite, positive density, or a cumulative query there crashes or gives no probability | `Invariants.supportProblem` (`logSupportProblem`): `Corpus.SamplesInSupport`; `cumulativeProblem` |
-| 6 | the sampler raises (`--mayFail` allows it) | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
+| 5 | a sample has no finite, positive density, or a cumulative query there crashes, raises or gives no probability | `Invariants.supportProblem` (`logSupportProblem`): `Corpus.SamplesInSupport`; `cumulativeProblem` |
+| 6 | the sampler raises (`--mayFail` allows the program's own raise) or crashes | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
 | 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
 | 8 | a discrete program's probabilities don't sum to 1 | `Invariants.massProblem`: `End2End.Normalization` |
 | 9 | log space answers differently | `Invariants.logMatchesLinear`: `Corpus.LogSpaceMatchesLinear` |
@@ -238,28 +239,73 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 The numbers are those of docs-repo task `sanity-check-command`. `--batched` adds that
 compile to checks 4 and 11.
 
-- **Three verdicts.** `ok`, `FAILED`, and `not checked` with the reason (too slow, not
-  discrete, no density to ask), which fails nothing. A check whose time ran out on one
-  query or draw (more than half of its time, `stuckShare`) is `not checked` and names the
-  sampler or the density. If that is so of the densities check 1 asks for, or if no draw
-  got one, the run is `INCOMPLETE`. Weak evidence for check 1 alone is not.
+#### What a run can say
+
+Every check ends in one outcome, and the headline and the exit code follow from the
+outcomes alone (`statusOf`). Checks 2, 5, 9, topK and branch counting have two, one for
+densities (point probabilities included) and one for cumulative values, so neither hides
+behind the other.
+
+| outcome | in the report | the run |
+|---|---|---|
+| held | `ok`, and on what evidence | |
+| violated | `FAILED` | `FAILED`, exit 1, whatever the others say |
+| out of time | `out of time` | `INCOMPLETE`, exit 2, unless a check fails |
+| no value to judge at | `no value` | the same |
+| does not apply | `n/a` | |
+| refused | `refused` | exit 0; the headline names it (`ok; no verdict: check 9 (cumulative)`) |
+| no evidence | `no evidence` | the same |
+
+What leads to each, by check. "Raises" is the program's own raise: a partial operation
+outside its domain, or `error` (`Admission.ownRaise`). "Picked" means that the command made
+up `main`'s arguments, without `-p`.
+
+| check | violated | does not apply | refused | no evidence | out of time | no value |
+|---|---|---|---|---|---|---|
+| 1 | P(match) < 1%; no compile, sampler or density; out of memory | | | no test point could be judged | no round of draws finished; one draw or density took over half the time | no argument can be picked; raises at a picked one |
+| 2, 9, `-k`, `-c` (each part) | an answer differs, or only one compile answers; the other compile crashes or is refused | no cumulative variant | neither compile answers, or a raise that may be | every answer too small to compare, or infinite | nothing judged in the time; one answer took over half of it; the other compile ran into its cap (check 4 fails too) | as check 1 |
+| 4 | a compile runs into its cap | | | | | |
+| 5, densities | a draw has none, and linear space could hold it | | no log-space compile to judge a 0 by | | as check 2 | as check 1; under `--mayFail`, no draw has a density |
+| 5, cumulative | no probability, a crash, a raise | no cumulative variant | every query refused | | as check 2 | as check 1 |
+| 6 | raises, or crashes | | | | no draw finished; one took over half the time | raises at a picked argument; under `--mayFail`, every draw raises |
+| 7 | not 1 (under `--mayFail`: above 1), or no answer | `--pruneAnyChecks` | raises under `--mayFail` | | no answer in time | as check 1 |
+| 8 | the sum is above 1, or below it once nothing new turns up (not under `--mayFail`) | a density; over 1000 values | no probability at a draw (check 5 judges that) | the draws may not have found every value | the time ended before the sum was 1 | as check 1 |
+| 10 | the compiler crashes; an admitted query is missing, refused statically or crashes | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
+| 11 | an environment does not type-check | | nothing was compiled | | | |
+| per-value | a vector disagrees with the point queries | | the function is refused; a helper raises or does not end at made-up arguments | every element too small to compare | as check 2 | as check 1 |
+| `--batched` | the compile crashes | | the compile is refused | | the compile, or the exact one, ran into its cap | |
+
+- **Time.** One rule (`outOfTime`): a part of a check has no verdict if its time ended
+  before it had judged anything, or if a single query or draw had by then run for more than
+  half of it. The second half of the rule is for a density that never ends at a few values:
+  thousands of draws are judged before one is met, and nothing else in the run shows it.
+  Few judged draws are no reason: the report gives their number.
+- **Weak evidence** in check 1, or answers too small to compare, leave the exit code at 0.
+- **Whose raise** (`Raising`). At arguments the user gave, or without any, a raise is a
+  violation. `--mayFail` allows it, in the sampler and in the queries, and it is counted in
+  the report. At picked arguments it is neither: the headline names them and says to pass
+  others with `-p`. A helper's arguments are made up too, but a helper without parameters
+  has none to blame. Any other exception is a crash, and always a violation.
 - **Tolerance** (`configTolerance`). Two compiles may differ by 1e-6 relatively.
-  Probabilities and cumulative values (dim 0) also by 1e-12 absolutely, for the rounding of
-  `1 - p`. Densities get no such floor: in many dimensions they are tiny. Two answers
-  that are both below the floor, or both 0 or infinite, count as no evidence (`tooSmall`).
+  Probabilities and cumulative values (dim 0) also by 1e-14 absolutely, for the rounding of
+  `1 - p`. Densities get no such floor: in many dimensions they are tiny. An agreement
+  counts as evidence only where that floor is at most 1% of the answer, so from 1e-12 for a
+  probability (`tooSmall`); a disagreement counts at any size.
 - **What linear space cannot hold.** A linear density of 0, infinity or NaN at a draw is
-  looked up in the log-space compile (check 5, the first 200 of them). It passes if the
-  log density is finite and one that linear space can lose (`outsideLinear`): out of a
-  `Double`'s range, or of so many dimensions that the product may leave it on the way. A
-  0 where the log is moderate fails.
-- **Whose raise.** Check 10 runs helpers at made-up arguments, where a raise of the
-  program's own (an accessor on another constructor) is no crash in any mode. `main` gets
-  no such excuse, unless `--mayFail` allows its sampler to raise.
+  looked up in the log-space compile (check 5, the first 200 of them). It passes only if the
+  log density itself is out of a `Double`'s range (`linearLoses`). A product that leaves
+  the range on its way to a density within it fails: the linear query answers wrongly, and
+  `--logSpace` does not.
+- **Adding a check.** A `Check` constructor with its name (`describeCheck`, and `checkNumber`
+  or `featureName`), and a `Result` for each part. One that asks at the program's draws goes through
+  `overSamples`, which bounds its time and memory and words the outcome. The headline and
+  the exit code need no change; `TestSanityCheck` covers the new constructor in "the table
+  of outcomes" once `featureConfig` or the default run makes it.
 - **Caps.** Every compile may allocate 64 GB, take 300 s and hold 3 GB
   (`defaultSanityOpts`); the suite's default is 8 GB and 80 s. The memory held is read
   from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
   corpus binary, only the first two apply.
-- **Time.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
+- **Time limits.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
   it (at least 1 s) or 1000 samples, check 8 after 20000 draws or 1000 distinct values.
   Check 10 gives each evaluation a 25th of it (at least 1 s).
 - **Known over-promises fail check 10** (an ADT-valued program has no cumulative

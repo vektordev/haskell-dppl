@@ -58,16 +58,17 @@ module SPLL.SanityCheck.Admission
   , canonicalValue
   , renderViolation
   , irErrorRaise
+  , ownRaise
   ) where
 
 import Control.Exception (evaluate, SomeException)
 import Control.Monad.Random (evalRand)
-import Data.List (find, isPrefixOf)
+import Data.List (find, isInfixOf, isPrefixOf)
 import Data.Maybe (isJust, isNothing)
 import System.Random (StdGen, mkStdGen, split)
 
 import SPLL.Lang.Types
-import SPLL.Lang.Lang (getTypeInfo)
+import SPLL.Lang.Lang (getSubExprs, getTypeInfo)
 import SPLL.Typing.RType (RType(..))
 import SPLL.Typing.PType (PType(..))
 import SPLL.IntermediateRepresentation
@@ -101,7 +102,9 @@ data Outcome
     -- program itself failed at run time (a partial destructor out of its domain,
     -- which is a well-typed program's legitimate behaviour).
   | Unfinished
-    -- ^ Cut short by the caller's limit ('aoEval'), so nothing is known.
+    -- ^ Cut short by the caller's limit ('aoEval'), so nothing is known. A helper that
+    -- does not finish at an argument made up for it is 'Skipped' instead: it may be one
+    -- the helper never sees, where it recurses for ever.
   deriving (Show, Eq)
 
 -- | One exercised variant of one top-level function.
@@ -200,7 +203,7 @@ admissionCheckAt conf seed p mainArgSets = do
   case typed of
     Left why -> return (NotTyped why)
     Right tp -> trySync (evaluate (forceShow (compile conf p)))
-                  >>= admissionReport (AdmissionOpts (fmap Just) (fmap Just) (mkStdGen seed) False) conf p mainArgSets tp
+                  >>= admissionReport (AdmissionOpts (fmap Just) (fmap Just) (mkStdGen seed) False False) conf p mainArgSets tp
 
 -- | How to run something within a limit: 'Nothing' when it was cut short.
 type EvalLimit = forall a. IO a -> IO (Maybe a)
@@ -212,8 +215,10 @@ data AdmissionOpts = AdmissionOpts
     -- ^ For the compile that tells which variant a crash of the compiler is in.
   , aoGen :: StdGen
     -- ^ Where the draws come from.
-  , aoMainMayRaise :: Bool
-    -- ^ May @main@'s sampler fail by design?
+  , aoMayRaise :: Bool
+    -- ^ May the program raise by design, in its sampler and its queries?
+  , aoMainArgsPicked :: Bool
+    -- ^ Are @main@'s arguments made up, like a helper's?
   }
 
 -- | The program with the modality engine's verdicts on it ('admissionTyped'), or
@@ -276,21 +281,25 @@ admissionReport opts conf p mainArgSets tp compiled = do
           checkAt g as = do
             sampled <- aoEval opts (trySync (evaluate (forceShow (evalRand (runGenNamedC p env nm as) g))))
             case sampled of
-              Nothing -> return [Check nm pt ModeGenerate Unfinished]
+              Nothing -> return [Check nm pt ModeGenerate (cutShort as)]
               Just (Left e) -> do
                 msg <- describe e
-                return $ case (if madeUp || aoMainMayRaise opts then programRaise else irErrorRaise) msg of
+                return $ case (if mayRaise as then programRaise else irErrorRaise) msg of
                   Just m  -> [Check nm pt ModeGenerate (Skipped ("sample raised: " ++ m))]
                   Nothing -> [Check nm pt ModeGenerate (Crash msg)]
               Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (Skipped ("sample failed at run time: " ++ msg))]
               Just (Right x)
                 | admitted pt -> do
-                    pr <- infer ModeProbability (runProbNamedC p env nm as x)
-                    ig <- infer ModeIntegrate (runIntegNamedC p env nm as x)
+                    pr <- infer as ModeProbability (runProbNamedC p env nm as x)
+                    ig <- infer as ModeIntegrate (runIntegNamedC p env nm as x)
                     return ([Check nm pt ModeGenerate Value] ++ pr ++ ig)
                 | otherwise -> return [Check nm pt ModeGenerate Value]
-          -- Is the argument one that this module picked, and the function never sees?
-          madeUp = nm /= "main"
+          -- Is an argument one that was made up, and that the function may never see?
+          madeUp as = not (null as) && (nm /= "main" || aoMainArgsPicked opts)
+          mayRaise as = madeUp as || aoMayRaise opts
+          cutShort as
+            | nm /= "main" && madeUp as = Skipped "did not finish at the argument made up for it"
+            | otherwise = Unfinished
           -- Existence is checked whether or not an argument can be built.
           promised = [ Check nm pt m (PromisedAbsent (showRefusal r))
                      | (m, lbl, present) <- variants, wanted m, not present
@@ -305,19 +314,19 @@ admissionReport opts conf p mainArgSets tp compiled = do
                      , (ModeIntegrate, "integ", isJust (integFun grp)) ]
           -- An absent variant is already reported, or not wanted; querying it
           -- would only answer 'Left' with the reason.
-          infer m r
+          infer as m r
             | not (wanted m) || or [ not present | (m', _, present) <- variants, m' == m ] = return []
-            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome madeUp r
+            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome (mayRaise as) (cutShort as) r
 
-    evalOutcome madeUp r = do
+    evalOutcome excused cut r = do
       out <- aoEval opts (trySync (evaluate (forceShow r)))
       case out of
-        Nothing -> return Unfinished
+        Nothing -> return cut
         Just (Left e) -> do
           msg <- describe e
           return $ case (irErrorRaise msg, programRaise msg) of
             (Just m, _) -> Refusal m
-            (_, Just m) | madeUp -> Skipped ("raised at the argument made up for it: " ++ m)
+            (_, Just m) | excused -> Skipped ("raised: " ++ m)
             _ -> Crash msg
         Just (Right (Left err))         -> return (Refusal err)
         Just (Right (Right (VError m))) -> return (Refusal m)
@@ -369,12 +378,26 @@ irErrorRaise msg = case breakOn "Error during interpretation: " msg of
 
 -- | A raise of the program's own: an 'IRError', or a field accessor applied to another
 -- constructor, which the interpreter throws ('SPLL.IR.ADT'). A helper is run at a
--- made-up argument, which may well be outside its domain, in any mode. @main@'s
--- arguments are real, so there an accessor's raise is a crash.
+-- made-up argument, which may well be outside its domain, in any mode. Without one, and
+-- at real arguments of @main@, an accessor's raise is a crash.
 programRaise :: String -> Maybe String
 programRaise msg
   | "No match in field accessor " `isPrefixOf` msg = Just (takeWhile (/= '\n') msg)
   | otherwise = irErrorRaise msg
+
+-- | Is this message of an exception, or of a query without an answer, a raise that the
+-- program means: a partial operation outside its domain, or its own @error@? A refusal
+-- of the compiler's is not one, though an 'IRError' makes it too.
+--
+-- By the text, since that is all the interpreter gives (its @raise@ sites, and
+-- 'SPLL.IR.ADT.accessorMismatchMessage'). Its other two raises, @fromLeft@ and
+-- @fromRight@ of the wrong side, are not the program's: those are total on the surface.
+ownRaise :: Program -> String -> Bool
+ownRaise p = \msg -> any (`isInfixOf` msg) needles
+  where
+    needles = [ "No match in field accessor ", "head of an empty list", "tail of an empty list" ]
+           ++ [ "Error during interpretation: " ++ takeWhile (/= '\n') m | (_, b) <- functions p, m <- errorsIn b ]
+    errorsIn e = [ m | Constant (VError m) <- [node e] ] ++ concatMap errorsIn (getSubExprs e)
 
 -- | The parameter types of a binding, read off its leading lambdas.
 paramTypes :: Expr -> [RType]

@@ -113,6 +113,10 @@ data Subject = Subject
   , subjectDensity :: IRValue -> Either String (Double, Int)
     -- ^ The (linear) density or mass at a value, and how many dimensions it is a
     -- density over.
+  , subjectRaises :: String -> Bool
+    -- ^ Is this what the subject says when it raises as it means to? Such a draw or
+    -- density is counted apart from one that crashed. A 'VError' from the sampler
+    -- always is one.
   }
 
 -- | What a draw's reported density says about where it lies.
@@ -141,18 +145,23 @@ data PointResult = PointResult
 -- | What became of the draws made so far, in a round that finished or not.
 data DrawCounts = DrawCounts
   { drawsMade :: !Int
-  , drawsRaised :: !Int      -- ^ the sampler raised
+  , drawsRaised :: !Int      -- ^ the sampler raised, by the subject's own doing ('subjectRaises')
+  , drawsCrashed :: !Int     -- ^ the sampler raised otherwise
   , drawsOnManifold :: !Int  -- ^ 'OnManifold'
-  , drawsNoDensity :: !Int   -- ^ 'NoDensity', but for the next field's
+  , drawsDensityRaised :: !Int
+    -- ^ 'NoDensity', because the density raised by the subject's own doing.
+  , drawsNoDensity :: !Int   -- ^ 'NoDensity' for any other reason, but for the next field's
   , drawsOutOfRange :: !Int
     -- ^ 'NoDensity', because the density is 0, infinite or NaN: what linear space
     -- makes of a density it cannot hold, if the density is right.
   , firstRaise :: !(Maybe String)      -- ^ what the first raising draw said
-  , firstNoDensity :: !(Maybe String)  -- ^ the first draw without a density, and why
+  , firstCrash :: !(Maybe String)      -- ^ the same for 'drawsCrashed'
+  , firstDensityRaise :: !(Maybe String) -- ^ the first draw of 'drawsDensityRaised', and what its density said
+  , firstNoDensity :: !(Maybe String)  -- ^ the same for 'drawsNoDensity'
   , firstOutOfRange :: !(Maybe String) -- ^ the same for 'drawsOutOfRange'
   , outOfRangeSeeds :: ![StdGen]
     -- ^ The generators of the first 'maxOutOfRange' of those, to draw them again by.
-  , drawPending :: !(Maybe Pending)    -- ^ the draw that the end of the time cut short
+  , drawPending :: !(Maybe Pending)    -- ^ the draw, or the density near one, that the end of the time cut short
   } deriving (Show, Eq)
 
 -- | A draw that was not finished: what it was at, and for how many seconds it had
@@ -160,11 +169,14 @@ data DrawCounts = DrawCounts
 data Pending = Pending { pendingPhase :: !Phase, pendingSeconds :: !Double }
   deriving (Show, Eq)
 
-data Phase = Sampling | AskingDensity
+data Phase
+  = Sampling
+  | AskingDensity  -- ^ at the draw
+  | AskingNearby   -- ^ at a uniform point in a test point's box
   deriving (Show, Eq)
 
 noDraws :: DrawCounts
-noDraws = DrawCounts 0 0 0 0 0 Nothing Nothing Nothing [] Nothing
+noDraws = DrawCounts 0 0 0 0 0 0 0 Nothing Nothing Nothing Nothing Nothing [] Nothing
 
 -- | How many generators 'outOfRangeSeeds' holds at most.
 maxOutOfRange :: Int
@@ -329,7 +341,8 @@ drawOne run@(Run subj _ counts current) g = do
   writeIORef current (Just (Sampling, began))
   r <- trySync $ evaluate $ let v = subjectDraw subj g in length (show v) `seq` v
   case r of
-    Left e -> raised (show e)
+    Left e | own (firstLine (show e)) -> raised (show e)
+           | otherwise -> crashed (show e)
     Right (VError msg) -> raised msg
     Right v -> do
       let xs = U.fromList (floatsOf v)
@@ -339,13 +352,20 @@ drawOne run@(Run subj _ counts current) g = do
       let support = supportOf (U.length xs) dens
           density = case support of { NoDensity _ -> 0; _ -> either (const 0) fst dens }
       placed <- evaluate (Draw shape xs support density)
-      count (if outOfRange dens then countOutOfRange g support v else countPlace support v)
+      count (case dens of
+        Left why | own why -> countDensityRaised support v
+        _ | outOfRange dens -> countOutOfRange g support v
+          | otherwise -> countPlace support v)
       writeIORef current Nothing
       return (placed, v)
   where
-    raised msg = do
-      count (\c -> c { drawsMade = drawsMade c + 1, drawsRaised = drawsRaised c + 1
-                     , firstRaise = maybe (Just $! forceText (firstLine msg)) Just (firstRaise c) })
+    own = subjectRaises subj
+    raised msg = gone $ \c -> c { drawsRaised = drawsRaised c + 1
+                                , firstRaise = maybe (Just $! forceText (firstLine msg)) Just (firstRaise c) }
+    crashed msg = gone $ \c -> c { drawsCrashed = drawsCrashed c + 1
+                                 , firstCrash = maybe (Just $! forceText (firstLine msg)) Just (firstCrash c) }
+    gone f = do
+      count (\c -> f c { drawsMade = drawsMade c + 1 })
       writeIORef current Nothing
       return (Raised, VError "")
     count f = readIORef counts >>= evaluate . f >>= writeIORef counts
@@ -361,6 +381,12 @@ countOutOfRange g support v c = c
   , drawsOutOfRange = drawsOutOfRange c + 1
   , firstOutOfRange = maybe (Just $! noDensityText support v) Just (firstOutOfRange c)
   , outOfRangeSeeds = if drawsOutOfRange c < maxOutOfRange then g : outOfRangeSeeds c else outOfRangeSeeds c }
+
+countDensityRaised :: Support -> IRValue -> DrawCounts -> DrawCounts
+countDensityRaised support v c = c
+  { drawsMade = drawsMade c + 1
+  , drawsDensityRaised = drawsDensityRaised c + 1
+  , firstDensityRaise = maybe (Just $! noDensityText support v) Just (firstDensityRaise c) }
 
 noDensityText :: Support -> IRValue -> String
 noDensityText support v = forceText (show v ++ case support of { NoDensity why -> " (" ++ why ++ ")"; _ -> "" })
@@ -451,8 +477,8 @@ data Average = Average
 
 -- | Set up a test point for a round of @n@ fresh draws, or say why it can give no
 -- evidence.
-target :: Subject -> Earlier -> Int -> Centre -> StdGen -> IO (Either String Target)
-target subj (Earlier m by) n c g = case cSupport c of
+target :: Run -> Earlier -> Int -> Centre -> StdGen -> IO (Either String Target)
+target run (Earlier m by) n c g = case cSupport c of
   OnManifold    -> none "on a lower-dimensional manifold"
   NoDensity _   -> none "no usable density at the point"
   PointMass
@@ -465,7 +491,7 @@ target subj (Earlier m by) n c g = case cSupport c of
     | mg < 2 || expected < minExpectedHits -> none "too few draws of its shape"
     | otherwise -> fmap (\av -> Target c half (U.or (U.zipWith (<=) half tiny))
                                        (log (cDensity c) + log (avMean av) + logVolume) (Just av))
-                     <$> boxDensity subj c d half n g
+                     <$> boxDensity run c d half n g
     where
       old = [ xs | Kept True xs <- mine ]
       mg = length old
@@ -489,8 +515,8 @@ inBox :: U.Vector Double -> U.Vector Double -> U.Vector Double -> Bool
 inBox c half xs = U.and (U.zipWith3 (\a b w -> abs (a - b) <= w) xs c half)
 
 -- | Average the density over a box, from @k@ uniform points.
-boxDensity :: Subject -> Centre -> Int -> U.Vector Double -> Int -> StdGen -> IO (Either String Average)
-boxDensity subj c d half k = go 0 0 0
+boxDensity :: Run -> Centre -> Int -> U.Vector Double -> Int -> StdGen -> IO (Either String Average)
+boxDensity (Run subj _ _ current) c d half k = go 0 0 0
   where
     -- Sums of the density relative to the centre's, and of its square.
     go :: Int -> Double -> Double -> StdGen -> IO (Either String Average)
@@ -498,7 +524,10 @@ boxDensity subj c d half k = go 0 0 0
       | i == k = return (finish w w2)
       | otherwise = do
           let (p, g') = uniformIn (cFloats c) half g
+          began <- getMonotonicTime
+          writeIORef current (Just (AskingNearby, began))
           r <- densityAt subj (withFloats (cValue c) p)
+          writeIORef current Nothing
           case r of
             Left _ -> return (Left "the density raised nearby")
             Right (x, d') -> let y = if d' == d || isNaN x then x / cDensity c else 0
@@ -709,7 +738,7 @@ drawFresh run n use = go 0 noneEarlier
 -- point by. The result is this round's alone. Earlier rounds only sized the boxes,
 -- so a point's evidence is not counted twice.
 oneRound :: Run -> Progress -> Int -> IO Progress
-oneRound run@(Run subj _ _ _) pg n = do
+oneRound run pg n = do
   let (gCentres, g1) = split (pgGen pg)
       (gFresh, g2) = split g1
       (gBoxes, gNext) = split g2
@@ -718,7 +747,7 @@ oneRound run@(Run subj _ _ _) pg n = do
       old = pgResult pg
   candidates <- mapM (drawOne run) (take wanted (unfoldr (Just . split) gCentres))
   let centres = foldl addCentre (pgCentres pg) [ Centre v s xs sup p | (Draw s xs sup p, v) <- candidates ]
-  set <- mapM (uncurry (target subj earlier n)) (zip centres (unfoldr (Just . split) gBoxes))
+  set <- mapM (uncurry (target run earlier n)) (zip centres (unfoldr (Just . split) gBoxes))
   let targets = zip [0 ..] [ t | Right t <- set ]
   tl <- newTally (map snd targets)
   kept <- drawFresh run n (countDraw tl) gFresh
