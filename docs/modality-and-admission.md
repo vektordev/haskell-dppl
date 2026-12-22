@@ -441,14 +441,15 @@ independently (design `pipeline-coherence`, F2). The contract between them:
 **a top-level function whose own `pType` is admitted (`Deterministic`,
 `PNormal`, `PLogNormal`, `Integrate`) compiles probability and integrate
 functions that evaluate, at a point from its own `generate`, to a value or a
-refusal; a `Bottom` one still generates.** `test/AdmissionOracle.hs` checks it
+refusal; a `Bottom` one still generates.** `src/SPLL/SanityCheck/Admission.hs` checks it
 per function (helpers at canonical arguments), reading the verdicts from
 `Prelude.admissionTyped` -- the program exactly as the variant gate reads it,
 so the verdict is known even when the compile crashes. Four buckets: value,
-refusal (a `Left`, a `VError`, or an `IRError` the interpreter raises -- the
-one exception that is not a crash, recognised by its `Error during
-interpretation:` prefix), promised-absent (below), crash. A crash is the
-violation.
+refusal (a `Left`, a `VError`, or an `IRError` the interpreter raises,
+recognised by its `Error during interpretation:` prefix), promised-absent
+(below), crash. A crash is the violation. While sampling, a field accessor
+applied to another constructor is no crash either: helpers run at made-up
+arguments, which may be outside their domain (`programRaise`).
 
 `prop_Fuzz_AdmissionTotality` (Slow) runs it over the typed generator, with
 `knownAdmissionCrashes` excepting filed crash families by message, each
@@ -464,7 +465,7 @@ list compared lists with `<`), and the `hasAnyExcept` (`==`/constructor-test)
 InjF arm requires exactly one probabilistic operand, with `==` of two random
 enumerables compared on the forward grid instead. An admitted variant the IR
 compiler *refused* (absent, with a recorded reason) is **promised-absent**
-(`AdmissionOracle.overPromises`): not a crash, but the lattice over-promising
+(`Admission.overPromises`): not a crash, but the lattice over-promising
 in its graceful form, which is a bug of its own (task
 `admission-oracle-promised-variants-present`). The property fails on one
 under the label `LATTICE OVER-PROMISE` unless its reason matches a filed

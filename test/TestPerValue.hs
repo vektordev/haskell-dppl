@@ -16,6 +16,7 @@ module TestPerValue (perValueTests) where
 import SPLL.Lang.Types
 import SPLL.Typing.RType (RType(..))
 import SPLL.Parser (tryParseProgram)
+import SPLL.SanityCheck.Invariants (PerValueAnswer(..), Tolerance(..), decodePerValue, perValueProblems, setSlot)
 import SPLL.Prelude
 import SPLL.IntermediateRepresentation
 import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
@@ -174,18 +175,6 @@ guessWhoHeard = map face heardPatterns
 pairQueries :: [SigStep] -> [IRValue] -> [IRValue]
 pairQueries path rests = VAny : [ setSlot path VAny r | r <- rests ]
 
--- | A tuple value with the slot at @path@ set to @v@; @rest@ supplies every
--- other component (a pair whose other half is ignored at the path).
-setSlot :: [SigStep] -> IRValue -> IRValue -> IRValue
-setSlot path v rest = go path rest
-  where
-    go [] _ = v
-    go (SigFst : more) (VTuple a b) = VTuple (go more a) b
-    go (SigSnd : more) (VTuple a b) = VTuple a (go more b)
-    go (SigFst : more) VAny = VTuple (go more VAny) VAny
-    go (SigSnd : more) VAny = VTuple VAny (go more VAny)
-    go _ x = x
-
 -- ---------------------------------------------------------------------------
 -- Harness
 
@@ -199,23 +188,7 @@ compileOrFail conf p = case compile conf p of
   Left err -> assertFailure err >> error "unreachable"
   Right env -> return env
 
--- | A per-value result, decoded: probabilities, dimensions, impossibility
--- flags and the domain, all in domain order.
-data PerValue = PerValue { pvProbs :: [Double], pvDims :: [Int], pvImposs :: [Bool], pvValues :: [IRValue] }
-  deriving Show
-
-decodePerValue :: IRValue -> Either String PerValue
-decodePerValue (VTuple (VTensor _ ps) (VTuple (VTensor _ ds) (VTuple (VTensor _ is) (VTensor _ vs)))) =
-  PerValue <$> mapM float ps <*> mapM int ds <*> mapM bool is <*> pure vs
-  where float (VFloat x) = Right x
-        float x = Left ("not a float: " ++ show x)
-        int (VInt x) = Right x
-        int x = Left ("not an int dim: " ++ show x)
-        bool (VBool b) = Right b
-        bool x = Left ("not a bool: " ++ show x)
-decodePerValue v = Left ("not a per-value result: " ++ show v)
-
-perValueQuery :: Program -> CheckedIR -> String -> [IRValue] -> IRValue -> IO PerValue
+perValueQuery :: Program -> CheckedIR -> String -> [IRValue] -> IRValue -> IO PerValueAnswer
 perValueQuery p env f args q = case runProbNamedC p env f args q of
   Left err -> assertFailure (f ++ " at " ++ show q ++ ": " ++ err) >> error "unreachable"
   Right v -> either (\e -> assertFailure e >> error "unreachable") return (decodePerValue v)
@@ -230,25 +203,16 @@ elementTolerance, sumTolerance :: Double
 elementTolerance = 1e-15
 sumTolerance = 1e-12
 
--- | The two defining properties at one query: every element is the point
--- query of @point@ with the slot set to that value, and the sum is the point
--- query with the slot ANY. Returns the vector, for further checks.
-checkAgreement :: Program -> CheckedIR -> String -> String -> [SigStep] -> [IRValue] -> IRValue -> IO PerValue
+-- | The two defining properties at one query ('perValueProblems', which the
+-- @sanity-check@ command asks too): every element is the point query of @point@ with
+-- the slot set to that value, and the sum is the point query with the slot ANY.
+-- Returns the vector, for further checks.
+checkAgreement :: Program -> CheckedIR -> String -> String -> [SigStep] -> [IRValue] -> IRValue -> IO PerValueAnswer
 checkAgreement p env f point path args q = do
   r <- perValueQuery p env f args q
-  assertBool (f ++ ": empty domain") (not (null (pvValues r)))
-  forM_ (zip4 (pvValues r) (pvProbs r) (pvDims r) (pvImposs r)) $ \(v, pr, d, imp) -> do
-    (ppr, pd, pimp) <- pointQuery p env point args (setSlot path v q)
-    let at = f ++ " at " ++ show q ++ ", slot = " ++ show v
-    assertBool (at ++ ": element " ++ show pr ++ " vs point query " ++ show ppr) (abs (pr - ppr) <= elementTolerance)
-    assertEqual (at ++ ": dimension") pd d
-    assertEqual (at ++ ": impossibility") pimp imp
-  (apr, _, _) <- pointQuery p env point args (setSlot path VAny q)
-  assertBool (f ++ " at " ++ show q ++ ": sum " ++ show (sum (pvProbs r)) ++ " vs ANY query " ++ show apr)
-    (abs (sum (pvProbs r) - apr) <= sumTolerance)
+  assertEqual (f ++ " at " ++ show q) []
+    (perValueProblems (Tolerance elementTolerance 0) (Tolerance sumTolerance 0) (runProbNamedC p env point args) path q r)
   return r
-  where zip4 (a:as) (b:bs) (c:cs) (d:ds) = (a, b, c, d) : zip4 as bs cs ds
-        zip4 _ _ _ _ = []
 
 groupNamed :: CheckedIR -> String -> Maybe IRFunGroup
 groupNamed (CheckedEnv (IREnv gs _ _)) n = case [ g | g <- gs, groupName g == n ] of

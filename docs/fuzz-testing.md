@@ -798,7 +798,7 @@ filed `fuzz-neural-plan-bugs` and `function-value-compared-in-probability-mode`.
 Task `admission-totality-property` (phase P0 of design `pipeline-coherence`).
 Every top-level function the modality engine admits must compile probability
 and integrate functions that evaluate to a value or a refusal; every function
-it refuses must still generate. The oracle is `test/AdmissionOracle.hs`; the
+it refuses must still generate. The oracle is `src/SPLL/SanityCheck/Admission.hs`; the
 contract and the bucket rules are in `docs/modality-and-admission.md`, "The admission contract".
 
 What its first runs measured (2026-10-02, at `295003c` + this task): ~12% of

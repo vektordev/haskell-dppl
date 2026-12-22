@@ -15,6 +15,9 @@ module SPLL.RunCompiled
   , runGenNamedC
   , runProbNamedC
   , runIntegNamedC
+  , runGenWith
+  , runProbWith
+  , runIntegWith
   , withTopKCutoff
   , runWriteLogitsC
   , runWriteLogitsRandC
@@ -24,6 +27,7 @@ import SPLL.ReservedNames (topKCutoffName, accProbInitName)
 import SPLL.Lang.Types (CompilerError, Program(..))
 import SPLL.PartitionPlan (validateWriteLogitsGaussian)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.Neural (NeuralOracle)
 import SPLL.IR.Value (GenericValue(..))
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, passOver)
 import IRInterpreter (generateRand, generateDet, generateRandE)
@@ -49,18 +53,26 @@ runProbC p compiled = runProbNamedC p compiled "main"
 -- definition directly -- used by the showcase drift guard to freeze the
 -- behaviour of individual documented definitions, not just @main@.
 runGenNamedC :: (RandomGen g) => Program -> CheckedIR -> String -> [IRValue] -> Rand g IRValue
-runGenNamedC p compiled name args =
+runGenNamedC p = runGenWith (programMockOracle p)
+
+-- | The @run*NamedC@ entry points with the networks given, instead of the
+-- program's own mocks.
+runGenWith :: (RandomGen g) => NeuralOracle -> CheckedIR -> String -> [IRValue] -> Rand g IRValue
+runGenWith oracle compiled name args =
   case genFun (lookupIREnv name (checkedEnv compiled)) of
-    Just (gen, _) -> generateRand (programMockOracle p) compiled (map IRConst args) gen
+    Just (gen, _) -> generateRand oracle compiled (map IRConst args) gen
     -- Unlike the prob/integ runners there is no error channel in the return
     -- type to report this through.
     Nothing -> error (missingVariant "generate" "gen" (lookupIREnv name (checkedEnv compiled)))
 
 runProbNamedC :: Program -> CheckedIR -> String -> [IRValue] -> IRValue -> Either CompilerError IRValue
-runProbNamedC p compiled name args x =
+runProbNamedC p = runProbWith (programMockOracle p)
+
+runProbWith :: NeuralOracle -> CheckedIR -> String -> [IRValue] -> IRValue -> Either CompilerError IRValue
+runProbWith oracle compiled name args x =
   case probFun (lookupIREnv name (checkedEnv compiled)) of
     Nothing -> Left (missingVariant "probability" "prob" (lookupIREnv name (checkedEnv compiled)))
-    Just (prob, _) -> generateDet (programMockOracle p) compiled (map IRConst args') prob
+    Just (prob, _) -> generateDet oracle compiled (map IRConst args') prob
       -- topK-compiled prob functions take an accumulated-probability parameter
       -- right after the sample; seed it with the semiring's multiplicative
       -- identity at the query root -- linear 1.0, or log-space 0.0. Hardcoding
@@ -112,11 +124,14 @@ runIntegC :: Program -> CheckedIR -> [IRValue] -> IRValue -> Either CompilerErro
 runIntegC p compiled = runIntegNamedC p compiled "main"
 
 runIntegNamedC :: Program -> CheckedIR -> String -> [IRValue] -> IRValue -> Either CompilerError IRValue
-runIntegNamedC p compiled name args sample =
+runIntegNamedC p = runIntegWith (programMockOracle p)
+
+runIntegWith :: NeuralOracle -> CheckedIR -> String -> [IRValue] -> IRValue -> Either CompilerError IRValue
+runIntegWith oracle compiled name args sample =
   case integFun (lookupIREnv name (checkedEnv compiled)) of
     -- A topK-compiled integrate function takes the runtime cutoff right
     -- after the sample (no acc_prob: its root seeds its own).
-    Just (integ, _) -> generateDet (programMockOracle p) compiled (map IRConst (sample : maybeToList (topKCutoff compiled) ++ args)) integ
+    Just (integ, _) -> generateDet oracle compiled (map IRConst (sample : maybeToList (topKCutoff compiled) ++ args)) integ
     Nothing -> Left (missingVariant "integrate" "integ" (lookupIREnv name (checkedEnv compiled)))
 
 -- | Modality inference decides per definition which of the three variants are

@@ -51,7 +51,7 @@ import Data.Maybe (fromMaybe)
 import Data.List (groupBy, nub, isPrefixOf)
 import Data.Function (on)
 import Data.Foldable (toList)
-import Control.Monad.Random.Lazy (evalRandIO, replicateM)
+import Control.Monad.Random.Lazy (evalRandIO, getRandomR, replicateM)
 -- Lazy in the values, on purpose: a compile that throws (an internal
 -- invariant, not a 'Left' refusal) must fail only the checks that look that
 -- program up. A strict map forces every compile to WHNF when it is built, so
@@ -62,10 +62,14 @@ import qualified Data.Map as Map
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
-import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
+import SPLL.IR.PResult (pattern VProbDim)
 import SPLL.CompilerConfig
 import SPLL.Validator
 import SPLL.Prelude
+import MockNN (programMockOracle)
+import SPLL.SanityCheck (subjectWith)
+import SPLL.SanityCheck.Invariants
+import SPLL.SanityCheck.SampleDensity (DrawCounts(drawsMade), surveyDraws)
 import CorpusSweep
 import TestCaseParser (TestCase(..), Expectation(..), Backend(..))
 import TestTolerances (probTolerance, samplingTolerance)
@@ -141,7 +145,7 @@ rowProperty ((inp, _), verdict) = counterexample ("row p(" ++ show inp ++ ")") $
 -- | Bump when the sampler checks' logic changes.
 samplingCheckVersion, supportCheckVersion :: String
 samplingCheckVersion = "corpus-sampling-v3"
-supportCheckVersion = "corpus-support-v1"
+supportCheckVersion = "corpus-support-v2"
 
 -- | Key of a sampler check on one program: its default compile, its runtime
 -- fields and the rows or parameters it samples at, with the interpreter
@@ -151,7 +155,7 @@ samplerKey :: Manifest -> String -> Program -> String -> Maybe String -> IO (May
 samplerKey _ _ _ _ Nothing = return Nothing
 samplerKey m version p rows (Just digest) = do
   h <- harnessFingerprint m
-  src <- sourcesFingerprint m ["test/TestCorpus.hs"]
+  src <- sourcesFingerprint m ["test/TestCorpus.hs", "src/SPLL/SanityCheck/SampleDensity.hs"]
   i <- interpreterFingerprint m
   return $ Just $ hashKey [ version, h, src, i, digest, programRuntimeFields p, rows, show samplingTolerance ]
 
@@ -499,27 +503,21 @@ checkTopKInterprets envs n (p, inp, params, _) = ioProperty $ do
 -- corpus-wide probTolerance (as the End2End checks do), and skip the dim check
 -- for zero probability (a zero result carries no meaningful dimension).
 checkProbTestCasesWithBC :: CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkProbTestCasesWithBC envs n (p, inp, params, expected) = ioProperty $ do
-  let (out, outDim) = expected
-  let actualOutput = irDensityC envs n p params inp
-  case actualOutput of
-    VProbDimBC a d _ -> return $
-      counterexample (show a ++ "/=" ++ show out) (property $ abs (a - out) < probTolerance)
-      .&&. (a === 0 .||. d === outDim)
-    _ -> return $ counterexample "Return type was no tuple" False
+checkProbTestCasesWithBC envs n (p, inp, params, expected) =
+  holds (countingChangesNothing tstTolerance expected (irDensityC envs n p params inp))
+
+-- | Agreement with a @.tst@ expectation, which is rounded.
+tstTolerance :: Tolerance
+tstTolerance = Tolerance probTolerance 0
+
+-- | A shared judgement ("SPLL.SanityCheck.Invariants", which the @sanity-check@
+-- command asks of any program) as a property.
+holds :: Verdict -> Property
+holds = maybe (property True) (`counterexample` False)
 
 checkLogSpaceMatchesLinear :: CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkLogSpaceMatchesLinear envs n (p, inp, params, expected) = ioProperty $ do
-  let (out, outDim) = expected
-  let actualOutput = irDensityC envs n p params inp
-  case actualOutput of
-    VProbDim logP d ->
-      let linP = exp logP in
-      return $
-        counterexample (show linP ++ " (= exp(" ++ show logP ++ ")) /= " ++ show out)
-          (property $ abs (linP - out) < probTolerance)
-        .&&. (linP === 0 .||. d === outDim)
-    _ -> return $ counterexample "Return type was no tuple" False
+checkLogSpaceMatchesLinear envs n (p, inp, params, expected) =
+  holds (logMatchesLinear tstTolerance expected (irDensityC envs n p params inp))
 
 -- task topk-logspace-unsound: exp(logSpace+topK result) must reproduce the
 -- LINEAR topK result at the same threshold -- the topK-off .tst values are
@@ -527,17 +525,10 @@ checkLogSpaceMatchesLinear envs n (p, inp, params, expected) = ioProperty $ do
 -- checkTopKZeroMatchesExact/checkTopKNeverInflates for the analogous
 -- linear-only shape).
 checkTopKLogSpaceMatchesLinear :: CompiledPrograms -> CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkTopKLogSpaceMatchesLinear logEnvs linEnvs n (p, inp, params, _) = ioProperty $ do
-  let logResult = irDensityC logEnvs n p params inp
-  let linResult = irDensityC linEnvs n p params inp
-  case (logResult, linResult) of
-    (VProbDim logP logD, VProbDim linP linD) ->
-      let expLogP = exp logP in
-      return $
-        counterexample (show expLogP ++ " (= exp(" ++ show logP ++ ")) /= " ++ show linP)
-          (property $ abs (expLogP - linP) < probTolerance)
-        .&&. (expLogP === 0 .||. logD === linD)
-    _ -> return $ counterexample "Return type was no tuple" False
+checkTopKLogSpaceMatchesLinear logEnvs linEnvs n (p, inp, params, _) =
+  case irDensityC linEnvs n p params inp of
+    VProbDim linP linD -> holds (logMatchesLinear tstTolerance (linP, linD) (irDensityC logEnvs n p params inp))
+    _ -> counterexample "Return type was no tuple" False
 
 -- task multi-path-recovery-unmaterialized-crash: an optimizerLevel-0 compile must
 -- answer exactly what the default level-2 compile answers. The optimizer only
@@ -545,16 +536,8 @@ checkTopKLogSpaceMatchesLinear logEnvs linEnvs n (p, inp, params, _) = ioPropert
 -- tolerance -- and a mismatch is as likely to be a crash (a dangling reference
 -- the folder happened to delete) as a wrong number.
 checkUnoptimizedMatchesOptimized :: CompiledPrograms -> CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkUnoptimizedMatchesOptimized unoptEnvs optEnvs n (p, inp, params, _) = ioProperty $ do
-  let unoptResult = irDensityC unoptEnvs n p params inp
-  let optResult   = irDensityC optEnvs n p params inp
-  case (unoptResult, optResult) of
-    (VProbDim unoptP unoptD, VProbDim optP optD) ->
-      return $
-        counterexample ("unoptimized " ++ show unoptP ++ " /= optimized " ++ show optP)
-          (property $ abs (unoptP - optP) < probTolerance)
-        .&&. unoptD === optD
-    _ -> return $ counterexample "Return type was no tuple" False
+checkUnoptimizedMatchesOptimized unoptEnvs optEnvs n (p, inp, params, _) =
+  holds (sameAnswer configTolerance (irDensityC optEnvs n p params inp) (irDensityC unoptEnvs n p params inp))
 
 -- | Corpus programs known to answer differently at threshold 0.1 once a
 -- commutative call's operands are swapped, each with its tracking document.
@@ -630,11 +613,7 @@ checkTopKOperandOrder known origCompiled p rows = do
     firstLine m = let l = takeWhile (/= '\n') m in if length l > 160 then take 160 l ++ "..." else l
 
 checkProbAny :: CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkProbAny envs n (p, _, params, _) = ioProperty $ do
-  let actualOutput = irDensityC envs n p params VAny
-  case actualOutput of
-    VProbDim a _ -> return $ VFloat a `reasonablyClose` VFloat 1
-    _ -> return $ counterexample "Return type was no tuple" False
+checkProbAny envs n (p, _, params, _) = holds (anyIsOne (irDensityC envs n p params VAny))
 
 -- A program's compile under one config, shared by every test-case line drawn
 -- from that program: with N .tst lines per program, compiling per line (as
@@ -794,19 +773,15 @@ sampleable _ = False
 -- forward sampler and require each to have a finite, positive density under
 -- the probability variant. A sampler that leaves the support (a wrong branch,
 -- an off-by-one constructor, a mis-shifted latent) fails at the first draw
--- the density calls impossible.
+-- the density calls impossible. The draws are made and counted by the
+-- @sanity-check@ command's own code.
 checkSamplesInSupport :: CompiledPrograms -> String -> Bool -> Program -> [IRValue] -> Int -> Property
 checkSamplesInSupport envs n mayFail p params samples = ioProperty $ do
   let compiledEnv = either error id (lookupCompiled envs n)
-  Draws _ drawn raised <- drawSamples envs n p params samples
-  let judge s = case runProbC p compiledEnv params s of
-        Right (VProbDim pr _) | pr > 0 && not (isInfinite pr) && not (isNaN pr) -> Nothing
-        Right r -> Just (show s ++ " has density " ++ show r)
-        Left err -> Just (show s ++ ": " ++ err)
-      bad = [ "the sampler raised: " ++ r | r <- raised, not mayFail ] ++ [ m | Just m <- map judge drawn ]
-  return $ if null bad then property True
-    else counterexample (show (length bad) ++ " of " ++ show samples ++ " draws outside the support, e.g. "
-                         ++ unlines (take 3 bad)) False
+  seed <- getRandomR (0, maxBound)
+  -- The clock is only there for a hang: a cut-short survey misses its count.
+  counts <- surveyDraws 600 (subjectWith (programMockOracle p) compiledEnv ("main", "main") params) seed samples
+  return $ counterexample ("seed " ++ show seed) $ drawsMade counts === samples .&&. holds (raisedProblem mayFail counts) .&&. holds (supportProblem counts)
 
 -- | The window an atom is matched in: wide enough for float noise like
 -- 0.1+0.2, narrow enough to separate deliberately-close .tst atoms.
@@ -935,21 +910,13 @@ forceValue v = length (show v) `seq` v
 
 -- Threshold=0 never prunes any branch, so results must match exact inference.
 checkTopKZeroMatchesExact :: CompiledPrograms -> CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkTopKZeroMatchesExact topKEnvs defEnvs n (p, inp, params, _) = ioProperty $ do
-  let topKResult = irDensityC topKEnvs n p params inp
-  let exactResult = irDensityC defEnvs n p params inp
-  case (topKResult, exactResult) of
-    (VProbDim topKP topKD, VProbDim exactP exactD) ->
-      return $ VFloat topKP `reasonablyClose` VFloat exactP
-          .&&. topKD === exactD
-    _ -> return $ counterexample "Return type was no tuple" False
+checkTopKZeroMatchesExact topKEnvs defEnvs n (p, inp, params, _) =
+  holds (sameAnswer configTolerance (irDensityC defEnvs n p params inp) (irDensityC topKEnvs n p params inp))
 
 -- Pruning can only zero out branches, never inflate probability above the exact value.
 checkTopKNeverInflates :: CompiledPrograms -> CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkTopKNeverInflates topKEnvs defEnvs n (p, inp, params, _) = ioProperty $ do
-  let topKResult = irDensityC topKEnvs n p params inp
-  let exactResult = irDensityC defEnvs n p params inp
-  return (topKNeverInflates topKResult exactResult)
+checkTopKNeverInflates topKEnvs defEnvs n (p, inp, params, _) =
+  holds (neverInflates (irDensityC defEnvs n p params inp) (irDensityC topKEnvs n p params inp))
 
 -- | The CDF half of 'checkTopKNeverInflates' (task
 -- topk-inflates-probability-int-comparison-mix): a CDF is a probability too,
@@ -957,24 +924,5 @@ checkTopKNeverInflates topKEnvs defEnvs n (p, inp, params, _) = ioProperty $ do
 -- flip under a decreasing inverse, 'scaleCoV') that the point-query pool never
 -- exercises -- 'topKComplementCdfFlip' is its canary.
 checkTopKNeverInflatesCdf :: CompiledPrograms -> CompiledPrograms -> String -> (Program, IRValue, [IRValue], (Double, Int)) -> Property
-checkTopKNeverInflatesCdf topKEnvs defEnvs n (p, inp, params, _) = ioProperty $ do
-  let topKResult = irCumulativeC topKEnvs n p params inp
-  let exactResult = irCumulativeC defEnvs n p params inp
-  return (topKNeverInflates topKResult exactResult)
-
--- | The one-sided topK invariant on a (pruned, exact) result pair. A pruned
--- probability is a lower bound on the exact one -- but only at the same
--- dimension. Pruning removes alternatives from a mixture, and the mixture
--- reports the LOWEST dim among the alternatives it still has, so the pruned
--- dim can only rise (test/cases/topk-pruning/topKPrunesMassArm: pruning the then-arm's
--- point mass at 1.0 leaves the else-arm's density, (0.95, dim 1) against the
--- exact (0.05, dim 0) -- a density and a mass are not comparable). So: equal
--- dims compare values, unequal dims require the pruned one to be higher.
-topKNeverInflates :: IRValue -> IRValue -> Property
-topKNeverInflates topKResult exactResult = case (topKResult, exactResult) of
-    (VProbDim topKP topKD, VProbDim exactP exactD)
-      | topKD == exactD ->
-          counterexample (show topKP ++ " > " ++ show exactP ++ " at dim " ++ show exactD) (topKP <= exactP + 1e-9)
-      | otherwise ->
-          counterexample ("pruned dim " ++ show topKD ++ " below exact dim " ++ show exactD) (topKD > exactD)
-    _ -> counterexample "Return type was no tuple" False
+checkTopKNeverInflatesCdf topKEnvs defEnvs n (p, inp, params, _) =
+  holds (neverInflates (irCumulativeC defEnvs n p params inp) (irCumulativeC topKEnvs n p params inp))

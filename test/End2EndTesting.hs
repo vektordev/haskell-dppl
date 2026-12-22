@@ -27,7 +27,8 @@ import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.Parser (tryParseProgram)
 import CompileStore (CompileRegistry, registryStore, compileDigest, fetchCompile, keyedCompile)
 import TestCompileCost (EvalConfig(..), EvalRun, evalKeyPart, checkEvalFigure, evalStaleTest, sig2)
-import CompileCap (CapOutcome(..), underCap)
+import SPLL.SanityCheck.Invariants (allMasses, massProblem)
+import SPLL.CompileCap (CapOutcome(..), underCap)
 import SPLL.IRUtil (irEnvNodeCount)
 import Test.Tasty.HUnit (testCaseInfo, assertFailure)
 import System.Mem (getAllocationCounter)
@@ -507,8 +508,8 @@ discreteProbsNormalized p compiledE = case compiledE of
           -- both missing mass (e.g. wrong probabilities) and double-counted /
           -- unnormalized probabilities (sum > 1), neither of which the old
           -- count-weighted sum (always >> 1 for small supports) could detect.
-          let totalProb = sum (map normalizationProb t)
-          in counterexample ("Probabilities of distinct sampled values sum to " ++ show totalProb ++ ", expected ~1") (abs (totalProb - 1) < normalizationTolerance)
+          maybe (property True) (`counterexample` False)
+                (massProblem normalizationTolerance True (sum (map normalizationProb t)))
         DensitiesNotDegenerate ->
           -- Continuous: sampled values are (almost) all distinct, and a sum of
           -- densities has no "=1" meaning - just check the densities aren't degenerate.
@@ -528,12 +529,7 @@ data NormalizationBranch = ExactSumToOne | DensitiesNotDegenerate
 -- which never held, so every discrete program silently got only the weak
 -- continuous check, and no test noticed (task presult-dim-as-int).
 normalizationBranch :: [IRValue] -> NormalizationBranch
-normalizationBranch t
-  | all ((== Just 0) . resultDim) t = ExactSumToOne
-  | otherwise                       = DensitiesNotDegenerate
-  where
-    resultDim (VProbDim _ d) = Just d
-    resultDim _              = Nothing
+normalizationBranch t = if allMasses t then ExactSumToOne else DensitiesNotDegenerate
 
 normalizationProb :: IRValue -> Double
 normalizationProb (VProbDim pr _) = pr

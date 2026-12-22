@@ -1,3 +1,4 @@
+{-# LANGUAGE RankNTypes #-}
 -- | The admission-totality oracle (task @admission-totality-property@, phase P0
 -- of design @pipeline-coherence@).
 --
@@ -29,10 +30,15 @@
 -- @admission-oracle-promised-variants-present@). An admitted variant absent
 -- with no recorded reason stays a violation.
 --
+-- Two callers share it: the fuzz property @prop_Fuzz_AdmissionTotality@
+-- ('admissionCheckAt') and check 10 of the @sanity-check@ command
+-- ("SPLL.SanityCheck"), which has its own compile at hand and bounds every
+-- evaluation ('admissionReport').
+--
 -- Not in scope, deliberately: whether any value is *right*. The @.tst@ files
 -- and @SamplingMatchesPDF@ own correctness; this is crash-freedom and
 -- existence.
-module AdmissionOracle
+module SPLL.SanityCheck.Admission
   ( Mode(..)
   , Outcome(..)
   , Check(..)
@@ -40,6 +46,9 @@ module AdmissionOracle
   , admitted
   , admissionCheck
   , admissionCheckAt
+  , EvalLimit
+  , admissionVerdicts
+  , admissionReport
   , violations
   , overPromises
   , refusals
@@ -48,7 +57,7 @@ module AdmissionOracle
   , renderViolation
   ) where
 
-import Control.Exception (try, evaluate, throwIO, fromException, SomeException, SomeAsyncException(..))
+import Control.Exception (evaluate, SomeException)
 import Control.Monad.Random (evalRandIO)
 import Data.List (find, isPrefixOf)
 import Data.Maybe (isJust, isNothing)
@@ -60,7 +69,8 @@ import SPLL.Typing.PType (PType(..))
 import SPLL.IntermediateRepresentation
 import SPLL.CompilerConfig
 import SPLL.Prelude (compile, admissionTyped, runGenNamedC, runProbNamedC, runIntegNamedC)
-import SPLL.IRTypeCheck (checkedEnv)
+import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
+import SPLL.SanityCheck.SampleDensity (trySync)
 
 -- | Which compiled variant a check exercised.
 data Mode = ModeCompile | ModeGenerate | ModeProbability | ModeIntegrate
@@ -109,15 +119,6 @@ data AdmissionReport
 -- probability and an integrate function for.
 admitted :: PType -> Bool
 admitted pt = pt `elem` [Deterministic, PNormal, PLogNormal, Integrate]
-
--- | Catch only synchronous exceptions, so a per-case 'System.Timeout.timeout'
--- around the caller still cancels it (see @TestFuzz.trySync@).
-trySync :: IO a -> IO (Either SomeException a)
-trySync act = do
-  r <- try act
-  case r of
-    Left e | Just (SomeAsyncException _) <- fromException e -> throwIO e
-    _ -> return r
 
 -- | `show` forces every field, so a crash hidden in a lazy thunk surfaces here
 -- rather than in whoever prints the value later.
@@ -183,22 +184,40 @@ admissionCheck conf p mainArgs = admissionCheckAt conf p [mainArgs]
 -- only, like a function with a parameter no value can be built for.
 admissionCheckAt :: CompilerConfig -> Program -> [[IRValue]] -> IO AdmissionReport
 admissionCheckAt conf p mainArgSets = do
+  typed <- admissionVerdicts conf p
+  case typed of
+    Left why -> return (NotTyped why)
+    Right tp -> trySync (evaluate (forceShow (compile conf p)))
+                  >>= admissionReport (fmap Just) conf p mainArgSets tp
+
+-- | How to run one evaluation of a compiled variant: 'Nothing' when it was cut
+-- short, which the report counts as 'Skipped'.
+type EvalLimit = forall a. IO a -> IO (Maybe a)
+
+-- | The program with the modality engine's verdicts on it ('admissionTyped'), or
+-- why there are none.
+admissionVerdicts :: CompilerConfig -> Program -> IO (Either String Program)
+admissionVerdicts conf p = do
   typed <- trySync (evaluate (forceShow (admissionTyped conf p)))
   case typed of
-    Left e -> do
-      msg <- describe e
-      return (NotTyped ("crashed before the verdict: " ++ msg))
-    Right (Left err) -> return (NotTyped ("rejected: " ++ err))
-    Right (Right tp) -> do
-      let verdicts = [ (nm, pType (getTypeInfo b)) | (nm, b) <- functions tp ]
-      compiled <- trySync (evaluate (forceShow (compile conf p)))
-      checks <- case compiled of
-        Left e -> describe e >>= compileCrash verdicts
-        Right (Left err) ->
-          -- Typing succeeded, so this refusal came from IR compilation itself.
-          return [ Check nm pt ModeCompile (Refusal err) | (nm, pt) <- verdicts ]
-        Right (Right env) -> concat <$> mapM (checkFunction tp env) verdicts
-      return (Checked verdicts checks)
+    Left e -> Left . ("crashed before the verdict: " ++) <$> describe e
+    Right (Left err) -> return (Left ("rejected: " ++ err))
+    Right (Right tp) -> return (Right tp)
+
+-- | The contract, given the verdicts ('admissionVerdicts') and what the compile
+-- of the same program made of it. A variant the configuration switches off
+-- (@noProbability@, @noIntegrate@) is not asked for.
+admissionReport :: EvalLimit -> CompilerConfig -> Program -> [[IRValue]] -> Program
+                -> Either SomeException (Either CompilerError CheckedIR) -> IO AdmissionReport
+admissionReport limit conf p mainArgSets tp compiled = do
+  let verdicts = [ (nm, pType (getTypeInfo b)) | (nm, b) <- functions tp ]
+  checks <- case compiled of
+    Left e -> describe e >>= compileCrash verdicts
+    Right (Left err) ->
+      -- Typing succeeded, so this refusal came from IR compilation itself.
+      return [ Check nm pt ModeCompile (Refusal err) | (nm, pt) <- verdicts ]
+    Right (Right env) -> concat <$> mapM (checkFunction env) verdicts
+  return (Checked verdicts checks)
   where
     -- A crash forcing the whole compile cannot be pinned to one function's
     -- variant directly: the generate-backed guard and the optimizer both walk
@@ -206,16 +225,16 @@ admissionCheckAt conf p mainArgSets = do
     -- contract: if that succeeds, an admitted function's inference variant is
     -- what crashed; if it does not, generate did.
     compileCrash verdicts msg = do
-      genOnly <- trySync (evaluate (forceShow (compile conf { noProbability = True, noIntegrate = True } p)))
+      genOnly <- limit (trySync (evaluate (forceShow (compile conf { noProbability = True, noIntegrate = True } p))))
       let genOk = case genOnly of
-            Right (Right _) -> True
+            Just (Right (Right _)) -> True
             _               -> False
           blamed
             | genOk     = [ (nm, pt,  ModeProbability) | (nm, pt) <- verdicts, admitted pt ]
             | otherwise = [ (nm, pt,  ModeGenerate) | (nm, pt) <- verdicts ]
       return [ Check nm pt m (Crash ("compile (generate-only " ++ (if genOk then "succeeds" else "crashes too") ++ "): " ++ msg)) | (nm, pt, m) <- blamed ]
 
-    checkFunction tp env (nm, pt) = case find ((== nm) . groupName) (groups (checkedEnv env)) of
+    checkFunction env (nm, pt) = case find ((== nm) . groupName) (groups (checkedEnv env)) of
       Nothing -> return [Check nm pt ModeCompile (Refusal "no compiled group")]
       Just grp
         -- An admitted variant absent WITH a recorded reason is the IR compiler
@@ -223,24 +242,25 @@ admissionCheckAt conf p mainArgSets = do
         -- graceful form of a lattice over-promise, reported as 'PromisedAbsent'
         -- below. Absent with no reason would be the variant gate disagreeing
         -- with the verdict: a violation.
-        | admitted pt, not (isJust (probFun grp)), unexplained "prob" grp -> return [Check nm pt ModeProbability (Refusal absentNote)]
-        | admitted pt, not (isJust (integFun grp)), unexplained "integ" grp -> return [Check nm pt ModeIntegrate (Refusal absentNote)]
+        | wanted ModeProbability, not (isJust (probFun grp)), unexplained "prob" grp -> return [Check nm pt ModeProbability (Refusal absentNote)]
+        | wanted ModeIntegrate, not (isJust (integFun grp)), unexplained "integ" grp -> return [Check nm pt ModeIntegrate (Refusal absentNote)]
         | not (isJust (genFun grp)) -> return [Check nm pt ModeGenerate (Refusal "refused, and generate is absent too")]
-        | otherwise -> (++ promised) <$> case argsFor tp nm of
+        | otherwise -> (++ promised) <$> case argsFor nm of
             Nothing -> return [Check nm pt ModeGenerate (Skipped "no argument value for a parameter")]
             Just [] -> return [Check nm pt ModeGenerate (Skipped "no argument value for a parameter")]
             Just sets -> concat <$> mapM checkAt sets
         where
           checkAt as = do
-            sampled <- trySync (evalRandIO (runGenNamedC p env nm as) >>= evaluate . forceShow)
+            sampled <- limit (trySync (evalRandIO (runGenNamedC p env nm as) >>= evaluate . forceShow))
             case sampled of
-              Left e -> do
+              Nothing -> return [Check nm pt ModeGenerate (Skipped cutShort)]
+              Just (Left e) -> do
                 msg <- describe e
-                return $ case irErrorRaise msg of
+                return $ case programRaise msg of
                   Just m  -> [Check nm pt ModeGenerate (Skipped ("sample raised: " ++ m))]
                   Nothing -> [Check nm pt ModeGenerate (Crash msg)]
-              Right (VError msg) -> return [Check nm pt ModeGenerate (Skipped ("sample failed at run time: " ++ msg))]
-              Right x
+              Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (Skipped ("sample failed at run time: " ++ msg))]
+              Just (Right x)
                 | admitted pt -> do
                     pr <- infer ModeProbability (runProbNamedC p env nm as x)
                     ig <- infer ModeIntegrate (runIntegNamedC p env nm as x)
@@ -248,32 +268,41 @@ admissionCheckAt conf p mainArgSets = do
                 | otherwise -> return [Check nm pt ModeGenerate Value]
           -- Existence is checked whether or not an argument can be built.
           promised = [ Check nm pt m (PromisedAbsent (showRefusal r))
-                     | admitted pt, (m, lbl, present) <- variants, not present
+                     | (m, lbl, present) <- variants, wanted m, not present
                      , Just r <- [lookup lbl (refusedVariants grp)] ]
-          refusedModes = map ckMode promised
+          -- A per-value function (an @Enumerated@ signature) has no integrate
+          -- variant by design; its @__point@ helper has the promised one.
+          wanted m = admitted pt && case m of
+            ModeProbability -> not (noProbability conf)
+            ModeIntegrate   -> not (noIntegrate conf) && nm `notElem` perValue
+            _               -> True
           variants = [ (ModeProbability, "prob", isJust (probFun grp))
                      , (ModeIntegrate, "integ", isJust (integFun grp)) ]
-          -- A refused variant is already reported; querying it would only
-          -- answer 'Left' with the same reason.
+          -- An absent variant is already reported, or not wanted; querying it
+          -- would only answer 'Left' with the reason.
           infer m r
-            | m `elem` refusedModes = return []
+            | not (wanted m) || or [ not present | (m', _, present) <- variants, m' == m ] = return []
             | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome r
 
     evalOutcome r = do
-      out <- trySync (evaluate (forceShow r))
+      out <- limit (trySync (evaluate (forceShow r)))
       case out of
-        Left e -> do
+        Nothing -> return (Skipped cutShort)
+        Just (Left e) -> do
           msg <- describe e
           return $ maybe (Crash msg) Refusal (irErrorRaise msg)
-        Right (Left err)          -> return (Refusal err)
-        Right (Right (VError m))  -> return (Refusal m)
-        Right (Right _)           -> return Value
+        Just (Right (Left err))         -> return (Refusal err)
+        Just (Right (Right (VError m))) -> return (Refusal m)
+        Just (Right (Right _))          -> return Value
+
+    cutShort = "did not finish in the time or memory given"
+    perValue = [ sigName sg | sg <- signatures p, not (null (sigEnumerated sg)) ]
 
     groups (IREnv gs _ _) = gs
 
     unexplained lbl grp = isNothing (lookup lbl (refusedVariants grp))
 
-    argsFor tp nm
+    argsFor nm
       | nm == "main" = Just mainArgSets
       | otherwise = do
           b <- lookup nm (functions tp)
@@ -310,6 +339,14 @@ irErrorRaise msg = case breakOn "Error during interpretation: " msg of
       | needle `isPrefixOf` hay = Just (drop (length needle) hay)
       | null hay = Nothing
       | otherwise = breakOn needle (tail hay)
+
+-- | A raise of the program's own while sampling: an 'IRError', or a field accessor
+-- applied to another constructor, which the interpreter throws ('SPLL.IR.ADT'). A
+-- helper is sampled at a made-up argument, which may well be outside its domain.
+programRaise :: String -> Maybe String
+programRaise msg
+  | "No match in field accessor " `isPrefixOf` msg = Just (takeWhile (/= '\n') msg)
+  | otherwise = irErrorRaise msg
 
 -- | The parameter types of a binding, read off its leading lambdas.
 paramTypes :: Expr -> [RType]

@@ -69,12 +69,13 @@ interpreterSourceHashes = $(do
   lift (pairs :: [(FilePath, Maybe String)]))
 
 -- | The harness modules' hashes ('ImpactManifest.harnessFingerprint'): the
--- test modules a corpus check's logic lives in. A missing file has no hash.
+-- test modules a corpus check's logic lives in, and the judgements they share
+-- with the @sanity-check@ command. A missing file has no hash.
 harnessSourceHashes :: [(FilePath, Maybe String)]
 harnessSourceHashes = $(do
   let hexHash = concatMap (\w -> [digits !! fromIntegral (w `div` 16), digits !! fromIntegral (w `mod` 16)]) . BS.unpack . SHA256.hash
       digits = "0123456789abcdef" :: String
-      files = [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "CompileStore.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
+      files = "src/SPLL/SanityCheck/Invariants.hs" : [ "test" </> f | f <- ["End2EndTesting.hs", "CorpusSweep.hs", "CompileStore.hs", "ImpactManifest.hs", "TestCaseParser.hs", "TestTolerances.hs"] ]
   pairs <- runIO $ forM files $ \f -> do
     exists <- doesFileExist f
     if exists then (\bs -> (f, Just (hexHash bs))) <$> BS.readFile f else return (f, Nothing)

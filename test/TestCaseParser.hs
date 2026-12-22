@@ -43,6 +43,7 @@ module TestCaseParser (
   corpusTstPath
 ) where
 
+import SPLL.CompileCap (PointCap(..))
 import Data.List (isPrefixOf)
 import Control.Monad (forM)
 
@@ -471,14 +472,6 @@ data GrowthMetric
 -- rather than measuring the compile.
 isEvalMetric :: GrowthMetric -> Bool
 isEvalMetric m = m `elem` [MetricEvalAlloc, MetricEvalTime]
-
--- | The hard per-compile limit of a performance pin. The allocation limit
--- decides; 'capSeconds' is a wall-clock backstop for a compile that stops
--- allocating ('backstopSeconds' unless the @cap:@ line states seconds).
-data PointCap = PointCap
-  { capSeconds    :: Double
-  , capAllocBytes :: Integer
-  } deriving (Show, Eq)
 
 -- | The wall-clock backstop of an allocation cap: the allocation cap decides
 -- (bytes allocated do not move with machine load), and the timeout is only

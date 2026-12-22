@@ -11,6 +11,7 @@ module TestTolerances (
   normalizationTolerance
 ) where
 
+import SPLL.SanityCheck.Invariants (massTolerance)
 import SPLL.TestKit.Answer (probTolerance)
 
 -- | Absolute tolerance for exact-inference comparisons in Spec properties.
@@ -25,6 +26,7 @@ samplingTolerance = 0.1
 writeLogitsSlotTolerance :: Double
 writeLogitsSlotTolerance = 0.15
 
--- | Allowed deviation from 1 of the summed probability of a discrete support.
+-- | Allowed deviation from 1 of the summed probability of a discrete support: the
+-- @sanity-check@ command's.
 normalizationTolerance :: Double
-normalizationTolerance = 0.01
+normalizationTolerance = massTolerance
