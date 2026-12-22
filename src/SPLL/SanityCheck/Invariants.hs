@@ -16,10 +16,14 @@ module SPLL.SanityCheck.Invariants
   , countingChangesNothing
   , logMatchesLinear
   , neverInflates
+  , tooSmall
+  , outsideLinear
     -- * One compile
   , anyIsOne
   , raisedProblem
   , supportProblem
+  , logSupportProblem
+  , cumulativeProblem
     -- * Discrete programs sum to one
   , massTolerance
   , allMasses
@@ -55,16 +59,37 @@ type Verdict = Maybe String
 unless' :: Bool -> String -> Verdict
 unless' ok why = if ok then Nothing else Just why
 
--- | How far apart two numbers may be: absolutely, or relative to the larger one.
-data Tolerance = Tolerance { tolAbsolute :: Double, tolRelative :: Double }
+-- | How far apart two answers may be: absolutely, or relative to the larger one.
+--
+-- The absolute part differs by dimension. A probability (dim 0, and every cumulative
+-- one) comes out of sums and complements of numbers up to 1, so its rounding error is
+-- absolute: @1 - p@ near 0 has no correct digits left. A density (dim above 0) is a
+-- product, whose error is relative, and in many dimensions it is tiny throughout.
+data Tolerance = Tolerance
+  { tolProbability :: Double  -- ^ absolute, at dim 0
+  , tolDensity :: Double      -- ^ absolute, above
+  , tolRelative :: Double }
 
-close :: Tolerance -> Double -> Double -> Bool
-close (Tolerance absolute relative) a b = a == b || abs (a - b) <= max absolute (relative * max (abs a) (abs b))
+close :: Tolerance -> Int -> Double -> Double -> Bool
+close tol d a b
+  | isInfinite a || isInfinite b = a == b
+  | otherwise = abs (a - b) <= max (absoluteAt tol d) (tolRelative tol * max (abs a) (abs b))
 
--- | For two compiles of one program, which differ by rounding only. The relative
--- part is what counts at a small density, such as a high-dimensional one.
+absoluteAt :: Tolerance -> Int -> Double
+absoluteAt tol d = if d == 0 then tolProbability tol else tolDensity tol
+
+-- | For two compiles of one program, which differ by rounding only.
 configTolerance :: Tolerance
-configTolerance = Tolerance 1e-9 1e-6
+configTolerance = Tolerance probabilityFloor densityFloor 1e-6
+
+-- | Some ten thousand times the rounding error of one sum near 1 (1e-16), for programs
+-- that add up many terms.
+probabilityFloor :: Double
+probabilityFloor = 1e-12
+
+-- | Below this a 'Double' loses digits, and then is 0.
+densityFloor :: Double
+densityFloor = 1e-300
 
 notAResult :: IRValue -> Verdict
 notAResult v = Just ("not a probability result: " ++ show v)
@@ -94,8 +119,8 @@ logMatchesLinear tol (p, d) logged = case logged of
   v -> notAResult v
 
 agree :: Tolerance -> (Double, Int) -> (Double, Int) -> Bool -> Verdict
-agree tol a@(p, _) b@(q, _) sameDim =
-  unless' (sameDim && close tol p q) ("expected " ++ probDim a ++ ", got " ++ probDim b)
+agree tol a@(p, d) b@(q, _) sameDim =
+  unless' (sameDim && close tol d p q) ("expected " ++ probDim a ++ ", got " ++ probDim b)
 
 probDim :: (Double, Int) -> String
 probDim (p, d) = show p ++ " (dim " ++ show d ++ ")"
@@ -111,10 +136,27 @@ probDim (p, d) = show p ++ " (dim " ++ show d ++ ")"
 neverInflates :: IRValue -> IRValue -> Verdict
 neverInflates exact pruned = case (exact, pruned) of
   (VProbDim p d, VProbDim q e)
-    | d == e    -> unless' (q <= p + max 1e-9 (1e-9 * abs p)) (show q ++ " > " ++ show p ++ " at dim " ++ show d)
+    | d == e    -> unless' (q <= p || close (configTolerance { tolRelative = 1e-9 }) d p q) (show q ++ " > " ++ show p ++ " at dim " ++ show d)
     | otherwise -> unless' (e > d) ("pruned dim " ++ show e ++ " below exact dim " ++ show d)
   (VProbDim _ _, v) -> notAResult v
   (v, _) -> notAResult v
+
+-- | Do two answers at this dimension agree whatever they are, because both are below
+-- the tolerance? Or are both infinite? Then their agreement is no evidence: that is what
+-- linear space makes of densities it cannot hold.
+tooSmall :: Tolerance -> Int -> Double -> Double -> Bool
+tooSmall tol d p q = max (abs p) (abs q) <= absoluteAt tol d || (isInfinite p && p == q)
+
+-- | Can linear space have lost a density of this log and dimension, so that the
+-- linear answer is 0, infinite or NaN and not wrong?
+--
+-- A 'Double' holds logs from -745 to 709. A density of a moderate log can get lost too,
+-- if the product passes through a number out of that range on the way, as with fifty
+-- coordinates of scale 1000 and then fifty of scale 0.001. So each dimension gets some
+-- room: 30, a scale of 1e13. In a few dimensions, a 0 where the log is moderate is an
+-- error. Probabilities get none: a product of them only ever falls.
+outsideLinear :: Double -> Int -> Bool
+outsideLinear logp d = not (isNaN logp || isInfinite logp) && abs logp + 30 * fromIntegral d >= 700
 
 -- ---------------------------------------------------------------------------
 -- One compile
@@ -132,8 +174,21 @@ raisedProblem mayFail c =
 
 -- | Every value the sampler gives has a finite, positive density.
 supportProblem :: DrawCounts -> Verdict
-supportProblem c =
-  unless' (drawsNoDensity c == 0) (ofDraws (drawsNoDensity c) c (firstNoDensity c) ++ " has no finite, positive density")
+supportProblem c = withoutDensity (drawsNoDensity c + drawsOutOfRange c) c (maybe (firstOutOfRange c) Just (firstNoDensity c))
+
+-- | The same where a density that is 0, infinite or NaN in linear space is judged by
+-- its answer in log space, which the caller asks for ('drawsOutOfRange').
+logSupportProblem :: DrawCounts -> Verdict
+logSupportProblem c = withoutDensity (drawsNoDensity c) c (firstNoDensity c)
+
+withoutDensity :: Int -> DrawCounts -> Maybe String -> Verdict
+withoutDensity k c example = unless' (k == 0) (ofDraws k c example ++ " has no finite, positive density")
+
+-- | A cumulative answer is a probability.
+cumulativeProblem :: IRValue -> Verdict
+cumulativeProblem v = case v of
+  VProbDim p _ -> unless' (p >= -1e-6 && p <= 1 + 1e-6) ("the cumulative probability is " ++ show p)
+  _ -> notAResult v
 
 ofDraws :: Int -> DrawCounts -> Maybe String -> String
 ofDraws k c example = show k ++ " of " ++ show (drawsMade c) ++ " draws" ++ maybe "" (", e.g. " ++) example
@@ -235,12 +290,12 @@ perValueProblems tolElement tolSum point path q r =
     slot = prettySlotPath path
     element v p d i = case point (setSlot path v q) of
       Right res@(VProbDim p' d') | Just i' <- resultImpossible res ->
-        unless' (close tolElement p p' && d == d' && i == i')
+        unless' (close tolElement d p p' && d == d' && i == i')
                 (at v ++ "the element " ++ show (p, d, i) ++ " is not the point query " ++ show (p', d', i'))
       Right res -> notAResult res
       Left err -> Just (at v ++ err)
     total = case point (setSlot path VAny q) of
-      Right (VProbDim p _) -> unless' (close tolSum (sum (pvProbs r)) p)
+      Right (VProbDim p d) -> unless' (close tolSum d (sum (pvProbs r)) p)
                                       ("the elements sum to " ++ show (sum (pvProbs r)) ++ ", the query with the slot ANY is " ++ show p)
       Right res -> notAResult res
       Left err -> Just ("with the slot ANY: " ++ err)

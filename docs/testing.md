@@ -211,7 +211,8 @@ are only called once per program, for crash-freedom.
 ### `sanity-check`: checking a program without expected values
 
 `stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS] [--mayFail]`
-checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails. The program's
+checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails, or 2 if none does
+but the densities of its draws took too long to judge (`INCOMPLETE`). The program's
 own samples are the query points. `Symbol` parameters get a random mock network, other
 parameters a value of their type; `-p` overrides both. The mock of a network with a
 shaped input is normalised here (`validLogits`), since its projection of the input need
@@ -222,7 +223,7 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 | 1 | samples and density disagree: P(match) below 1%, or no sampler or no density | `SanityCheck.SampleDensity` |
 | 2 | `-O0` (under `-O 0`: `-O2`) answers differently, `p` and `cdf` | `Invariants.sameAnswer`: `Corpus.UnoptimizedMatchesOptimized` |
 | 4 | a compile runs into its cap | `CompileCap`: the performance pins, the cost ledger |
-| 5 | a sample has no finite, positive density | `Invariants.supportProblem`: `Corpus.SamplesInSupport` |
+| 5 | a sample has no finite, positive density, or a cumulative query there crashes or gives no probability | `Invariants.supportProblem` (`logSupportProblem`): `Corpus.SamplesInSupport`; `cumulativeProblem` |
 | 6 | the sampler raises (`--mayFail` allows it) | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
 | 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
 | 8 | a discrete program's probabilities don't sum to 1 | `Invariants.massProblem`: `End2End.Normalization` |
@@ -231,24 +232,42 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 | 11 | the IR contract is broken before or after the optimizer, in any compile made | `SanityCheck.Contract`: `IRContract` |
 | `-k` | topK at threshold 0 differs, or at the cutoff raises a probability | `Invariants.sameAnswer`, `neverInflates`: `Corpus.TopK*`, `TestFuzz` |
 | `-c` | branch counting changes an answer | `Invariants.countingChangesNothing`: `Corpus.ProbWithBranchCounting`, `TestFuzz` |
+| `--batched` | the batched compile crashes (a refusal is `not checked`) | |
 | an `Enumerated` signature | a per-value query disagrees with its point queries | `Invariants.perValueProblems`: `TestPerValue` |
 
 The numbers are those of docs-repo task `sanity-check-command`. `--batched` adds that
 compile to checks 4 and 11.
 
 - **Three verdicts.** `ok`, `FAILED`, and `not checked` with the reason (too slow, not
-  discrete, no density to ask), which fails nothing.
+  discrete, no density to ask), which fails nothing. A check whose time ran out on one
+  query or draw (more than half of its time, `stuckShare`) is `not checked` and names the
+  sampler or the density. If that is so of the densities check 1 asks for, or if no draw
+  got one, the run is `INCOMPLETE`. Weak evidence for check 1 alone is not.
+- **Tolerance** (`configTolerance`). Two compiles may differ by 1e-6 relatively.
+  Probabilities and cumulative values (dim 0) also by 1e-12 absolutely, for the rounding of
+  `1 - p`. Densities get no such floor: in many dimensions they are tiny. Two answers
+  that are both below the floor, or both 0 or infinite, count as no evidence (`tooSmall`).
+- **What linear space cannot hold.** A linear density of 0, infinity or NaN at a draw is
+  looked up in the log-space compile (check 5, the first 200 of them). It passes if the
+  log density is finite and one that linear space can lose (`outsideLinear`): out of a
+  `Double`'s range, or of so many dimensions that the product may leave it on the way. A
+  0 where the log is moderate fails.
+- **Whose raise.** Check 10 runs helpers at made-up arguments, where a raise of the
+  program's own (an accessor on another constructor) is no crash in any mode. `main` gets
+  no such excuse, unless `--mayFail` allows its sampler to raise.
 - **Caps.** Every compile may allocate 64 GB, take 300 s and hold 3 GB
   (`defaultSanityOpts`); the suite's default is 8 GB and 80 s. The memory held is read
   from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
-  test binaries, only the first two apply.
+  corpus binary, only the first two apply.
 - **Time.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
   it (at least 1 s) or 1000 samples, check 8 after 20000 draws or 1000 distinct values.
+  Check 10 gives each evaluation a 25th of it (at least 1 s).
 - **Known over-promises fail check 10** (an ADT-valued program has no cumulative
   variant yet): they are bugs, `docs/modality-and-admission.md`. `-I` leaves the
   cumulative variant out, and with it the finding.
 - **Memory does not grow with the time.** Draws are counted and dropped. Checks keep
-  counts and the first failure, check 8 the distinct values, check 1 at most 200 test
+  counts and the first failure, check 5 up to 200 generators (`maxOutOfRange`), check 8 the
+  distinct values, check 1 at most 200 test
   points (`maxPoints`) and the 10000 draws a round that size its boxes (`maxEarlier`).
   `TestCLI` runs a million draws in a 16 MB heap.
 

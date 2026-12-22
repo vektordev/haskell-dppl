@@ -15,7 +15,7 @@
 -- == Memory
 --
 -- No check keeps its samples or a result per sample, only a count and the first
--- failure ('Tally', 'MassLedger'), so a longer run costs time and not memory. Beside
+-- failure ('Tally', 'MassLedger'; check 5 also up to 200 generators, 'outOfRangeSeeds'), so a longer run costs time and not memory. Beside
 -- the exact compile at most one other is held at a time.
 module SPLL.SanityCheck
   ( SanityOpts(..)
@@ -27,6 +27,8 @@ module SPLL.SanityCheck
   , failedChecks
   , sanityCheck
   , sanityFailed
+  , Status(..)
+  , sanityStatus
   , renderSanityReport
   , matchThreshold
   , programSubject
@@ -41,6 +43,7 @@ import Control.Monad.Random (Rand, evalRand, getRandom, getRandomR)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (find, intercalate)
 import Data.Maybe (isJust, isNothing)
+import GHC.Clock (getMonotonicTime)
 import System.Mem (performMajorGC)
 import System.Random (StdGen, mkStdGen, split)
 import System.Timeout (timeout)
@@ -58,10 +61,13 @@ import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.Lang.Lang (getTypeInfo, neuralInputType, neuralValueType)
 import SPLL.Lang.Types
 import SPLL.Prelude
-  ( compileStagesChecked, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
+  ( StageSnapshot, compileStagesChecked, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
   , runGenWith, runIntegWith, runProbWith, withTopKCutoff )
 import SPLL.ReservedNames (perValuePointSuffix)
-import SPLL.SanityCheck.Admission (admissionReport, admissionVerdicts, overPromises, renderViolation, violations)
+import SPLL.SanityCheck.Admission
+  ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, irErrorRaise, overPromises
+  , renderViolation, unfinished, violations )
+import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Contract
 import SPLL.SanityCheck.Invariants
 import SPLL.SanityCheck.SampleDensity
@@ -76,7 +82,7 @@ data SanityOpts = SanityOpts
     -- check that asks queries stops after 'querySeconds'.
   , soSeed :: Int
   , soArgs :: Maybe [IRValue]
-    -- ^ The arguments of @main@; 'Nothing' picks them ('mainArguments').
+    -- ^ The arguments of @main@; 'Skip picks them ('mainArguments').
   , soMayFail :: Bool
     -- ^ The program may fail by design (the corpus's @no-normalization@): a raising
     -- draw is no failure, and a discrete program may sum to less than one.
@@ -84,12 +90,15 @@ data SanityOpts = SanityOpts
     -- ^ For each compile.
   , soHeapBytes :: Integer
     -- ^ The most memory any part may hold ('withHeapLimit').
+  , soCompile :: CompilerConfig -> Program -> ([StageSnapshot], Either CompilerError CheckedIR)
+    -- ^ The compiler under check: 'compileStagesChecked', but in the tests, which plant
+    -- a fault in it for each check to find.
   }
 
 -- | The caps are looser than the test suite's (8 GB allocated, 80 s) because a user's
 -- program may be larger than any in the corpus.
 defaultSanityOpts :: CompilerConfig -> SanityOpts
-defaultSanityOpts conf = SanityOpts conf 10 0 Nothing False (PointCap 300 64000000000) 3000000000
+defaultSanityOpts conf = SanityOpts conf 10 0 Nothing False (PointCap 300 64000000000) 3000000000 compileStagesChecked
 
 -- | The time limit of every check that asks queries, but for check 1.
 querySeconds :: SanityOpts -> Double
@@ -109,7 +118,7 @@ maxSupportDraws = 20000
 data Check
   = SameUnoptimized | CompileCaps | SamplesInSupport | SamplerNeverRaises | MarginalAnyIsOne
   | SumsToOne | LogSpaceMatches | AdmissionHolds | ContractHolds
-  | TopKZeroExact | TopKNeverInflates | BranchCountingNeutral | PerValueAgrees
+  | TopKZeroExact | TopKNeverInflates | BranchCountingNeutral | PerValueAgrees | BatchedCompiles
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 data Outcome
@@ -127,6 +136,9 @@ data SanityReport = SanityReport
     -- ^ Check 1, samples against the density; 'Left' if it could not be made, which
     -- counts as a failure.
   , srChecks :: [(Check, Outcome)]
+  , srIncomplete :: Maybe String
+    -- ^ Why the program's densities could not be judged at all, if so: there is no draw
+    -- whose density was computed in the time, or one that took most of it.
   }
 
 outcomeOf :: Check -> SanityReport -> Maybe Outcome
@@ -144,6 +156,18 @@ samplesFailed = either (const True) ((< matchThreshold) . scMatch) . srSamples
 
 sanityFailed :: SanityReport -> Bool
 sanityFailed r = samplesFailed r || not (null (failedChecks r))
+
+data Status
+  = Passed      -- ^ No check failed. Some may not have been made, and check 1 may have no evidence.
+  | Violated    -- ^ 'sanityFailed'.
+  | Incomplete  -- ^ No check failed, but see 'srIncomplete'.
+  deriving (Show, Eq)
+
+sanityStatus :: SanityReport -> Status
+sanityStatus r
+  | sanityFailed r = Violated
+  | isJust (srIncomplete r) = Incomplete
+  | otherwise = Passed
 
 -- | The exact, linear, scalar compile at the given optimizer level: a pruned
 -- (@topK@) probability is not meant to match the sampler, and log space and
@@ -204,7 +228,7 @@ outgrew e
 compileNoted :: SanityOpts -> Program -> (String, CompilerConfig) -> IO (Either NoCompile CheckedIR, CompileNote)
 compileNoted opts prog (name, conf) = do
   r <- capped opts $ evaluate $
-    let stages = compileStagesChecked conf prog
+    let stages = soCompile opts conf prog
         contract = contractChecks prog (fmap (fmap checkedEnv) stages)
         forcedEnv = either length (length . show . checkedEnv) (snd stages)
     in sum [ maybe 0 length m | (_, m) <- contract ] `seq` forcedEnv `seq` (contract, snd stages)
@@ -214,7 +238,7 @@ compileNoted opts prog (name, conf) = do
     Right (contract, compiled) -> (either (Left . Refused) Right compiled, CompileNote name Nothing contract)
 
 -- | Run the queries of a check within a time and the heap limit. 'Left' if the memory
--- ran out; 'Right' 'Nothing' if the time did.
+-- ran out; 'Right' 'Skip if the time did.
 within :: SanityOpts -> Double -> IO a -> IO (Either String (Maybe a))
 within opts seconds act = do
   r <- try (withHeapLimit (soHeapBytes opts) (timeout (max 1 (ceiling (seconds * 1e6))) act))
@@ -224,36 +248,83 @@ within opts seconds act = do
            | otherwise -> throwIO e
 
 -- | How a check that asks at many points stands.
-data Tally = Tally { tlAsked :: !Int, tlBad :: !Int, tlFirst :: !(Maybe String) }
+data Tally = Tally
+  { tlPoints :: !Int     -- ^ comparisons at a drawn value
+  , tlLost :: !Int       -- ^ queries there whose answers show nothing ('Lost')
+  , tlBad :: !Int
+  , tlFirst :: !(Maybe String)
+  , tlRefused :: !Int
+  , tlFirstRefused :: !(Maybe String) }
 
--- | What one query showed. 'Nothing': there was nothing to compare.
-type Finding = Maybe Verdict
+-- | What one query showed.
+data Finding
+  = Compared Verdict
+  | Lost              -- ^ The answers are too small, or infinite, for their agreement to mean anything.
+  | Declined String   -- ^ No answer, and that is no failure of this check.
+  | Skip          -- ^ Another check's business.
+
+-- | What a check is waiting for, so that it can say what was slow.
+data Waiting = ForSampler | ForDensity String
+
+waitingFor :: Waiting -> String
+waitingFor w = case w of
+  ForSampler -> "the sampler"
+  ForDensity what -> what
+
+-- | A part of the program that ran for this share of a check's time and still was not
+-- done is stuck: the check then has not seen what it was to see.
+stuckShare :: Double
+stuckShare = 0.5
 
 -- | Ask at the values the program draws, up to 'maxQueryPoints' of them, for at most
--- 'querySeconds'. The first list is asked at no value in particular.
-overSamples :: SanityOpts -> Subject -> [IO Finding] -> (IRValue -> [IO Finding]) -> IO Outcome
+-- 'querySeconds'. The first list is asked at no value in particular, and is no evidence
+-- without the others. Each query says what it is.
+overSamples :: SanityOpts -> Subject -> [(String, IO Finding)] -> (IRValue -> [(String, IO Finding)]) -> IO Outcome
 overSamples opts subj first at = do
-  ref <- newIORef (Tally 0 0 Nothing)
-  let note finding = finding >>= \f -> case f of
-        Nothing -> return ()
-        Just verdict -> do
-          -- Forced, so that the text does not hold on to the answers.
-          bad <- evaluate (maybe 0 length verdict `seq` verdict)
-          modifyIORef' ref (\t -> Tally (tlAsked t + 1) (tlBad t + maybe 0 (const 1) bad) (maybe bad Just (tlFirst t)))
+  ref <- newIORef (Tally 0 0 0 Nothing 0 Nothing)
+  waiting <- newIORef Nothing
+  let begin w = getMonotonicTime >>= \t -> writeIORef waiting (Just (w, t))
+      note drawn (what, query) = do
+        begin (ForDensity what)
+        finding <- query
+        case finding of
+          Compared verdict -> do
+            -- Forced, so that the text does not hold on to the answers.
+            bad <- evaluate (maybe 0 length verdict `seq` verdict)
+            modifyIORef' ref (\t -> t { tlPoints = tlPoints t + drawn, tlBad = tlBad t + maybe 0 (const 1) bad, tlFirst = maybe bad Just (tlFirst t) })
+          Lost -> modifyIORef' ref (\t -> t { tlLost = tlLost t + drawn })
+          Declined _ | drawn == 0 -> return ()
+          Declined why -> do
+            _ <- evaluate (length why)
+            modifyIORef' ref (\t -> t { tlRefused = tlRefused t + drawn, tlFirstRefused = maybe (Just why) Just (tlFirstRefused t) })
+          Skip -> return ()
+        writeIORef waiting Nothing
       loop :: Int -> StdGen -> IO ()
       loop 0 _ = return ()
       loop n g = do
         let (g1, g') = split g
+        begin ForSampler
         drawn <- drawValue subj g1
-        either (const (return ())) (mapM_ note . at) drawn
+        writeIORef waiting Nothing
+        either (const (return ())) (mapM_ (note 1) . at) drawn
         loop (n - 1) g'
-  ran <- within opts (querySeconds opts) (mapM_ note first >> loop maxQueryPoints (mkStdGen (soSeed opts)))
-  Tally asked bad example <- readIORef ref
-  return $ case (ran, example) of
-    (_, Just why) -> Failed [ printf "%d of %d queries, e.g. %s" bad asked why ]
+  ran <- within opts seconds (mapM_ (note 0) first >> loop maxQueryPoints (mkStdGen (soSeed opts)))
+  now <- getMonotonicTime
+  t <- readIORef ref
+  slow <- readIORef waiting
+  return $ case (ran, tlFirst t) of
+    (_, Just why) -> Failed [ printf "%d of %d queries, e.g. %s" (tlBad t) (max (tlBad t) (tlPoints t)) why ]
     (Left why, _) -> Failed [ "answering the queries, " ++ why ]
-    _ | asked == 0 -> NotChecked (printf "no query was answered in %.0f s" (querySeconds opts))
-      | otherwise -> Held (show asked ++ " queries")
+    (Right Nothing, _) | Just (w, since) <- slow, now - since > stuckShare * seconds ->
+      NotChecked (printf "%s was still running after %.1f s; %d queries were answered before" (waitingFor w) (now - since) (answers t))
+    _ | tlPoints t > 0 -> Held (intercalate "; " (printf "%d queries" (tlPoints t) : lost t ++ declined t))
+      | answers t > 0 -> NotChecked (intercalate "; " ("no query showed anything" : lost t ++ declined t))
+      | otherwise -> NotChecked (printf "no query was answered in %.0f s" seconds)
+  where
+    seconds = querySeconds opts
+    answers t = tlPoints t + tlLost t + tlRefused t
+    lost t = [ printf "%d more with answers too small, or infinite, to compare" (tlLost t) | tlLost t > 0 ]
+    declined t = [ printf "%d refused, e.g. %s" (tlRefused t) why | Just why <- [tlFirstRefused t] ]
 
 -- | One draw, or what it raised.
 drawValue :: Subject -> StdGen -> IO (Either String IRValue)
@@ -267,12 +338,24 @@ answered r = case r of
 
 -- | Ask one query.
 ask :: Either CompilerError IRValue -> IO (Either String IRValue)
-ask q = do
+ask q = either (Left . noAnswerText) Right <$> askWhy q
+
+-- | Why a query has no answer: a refusal, which the program or the compiler means, or
+-- a crash.
+data NoAnswer = RefusedQuery String | CrashedQuery String
+
+noAnswerText :: NoAnswer -> String
+noAnswerText n = case n of
+  RefusedQuery why -> why
+  CrashedQuery why -> why
+
+askWhy :: Either CompilerError IRValue -> IO (Either NoAnswer IRValue)
+askWhy q = do
   r <- trySync (evaluate (either (\e -> length e `seq` q) (\v -> length (show v) `seq` q) q))
   return (case r of
-    Left e -> Left (firstLine (show e))
-    Right (Left err) -> Left (firstLine err)
-    Right (Right v) -> answered (Right v))
+    Left e -> Left (maybe (CrashedQuery (firstLine (show e))) RefusedQuery (irErrorRaise (show e)))
+    Right (Left err) -> Left (RefusedQuery (firstLine err))
+    Right (Right v) -> either (Left . RefusedQuery) Right (answered (Right v)))
 
 -- ---------------------------------------------------------------------------
 -- The checks
@@ -289,10 +372,15 @@ sanityCheck opts prog = do
   let argsOf env = missing env >> maybe (mainArguments prog (mkStdGen (soSeed opts))) Right (soArgs opts)
       ready = either (Left . whyNot) (\env -> (,) env <$> argsOf env) compiled
   admission <- admissionCheckOf warned verdicts compiled
-  (samples, asked, notes) <- case ready of
-    Left why -> return (Left why, [ (c, NotChecked "check 1 could not run") | c <- queryChecks ], [])
+  (samples, asked, notes, incomplete) <- case ready of
+    Left why -> return (Left why, [ (c, NotChecked "check 1 could not run") | c <- queryChecks ], [], Nothing)
     Right (env, args) -> runQueries opts prog conf env args
-  extra <- mapM (fmap snd . compileNoted opts prog) [ ("--batched", conf { batched = True }) | batched (soConfig opts), isNothing (capOf compiled) ]
+  (batchedChecks, extra) <- case capOf compiled of
+    _ | not (batched (soConfig opts)) -> return ([], [])
+    Just _ -> return ([(BatchedCompiles, NotChecked "the exact compile ran into its cap")], [])
+    Nothing -> do
+      (r, n) <- compileNoted opts prog ("--batched", conf { batched = True })
+      return ([(BatchedCompiles, batchedOutcome r)], [n])
   let allNotes = note : notes ++ extra
   return SanityReport
     { srWarnings = either (const []) id warned
@@ -300,7 +388,8 @@ sanityCheck opts prog = do
     , srSamples = samples
     , srChecks = [ (c, o) | c <- [minBound .. maxBound]
                           , Just o <- [ lookup c ([ (CompileCaps, capsOutcome allNotes), (ContractHolds, contractOutcome allNotes)
-                                                  , (AdmissionHolds, admission) ] ++ asked) ] ]
+                                                  , (AdmissionHolds, admission) ] ++ asked ++ batchedChecks) ] ]
+    , srIncomplete = incomplete
     }
   where
     conf = sanityConfig (soConfig opts)
@@ -321,22 +410,52 @@ sanityCheck opts prog = do
         (Right (Right tp), Left (Crashed e)) -> judge tp (Left e)
         (Right (Right tp), Left (Refused err)) -> judge tp (Right (Left err))
         (Right (Right tp), Right ok) -> judge tp (Right ok)
-        _ -> return []
-      let crashes = [ "computing the compile-time warnings crashes: " ++ firstLine (show e) | Left (Crashed e) <- [warned] ]
+        _ -> return ([], [], "")
+      let (bad10, open, summary) = report
+          crashes = [ "computing the compile-time warnings crashes: " ++ firstLine (show e) | Left (Crashed e) <- [warned] ]
                  ++ [ "typing crashes: " ++ why | Right (Left why) <- [verdicts], isNothing (rejected compiled) ]
-                 ++ [ whyNot why | null report, Left why@(Crashed _) <- [compiled] ]
-      return $ case (crashes ++ report, compiled) of
+                 ++ [ whyNot why | null bad10, Left why@(Crashed _) <- [compiled] ]
+      return $ case (crashes ++ bad10, compiled) of
         (bad@(_ : _), _) -> Failed bad
         ([], Left (OverCap _)) -> NotChecked "the program was not compiled"
         ([], Left (Refused _)) -> Held "a clean refusal"
         ([], Left (Crashed _)) -> Failed ["the compiler crashed"]
-        ([], Right _) -> Held "every admitted query type of every function is there and answers"
+        ([], Right _) | not (null open) -> NotChecked (intercalate "; " open)
+                      | otherwise -> Held summary
     rejected compiled = case compiled of { Left (Refused err) -> Just err; _ -> Nothing }
     judge tp compiled = do
       let args = maybe (either (const []) (: []) (mainArguments prog (mkStdGen (soSeed opts)))) (: []) (soArgs opts)
-          limit act = either (const Nothing) id <$> within opts (querySeconds opts / 5) act
-      report <- admissionReport limit conf prog args tp compiled
-      return (map renderViolation (violations report ++ overPromises report))
+          seconds = max 1 (querySeconds opts / 5)
+          evalLimit act = either (const Nothing) id <$> within opts seconds act
+          compileLimit act = either (const Nothing) Just <$> capped opts act
+      report <- admissionReport (AdmissionOpts evalLimit compileLimit (mkStdGen (soSeed opts)) (soMayFail opts)) conf prog args tp compiled
+      return ( map renderViolation (violations report ++ overPromises report)
+             , [ printf "%s of '%s' did not finish in %.1f s" (part (Admission.ckMode c)) (Admission.ckFunction c) seconds | c <- unfinished report ]
+             , admissionSummary report )
+    part :: Admission.Mode -> String
+    part m = case m of
+      Admission.ModeProbability -> "the density"
+      Admission.ModeIntegrate -> "the cumulative probability"
+      _ -> "the sampler"
+
+-- | What the admission check saw of a program that passes it.
+admissionSummary :: AdmissionReport -> String
+admissionSummary report = case report of
+  Checked _ cs -> intercalate "; " $
+    ("every admitted query type of every function is there, and " ++ show (length [ () | c <- cs, inference c, Admission.ckOutcome c == Admission.Value ]) ++ " queries were answered")
+    : [ show (length whys) ++ " refused, e.g. " ++ f ++ ": " ++ firstLine why
+      | whys@((f, why) : _) <- [[ (Admission.ckFunction c, why) | c <- cs, inference c, Admission.Refusal why <- [Admission.ckOutcome c] ]] ]
+    ++ [ show (length whys) ++ " not asked, e.g. " ++ f ++ ": " ++ firstLine why
+       | whys@((f, why) : _) <- [[ (Admission.ckFunction c, why) | c <- cs, Admission.Skipped why <- [Admission.ckOutcome c] ]] ]
+  _ -> "no verdicts"
+  where inference c = Admission.ckMode c `elem` [Admission.ModeProbability, Admission.ModeIntegrate]
+
+-- | The batched compile must not crash. It may refuse a program.
+batchedOutcome :: Either NoCompile a -> Outcome
+batchedOutcome r = case r of
+  Right _ -> Held "compiles"
+  Left why@(Crashed _) -> Failed [whyNot why]
+  Left why -> NotChecked (whyNot why)
 
 -- | The checks that ask queries of the exact compile.
 queryChecks :: [Check]
@@ -356,7 +475,7 @@ contractOutcome notes = case [ cnConfig n ++ ", " ++ stage ++ ": " ++ msg | n <-
 
 -- | Check 1, and every check that reads the program's answers.
 runQueries :: SanityOpts -> Program -> CompilerConfig -> CheckedIR -> [IRValue]
-           -> IO (Either String SampleCheck, [(Check, Outcome)], [CompileNote])
+           -> IO (Either String SampleCheck, [(Check, Outcome)], [CompileNote], Maybe String)
 runQueries opts prog conf env args = do
   sampled <- try (withHeapLimit (soHeapBytes opts) (checkFor (soSeconds opts) subj (soSeed opts)))
              >>= either (\e -> maybe (throwIO e) (return . Left . ("while sampling, " ++)) (outgrew e)) (return . Right)
@@ -368,26 +487,28 @@ runQueries opts prog conf env args = do
       Right (Just (Left err)) -> Failed ["P(ANY): " ++ err]
       Right (Just (Right v)) -> maybe (Held "1 query") (Failed . (: [])) (anyIsOne v)
   mass <- sumsToOne opts subj
+  cumulative <- if hasCdf then overSamples opts subj [] (\x -> [("the cumulative probability", cumulativeAt x)])
+                          else return (NotChecked "no cumulative variant")
   (unoptimized, note0) <- against ("-O" ++ show otherLevel, conf { optimizerLevel = otherLevel })
-                                  [(SameUnoptimized, id, sameAnswer configTolerance)]
-  (logged, noteLog) <- against ("--logSpace", conf { logSpace = True })
-                               [(LogSpaceMatches, id, withExact (logMatchesLinear configTolerance))]
+                                  [(SameUnoptimized, \e -> compareWith e (unlessLost (sameAnswer configTolerance)))]
+  (logged, noteLog) <- withCompile ("--logSpace", conf { logSpace = True }) $ \name other -> do
+    outcomes <- judgedBy name other [(LogSpaceMatches, \e -> compareWith e logJudge)]
+    support <- supportOutcome sampled cumulative (either (Left . whyNot) Right other)
+    return ((SamplesInSupport, support) : outcomes)
   (pruned, noteTopK) <- maybe (return ([], [])) (\t ->
       against ("--topKCutoff " ++ show t, conf { topKThreshold = Just t })
-              [ (TopKZeroExact, withTopKCutoff 0, sameAnswer configTolerance)
-              , (TopKNeverInflates, withTopKCutoff t, neverInflates) ]) (topKThreshold (soConfig opts))
+              [ (TopKZeroExact, \e -> compareWith (withTopKCutoff 0 e) (unlessLost (sameAnswer configTolerance)))
+              , (TopKNeverInflates, \e -> compareWith (withTopKCutoff t e) (unlessLost neverInflates)) ]) (topKThreshold (soConfig opts))
   (counted, noteCount) <- if not (countBranches (soConfig opts)) then return ([], []) else
       against ("--countBranches", conf { countBranches = True })
-              [(BranchCountingNeutral, id, withExact (countingChangesNothing configTolerance))]
+              [(BranchCountingNeutral, \e -> compareWith e (unlessLost (withExact (countingChangesNothing configTolerance))))]
   perValue <- if null marked then return [] else (\os -> [(PerValueAgrees, mergeOutcomes os)]) <$> mapM perValueCheck marked
-  let fromDraws verdict = case scCounts <$> sampled of -- check 1 has placed every draw it made
-        Left why -> NotChecked why
-        Right c | drawsMade c == 0 -> NotChecked "not a single draw finished in time"
-                | otherwise -> maybe (Held (show (drawsMade c) ++ " draws")) (Failed . (: [])) (verdict c)
+  raised <- samplerOutcome sampled
   return ( sampled
-         , [ (SamplesInSupport, fromDraws supportProblem), (SamplerNeverRaises, fromDraws (raisedProblem (soMayFail opts)))
-           , (MarginalAnyIsOne, marginal), (SumsToOne, mass) ] ++ unoptimized ++ logged ++ pruned ++ counted ++ perValue
-         , concat [note0, noteLog, noteTopK, noteCount] )
+         , [ (SamplerNeverRaises, raised), (MarginalAnyIsOne, marginal), (SumsToOne, mass) ]
+           ++ unoptimized ++ logged ++ pruned ++ counted ++ perValue
+         , concat [note0, noteLog, noteTopK, noteCount]
+         , either (const Nothing) (noDensityIn . scCounts) sampled )
   where
     oracle = checkOracle prog
     subj = programSubject prog env args
@@ -397,35 +518,139 @@ runQueries opts prog conf env args = do
     otherLevel = if optimizerLevel conf == 0 then 2 else 0
     marked = [ (sigName s, path) | s <- signatures prog, [path] <- [sigEnumerated s] ]
 
+    hasCdf = isJust (integFun (lookupIREnv point (checkedEnv env)))
+
     withExact j exact other = case exact of
       VProbDim p d -> j (p, d) other
       v -> Just ("not a probability result: " ++ show v)
 
+    unlessLost judge a b = case (a, b) of
+      (VProbDim p d, VProbDim q _) | tooSmall configTolerance d p q -> Lost
+      _ -> Compared (judge a b)
+
+    -- Where linear space cannot hold the density, check 5 judges it by log space.
+    logJudge a b = case (a, b) of
+      (VProbDim p d, VProbDim q e) | (lostInLinear p && outsideLinear q e) || tooSmall configTolerance d p (exp q) -> Lost
+      _ -> Compared (withExact (logMatchesLinear configTolerance) a b)
+    lostInLinear p = p == 0 || isInfinite p || isNaN p
+
+    -- Why there is no judging the program's densities, if there is not.
+    noDensityIn :: DrawCounts -> Maybe String
+    noDensityIn c = case drawPending c of
+      Just (Pending phase s) | none || s > stuckShare * soSeconds opts ->
+        Just (printf "%s of a draw was still running after %.1f s; %d draws were done before"
+                     (case phase of { Sampling -> "the sampler"; AskingDensity -> "the density" }) s (drawsMade c))
+      _ | drawsMade c == 0 -> Just "not a single draw finished in time"
+        | none -> Just ("all " ++ show (drawsMade c) ++ " draws raised")
+        | otherwise -> Nothing
+      where none = drawsMade c == drawsRaised c
+
+    -- Check 6, on the draws check 1 made. A slow density says nothing of the sampler,
+    -- which is then asked alone.
+    samplerOutcome sampled = case scCounts <$> sampled of
+      Left why -> return (NotChecked why)
+      Right c -> case drawPending c of
+        Just (Pending AskingDensity _) | isJust (noDensityIn c), isNothing (verdict c) ->
+          judged <$> surveyDraws (querySeconds opts) subj { subjectDensity = const (Right (1, 0)) } (soSeed opts) maxQueryPoints
+        _ -> return (judged c)
+      where
+        verdict = raisedProblem (soMayFail opts)
+        judged c | Just why <- verdict c = Failed [why]
+                 | drawsMade c == 0 = NotChecked (maybe "not a single draw finished in time" id (noDensityIn c))
+                 | otherwise = Held (show (drawsMade c) ++ " draws")
+
+    -- Check 5, on the draws check 1 made. The ones whose density linear space cannot
+    -- hold are drawn again, and asked for in log space.
+    supportOutcome sampled cumulative logEnv = case scCounts <$> sampled of
+      Left why -> return (NotChecked why)
+      Right c
+        | Just why <- logSupportProblem c -> return (Failed (why : cumulativeFailed))
+        | null (outOfRangeSeeds c) -> return (conclude c [] Nothing)
+        | otherwise -> case logEnv of
+            Left why -> return (conclude c [] (Just (outOfRangeText c ++ ", and there is no log-space compile to judge them by: " ++ firstLine why)))
+            Right e -> do
+              looked <- overSeeds (reverse (outOfRangeSeeds c)) (inLogSpace e)
+              return $ case looked of
+                Failed whys -> Failed (map ((outOfRangeText c ++ "; ") ++) whys ++ cumulativeFailed)
+                Held how -> conclude c [outOfRangeText c ++ ", which linear space cannot hold; of " ++ how ++ ", each has a finite density there"] Nothing
+                NotChecked why -> conclude c [] (Just (outOfRangeText c ++ "; in log space, " ++ why))
+      where
+        cumulativeFailed = case cumulative of { Failed whys -> map ("cumulative: " ++) whys; _ -> [] }
+        conclude c notes unsettled
+          | not (null cumulativeFailed) = Failed cumulativeFailed
+          | Just why <- maybe (noDensityIn c) Just unsettled = NotChecked why
+          | otherwise = Held (intercalate "; " ((show (drawsMade c) ++ " draws") : notes ++ [ cumulativeText | hasCdf ]))
+        cumulativeText = "cumulative: " ++ (case cumulative of { Held how -> how; NotChecked why -> "not checked, " ++ why; Failed _ -> "" })
+        outOfRangeText c = printf "%d of %d have density 0, infinity or NaN" (drawsOutOfRange c) (drawsMade c)
+
+    -- Ask at the values these generators give.
+    overSeeds :: [StdGen] -> (IRValue -> IO Verdict) -> IO Outcome
+    overSeeds seeds judge = do
+      done <- newIORef (0 :: Int)
+      let go [] = return Nothing
+          go (g : gs) = do
+            drawn <- drawValue subj g
+            verdict <- either (return . Just) judge drawn
+            bad <- evaluate (maybe 0 length verdict `seq` verdict)
+            modifyIORef' done (+ 1)
+            maybe (go gs) (return . Just) bad
+      ran <- within opts (querySeconds opts) (go seeds)
+      n <- readIORef done
+      return $ case ran of
+        Left why -> Failed ["asking in log space, " ++ why]
+        Right (Just (Just why)) -> Failed [why]
+        _ | n == 0 -> NotChecked "no query was answered in time"
+          | otherwise -> Held (show n ++ " looked up in log space")
+
+    inLogSpace e x = do
+      r <- ask (prob e x)
+      return $ case r of
+        Left err -> Just (at ("no answer in log space: " ++ err))
+        Right (VProbDim q d)
+          | outsideLinear q d -> Nothing
+          | isNaN q || isInfinite q -> Just (at ("no finite, positive density: its log is " ++ show q))
+          | otherwise -> Just (at ("0, infinite or NaN in linear space, which could hold it: its log is " ++ show q ++ " (dim " ++ show d ++ ")"))
+        Right v -> Just (at ("not a probability result: " ++ show v))
+      where at m = "the density at " ++ brief (show x) ++ ": " ++ m
+
+    cumulativeAt x = do
+      r <- askWhy (cdf env x)
+      let at m = "cdf(" ++ brief (show x) ++ "): " ++ m
+      return $ case r of
+        Right v -> Compared (at <$> cumulativeProblem v)
+        Left (RefusedQuery why) -> Declined (at why)
+        Left (CrashedQuery why) -> Compared (Just (at ("crashes: " ++ why)))
+
+    withCompile config@(name, _) k = do
+      (other, note) <- compileNoted opts prog config
+      r <- k name other
+      return (r, [note])
+
     -- Another compile of the program, held against the exact one: probabilities,
     -- cumulative ones, and P(ANY).
-    against config@(name, _) checks = do
-      (other, note) <- compileNoted opts prog config
-      outcomes <- case other of
-        Left why@(OverCap _) -> return [ (c, NotChecked ("its compile " ++ whyNot why)) | (c, _, _) <- checks ]
-        Left why -> return [ (c, Failed ["the exact compile succeeds, but at " ++ name ++ ": " ++ whyNot why]) | (c, _, _) <- checks ]
-        Right env' -> mapM (\(c, adjust, judge) -> (,) c <$> compareWith (adjust env') judge) checks
-      return (outcomes, [note])
+    against config checks = withCompile config (\name other -> judgedBy name other checks)
+
+    judgedBy name other checks = case other of
+      Left why@(OverCap _) -> return [ (c, NotChecked ("its compile " ++ whyNot why)) | (c, _) <- checks ]
+      Left why -> return [ (c, Failed ["the exact compile succeeds, but at " ++ name ++ ": " ++ whyNot why]) | (c, _) <- checks ]
+      Right env' -> mapM (\(c, run) -> (,) c <$> run env') checks
 
     compareWith env' judge = overSamples opts subj [ onBoth "p" prob VAny | not (pruneAnyChecks conf) ]
                                                    (\x -> onBoth "p" prob x : [ onBoth "cdf" cdf x | hasCdf ])
       where
-        hasCdf = isJust (integFun (lookupIREnv point (checkedEnv env)))
-        onBoth what query x = do
+        onBoth what query x = (,) (if what == "p" then "the density" else "the cumulative probability") $ do
           exact <- ask (query env x)
           other <- ask (query env' x)
           let at m = what ++ "(" ++ brief (show x) ++ "): " ++ m
           return $ case (exact, other) of
-            (Left _, Left _) -> Nothing
-            (Right _, Left err) -> Just (Just (at ("only the exact compile answers: " ++ err)))
-            (Left err, Right _) -> Just (Just (at ("the exact compile does not answer: " ++ err)))
-            -- Check 5 has the last word on a probability that is no number.
-            (Right (VProbDim p _), _) | isNaN p -> Nothing
-            (Right a, Right b) -> Just (at <$> judge a b)
+            (Left why, Left _) -> Declined (at why)
+            (Right _, Left err) -> Compared (Just (at ("only the exact compile answers: " ++ err)))
+            (Left err, Right _) -> Compared (Just (at ("the exact compile does not answer: " ++ err)))
+            -- Check 5 has the last word on an answer that is no number.
+            (Right (VProbDim p _), _) | isNaN p -> Skip
+            (Right a, Right b) -> case judge a b of
+              Compared verdict -> Compared (at <$> verdict)
+              other' -> other'
 
     perValueCheck (f, path) = case maybeArgs of
       Left why -> return (NotChecked (f ++ ": " ++ why))
@@ -436,12 +661,12 @@ runQueries opts prog conf env args = do
       where
         maybeArgs | f == "main" = Right args
                   | otherwise = argumentsOf f prog (mkStdGen (soSeed opts))
-        perValueAt as x = do
+        perValueAt as x = (,) "a per-value query" $ do
           r <- ask (runProbWith oracle env f as x)
           problems <- trySync (evaluate (let ps = either (: []) (perValueProblems configTolerance configTolerance (runProbWith oracle env (pointName prog f) as) path x)
                                                                (r >>= decodePerValue)
                                          in length (concat ps) `seq` ps))
-          return $ Just $ case problems of
+          return $ Compared $ case problems of
             Left e -> Just (f ++ " at " ++ brief (show x) ++ ": " ++ firstLine (show e))
             Right [] -> Nothing
             Right (m : _) -> Just (f ++ " at " ++ brief (show x) ++ ": " ++ m)
@@ -459,24 +684,28 @@ mergeOutcomes os
 sumsToOne :: SanityOpts -> Subject -> IO Outcome
 sumsToOne opts subj = do
   ref <- newIORef emptyLedger
-  ran <- within opts (querySeconds opts) (loop ref maxSupportDraws (mkStdGen (soSeed opts)))
+  waiting <- newIORef ForSampler
+  ran <- within opts (querySeconds opts) (loop waiting ref maxSupportDraws (mkStdGen (soSeed opts)))
   ledger <- readIORef ref
+  slow <- readIORef waiting
   return $ case ran of
     Left why -> Failed ["summing the probabilities, " ++ why]
     Right (Just (Just outcome)) -> outcome
-    Right _ -> atEnd ledger
+    Right _ -> atEnd slow ledger
   where
     problem | soMayFail opts = massProblem massTolerance False . ledgerMass
             | otherwise = ledgerProblem massTolerance
     -- 'Just' once the question is settled.
-    loop :: IORef MassLedger -> Int -> StdGen -> IO (Maybe Outcome)
-    loop _ 0 _ = return Nothing
-    loop ref n g = do
+    loop :: IORef Waiting -> IORef MassLedger -> Int -> StdGen -> IO (Maybe Outcome)
+    loop _ _ 0 _ = return Nothing
+    loop waiting ref n g = do
       let (g1, g') = split g
+      writeIORef waiting ForSampler
       drawn <- drawValue subj g1
       case drawn of
-        Left _ -> loop ref (n - 1) g'
+        Left _ -> loop waiting ref (n - 1) g'
         Right v -> do
+          writeIORef waiting (ForDensity "the density of the first draw")
           answer <- trySync (evaluate (either (\e -> length e `seq` Left e) (\(p, d) -> p `seq` d `seq` Right (p, d)) (subjectDensity subj v)))
           ledger <- readIORef ref
           case addToLedger v (either (Left . firstLine . show) id answer) ledger of
@@ -485,9 +714,9 @@ sumsToOne opts subj = do
             Right (LedgerOn ledger')
               | ledgerSize ledger' > maxSupport -> return (Just (NotChecked ("more than " ++ show maxSupport ++ " values")))
               | Just why <- problem ledger' -> return (Just (Failed [why]))
-              | otherwise -> writeIORef ref ledger' >> loop ref (n - 1) g'
-    atEnd ledger
-      | ledgerSize ledger == 0 = NotChecked "no value was drawn in time"
+              | otherwise -> writeIORef ref ledger' >> loop waiting ref (n - 1) g'
+    atEnd slow ledger
+      | ledgerSize ledger == 0 = NotChecked (waitingFor slow ++ " did not finish in time")
       | soMayFail opts || isNothing (massProblem massTolerance True (ledgerMass ledger)) = Held summary
       | otherwise = NotChecked (summary ++ ", and there may be more")
       where summary = printf "%d values, summing to %.4f" (ledgerSize ledger) (ledgerMass ledger)
@@ -614,8 +843,12 @@ renderSanityReport r = unlines $
   renderSamples r
   ++ [ "=== Other checks ===" ]
   ++ concatMap line (srChecks r)
-  ++ [ "=== sanity-check: " ++ (if null failed then "ok" else "FAILED (" ++ intercalate ", " failed ++ ")") ++ " ===" ]
+  ++ [ "=== sanity-check: " ++ verdict ++ " ===" ]
   where
+    verdict = case sanityStatus r of
+      Violated -> "FAILED (" ++ intercalate ", " failed ++ ")"
+      Incomplete -> "INCOMPLETE (" ++ maybe "" id (srIncomplete r) ++ ")"
+      Passed -> "ok"
     failed = [ "check 1" | samplesFailed r ] ++ map label (failedChecks r)
     line (c, o) = case o of
       Held how -> [ "  ok           " ++ title c ++ " (" ++ how ++ ")" ]
@@ -636,13 +869,14 @@ featureName c = case c of
   TopKNeverInflates -> "topK"
   BranchCountingNeutral -> "branch counting"
   PerValueAgrees -> "per-value queries"
+  BatchedCompiles -> "--batched"
   _ -> show c
 
 describeCheck :: Check -> String
 describeCheck c = case c of
   SameUnoptimized -> "-O0 and the optimized compile agree"
   CompileCaps -> "every compile stays within its time and memory cap"
-  SamplesInSupport -> "every sample has a finite, positive density"
+  SamplesInSupport -> "every sample has a finite, positive density, and a cumulative probability"
   SamplerNeverRaises -> "the sampler never raises"
   MarginalAnyIsOne -> "P(ANY) is 1"
   SumsToOne -> "discrete probabilities sum to 1"
@@ -653,6 +887,7 @@ describeCheck c = case c of
   TopKNeverInflates -> "topK never raises a probability"
   BranchCountingNeutral -> "branch counting changes no answer"
   PerValueAgrees -> "per-value queries agree with point queries"
+  BatchedCompiles -> "the batched compile does not crash"
 
 renderSamples :: SanityReport -> [String]
 renderSamples r = case srSamples r of
@@ -669,8 +904,8 @@ renderSampleCheck failed args sc =
   ++ worst
   ++ [ printf "  not checked: %s of the draws have a density on a lower-dimensional manifold" (share (drawsOnManifold counts))
      | drawsOnManifold counts > 0 ]
-  ++ [ printf "  not checked: %s of the draws have no density that this check reads, e.g. %s" (share (drawsNoDensity counts)) (brief why)
-     | Just why <- [firstNoDensity counts] ]
+  ++ [ printf "  not checked: %s of the draws have no density that this check reads, e.g. %s" (share (drawsNoDensity counts + drawsOutOfRange counts)) (brief why)
+     | Just why <- [maybe (firstOutOfRange counts) Just (firstNoDensity counts)] ]
   where
     counts = scCounts sc
     made = drawsMade counts

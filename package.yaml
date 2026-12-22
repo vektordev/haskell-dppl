@@ -95,7 +95,8 @@ tests:
     # saved 100 MB more for +3% wall; -c the same for +44%; -M5g nothing;
     # --nonmoving-gc doubled the heap (docs-repo investigation
     # slow-tier-memory-slimming).
-    - '"-with-rtsopts=-N -A64m -n4m -F1.5"'
+    # -T: TestSanityCheck tests the heap limit (SPLL.CompileCap).
+    - '"-with-rtsopts=-N -A64m -n4m -F1.5 -T"'
     - -Wall
     - -Wcompat
     - -Wincomplete-record-updates

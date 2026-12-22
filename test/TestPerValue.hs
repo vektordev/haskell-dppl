@@ -211,7 +211,7 @@ checkAgreement :: Program -> CheckedIR -> String -> String -> [SigStep] -> [IRVa
 checkAgreement p env f point path args q = do
   r <- perValueQuery p env f args q
   assertEqual (f ++ " at " ++ show q) []
-    (perValueProblems (Tolerance elementTolerance 0) (Tolerance sumTolerance 0) (runProbNamedC p env point args) path q r)
+    (perValueProblems (Tolerance elementTolerance elementTolerance 0) (Tolerance sumTolerance sumTolerance 0) (runProbNamedC p env point args) path q r)
   return r
 
 groupNamed :: CheckedIR -> String -> Maybe IRFunGroup

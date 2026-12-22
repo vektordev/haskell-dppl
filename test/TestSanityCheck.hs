@@ -8,21 +8,31 @@
 -- are fixed, so a case is as reproducible as any other test.
 module TestSanityCheck (sanityCheckTests) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (ErrorCall(..), toException, try)
+import Control.Monad (forever)
 import Data.List (isInfixOf, unfoldr)
+import System.Mem (performMajorGC)
+import System.Timeout (timeout)
 import System.Random (StdGen, mkStdGen, random, randomR, split)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase)
 import Text.Printf (printf)
 
-import SPLL.CompileCap (PointCap(..))
+import SPLL.CompileCap (HeapLimitExceeded(..), PointCap(..), withHeapLimit)
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
-import SPLL.IntermediateRepresentation (IRValue)
+import SPLL.IntermediateRepresentation (IREnv(..), IRExpr(..), IRFunGroup(..), IRValue, Operand(..))
+import SPLL.IR.PResult (ResultField(..), ResultLayout(..), packFields)
 import SPLL.IR.Value (GenericMultiValue(..), GenericValue(..), constructVList)
-import SPLL.Lang.Types (Program)
+import SPLL.IRTypeCheck (CheckedIR, passOver)
+import SPLL.Lang.Types (CompilerError, Program)
 import SPLL.Parser (tryParseProgram)
 import SPLL.PartitionPlan (PartitionPlan(..))
-import SPLL.Prelude (compile)
+import SPLL.Prelude (StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
 import SPLL.SanityCheck
+import SPLL.SanityCheck.Admission
+  ( AdmissionOpts(..), AdmissionReport(..), admissionCheck, admissionReport, admissionVerdicts, renderViolation, violations )
+import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Invariants
 import SPLL.SanityCheck.SampleDensity
 import SPLL.Typing.RType (RType(..))
@@ -142,6 +152,9 @@ sanityCheckTests = testGroup "SanityCheck"
       ]
   , judgementTests
   , everyCheckTests
+  , plantedFaultTests
+  , admissionTests
+  , limitTests
   ]
   where
     rounds = [500, 2000]
@@ -149,7 +162,11 @@ sanityCheckTests = testGroup "SanityCheck"
     high m = assertBool ("expected a match, got P(match) = " ++ show m) (m > 0.6)
     low m = assertBool ("expected a mismatch, got P(match) = " ++ show m) (m < matchThreshold)
     close a b = assertBool (show a ++ " /= " ++ show b) (abs (a - b) < 1e-9)
-    check seconds src = parsed src >>= sanityCheck (defaultSanityOpts defaultCompilerConfig) { soSeconds = seconds }
+    check seconds src = parsed src >>= sanityCheck (testOpts defaultCompilerConfig) { soSeconds = seconds }
+
+-- | The heap limit reads the whole process's heap, and here that is the test suite's.
+testOpts :: CompilerConfig -> SanityOpts
+testOpts conf = (defaultSanityOpts conf) { soSeconds = 1, soHeapBytes = 10 ^ (15 :: Int) }
 
 matchAfter :: [Int] -> Subject -> IO Double
 matchAfter ns s = scMatch . last <$> checkRounds s 100 ns
@@ -170,8 +187,40 @@ judgementTests = testGroup "judgements"
       broken (sameAnswer configTolerance (result 0.5 1) (result 0.501 1))
       broken (sameAnswer configTolerance (result 0.5 1) (result 0.5 0))
       broken (sameAnswer configTolerance (result 0.5 1) (VFloat 0.5))
-  , testCase "a tiny density is compared relatively" $
-      broken (sameAnswer (Tolerance 0 1e-6) (result 1e-30 9) (result 2e-30 9))
+  , testCase "a density is compared relatively at any size, down to where a Double loses digits" $ do
+      holds (sameAnswer configTolerance (result 1e-30 9) (result (1e-30 * (1 + 1e-8)) 9))
+      broken (sameAnswer configTolerance (result 1e-30 9) (result 2e-30 9))
+      broken (sameAnswer configTolerance (result 1e-30 9) (result 5e-10 9))
+      broken (sameAnswer configTolerance (result 1e-10 9) (result 0 9))
+      holds (sameAnswer configTolerance (result 1e-310 9) (result 0 9))
+      broken (logMatchesLinear configTolerance (1e-12, 9) (result (log 5e-10) 9))
+      broken (countingChangesNothing configTolerance (1e-12, 9) (counted 9e-10 9))
+      broken (neverInflates (result 1e-30 9) (result 9e-10 9))
+      holds (neverInflates (result 9e-10 9) (result 1e-30 9))
+      let element p q = perValueProblems configTolerance configTolerance (const (Right (result p 9))) [] VAny
+                                         (PerValueAnswer [q] [9] [False] [VInt 0])
+      assertEqual "per value, equal" [] (element 1e-30 1e-30)
+      assertEqual "per value, the element and the sum" 2 (length (element 1e-30 1e-12))
+  , testCase "a probability is compared absolutely too, for the rounding of 1 - p" $ do
+      holds (sameAnswer configTolerance (result 1.1e-16 0) (result 0 0))
+      holds (neverInflates (result 0 0) (result 1.1e-16 0))
+      broken (sameAnswer configTolerance (result 1e-8 0) (result 0 0))
+      broken (neverInflates (result 0 0) (result 1e-8 0))
+  , testCase "infinity is close to nothing else" $ do
+      broken (sameAnswer configTolerance (result (1 / 0) 1) (result 2 1))
+      broken (neverInflates (result 2 1) (result (1 / 0) 1))
+      holds (sameAnswer configTolerance (result (1 / 0) 1) (result (1 / 0) 1))
+  , testCase "answers that agree whatever they are" $ do
+      let small = tooSmall configTolerance
+      assertBool "two zeros, two infinities, two that have lost their digits"
+        (small 9 0 0 && small 9 (1 / 0) (1 / 0) && small 9 1e-310 0 && small 0 1e-17 0)
+      assertBool "but not these" (not (small 9 1e-30 1e-30 || small 9 0 1e-30 || small 0 0.5 0.5 || small 9 (1 / 0) 1))
+  , testCase "what linear space can lose: logs a Double cannot hold, and moderate ones of many dimensions" $ do
+      assertBool "lost" (outsideLinear (-800) 1 && outsideLinear 710 0 && outsideLinear (-50) 60)
+      assertBool "not lost" (not (outsideLinear (-50) 3 || outsideLinear (log 0.3) 0 || outsideLinear (-1 / 0) 60 || outsideLinear (0 / 0) 60))
+  , testCase "a cumulative probability is one" $ do
+      holds (cumulativeProblem (result 0 0)) >> holds (cumulativeProblem (result 1 0))
+      broken (cumulativeProblem (result (0 / 0) 0)) >> broken (cumulativeProblem (result 1.01 0)) >> broken (cumulativeProblem (result (-0.1) 0))
   , testCase "log space: the exponential is the linear answer, and a zero has no dimension" $ do
       holds (logMatchesLinear configTolerance (0.25, 1) (result (log 0.25) 1))
       holds (logMatchesLinear configTolerance (0, 1) (result (-1 / 0) 0))
@@ -193,9 +242,20 @@ judgementTests = testGroup "judgements"
       holds (raisedProblem False good) >> holds (supportProblem good)
       raising <- survey failing
       broken (raisedProblem False raising) >> holds (raisedProblem True raising)
-      survey (drawnBut (float (\x -> (if x > 1 then 0 else 1, 1)))) >>= broken . supportProblem
+      zeros <- survey (drawnBut (float (\x -> (if x > 1 then 0 else 1, 1))))
+      broken (supportProblem zeros)
+      -- For log space to judge: they can be drawn again.
+      holds (logSupportProblem zeros)
+      assertBool (show zeros) (drawsOutOfRange zeros > 0 && drawsNoDensity zeros == 0)
+      assertBool "drawn again" (and [ x > 1 | g <- outOfRangeSeeds zeros, x <- normals 1 g ])
+      assertEqual "each" (drawsOutOfRange zeros) (length (outOfRangeSeeds zeros))
       survey (drawnBut (const (error "no density"))) >>= broken . supportProblem
       survey (drawnBut (const (Left "no density"))) >>= broken . supportProblem
+  , testCase "a draw cut short: what it was waiting for" $ do
+      let phase s = fmap pendingPhase . drawPending <$> surveyDraws 0.2 s 1 5
+      phase (Subject (VFloat . head . normals 1) (const (Right (endless 1, 1)))) >>= assertEqual "density" (Just AskingDensity)
+      phase (Subject (const (VFloat (endless 1))) (const (Right (1, 1)))) >>= assertEqual "sampler" (Just Sampling)
+      phase (Subject (VFloat . head . normals 1) (const (Right (1, 1)))) >>= assertEqual "neither" Nothing
   , testCase "masses sum to one: too much is wrong at once, too little once nothing new turns up" $ do
       let ledger = foldl (\ml (v, p) -> case addToLedger (VInt v) (Right (p, 0)) ml of
                                 Right (LedgerOn ml') -> ml'
@@ -266,13 +326,160 @@ everyCheckTests = testGroup "every check"
       r <- run id "main = Uniform < 0.3"
       sequence_ [ assertBool (show c) (sanityFailed r { srChecks = [ (c', if c' == c then Failed ["x"] else o) | (c', o) <- srChecks r ] })
                 | (c, _) <- srChecks r ]
+      assertBool "incomplete" (sanityStatus r { srIncomplete = Just "x" } == Incomplete)
       assertBool "not checked is no failure" (not (sanityFailed r { srChecks = [ (c, NotChecked "x") | (c, _) <- srChecks r ] }))
+  , testCase "a density that does not finish: nothing is ok on its account, and the run is incomplete" $ do
+      r <- check' defaultCompilerConfig id "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0"
+      assertEqual (renderSanityReport r) Incomplete (sanityStatus r)
+      sequence_ [ case outcomeOf c r of
+                    Just (NotChecked why) | "the density" `isInfixOf` why -> return ()
+                    o -> assertFailure (show (c, o))
+                | c <- [SameUnoptimized, SamplesInSupport, SumsToOne, LogSpaceMatches, AdmissionHolds] ]
+      case outcomeOf SamplerNeverRaises r of { Just (Held _) -> return (); o -> assertFailure (show o) }
+  , testCase "a sampler that does not finish is named as such" $ do
+      r <- check' defaultCompilerConfig id "f x = f (x + 1.0)\nmain = if (f 1.0) > 2.0 then 1.0 else 2.0"
+      assertEqual (renderSanityReport r) Incomplete (sanityStatus r)
+      sequence_ [ case outcomeOf c r of
+                    Just (NotChecked why) | "the sampler" `isInfixOf` why -> return ()
+                    o -> assertFailure (show (c, o))
+                | c <- [SameUnoptimized, SamplesInSupport, SamplerNeverRaises, SumsToOne, LogSpaceMatches, AdmissionHolds] ]
+  , testCase "densities that linear space cannot hold are judged by log space" $
+      sequence_
+        [ do r <- check' defaultCompilerConfig id ("xs n = if n == 0 then [] else " ++ entry ++ " : xs (n - 1)\nmain = xs " ++ show (d :: Int))
+             assertEqual (renderSanityReport r) Passed (sanityStatus r)
+             case outcomeOf SamplesInSupport r of
+               Just (Held how) | "log space" `isInfixOf` how -> return ()
+               o -> assertFailure (show o)
+        | (entry, d) <- [ ("(Normal * 1000.0)", 110), ("(Normal * 0.0001 + 3.0)", 95)
+                        -- The product passes through 0 on its way to a moderate density.
+                        , ("(Normal * (if n > 60 then 0.000001 else 1000000.0))", 120) ] ]
   ]
   where
-    featureConfig = defaultCompilerConfig { topKThreshold = Just 0.1, countBranches = True }
     run = check' featureConfig
-    check' conf f src = parsed src >>= sanityCheck (f (defaultSanityOpts conf) { soSeconds = 1 })
-    fails r cs = assertEqual (renderSanityReport r) cs (failedChecks r) >> assertBool "fails" (sanityFailed r)
+
+featureConfig :: CompilerConfig
+featureConfig = defaultCompilerConfig { topKThreshold = Just 0.1, countBranches = True, batched = True }
+
+check' :: CompilerConfig -> (SanityOpts -> SanityOpts) -> String -> IO SanityReport
+check' conf f src = parsed src >>= sanityCheck (f (testOpts conf))
+
+fails :: SanityReport -> [Check] -> Assertion
+fails r cs = assertEqual (renderSanityReport r) cs (failedChecks r) >> assertBool "fails" (sanityStatus r == Violated)
+
+-- | Each check that no small program of today breaks, on a compiler with a fault planted
+-- in one of its compiles. A check the command no longer makes, or whose finding it
+-- drops, fails its case. (Checks 4, 6, 8 and 10 have programs above.)
+plantedFaultTests :: TestTree
+plantedFaultTests = testGroup "a planted fault is found by"
+  [ testCase "check 2" $ planted ((== 0) . optimizerLevel) >>= (`fails` [SameUnoptimized])
+  , testCase "check 9" $ planted logSpace >>= (`fails` [LogSpaceMatches])
+  , testCase "both topK checks" $ planted ((/= Nothing) . topKThreshold) >>= (`fails` [TopKZeroExact, TopKNeverInflates])
+  , testCase "branch counting" $ planted countBranches >>= (`fails` [BranchCountingNeutral])
+  , testCase "check 5: a density of 0 that log space does not have" $ do
+      r <- tampered exact (onProb "main" (answer 0)) aCoin
+      findsBy "could hold it" SamplesInSupport r
+  , testCase "check 5: a cumulative probability that is no number" $ do
+      r <- tampered (const True) (onInteg "main" (answer (0 / 0))) aCoin
+      findsBy "cumulative" SamplesInSupport r
+  , testCase "check 7" $ tampered exact (onProb "main" (answer 0.5)) aCoin >>= finds MarginalAnyIsOne
+  , testCase "check 11" $ do
+      let untyped = onProb "main" (const (IROp OpPlus (IRConst (VBool True)) (IRConst (VFloat 1))))
+          plant (snaps, final) = ([ s { snapValue = case v of { StageIR e -> StageIR (untyped e); _ -> v } } | s@(StageSnapshot _ v) <- snaps ], final)
+      r <- check' defaultCompilerConfig (\o -> o { soCompile = \conf p -> plant (compileStagesChecked conf p) }) aCoin
+      fails r [ContractHolds]
+  , testCase "per-value queries" $
+      tampered (const True) (onProb "main__point" (answer 0.5)) "main :: Enumerated Int\nmain = if Uniform < 0.3 then 1 else 2" >>= finds PerValueAgrees
+  , testCase "--batched" $ do
+      r <- check' featureConfig (\o -> o { soCompile = \conf p -> if batched conf then error "boom" else compileStagesChecked conf p }) aCoin
+      fails r [BatchedCompiles]
+      assertBool (renderSanityReport r) ("boom" `isInfixOf` renderSanityReport r)
+  ]
+  where
+    aCoin = "main = if Uniform < 0.3 then 1 else 2"
+    exact conf = not (logSpace conf)
+
+    -- Where the configuration is so, another program is compiled.
+    planted :: (CompilerConfig -> Bool) -> IO SanityReport
+    planted faulty = do
+      other <- parsed "main = if Uniform < 0.4 then 1 else 2"
+      check' featureConfig (\o -> o { soCompile = \conf p -> compileStagesChecked conf (if faulty conf then other else p) }) aCoin
+
+    -- Where it is so, the compiled functions are changed.
+    tampered :: (CompilerConfig -> Bool) -> (IREnv -> IREnv) -> String -> IO SanityReport
+    tampered faulty change = check' defaultCompilerConfig $ \o -> o { soCompile = \conf p ->
+      let (snaps, final) = compileStagesChecked conf p
+      in (snaps, if faulty conf then passOver "planted fault" change <$> final else final) :: ([StageSnapshot], Either CompilerError CheckedIR) }
+
+    onProb, onInteg :: String -> (IRExpr -> IRExpr) -> IREnv -> IREnv
+    onProb name f = onGroup name (\g -> g { probFun = fmap (\(e, doc) -> (inLambdas f e, doc)) (probFun g) })
+    onInteg name f = onGroup name (\g -> g { integFun = fmap (\(e, doc) -> (inLambdas f e, doc)) (integFun g) })
+    onGroup name f (IREnv gs ds cs) = IREnv [ if groupName g == name then f g else g | g <- gs ] ds cs
+    inLambdas f e = case e of { IRLambda x b -> IRLambda x (inLambdas f b); _ -> f e }
+    answer :: Double -> IRExpr -> IRExpr
+    answer p _ = packFields WithoutBranchCount $ \field -> case field of
+      FieldProb -> IRConst (VFloat p)
+      FieldDim -> IRConst (VInt 0)
+      _ -> IRConst (VBool False)
+
+    finds c r = assertBool (renderSanityReport r) (c `elem` failedChecks r)
+    findsBy text c r = case outcomeOf c r of
+      Just (Failed whys) | any (text `isInfixOf`) whys -> return ()
+      _ -> assertFailure (renderSanityReport r)
+
+-- | Whose fault is a raise, and are the draws the seed's?
+admissionTests :: TestTree
+admissionTests = testGroup "admission"
+  [ testCase "a helper that raises at the argument made up for it, in any mode, is no crash" $ do
+      -- isBig is run at Nil, where it raises or not by the toss of its coin.
+      p <- parsed "data Obj = Nil | Obj size :: Int\nisBig :: Obj -> Bool\n\
+                  \isBig o = if Uniform < 0.5 then size o == 1 else False\nmain = isBig (Obj 1)"
+      let at seed = admissionCheck defaultCompilerConfig seed p []
+      reports <- mapM at [1 .. 10]
+      assertEqual "violations" [] (map renderViolation (concatMap violations reports))
+      let modes = [ Admission.ckMode c | Checked _ cs <- reports, c <- cs, Admission.Skipped _ <- [Admission.ckOutcome c] ]
+      assertBool (show modes) (all (`elem` modes) [Admission.ModeGenerate, Admission.ModeProbability])
+      again <- mapM at [1 .. 10]
+      assertEqual "the same seed, the same draws" (map show reports) (map show again)
+  , testCase "main's arguments are real: an accessor that raises there is a crash, unless main may fail" $ do
+      p <- parsed "data Obj = Nil | Obj size :: Int\nmain = size (if Uniform < 0.5 then Nil else Obj 1)"
+      reports <- mapM (\seed -> admissionCheck defaultCompilerConfig seed p []) [1 .. 10]
+      assertBool "some crash" (any (not . null . violations) reports)
+      tp <- admissionVerdicts defaultCompilerConfig p >>= either assertFailure return
+      excused <- mapM (\seed -> admissionReport (AdmissionOpts (fmap Just) (fmap Just) (mkStdGen seed) True)
+                                                defaultCompilerConfig p [[]] tp (Right (compile defaultCompilerConfig p))) [1 .. 10]
+      assertEqual "excused" [] [ renderViolation c | r <- excused, c <- violations r, Admission.ckMode c == Admission.ModeGenerate ]
+  , testCase "a compile that crashed is blamed on no variant if the generate-only one is cut short" $ do
+      p <- parsed "main = Uniform < 0.3"
+      tp <- admissionVerdicts defaultCompilerConfig p >>= either assertFailure return
+      cut <- admissionReport (AdmissionOpts (fmap Just) (const (return Nothing)) (mkStdGen 1) False)
+                             defaultCompilerConfig p [[]] tp (Left (toException (ErrorCall "boom")))
+      assertEqual "cut short" [Admission.ModeCompile] (map Admission.ckMode (violations cut))
+      whole <- admissionReport (AdmissionOpts (const (return Nothing)) (fmap Just) (mkStdGen 1) False)
+                               defaultCompilerConfig p [[]] tp (Left (toException (ErrorCall "boom")))
+      assertEqual "finished, whatever the limit of a query" [Admission.ModeProbability] (map Admission.ckMode (violations whole))
+  ]
+
+-- | The heap limit needs the RTS statistics, which @package.yaml@ switches on for this
+-- suite.
+limitTests :: TestTree
+limitTests = testGroup "the heap limit"
+  [ testCase "stops what holds more, and nothing else" $ do
+      r <- timeout 20000000 (try (withHeapLimit 1 (forever (threadDelay 10000 >> performMajorGC))))
+      case r :: Maybe (Either HeapLimitExceeded ()) of
+        Just (Left (HeapLimitExceeded 1)) -> return ()
+        other -> assertFailure (show other)
+      withHeapLimit (10 ^ (15 :: Int)) (threadDelay 250000 >> return 'x') >>= assertEqual "left alone" 'x'
+  , testCase "fails check 4" $ do
+      let slow o = o { soHeapBytes = 1, soCompile = \conf p -> endless 1 `seq` compileStagesChecked conf p }
+      r <- timeout 60000000 (check' defaultCompilerConfig slow "main = Uniform < 0.3")
+      case r of
+        Just r' | Just (Failed whys) <- outcomeOf CompileCaps r', any ("the heap outgrew" `isInfixOf`) whys -> return ()
+        other -> assertFailure (maybe "still running" renderSanityReport other)
+  ]
+
+-- | Never finishes, but allocates, so that a clock can stop it.
+endless :: Integer -> Double
+endless n = if n < 0 then 0 else endless (n + 1)
 
 -- ---------------------------------------------------------------------------
 -- Closed forms

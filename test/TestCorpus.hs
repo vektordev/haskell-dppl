@@ -155,7 +155,7 @@ samplerKey :: Manifest -> String -> Program -> String -> Maybe String -> IO (May
 samplerKey _ _ _ _ Nothing = return Nothing
 samplerKey m version p rows (Just digest) = do
   h <- harnessFingerprint m
-  src <- sourcesFingerprint m ["test/TestCorpus.hs", "src/SPLL/SanityCheck/SampleDensity.hs"]
+  src <- sourcesFingerprint m ["test/TestCorpus.hs", "src/SPLL/SanityCheck.hs", "src/SPLL/SanityCheck/SampleDensity.hs"]
   i <- interpreterFingerprint m
   return $ Just $ hashKey [ version, h, src, i, digest, programRuntimeFields p, rows, show samplingTolerance ]
 
@@ -508,7 +508,7 @@ checkProbTestCasesWithBC envs n (p, inp, params, expected) =
 
 -- | Agreement with a @.tst@ expectation, which is rounded.
 tstTolerance :: Tolerance
-tstTolerance = Tolerance probTolerance 0
+tstTolerance = Tolerance probTolerance probTolerance 0
 
 -- | A shared judgement ("SPLL.SanityCheck.Invariants", which the @sanity-check@
 -- command asks of any program) as a property.

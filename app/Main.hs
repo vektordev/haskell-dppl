@@ -21,7 +21,7 @@ import Control.Monad (when)
 import Control.Exception (SomeException, evaluate, try)
 import SPLL.DuplicationCensus (censusEnv, defaultMinSize, renderCensus)
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), defaultStageDiffOpts, stageDiff, renderStageReport)
-import SPLL.SanityCheck (SanityOpts(..), SanityReport(..), defaultSanityOpts, sanityCheck, sanityFailed, renderSanityReport)
+import SPLL.SanityCheck (SanityOpts(..), SanityReport(..), Status(..), defaultSanityOpts, sanityCheck, sanityStatus, renderSanityReport)
 
 data GlobalOpts = GlobalOpts {
   inputFile :: String,
@@ -211,7 +211,7 @@ parseGlobalOpts = GlobalOpts
           <> command "probability" (info parseProbabilityOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of a given value to be the output of the program"))
           <> command "cumulative" (info parseIntegrateOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of the program output to be less than the given sample"))
           <> command "stagediff" (info parseStageDiffOpts (progDesc "Compiles the input program and a second one that should denote the same distribution (a rewrite of it) side by side, and reports the first pipeline stage whose output differs more than the rewrite explains (design transformation-differential-testing, isolation loop). Exits 1 if some stage diverges."))
-          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values, and exits 1 if a check fails. Check 1 draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there: it reports P(match), which starts at 50% and moves with the evidence, and the worst test point, and fails below 1%, or if the program has no sampler or no density. The others are the test suite's invariants: -O0, log space and the optimized compile agree, every sample has a density, P(ANY) is 1, and so on. Every compile runs under a time and memory cap. The program is compiled exactly, in linear space and scalar mode; -k, -c and --batched add the checks of those features. An admitted query type that the compiler refuses to build fails the command; -I leaves cumulative queries out. Neural programs run on mock networks."))
+          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values, and exits 1 if a check fails, or 2 if none does but the densities of the draws took too long to be judged (INCOMPLETE). Check 1 draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there: it reports P(match), which starts at 50% and moves with the evidence, and the worst test point, and fails below 1%, or if the program has no sampler or no density. The others are the test suite's invariants: -O0, log space and the optimized compile agree, every sample has a density, P(ANY) is 1, and so on. Every compile runs under a time and memory cap. The program is compiled exactly, in linear space and scalar mode; -k, -c and --batched add the checks of those features. An admitted query type that the compiler refuses to build fails the command; -I leaves cumulative queries out. Neural programs run on mock networks."))
         )
 
 parseCompileOpts :: Parser CommandOpts
@@ -291,7 +291,7 @@ parseSanityCheckOpts = SanityCheckCmd
             <> metavar "SEED"
             <> value 0
             <> showDefault
-            <> help "Seed of the draws and of the parameters picked for main.")
+            <> help "Seed of every draw, and of the parameters picked for main.")
         <*> optional (option readValueList
             ( short 'p'
             <> metavar "PARAMS"
@@ -375,7 +375,10 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
       report <- sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
       mapM_ (hPutStrLn stderr) (srWarnings report)
       putStr (renderSanityReport report)
-      when (sanityFailed report) (exitWith (ExitFailure 1))
+      case sanityStatus report of
+        Passed -> return ()
+        Violated -> exitWith (ExitFailure 1)
+        Incomplete -> exitWith (ExitFailure 2)
 
 parseProgram :: FilePath -> IO Program
 --parseProgram path = return testLambdaParameter

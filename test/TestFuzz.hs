@@ -516,11 +516,11 @@ duplicationPerSourceNode = 6
 -- then: about half of the admitted inference evaluations are over-promises.
 prop_Fuzz_AdmissionTotality :: Property
 prop_Fuzz_AdmissionTotality = withMaxSuccess (fuzzCases 200) $
-  forAllShrink typedDraw shrinkDraw $ \d@(p, _) -> ioProperty $ withinBudgetScaled "prop_Fuzz_AdmissionTotality" (argsBudget 4 (fuzzArgSets d)) $ do
+  forAllShrink typedDraw shrinkDraw $ \d@(p, seed) -> ioProperty $ withinBudgetScaled "prop_Fuzz_AdmissionTotality" (argsBudget 4 (fuzzArgSets d)) $ do
     -- Forced inside the timeout so the whole check runs under the budget (see
     -- 'forcedProbAt' for why an unforced result would escape it).
     checked <- perCaseTimeout (argsBudget 2 (fuzzArgSets d) * perCaseBudgetMicros) $ do
-      r <- admissionCheckAt defaultCompilerConfig p (fuzzArgSets d)
+      r <- admissionCheckAt defaultCompilerConfig seed p (fuzzArgSets d)
       _ <- evaluate (length (show r))
       return r
     case checked of
@@ -3546,7 +3546,7 @@ admissionOracleTests = testGroup "Admission oracle"
   where
     oracleOn src = case tryParseProgram "<admission>" src of
       Left err -> assertFailure (show err) >> error "unreachable"
-      Right p  -> admissionCheck defaultCompilerConfig p []
+      Right p  -> admissionCheck defaultCompilerConfig 0 p []
     assertNoViolation rep = assertEqual "violations" [] (map renderViolation (violations rep))
     outcomesOf f (Checked _ cs) = [ (ckMode c, outcomeBucket (ckOutcome c)) | c <- cs, ckFunction c == f ]
     outcomesOf _ (NotTyped why) = [(ModeCompile, "not typed: " ++ why)]

@@ -54,7 +54,8 @@
 -- draws in it. What is kept: at most
 -- 'maxPoints' test points, their pairwise shared-hit counts, and up to twice
 -- 'maxEarlier' earlier draws, which size the next round's boxes, and the densities
--- of up to 'maxSeen' values without floats.
+-- of up to 'maxSeen' values without floats, and the generators of 'maxOutOfRange'
+-- draws.
 module SPLL.SanityCheck.SampleDensity
   ( Subject(..)
   , SampleCheck(..)
@@ -62,6 +63,8 @@ module SPLL.SanityCheck.SampleDensity
   , Evidence(..)
   , Support(..)
   , DrawCounts(..)
+  , Pending(..)
+  , Phase(..)
   , checkRounds
   , checkFor
   , surveyDraws
@@ -87,9 +90,9 @@ import Data.List (foldl', maximumBy, unfoldr)
 import qualified Data.Map.Strict as Map
 import Data.Ord (comparing)
 import qualified Data.Text as T
-import Data.Time.Clock.POSIX (getPOSIXTime)
 import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as UM
+import GHC.Clock (getMonotonicTime)
 import System.Random (StdGen, mkStdGen, randomR, split)
 import System.Timeout (timeout)
 
@@ -132,10 +135,32 @@ data DrawCounts = DrawCounts
   { drawsMade :: !Int
   , drawsRaised :: !Int      -- ^ the sampler raised
   , drawsOnManifold :: !Int  -- ^ 'OnManifold'
-  , drawsNoDensity :: !Int   -- ^ 'NoDensity'
+  , drawsNoDensity :: !Int   -- ^ 'NoDensity', but for the next field's
+  , drawsOutOfRange :: !Int
+    -- ^ 'NoDensity', because the density is 0, infinite or NaN: what linear space
+    -- makes of a density it cannot hold, if the density is right.
   , firstRaise :: !(Maybe String)      -- ^ what the first raising draw said
   , firstNoDensity :: !(Maybe String)  -- ^ the first draw without a density, and why
+  , firstOutOfRange :: !(Maybe String) -- ^ the same for 'drawsOutOfRange'
+  , outOfRangeSeeds :: ![StdGen]
+    -- ^ The generators of the first 'maxOutOfRange' of those, to draw them again by.
+  , drawPending :: !(Maybe Pending)    -- ^ the draw that the end of the time cut short
   } deriving (Show, Eq)
+
+-- | A draw that was not finished: what it was at, and for how many seconds it had
+-- been going.
+data Pending = Pending { pendingPhase :: !Phase, pendingSeconds :: !Double }
+  deriving (Show, Eq)
+
+data Phase = Sampling | AskingDensity
+  deriving (Show, Eq)
+
+noDraws :: DrawCounts
+noDraws = DrawCounts 0 0 0 0 0 Nothing Nothing Nothing [] Nothing
+
+-- | How many generators 'outOfRangeSeeds' holds at most.
+maxOutOfRange :: Int
+maxOutOfRange = 200
 
 data SampleCheck = SampleCheck
   { scMatch :: Double        -- ^ P(match), 0 to 1; 0.5 is no evidence
@@ -241,14 +266,17 @@ trySync act = try act >>= \r -> case r of
 -- over and over, and its density is often the slow part.
 --
 -- Every draw is counted when it is made, so the counts cover a round the clock cut
--- short.
-data Run = Run Subject (IORef (Map.Map Shape (Either String (Double, Int)))) (IORef DrawCounts)
+-- short. The last field is the draw being made: its phase, and when it began.
+data Run = Run Subject (IORef (Map.Map Shape (Either String (Double, Int)))) (IORef DrawCounts) (IORef (Maybe (Phase, Double)))
 
 newRun :: Subject -> IO Run
-newRun subj = Run subj <$> newIORef Map.empty <*> newIORef (DrawCounts 0 0 0 0 Nothing Nothing)
+newRun subj = Run subj <$> newIORef Map.empty <*> newIORef noDraws <*> newIORef Nothing
 
 countsOf :: Run -> IO DrawCounts
-countsOf (Run _ _ counts) = readIORef counts
+countsOf (Run _ _ counts current) = do
+  c <- readIORef counts
+  pending <- readIORef current >>= mapM (\(phase, since) -> Pending phase . subtract since <$> getMonotonicTime)
+  return c { drawPending = pending }
 
 -- | Draw so many times, or for so many seconds, and only count what became of the
 -- draws.
@@ -264,7 +292,7 @@ maxSeen = 10000
 
 -- | 'densityAt' of a drawn value, given its shape and floats.
 densityOfDraw :: Run -> Shape -> U.Vector Double -> IRValue -> IO (Either String (Double, Int))
-densityOfDraw (Run subj seenRef _) shape xs v
+densityOfDraw (Run subj seenRef _ _) shape xs v
   | not (U.null xs) = densityAt subj v
   | otherwise = do
       seen <- readIORef seenRef
@@ -287,7 +315,9 @@ firstLine = takeWhile (/= '\n')
 
 -- | Draw a value and place it; with it, the value.
 drawOne :: Run -> StdGen -> IO (Draw, IRValue)
-drawOne run@(Run subj _ counts) g = do
+drawOne run@(Run subj _ counts current) g = do
+  began <- getMonotonicTime
+  writeIORef current (Just (Sampling, began))
   r <- trySync $ evaluate $ let v = subjectDraw subj g in length (show v) `seq` v
   case r of
     Left e -> raised (show e)
@@ -295,26 +325,44 @@ drawOne run@(Run subj _ counts) g = do
     Right v -> do
       let xs = U.fromList (floatsOf v)
           !shape = shapeOf v
+      writeIORef current (Just (AskingDensity, began))
       dens <- densityOfDraw run shape xs v
       let support = supportOf (U.length xs) dens
           density = case support of { NoDensity _ -> 0; _ -> either (const 0) fst dens }
       placed <- evaluate (Draw shape xs support density)
-      count (countPlace support v)
+      count (if outOfRange dens then countOutOfRange g support v else countPlace support v)
+      writeIORef current Nothing
       return (placed, v)
   where
     raised msg = do
       count (\c -> c { drawsMade = drawsMade c + 1, drawsRaised = drawsRaised c + 1
                      , firstRaise = maybe (Just $! forceText (firstLine msg)) Just (firstRaise c) })
+      writeIORef current Nothing
       return (Raised, VError "")
     count f = readIORef counts >>= evaluate . f >>= writeIORef counts
+
+-- | Is this the answer linear space gives where it cannot hold the density?
+outOfRange :: Either String (Double, Int) -> Bool
+outOfRange = either (const False) (\(p, _) -> p == 0 || isInfinite p || isNaN p)
+
+-- | Count a draw whose density is 'outOfRange', and remember its generator.
+countOutOfRange :: StdGen -> Support -> IRValue -> DrawCounts -> DrawCounts
+countOutOfRange g support v c = c
+  { drawsMade = drawsMade c + 1
+  , drawsOutOfRange = drawsOutOfRange c + 1
+  , firstOutOfRange = maybe (Just $! noDensityText support v) Just (firstOutOfRange c)
+  , outOfRangeSeeds = if drawsOutOfRange c < maxOutOfRange then g : outOfRangeSeeds c else outOfRangeSeeds c }
+
+noDensityText :: Support -> IRValue -> String
+noDensityText support v = forceText (show v ++ case support of { NoDensity why -> " (" ++ why ++ ")"; _ -> "" })
 
 -- | Count a draw that gave a value. The example it leaves is text, so that it does
 -- not hold on to the value.
 countPlace :: Support -> IRValue -> DrawCounts -> DrawCounts
 countPlace support v c0 = case support of
   OnManifold -> c { drawsOnManifold = drawsOnManifold c + 1 }
-  NoDensity why -> c { drawsNoDensity = drawsNoDensity c + 1
-                     , firstNoDensity = maybe (Just $! forceText (show v ++ " (" ++ why ++ ")")) Just (firstNoDensity c) }
+  NoDensity _ -> c { drawsNoDensity = drawsNoDensity c + 1
+                   , firstNoDensity = maybe (Just $! noDensityText support v) Just (firstNoDensity c) }
   _ -> c
   where c = c0 { drawsMade = drawsMade c0 + 1 }
 
@@ -620,7 +668,7 @@ data Progress = Progress
   }
 
 nothingYet :: SampleCheck
-nothingYet = SampleCheck 0.5 0 0 [] (DrawCounts 0 0 0 0 Nothing Nothing)
+nothingYet = SampleCheck 0.5 0 0 [] noDraws
 
 -- | The start: draws to size the first boxes from, and no evidence.
 start :: Run -> StdGen -> Int -> IO Progress
@@ -647,7 +695,7 @@ drawFresh run n use = go 0 noneEarlier
 -- point by. The result is this round's alone. Earlier rounds only sized the boxes,
 -- so a point's evidence is not counted twice.
 oneRound :: Run -> Progress -> Int -> IO Progress
-oneRound run@(Run subj _ _) pg n = do
+oneRound run@(Run subj _ _ _) pg n = do
   let (gCentres, g1) = split (pgGen pg)
       (gFresh, g2) = split g1
       (gBoxes, gNext) = split g2
@@ -711,9 +759,9 @@ checkRounds subj seed ns = do
 checkFor :: Double -> Subject -> Int -> IO SampleCheck
 checkFor seconds subj seed = do
   best <- newIORef nothingYet
-  t0 <- now
+  t0 <- getMonotonicTime
   run <- newRun subj
-  let left = (\t -> seconds - (t - t0)) <$> now
+  let left = (\t -> seconds - (t - t0)) <$> getMonotonicTime
       loop pg n = do
         before <- left
         pg' <- oneRound run pg n
@@ -730,4 +778,3 @@ checkFor seconds subj seed = do
     loop pg0 100
   counts <- countsOf run
   (\sc -> sc { scCounts = counts }) <$> readIORef best
-  where now = realToFrac <$> getPOSIXTime :: IO Double
