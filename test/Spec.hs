@@ -40,6 +40,7 @@ import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCom
 import ScalingCheck (scalingCheckTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
 import TestCLI (cliTests)
+import TestSanityCheck (sanityCheckTests)
 import TestMemoRecursion (memoRecursionTests)
 import BackendCoverage (backendCoverageTests, irGeneratorCoverageTests)
 import ConstructCombinations (constructCombinationProbe)
@@ -726,6 +727,7 @@ main = do
         , normalTailPrecisionTests
         , resultDimIsIntTests
         , cliTests
+        , sanityCheckTests
         , memoRecursionTests
         , batchedEnumBucketingTests
         , batchedPerElementEvaluatorTests

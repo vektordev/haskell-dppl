@@ -70,7 +70,27 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("first divergence: Answers at -O0 (IR compilation)" `isInfixOf` out)
       ]
+  , testGroup "sanity-check (task sanity-check-command-samples-match-density)"
+      [ testCase "a correct program passes and exits 0, in memory that does not hold its draws" $
+          -- About a million draws in three seconds, against a heap that holds
+          -- some ten thousand comfortably and a hundred thousand not at all.
+          withSanityCheck "main = Uniform < 0.3" ["-t", "3", "+RTS", "-N1", "-M16m"] $ \code out -> do
+            assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess)
+            assertBool out ("Samples against the density: ok" `isInfixOf` out)
+      , testCase "a program with no density cannot pass" $
+          withSanityCheck "main = Uniform + Normal" ["-t", "1"] $ \code out -> do
+            assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
+            assertBool out ("NOT RUN" `isInfixOf` out)
+      ]
   ]
+
+-- | Run @sanity-check@ on a program, with extra flags.
+withSanityCheck :: String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
+withSanityCheck program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
+  let src = dir </> "prog.ppl"
+  writeFile src program
+  (code, out, err) <- readProcessWithExitCode "haskell-dppl-exe" (["-i", src, "sanity-check"] ++ flags) ""
+  k code (out ++ err)
 
 -- | Run @stagediff@ on two programs, with extra subcommand flags.
 withStageDiff :: String -> String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()

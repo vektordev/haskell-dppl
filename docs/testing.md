@@ -208,6 +208,31 @@ Neither reaches a program without `p()` rows (cdf-only, `argmax_p`,
 writeLogits and encode programs), and the scalar Python and Julia `generate`
 are only called once per program, for crash-freedom.
 
+### `sanity-check`: checking a program without expected values
+
+`stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS]` checks
+any program (`SPLL.SanityCheck`). It compares the sampler with the density:
+P(match) starts at 50%, moves with the evidence, and below 1% the command exits 1
+(as it does when the program has no sampler or no density). `Symbol` parameters
+get a random mock network, other parameters a value of their type; `-p` overrides
+both. The mock of a network with a shaped input is normalised here
+(`validLogits`), since its projection of the input need not be a distribution. The compile is the exact, linear, scalar one, whatever `-k`, `--logSpace`
+and `--batched` say.
+
+The statistics are `SPLL.SanityCheck.SampleDensity` (its haddock has the model).
+In rounds of growing size, each test point's box is sized from earlier draws, and
+the share of fresh draws in it is compared with the mean density over it. The
+points' Bayes factors combine into P(match).
+
+- **P(match) is a score, not a certificate.** A program with few distinct values
+  cannot rise above about 67%: all its test points amount to one independent
+  point. Errors around 2% or below are not seen.
+- **Manifolds are not checked.** `(x, x + x)` has two floats and a 1-dim density.
+  The report gives the share of such draws, and P(match) covers the rest.
+- **Memory does not grow with the time.** Draws are counted and dropped; the test
+  points are capped at 200 (`maxPoints`), the draws that size the boxes at 10000 a
+  round (`maxEarlier`). `TestCLI` runs a million draws in a 16 MB heap.
+
 ## Corpus sweeps
 
 A check that iterates over the programs of `test/cases/` is a **sweep**, and
