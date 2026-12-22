@@ -62,6 +62,7 @@ module SPLL.Prelude
   , frontEnd
   , typedStages
   , compileStages
+  , compileStagesChecked
   , StageSnapshot(..)
   , StageValue(..)
   , admissionTyped
@@ -85,6 +86,9 @@ module SPLL.Prelude
   , runIntegC
   , runGenNamedC
   , runProbNamedC
+  , runGenWith
+  , runProbWith
+  , runIntegWith
   , runIntegNamedC
   , withTopKCutoff
   , runWriteLogitsC
@@ -410,7 +414,12 @@ compile conf p0 = evalStaged (frontEndS conf p0 >>= compileRTypedS conf)
 -- ("SPLL.StageDiff"); since 'compile' is this function's second component,
 -- the snapshots are the compile's own intermediates, not a re-derivation.
 compileStages :: CompilerConfig -> Program -> ([StageSnapshot], Either CompilerError IREnv)
-compileStages conf p0 = fmap (fmap checkedEnv) (runStaged (frontEndS conf p0 >>= compileRTypedS conf))
+compileStages conf = fmap (fmap checkedEnv) . compileStagesChecked conf
+
+-- | 'compileStages' with the final environment as the 'CheckedIR' it is, for a
+-- caller that goes on to run it.
+compileStagesChecked :: CompilerConfig -> Program -> ([StageSnapshot], Either CompilerError CheckedIR)
+compileStagesChecked conf p0 = runStaged (frontEndS conf p0 >>= compileRTypedS conf)
 
 -- | One stage's output, as 'compileStages' records it.
 data StageSnapshot = StageSnapshot { snapLabel :: String, snapValue :: StageValue }

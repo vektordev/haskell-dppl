@@ -86,7 +86,8 @@ import Data.List (sort, nub, intersect, find, isInfixOf, isPrefixOf, partition)
 import PrettyPrint (pPrintProg)
 import SPLL.Parser (tryParseProgram)
 import SPLL.Typing.PType (PType(Bottom, Integrate))
-import AdmissionOracle (Outcome(..), admissionCheck, admissionCheckAt, AdmissionReport(..), Check(..), Mode(..), admitted, violations, overPromises, outcomeBucket, renderViolation)
+import SPLL.SanityCheck.Invariants (anyIsOne, configTolerance, countingChangesNothing, neverInflates, sameAnswer)
+import SPLL.SanityCheck.Admission (Outcome(..), admissionCheck, admissionCheckAt, AdmissionReport(..), Check(..), Mode(..), admitted, violations, overPromises, outcomeBucket, renderViolation)
 import Data.Number.Erf (erf)
 
 import SPLL.Lang.Types
@@ -482,7 +483,7 @@ duplicationPerSourceNode = 6
 -- top-level function the modality engine admits compiles to probability and
 -- integrate functions that evaluate, at a point drawn from its own @generate@,
 -- to a value or a refusal through the error channel -- never a crash; every
--- function it refuses still generates. See "AdmissionOracle".
+-- function it refuses still generates. See "SPLL.SanityCheck.Admission".
 --
 -- This differs from 'prop_Fuzz_TypedCompileNeverCrashes' in what it reaches
 -- and what it tells you. It exercises every top-level function rather than
@@ -786,11 +787,12 @@ probPairAt a b c = do
 -- 'prop_Fuzz_TypedCompileNeverCrashes' instead -- both are vacuous here).
 marginalAnyIsOne :: Invariant
 marginalAnyIsOne = Invariant "MarginalAnyIsOne" [CfgExact] $ \c ->
-  judgeForced (icEnv c CfgExact >>= \e -> icProb c e VAny) $ \r -> case r of
-    Nothing -> Vacuous
-    Just result -> case probDim result of
-      Just (pr, _) -> holdsIf (abs (pr - 1) < 1e-6) ("P(ANY) = " ++ show pr ++ ", expected ~1")
-      Nothing -> Broken ("unexpected result shape: " ++ show result)
+  judgeForced (icEnv c CfgExact >>= \e -> icProb c e VAny) (maybe Vacuous (judged . anyIsOne))
+
+-- | A judgement the corpus and the @sanity-check@ command share
+-- ("SPLL.SanityCheck.Invariants").
+judged :: Maybe String -> Verdict
+judged = maybe Holds Broken
 
 -- | A probability/density value must never be negative, at a sample point
 -- drawn from the program itself (a real distribution assigns non-negative
@@ -809,11 +811,7 @@ probabilityNeverNegative = Invariant "ProbabilityNeverNegative" [CfgExact] $ \c 
 topKZeroMatchesExact :: Invariant
 topKZeroMatchesExact = Invariant "TopKZeroMatchesExact" [CfgExact, CfgTopK0] $ \c ->
   judgeForced (probPairAt CfgExact CfgTopK0 c) $ \r -> case r of
-    Just (_, Just exactR, Just topKR) -> case (probDim exactR, probDim topKR) of
-      (Just (pe, de), Just (pt, dt)) ->
-        holdsIf (abs (pe - pt) < 1e-6 && abs (de - dt) < 1e-6)
-                ("exact=" ++ show (pe, de) ++ " topK0=" ++ show (pt, dt))
-      _ -> Broken "unexpected result shapes"
+    Just (_, Just exactR, Just topKR) -> judged (sameAnswer configTolerance exactR topKR)
     _ -> Vacuous  -- one side lacks a prob function, or the draw raised
 
 -- | Pruning can only zero out branches, never inflate probability above the
@@ -821,15 +819,7 @@ topKZeroMatchesExact = Invariant "TopKZeroMatchesExact" [CfgExact, CfgTopK0] $ \
 topKNeverInflates :: Invariant
 topKNeverInflates = Invariant "TopKNeverInflates" [CfgExact, CfgTopK01] $ \c ->
   judgeForced (probPairAt CfgExact CfgTopK01 c) $ \r -> case r of
-    Just (_, Just exactR, Just topKR) -> case (probDim exactR, probDim topKR) of
-      -- Same rule as the corpus 'checkTopKNeverInflates': values compare only
-      -- at equal dim; pruning drops mixture alternatives and the lowest dim
-      -- wins, so an unequal pruned dim must be the higher one (a pruned point
-      -- mass leaving a sibling density behind).
-      (Just (pe, de), Just (pt, dt))
-        | dt == de  -> holdsIf (pt <= pe + 1e-9) (show pt ++ " > " ++ show pe ++ " at dim " ++ show de)
-        | otherwise -> holdsIf (dt > de) ("pruned dim " ++ show dt ++ " below exact dim " ++ show de)
-      _ -> Broken "unexpected result shapes"
+    Just (_, Just exactR, Just topKR) -> judged (neverInflates exactR topKR)
     _ -> Vacuous
 
 -- | Enabling branch counting must not alter the probability value, only add
@@ -837,9 +827,8 @@ topKNeverInflates = Invariant "TopKNeverInflates" [CfgExact, CfgTopK01] $ \c ->
 branchCountingDoesNotChangeProbability :: Invariant
 branchCountingDoesNotChangeProbability = Invariant "BranchCountingDoesNotChangeProbability" [CfgExact, CfgBranches] $ \c ->
   judgeForced (probPairAt CfgExact CfgBranches c) $ \r -> case r of
-    Just (_, Just defR, Just bcR) -> case (probDim defR, probDim bcR) of
-      (Just (pd, _), Just (pb, _)) -> holdsIf (abs (pd - pb) < 1e-9) ("default=" ++ show pd ++ " bc=" ++ show pb)
-      _ -> Broken "unexpected result shapes"
+    Just (_, Just (VProbDim p d), Just bcR) -> judged (countingChangesNothing configTolerance (p, d) bcR)
+    Just (_, Just _, Just _) -> Broken "unexpected result shapes"
     _ -> Vacuous
 
 -- | The outcome of one case: out of property budget (discard), out of

@@ -1,4 +1,6 @@
--- | Check 1 of the @sanity-check@ command: samples against the density
+-- | The @sanity-check@ command: the lifted invariants (the groups "judgements" and
+-- "every check", docs-repo task sanity-check-command-lifted-invariants), and check
+-- 1, samples against the density
 -- ("SPLL.SanityCheck.SampleDensity", "SPLL.SanityCheck"; docs-repo task
 -- sanity-check-command-samples-match-density). The closed-form cases and what they
 -- must show come from the design's prototype
@@ -11,7 +13,8 @@ import System.Random (StdGen, mkStdGen, random, randomR, split)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertEqual, assertFailure, testCase)
 
-import SPLL.CompilerConfig (defaultCompilerConfig)
+import SPLL.CompileCap (PointCap(..))
+import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IntermediateRepresentation (IRValue)
 import SPLL.IR.Value (GenericMultiValue(..), GenericValue(..), constructVList)
 import SPLL.Lang.Types (Program)
@@ -19,6 +22,7 @@ import SPLL.Parser (tryParseProgram)
 import SPLL.PartitionPlan (PartitionPlan(..))
 import SPLL.Prelude (compile)
 import SPLL.SanityCheck
+import SPLL.SanityCheck.Invariants
 import SPLL.SanityCheck.SampleDensity
 import SPLL.Typing.RType (RType(..))
 
@@ -56,7 +60,7 @@ sanityCheckTests = testGroup "SanityCheck"
       , testCase "a raising sampler is counted, and its mass is missing from the rest" $ do
           sc <- last <$> checkRounds failing 1 [500, 2000]
           assertBool (show (scCounts sc)) (drawsRaised (scCounts sc) > 0)
-          assertEqual "message" (Just "no sample") (scRaise sc)
+          assertEqual "message" (Just "no sample") (firstRaise (scCounts sc))
           assertBool (show (scMatch sc)) (scMatch sc > 0.5)
       , testCase "infinities are discrete values" $
           matchAfter rounds (Subject (\g -> VFloat (if coin 0.5 g then 1 / 0 else -1 / 0)) (const (Right (0.5, 0)))) >>= high
@@ -100,6 +104,8 @@ sanityCheckTests = testGroup "SanityCheck"
           r <- check 1 "main = Uniform + Normal"
           assertBool (renderSanityReport r) (sanityFailed r && "NOT RUN" `isInfixOf` renderSanityReport r)
       ]
+  , judgementTests
+  , everyCheckTests
   ]
   where
     rounds = [500, 2000]
@@ -119,6 +125,118 @@ subjectOf :: String -> IO Subject
 subjectOf src = do
   p <- parsed src
   either assertFailure (\env -> return (programSubject p env [])) (compile defaultCompilerConfig p)
+
+-- | Each shared judgement, on an answer that keeps it and one that breaks it.
+judgementTests :: TestTree
+judgementTests = testGroup "judgements"
+  [ testCase "the same answer: probability and dimension" $ do
+      holds (sameAnswer configTolerance (result 0.5 1) (result (0.5 + 1e-8) 1))
+      broken (sameAnswer configTolerance (result 0.5 1) (result 0.501 1))
+      broken (sameAnswer configTolerance (result 0.5 1) (result 0.5 0))
+      broken (sameAnswer configTolerance (result 0.5 1) (VFloat 0.5))
+  , testCase "a tiny density is compared relatively" $
+      broken (sameAnswer (Tolerance 0 1e-6) (result 1e-30 9) (result 2e-30 9))
+  , testCase "log space: the exponential is the linear answer, and a zero has no dimension" $ do
+      holds (logMatchesLinear configTolerance (0.25, 1) (result (log 0.25) 1))
+      holds (logMatchesLinear configTolerance (0, 1) (result (-1 / 0) 0))
+      broken (logMatchesLinear configTolerance (0.25, 1) (result 0.25 1))
+  , testCase "topK is a lower bound at its dimension, and may only raise the dimension" $ do
+      holds (neverInflates (result 0.5 0) (result 0.4 0))
+      holds (neverInflates (result 0.05 0) (result 0.95 1))
+      broken (neverInflates (result 0.5 0) (result 0.6 0))
+      broken (neverInflates (result 0.5 1) (result 0.4 0))
+  , testCase "branch counting: the count is there, and nothing else has changed" $ do
+      holds (countingChangesNothing configTolerance (0.5, 1) (counted 0.5 1))
+      broken (countingChangesNothing configTolerance (0.5, 1) (counted 0.6 1))
+      broken (countingChangesNothing configTolerance (0.5, 1) (result 0.5 1))
+  , testCase "P(ANY)" $ holds (anyIsOne (result 1 0)) >> broken (anyIsOne (result 0.99 0))
+  , testCase "a raising draw, one without a density, and one whose density raises" $ do
+      let survey s = surveyDraws 60 s 1 50
+          drawnBut density = Subject (VFloat . head . normals 1) density
+      good <- survey (drawnBut (float (\x -> (normal 1 [x], 1))))
+      holds (raisedProblem False good) >> holds (supportProblem good)
+      raising <- survey failing
+      broken (raisedProblem False raising) >> holds (raisedProblem True raising)
+      survey (drawnBut (float (\x -> (if x > 1 then 0 else 1, 1)))) >>= broken . supportProblem
+      survey (drawnBut (const (error "no density"))) >>= broken . supportProblem
+      survey (drawnBut (const (Left "no density"))) >>= broken . supportProblem
+  , testCase "masses sum to one: too much is wrong at once, too little once nothing new turns up" $ do
+      let ledger = foldl (\ml (v, p) -> case addToLedger (VInt v) (Right (p, 0)) ml of
+                                Right (LedgerOn ml') -> ml'
+                                _ -> error "not a mass") emptyLedger
+      broken (ledgerProblem 0.01 (ledger [(1, 0.6), (2, 0.6)]))
+      holds (ledgerProblem 0.01 (ledger [(1, 0.6)]))
+      holds (ledgerProblem 0.01 (ledger ((2, 0.3) : replicate 5 (1, 0.6))))
+      broken (ledgerProblem 0.01 (ledger ((2, 0.3) : replicate 500 (1, 0.6))))
+      holds (ledgerProblem 0.01 (ledger ((2, 0.4) : replicate 500 (1, 0.6))))
+      assertEqual "0.1 + 0.2 and 0.3 are one value" 1 $ ledgerSize $
+        foldl (\ml x -> case addToLedger (VFloat x) (Right (1, 0)) ml of { Right (LedgerOn ml') -> ml'; _ -> ml }) emptyLedger [0.1 + 0.2, 0.3]
+      case addToLedger (VFloat 1) (Right (1, 1)) emptyLedger of
+        Right NotDiscrete -> return ()
+        _ -> assertFailure "a density is no mass"
+  , testCase "a per-value vector: an element that is off, and a sum that is" $ do
+      let vector ps = PerValueAnswer ps (map (const 0) ps) (map (const False) ps) (zipWith (const . VInt) [0 ..] ps)
+          -- P(ANY) is 0.9 here.
+          point v = Right (case v of { VInt 0 -> result 0.4 0; VInt _ -> result 0.5 0; _ -> result 0.9 0 })
+          problems = perValueProblems configTolerance configTolerance point [] VAny . vector
+      assertEqual "agrees" [] (problems [0.4, 0.5])
+      assertEqual "an element, and with it the sum" 2 (length (problems [0.4, 0.6]))
+      assertEqual "a value left out" 1 (length (problems [0.4]))
+  ]
+  where
+    holds = assertEqual "should hold" Nothing
+    broken v = assertBool "should be broken" (v /= Nothing)
+    result p d = VTuple (VFloat p) (VTuple (VInt d) (VBool False))
+    counted p d = VTuple (VFloat p) (VTuple (VInt d) (VTuple (VFloat 3) (VBool False)))
+
+-- | The checks in the command: all of them run, and a violation of one fails it.
+everyCheckTests :: TestTree
+everyCheckTests = testGroup "every check"
+  [ testCase "a correct program passes them all, the ones of its features included" $ do
+      r <- run id "neural net :: (Symbol -> Int) of [0, 1, 2]\n\
+                  \main :: Symbol -> (Enumerated Int, Bool)\n\
+                  \main s = draw k = net s in (k, if k == 1 then Uniform < 0.2 else Uniform < 0.7)"
+      assertEqual "made" [minBound .. maxBound] (map fst (srChecks r))
+      sequence_ [ assertBool (show (c, o)) (case o of { Held _ -> True; _ -> False }) | (c, o) <- srChecks r ]
+      assertBool (renderSanityReport r) (not (sanityFailed r))
+  , testCase "the checks of a feature are left out without it" $ do
+      r <- check' defaultCompilerConfig id "main = Uniform < 0.3"
+      assertEqual "made" [SameUnoptimized .. ContractHolds] (map fst (srChecks r))
+  , testCase "check 4: a compile that runs into its cap" $ do
+      r <- run (\o -> o { soCompileCap = PointCap 60 100000 }) "main = Uniform < 0.3"
+      fails r [CompileCaps]
+  , testCase "checks 6 and 8: a program that raises, unless it may" $ do
+      let src = "main = head (if Uniform < 0.5 then [] else [Uniform < 0.3])"
+      r <- run id src
+      fails r [SamplerNeverRaises, SumsToOne]
+      r' <- run (\o -> o { soMayFail = True }) src
+      assertBool (renderSanityReport r') (not (sanityFailed r'))
+  , testCase "check 10: a compiler that refuses a query type it admitted, unless it is not asked for" $ do
+      -- An ADT has no cumulative distribution yet (docs task adt-structural-cdf-order).
+      -- When it does, take another program of TestFuzz.knownOverPromises.
+      let src = "data Hue = Red | Green\nmain = if Uniform < 0.5 then Red else Green"
+      r <- run id src
+      fails r [AdmissionHolds]
+      r' <- check' featureConfig { noIntegrate = True } id src
+      assertBool (renderSanityReport r') (not (sanityFailed r'))
+  , testCase "check 10: a helper that is partial at the argument made up for it is no crash" $ do
+      let src = "data Obj = Nil | Obj size :: Int\n\
+                \big :: Obj -> Bool\n\
+                \big o = size o == 1\n\
+                \main = if Uniform < 0.3 then big (Obj 1) else False"
+      r <- run id src
+      assertBool (renderSanityReport r) (not (sanityFailed r))
+  , testCase "a failed check fails the command, whatever check 1 says" $ do
+      r <- run id "main = Uniform < 0.3"
+      sequence_ [ assertBool (show c) (sanityFailed r { srChecks = [ (c', if c' == c then Failed ["x"] else o) | (c', o) <- srChecks r ] })
+                | (c, _) <- srChecks r ]
+      assertBool "not checked is no failure" (not (sanityFailed r { srChecks = [ (c, NotChecked "x") | (c, _) <- srChecks r ] }))
+  ]
+  where
+    featureConfig = defaultCompilerConfig { topKThreshold = Just 0.1, countBranches = True }
+    run = check' featureConfig
+    check' conf f src = parsed src >>= sanityCheck (f (defaultSanityOpts conf) { soSeconds = 1 })
+    fails r cs = assertEqual (renderSanityReport r) cs (failedChecks r) >> assertBool "fails" (sanityFailed r)
 
 -- ---------------------------------------------------------------------------
 -- Closed forms

@@ -59,7 +59,7 @@ import Text.Printf (printf)
 import SPLL.CompilerConfig (CompilerConfig(..))
 import SPLL.IRUtil (irEnvNodeCount)
 import SPLL.Prelude (compile)
-import CompileCap (CapOutcome(..), underCap)
+import SPLL.CompileCap (CapOutcome(..), underCap)
 import CompileStore (CompileStore, offerCompile, storeConfig)
 import CorpusSweep
 import TestCaseParser (pointCapFor)

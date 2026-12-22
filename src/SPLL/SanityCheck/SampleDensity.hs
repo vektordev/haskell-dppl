@@ -54,6 +54,11 @@ module SPLL.SanityCheck.SampleDensity
   , DrawCounts(..)
   , checkRounds
   , checkFor
+  , surveyDraws
+  , Shape
+  , shapeOf
+  , floatsOf
+  , sameAtom
   , combine
   , pointMatch
   , worstPoint
@@ -110,12 +115,14 @@ data PointResult = PointResult
     -- ^ 'Left': no evidence, and why.
   } deriving (Show, Eq)
 
--- | What became of the draws made so far.
+-- | What became of the draws made so far, in a round that finished or not.
 data DrawCounts = DrawCounts
   { drawsMade :: !Int
   , drawsRaised :: !Int      -- ^ the sampler raised
   , drawsOnManifold :: !Int  -- ^ 'OnManifold'
   , drawsNoDensity :: !Int   -- ^ 'NoDensity'
+  , firstRaise :: !(Maybe String)      -- ^ what the first raising draw said
+  , firstNoDensity :: !(Maybe String)  -- ^ the first draw without a density, and why
   } deriving (Show, Eq)
 
 data SampleCheck = SampleCheck
@@ -124,7 +131,6 @@ data SampleCheck = SampleCheck
   , scRoundDraws :: Int      -- ^ fresh draws behind the last round's estimates
   , scPoints :: [PointResult]
   , scCounts :: DrawCounts
-  , scRaise :: Maybe String  -- ^ one message of a sampler that raised
   } deriving (Show, Eq)
 
 -- | Slack for numerical error, on the log ratio.
@@ -203,8 +209,8 @@ newtype Shape = Shape T.Text deriving (Eq, Ord)
 shapeOf :: IRValue -> Shape
 shapeOf = Shape . T.pack . show . runIdentity . overFloats (const (Identity 0))
 
--- | A draw, reduced to what the comparisons read, or the message it raised.
-data Draw = Raised String | Draw !Shape !(U.Vector Double) !Support
+-- | A draw, reduced to what the comparisons read.
+data Draw = Raised | Draw !Shape !(U.Vector Double) !Support
 
 -- | Catch only synchronous exceptions, so the clock's 'timeout' still gets through.
 trySync :: IO a -> IO (Either SomeException a)
@@ -215,17 +221,32 @@ trySync act = try act >>= \r -> case r of
 -- | A subject under check, with the densities seen so far of values without
 -- floats, up to 'maxSeen' of them. A discrete program draws the same few values
 -- over and over, and its density is often the slow part.
-data Run = Run Subject (IORef (Map.Map Shape (Either String (Double, Int))))
+--
+-- Every draw is counted when it is made, so the counts cover a round the clock cut
+-- short.
+data Run = Run Subject (IORef (Map.Map Shape (Either String (Double, Int)))) (IORef DrawCounts)
 
 newRun :: Subject -> IO Run
-newRun subj = Run subj <$> newIORef Map.empty
+newRun subj = Run subj <$> newIORef Map.empty <*> newIORef (DrawCounts 0 0 0 0 Nothing Nothing)
+
+countsOf :: Run -> IO DrawCounts
+countsOf (Run _ _ counts) = readIORef counts
+
+-- | Draw so many times, or for so many seconds, and only count what became of the
+-- draws.
+surveyDraws :: Double -> Subject -> Int -> Int -> IO DrawCounts
+surveyDraws seconds subj seed n = do
+  run <- newRun subj
+  _ <- timeout (max 1 (ceiling (seconds * 1e6))) $
+         mapM_ (drawOne run) (take n (unfoldr (Just . split) (mkStdGen seed)))
+  countsOf run
 
 maxSeen :: Int
 maxSeen = 10000
 
 -- | 'densityAt' of a drawn value, given its shape and floats.
 densityOfDraw :: Run -> Shape -> U.Vector Double -> IRValue -> IO (Either String (Double, Int))
-densityOfDraw (Run subj seenRef) shape xs v
+densityOfDraw (Run subj seenRef _) shape xs v
   | not (U.null xs) = densityAt subj v
   | otherwise = do
       seen <- readIORef seenRef
@@ -248,7 +269,7 @@ firstLine = takeWhile (/= '\n')
 
 -- | Draw a value and place it; with it, the value and its density.
 drawOne :: Run -> StdGen -> IO (Draw, IRValue, Double)
-drawOne run@(Run subj _) g = do
+drawOne run@(Run subj _ counts) g = do
   r <- trySync $ evaluate $ let v = subjectDraw subj g in length (show v) `seq` v
   case r of
     Left e -> raised (show e)
@@ -257,9 +278,29 @@ drawOne run@(Run subj _) g = do
       let xs = U.fromList (floatsOf v)
           !shape = shapeOf v
       dens <- densityOfDraw run shape xs v
-      placed <- evaluate (Draw shape xs (supportOf (U.length xs) dens))
+      let support = supportOf (U.length xs) dens
+      placed <- evaluate (Draw shape xs support)
+      count (countPlace support v)
       return (placed, v, either (const 0) fst dens)
-  where raised msg = return (Raised (firstLine msg), VError "", 0)
+  where
+    raised msg = do
+      count (\c -> c { drawsMade = drawsMade c + 1, drawsRaised = drawsRaised c + 1
+                     , firstRaise = maybe (Just $! forceText (firstLine msg)) Just (firstRaise c) })
+      return (Raised, VError "", 0)
+    count f = readIORef counts >>= evaluate . f >>= writeIORef counts
+
+-- | Count a draw that gave a value. The example it leaves is text, so that it does
+-- not hold on to the value.
+countPlace :: Support -> IRValue -> DrawCounts -> DrawCounts
+countPlace support v c0 = case support of
+  OnManifold -> c { drawsOnManifold = drawsOnManifold c + 1 }
+  NoDensity why -> c { drawsNoDensity = drawsNoDensity c + 1
+                     , firstNoDensity = maybe (Just $! forceText (show v ++ " (" ++ why ++ ")")) Just (firstNoDensity c) }
+  _ -> c
+  where c = c0 { drawsMade = drawsMade c0 + 1 }
+
+forceText :: String -> String
+forceText str = length str `seq` str
 
 supportOf :: Int -> Either String (Double, Int) -> Support
 supportOf nFloats dens = case dens of
@@ -287,7 +328,7 @@ noneEarlier = Earlier 0 Map.empty
 
 keepDraw :: Earlier -> Draw -> Earlier
 keepDraw (Earlier m by) d = case d of
-  Raised _ -> Earlier (m + 1) by
+  Raised -> Earlier (m + 1) by
   Draw s xs sup -> Earlier (m + 1) (Map.insertWith (\_ old -> kept : old) s [kept] by)
     where !kept = Kept (boxable sup) xs
 
@@ -413,7 +454,7 @@ pairIndex :: Int -> Int -> Int
 pairIndex i j = j * (j - 1) `div` 2 + i
 
 countDraw :: Tally -> Draw -> IO ()
-countDraw _ (Raised _) = return ()
+countDraw _ Raised = return ()
 countDraw tl (Draw s xs sup) = case Map.lookup s (tlBy tl) of
   Nothing -> return ()
   Just (sh, ts) -> do
@@ -537,49 +578,34 @@ data Progress = Progress
   }
 
 nothingYet :: SampleCheck
-nothingYet = SampleCheck 0.5 0 0 [] (DrawCounts 0 0 0 0) Nothing
+nothingYet = SampleCheck 0.5 0 0 [] (DrawCounts 0 0 0 0 Nothing Nothing)
 
 -- | The start: draws to size the first boxes from, and no evidence.
 start :: Run -> StdGen -> Int -> IO Progress
 start run g0 pilot = do
   let (g, g') = split g0
-  Fresh earlier counts raised <- drawFresh run pilot (const (return ())) g
-  return (Progress g' earlier [] 0 nothingYet { scCounts = counts, scRaise = raised })
+  earlier <- drawFresh run pilot (const (return ())) g
+  return (Progress g' earlier [] 0 nothingYet)
 
--- | What is left of a run of draws: some of them for sizing boxes, and tallies.
-data Fresh = Fresh !Earlier !DrawCounts !(Maybe String)
-
--- | Draw @n@ times, handing each draw to @use@ and dropping it.
-drawFresh :: Run -> Int -> (Draw -> IO ()) -> StdGen -> IO Fresh
-drawFresh run n use = go 0 (Fresh noneEarlier (DrawCounts 0 0 0 0) Nothing)
+-- | Draw @n@ times, handing each draw to @use@ and dropping it. What is left is some
+-- of them, for sizing boxes.
+drawFresh :: Run -> Int -> (Draw -> IO ()) -> StdGen -> IO Earlier
+drawFresh run n use = go 0 noneEarlier
   where
-    go :: Int -> Fresh -> StdGen -> IO Fresh
+    go :: Int -> Earlier -> StdGen -> IO Earlier
     go !i !acc g
       | i == n = return acc
       | otherwise = do
           let (g1, g') = split g
           (d, _, _) <- drawOne run g1
           use d
-          let Fresh earlier counts raised = acc
-          go (i + 1) (Fresh (if i < maxEarlier then keepDraw earlier d else earlier)
-                            (countPlace counts d) (firstRaise raised d)) g'
-
-firstRaise :: Maybe String -> Draw -> Maybe String
-firstRaise Nothing (Raised e) = Just e
-firstRaise old _ = old
-
-countPlace :: DrawCounts -> Draw -> DrawCounts
-countPlace (DrawCounts a b c d) x = case x of
-  Raised _             -> DrawCounts (a + 1) (b + 1) c d
-  Draw _ _ OnManifold  -> DrawCounts (a + 1) b (c + 1) d
-  Draw _ _ NoDensity{} -> DrawCounts (a + 1) b c (d + 1)
-  _                    -> DrawCounts (a + 1) b c d
+          go (i + 1) (if i < maxEarlier then keepDraw acc d else acc) g'
 
 -- | One round: more test points, a box for each, then @n@ fresh draws to judge every
 -- point by. The result is this round's alone. Earlier rounds only sized the boxes,
 -- so a point's evidence is not counted twice.
 oneRound :: Run -> Progress -> Int -> IO Progress
-oneRound run@(Run subj _) pg n = do
+oneRound run@(Run subj _ _) pg n = do
   let (gCentres, g1) = split (pgGen pg)
       (gFresh, g2) = split g1
       (gBoxes, gNext) = split g2
@@ -591,25 +617,22 @@ oneRound run@(Run subj _) pg n = do
   set <- mapM (uncurry (target subj earlier n)) (zip centres (unfoldr (Just . split) gBoxes))
   let targets = zip [0 ..] [ t | Right t <- set ]
   tl <- newTally (map snd targets)
-  Fresh kept counts raised <- drawFresh run n (countDraw tl) gFresh
+  kept <- drawFresh run n (countDraw tl) gFresh
   judged <- mapM (judge n tl) targets
   shared <- U.freeze (tlShared tl)
+  counts <- countsOf run
   let good = [ (i, j) | ((i, _), Right j) <- zip targets judged ]
       match = combine (effectivePoints n shared good) [ evLogBF e | (_, Judged e _) <- good ]
       result = SampleCheck
         { scMatch = match, scRounds = scRounds old + 1, scRoundDraws = n
         , scPoints = pointResults centres set judged
-        , scCounts = foldl' countPlace (addCounts (scCounts old) counts) [ d | (d, _, _) <- candidates ]
-        , scRaise = maybe raised Just (scRaise old) }
+        , scCounts = counts }
       earlier' | n >= maxEarlier = kept
                | m >= maxEarlier = earlier
                | otherwise = joinEarlier kept earlier
   _ <- evaluate match
   _ <- evaluate (length (show (scPoints result)))
   return (Progress gNext earlier' centres (pgCandidates pg + wanted) result)
-
-addCounts :: DrawCounts -> DrawCounts -> DrawCounts
-addCounts (DrawCounts a b c d) (DrawCounts a' b' c' d') = DrawCounts (a + a') (b + b') (c + c') (d + d')
 
 -- | Every test point's result: the judged targets, in order, fill the points that
 -- were set up.
@@ -624,8 +647,11 @@ addCentre :: [Centre] -> Centre -> [Centre]
 addCentre cs c
   | cSupport c == PointMass, any same cs = cs
   | otherwise = cs ++ [c]
-  where same o = cSupport o == PointMass && cShape o == cShape c
-                 && U.and (U.zipWith (\a b -> abs (a - b) <= atomRadius) (cFloats o) (cFloats c))
+  where same o = cSupport o == PointMass && cShape o == cShape c && sameAtom (cFloats o) (cFloats c)
+
+-- | Do two point masses of one shape stand for the same value, float noise aside?
+sameAtom :: U.Vector Double -> U.Vector Double -> Bool
+sameAtom xs ys = U.and (U.zipWith (\a b -> abs (a - b) <= atomRadius) xs ys)
 
 -- | Rounds of the given numbers of fresh draws, whatever they cost, and the result
 -- after each.
@@ -659,7 +685,7 @@ checkFor seconds subj seed = do
         if fromIntegral n' >= (1.2 * fromIntegral n :: Double) then loop pg' n' else return ()
   _ <- timeout (max 1 (ceiling (seconds * 1e6))) $ do
     pg0 <- start run (mkStdGen seed) 100
-    writeIORef best (pgResult pg0)
     loop pg0 100
-  readIORef best
+  counts <- countsOf run
+  (\sc -> sc { scCounts = counts }) <$> readIORef best
   where now = realToFrac <$> getPOSIXTime :: IO Double

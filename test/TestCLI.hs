@@ -81,6 +81,20 @@ cliTests = testGroup "CLI"
           withSanityCheck "main = Uniform + Normal" ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("NOT RUN" `isInfixOf` out)
+      , testCase "a program that raises fails check 6, and --mayFail allows it" $ do
+          let src = "main = head (if Uniform < 0.5 then [] else [Uniform])"
+          withSanityCheck src ["-t", "1"] $ \code out -> do
+            assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
+            assertBool out ("FAILED (check 6)" `isInfixOf` out)
+          withSanityCheck src ["-t", "1", "--mayFail"] $ \code out ->
+            assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess)
+      , testCase "a crash in the compile-time warnings is a finding, not a crash of the command" $ do
+          -- known-issues/fuzzUnionMultiValuesOppositeEither. When it is fixed, any
+          -- program that crashes the front end will do.
+          src <- readFile "test/cases/known-issues/fuzzUnionMultiValuesOppositeEither.ppl"
+          withSanityCheck src ["-t", "1"] $ \code out -> do
+            assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
+            assertBool out ("computing the compile-time warnings crashes" `isInfixOf` out)
       ]
   ]
 

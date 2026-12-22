@@ -24,6 +24,9 @@
 -- @pass@ stage). The two checks above stay: they are independent of
 -- 'compile', so a regression in the checker's wiring is caught too.
 --
+-- The checks themselves are "SPLL.SanityCheck.Contract", which the @sanity-check@
+-- command runs on every compile it makes.
+--
 -- A program whose violation is known carries @ir-contract: violated
 -- "<substring>"@ in its @.tst@ (docs/testing.md): the sweep then requires a
 -- rejection whose message contains the substring, and fails when the program
@@ -53,13 +56,10 @@ import Data.Either (isLeft, isRight)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, testCaseInfo)
 
 import SPLL.CompilerConfig
-import SPLL.IR.Neural (oracleSignatures)
-import SPLL.IRTypeCheck (checkIREnvWith, showIRTypeError)
-import SPLL.IntermediateRepresentation (IREnv)
 import SPLL.Lang.Types (Program)
 import SPLL.Parser (tryParseProgram)
-import SPLL.Prelude (compileStages, StageSnapshot(..), StageValue(..))
-import MockNN (programMockOracle)
+import SPLL.Prelude (compileStages)
+import SPLL.SanityCheck.Contract (ContractCheck, contractChecks, passViolation)
 
 import CorpusSweep
 import TestCaseParser (ExpectFailure(..), TstFile(..), corpusRoot, parseTstFileFromString)
@@ -83,13 +83,9 @@ scalarAndBatched =
   , ("batched", defaultCompilerConfig { batched = True })
   , ("topK", defaultCompilerConfig { topKThreshold = Just 0.1 }) ]
 
--- | One check: which config and stage, and the checker's message if it
--- rejected the environment.
-type Check = (String, Maybe String)
-
 -- | The verdict on a program's checks against its @ir-contract:@ header.
 -- 'Left' is the failure message, 'Right' what the passing test reports.
-contractVerdict :: Maybe String -> [Check] -> Either String String
+contractVerdict :: Maybe String -> [ContractCheck] -> Either String String
 contractVerdict Nothing checks = case [ c | c@(_, Just _) <- checks ] of
   [] -> Right (show (length checks) ++ " checks")
   bad@((what, Just msg) : _) ->
@@ -108,33 +104,16 @@ contractVerdict (Just sub) checks = case [ (what, msg) | (what, Just msg) <- che
 -- | Compile a program under each config and check the pre-optimizer and the
 -- final environment. 'Nothing': nothing to check (the compile refused or
 -- raised).
-checksOf :: [(String, CompilerConfig)] -> Program -> IO (Maybe [Check])
+checksOf :: [(String, CompilerConfig)] -> Program -> IO (Maybe [ContractCheck])
 checksOf configs p = do
   rs <- mapM one configs
   return (if null (concat rs) then Nothing else Just (concat rs))
   where
-    externals = oracleSignatures (programMockOracle p)
     one (name, conf) = do
-      r <- try (evaluate (forceChecks (stagesOf conf)))
+      r <- try (evaluate (let cs = contractChecks p (compileStages conf p) in sum [ maybe 0 length m | (_, m) <- cs ] `seq` cs))
       return $ case r of
-        -- A pass that broke the contract raises (SPLL.IRTypeCheck.passOver).
-        Left (e :: SomeException)
-          | violation (show e) -> [ (name ++ " pass", Just (takeWhile (/= '\n') (show e))) ]
-          | otherwise -> []
+        Left (e :: SomeException) -> [ (name ++ " pass", Just msg) | Just msg <- [passViolation (show e)] ]
         Right cs -> [ (name ++ " " ++ stage, m) | (stage, m) <- cs ]
-    violation = isInfixOf "violates the IR contract"
-    stagesOf conf = case compileStages conf p of
-      (snaps, Right final) ->
-        [ ("pre-optimizer", verdictOf e) | StageSnapshot "After Select Pass" (StageIR e) <- snaps ]
-        ++ [ ("final", verdictOf final) ]
-      -- 'Prelude.compile' checks the IR once it has been compiled and the
-      -- per-value bodies installed; a rejection there is a compile error.
-      (_, Left err)
-        | violation err -> [ ("handover", Just err) ]
-        | otherwise -> []
-    verdictOf :: IREnv -> Maybe String
-    verdictOf e = either (Just . showIRTypeError) (const Nothing) (checkIREnvWith externals e)
-    forceChecks cs = sum [ maybe 0 length m | (_, m) <- cs ] `seq` cs
 
 -- | One program as a test.
 programTest :: [(String, CompilerConfig)] -> String -> Maybe String -> Program -> TestTree

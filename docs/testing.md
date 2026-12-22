@@ -145,9 +145,9 @@ current list for whichever binary you run):
   construct of a corpus generate body also occurs in a corpus inference body
   (exact list `generateOnlyConstructs`), the generate half of the
   corpus-minus-fuzz argument
-- `test/AdmissionOracle.hs` — the ModalityInfer ↔ IRCompiler admission
+- `src/SPLL/SanityCheck/Admission.hs` — the ModalityInfer ↔ IRCompiler admission
   contract (see `modality-and-admission.md`, "The admission contract"), driven by the `Slow` property
-  `prop_Fuzz_AdmissionTotality`
+  `prop_Fuzz_AdmissionTotality` and by `sanity-check`
 - `test/TestCaseParser.hs` / `ArbitrarySPLL.hs` / `TestTolerances.hs` — the
   `.tst` parser, QuickCheck generators, shared numeric tolerances
 - `test/CorpusSweep.hs` — the registry every whole-corpus check is built
@@ -210,28 +210,61 @@ are only called once per program, for crash-freedom.
 
 ### `sanity-check`: checking a program without expected values
 
-`stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS]` checks
-any program (`SPLL.SanityCheck`). It compares the sampler with the density:
-P(match) starts at 50%, moves with the evidence, and below 1% the command exits 1
-(as it does when the program has no sampler or no density). `Symbol` parameters
-get a random mock network, other parameters a value of their type; `-p` overrides
-both. The mock of a network with a shaped input is normalised here
-(`validLogits`), since its projection of the input need not be a distribution. The compile is the exact, linear, scalar one, whatever `-k`, `--logSpace`
-and `--batched` say.
+`stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS] [--mayFail]`
+checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails. The program's
+own samples are the query points. `Symbol` parameters get a random mock network, other
+parameters a value of their type; `-p` overrides both. The mock of a network with a
+shaped input is normalised here (`validLogits`), since its projection of the input need
+not be a distribution. The compile is the exact, linear, scalar one at the given `-O`.
 
-The statistics are `SPLL.SanityCheck.SampleDensity` (its haddock has the model).
+| check | fails when | its judgement, and who shares it |
+|---|---|---|
+| 1 | samples and density disagree: P(match) below 1%, or no sampler or no density | `SanityCheck.SampleDensity` |
+| 2 | `-O0` (under `-O 0`: `-O2`) answers differently, `p` and `cdf` | `Invariants.sameAnswer`: `Corpus.UnoptimizedMatchesOptimized` |
+| 4 | a compile runs into its cap | `CompileCap`: the performance pins, the cost ledger |
+| 5 | a sample has no finite, positive density | `Invariants.supportProblem`: `Corpus.SamplesInSupport` |
+| 6 | the sampler raises (`--mayFail` allows it) | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
+| 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
+| 8 | a discrete program's probabilities don't sum to 1 | `Invariants.massProblem`: `End2End.Normalization` |
+| 9 | log space answers differently | `Invariants.logMatchesLinear`: `Corpus.LogSpaceMatchesLinear` |
+| 10 | the compiler crashes, or an admitted query type is refused, crashes or is missing | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
+| 11 | the IR contract is broken before or after the optimizer, in any compile made | `SanityCheck.Contract`: `IRContract` |
+| `-k` | topK at threshold 0 differs, or at the cutoff raises a probability | `Invariants.sameAnswer`, `neverInflates`: `Corpus.TopK*`, `TestFuzz` |
+| `-c` | branch counting changes an answer | `Invariants.countingChangesNothing`: `Corpus.ProbWithBranchCounting`, `TestFuzz` |
+| an `Enumerated` signature | a per-value query disagrees with its point queries | `Invariants.perValueProblems`: `TestPerValue` |
+
+The numbers are those of docs-repo task `sanity-check-command`. `--batched` adds that
+compile to checks 4 and 11.
+
+- **Three verdicts.** `ok`, `FAILED`, and `not checked` with the reason (too slow, not
+  discrete, no density to ask), which fails nothing.
+- **Caps.** Every compile may allocate 64 GB, take 300 s and hold 3 GB
+  (`defaultSanityOpts`); the suite's default is 8 GB and 80 s. The memory held is read
+  from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
+  test binaries, only the first two apply.
+- **Time.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
+  it (at least 1 s) or 1000 samples, check 8 after 20000 draws or 1000 distinct values.
+- **Known over-promises fail check 10** (an ADT-valued program has no cumulative
+  variant yet): they are bugs, `docs/modality-and-admission.md`. `-I` leaves the
+  cumulative variant out, and with it the finding.
+- **Memory does not grow with the time.** Draws are counted and dropped. Checks keep
+  counts and the first failure, check 8 the distinct values, check 1 at most 200 test
+  points (`maxPoints`) and the 10000 draws a round that size its boxes (`maxEarlier`).
+  `TestCLI` runs a million draws in a 16 MB heap.
+
+Check 1's statistics are `SPLL.SanityCheck.SampleDensity` (its haddock has the model).
 In rounds of growing size, each test point's box is sized from earlier draws, and
 the share of fresh draws in it is compared with the mean density over it. The
-points' Bayes factors combine into P(match).
+points' Bayes factors combine into P(match), which starts at 50% and moves with the
+evidence.
 
 - **P(match) is a score, not a certificate.** A program with few distinct values
   cannot rise above about 67%: all its test points amount to one independent
   point. Errors around 2% or below are not seen.
-- **Manifolds are not checked.** `(x, x + x)` has two floats and a 1-dim density.
-  The report gives the share of such draws, and P(match) covers the rest.
-- **Memory does not grow with the time.** Draws are counted and dropped; the test
-  points are capped at 200 (`maxPoints`), the draws that size the boxes at 10000 a
-  round (`maxEarlier`). `TestCLI` runs a million draws in a 16 MB heap.
+- **Not checked by it:** manifolds (`(x, x + x)` has two floats and a 1-dim density;
+  the report gives the share of such draws), and a `main` with an `Enumerated`
+  signature. The other checks cover that `main` through its `main__point`
+  (`pointSubject`).
 
 ## Corpus sweeps
 
@@ -559,7 +592,7 @@ has since been fixed and moved to `let-bindings/` (affine-gaussian-forms M2).
 
 `IRContract` (`test/TestIRContract.hs`) compiles each corpus program and runs
 the IR type checker (`checkIREnvWith`, with the program's mock oracle as
-externals) on two environments of the same compile: the IR before the
+externals; `SPLL.SanityCheck.Contract`, shared with `sanity-check`) on two environments of the same compile: the IR before the
 optimizer, after the select pass (`"After Select Pass"`, which is where
 `IRSelect` enters under `--batched`), and the final one. A failure names
 the stage: `pre-optimizer` is a compiler violation, `final` alone an optimizer
@@ -647,7 +680,7 @@ figures per corpus program, at the default config (`O2`) and at
 
 `Corpus.CompileCost` (default tier, corpus binary) compiles every program,
 `slow` ones included bar `slowForCompileCost`, at both configs under a 2 GB
-allocation cap (`CompileCap.underCap`, a 20 s wall-clock backstop), and
+allocation cap (`SPLL.CompileCap.underCap`, a 20 s wall-clock backstop), and
 compares against `test/compile-cost-ledger.txt`:
 
 ```

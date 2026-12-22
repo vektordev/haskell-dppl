@@ -21,7 +21,7 @@ import Control.Monad (when)
 import Control.Exception (SomeException, evaluate, try)
 import SPLL.DuplicationCensus (censusEnv, defaultMinSize, renderCensus)
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), defaultStageDiffOpts, stageDiff, renderStageReport)
-import SPLL.SanityCheck (SanityOpts(..), defaultSanityOpts, sanityCheck, sanityFailed, renderSanityReport)
+import SPLL.SanityCheck (SanityOpts(..), SanityReport(..), defaultSanityOpts, sanityCheck, sanityFailed, renderSanityReport)
 
 data GlobalOpts = GlobalOpts {
   inputFile :: String,
@@ -72,7 +72,8 @@ data CommandOpts =
   | SanityCheckCmd {
     secondsS :: Double,
     seedS :: Int,
-    paramsS :: Maybe [IRValue]
+    paramsS :: Maybe [IRValue],
+    mayFailS :: Bool
   } deriving Show
 
 readLanguage :: ReadM CodeGenTarget
@@ -210,7 +211,7 @@ parseGlobalOpts = GlobalOpts
           <> command "probability" (info parseProbabilityOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of a given value to be the output of the program"))
           <> command "cumulative" (info parseIntegrateOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of the program output to be less than the given sample"))
           <> command "stagediff" (info parseStageDiffOpts (progDesc "Compiles the input program and a second one that should denote the same distribution (a rewrite of it) side by side, and reports the first pipeline stage whose output differs more than the rewrite explains (design transformation-differential-testing, isolation loop). Exits 1 if some stage diverges."))
-          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values: draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there. Reports P(match), which starts at 50% and moves with the evidence, and the worst test point. Neural programs run on mock networks. Compiles exactly, in linear space and scalar mode, whatever -k, --logSpace and --batched say. Exits 1 if P(match) is below 1%, or if the program has no sampler or no density."))
+          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values, and exits 1 if a check fails. Check 1 draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there: it reports P(match), which starts at 50% and moves with the evidence, and the worst test point, and fails below 1%, or if the program has no sampler or no density. The others are the test suite's invariants: -O0, log space and the optimized compile agree, every sample has a density, P(ANY) is 1, and so on. Every compile runs under a time and memory cap. The program is compiled exactly, in linear space and scalar mode; -k, -c and --batched add the checks of those features. An admitted query type that the compiler refuses to build fails the command; -I leaves cumulative queries out. Neural programs run on mock networks."))
         )
 
 parseCompileOpts :: Parser CommandOpts
@@ -284,7 +285,7 @@ parseSanityCheckOpts = SanityCheckCmd
             <> metavar "SECONDS"
             <> value 10
             <> showDefault
-            <> help "How long to draw samples for. Compiling comes on top. Memory use does not grow with it.")
+            <> help "How long to draw samples for in check 1. Compiling comes on top, and up to a fifth of this (at least 1 s) for each other check that asks queries. Memory use does not grow with it.")
         <*> option auto
             ( long "seed"
             <> metavar "SEED"
@@ -295,6 +296,9 @@ parseSanityCheckOpts = SanityCheckCmd
             ( short 'p'
             <> metavar "PARAMS"
             <> help "Parameters passed to the main function, as for probability. Without it they are drawn from the parameters' types, with a random mock network for a Symbol."))
+        <*> switch
+            ( long "mayFail"
+            <> help "The program may fail by design (a partial operation): a draw that raises is no failure, and discrete probabilities may sum to less than 1.")
   where
     positiveSeconds = auto >>= \s ->
       if s > 0 && s <= 1e9 then return s else readerError "the time must be a positive number of seconds"
@@ -319,7 +323,10 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
   -- The compile-time warnings that read only the program (today: functions
   -- over the --marginalSlots budget), for every subcommand. 'compiledWarnings'
   -- below adds the ones that depend on what a compile emitted.
-  mapM_ (hPutStrLn stderr . renderCompileWarning) (programWarnings conf prog)
+  -- sanity-check computes them itself, under its cap: a crash there is a finding.
+  case options of
+    SanityCheckCmd{} -> return ()
+    _ -> mapM_ (hPutStrLn stderr . renderCompileWarning) (programWarnings conf prog)
   case options of
     CompileOpts{language=lang, outputFile=outFile, trunc=trnc} -> do
       -- 'codeGenToLang', split so the warnings read the same compile.
@@ -364,8 +371,9 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
       report <- stageDiff (defaultStageDiffOpts quiet) { sdQueries = [ (x, params) | x <- xs ] } prog prog'
       putStr (renderStageReport report)
       maybe (return ()) (const (exitWith (ExitFailure 1))) (firstDivergence report)
-    SanityCheckCmd{secondsS=seconds, seedS=seed, paramsS=params} -> do
-      report <- sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params } prog
+    SanityCheckCmd{secondsS=seconds, seedS=seed, paramsS=params, mayFailS=mayFail} -> do
+      report <- sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
+      mapM_ (hPutStrLn stderr) (srWarnings report)
       putStr (renderSanityReport report)
       when (sanityFailed report) (exitWith (ExitFailure 1))
 
