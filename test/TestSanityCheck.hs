@@ -300,7 +300,7 @@ coin :: Double -> StdGen -> Bool
 coin p g = fst (random g) < p
 
 normal :: Double -> [Double] -> Double
-normal s xs = product [ exp (-0.5 * (x / s) ^ (2 :: Int)) / (sqrt (2 * pi) * s) | x <- xs ]
+normal s xs = exp (-0.5 * sum [ (x / s) ^ (2 :: Int) | x <- xs ]) / (sqrt (2 * pi) * s) ^ length xs
 
 unitCube :: [Double] -> Double
 unitCube xs = if all (\x -> x >= 0 && x <= 1) xs then 1 else 0
