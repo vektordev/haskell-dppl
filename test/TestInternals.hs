@@ -7885,6 +7885,12 @@ partialDestructorTests = testGroup "partial destructors out of their domain"
   , testCase "each partial destructor raises on its missing case" $ do
       sampleClosedIR (IRDestruct AcHead emptyL) @?= VError "head of an empty list"
       sampleClosedIR (IRDestruct AcTail emptyL) @?= VError "tail of an empty list"
+      -- A theta tree too small for the program is an argument outside its domain.
+      let tree = IRConst (VThetaTree (ThetaTree [0.5] [ThetaTree [] []]))
+      sampleClosedIR (IRDestruct (AcTheta 0) tree) @?= VFloat 0.5
+      sampleClosedIR (IRDestruct (AcTheta 1) tree) @?= VError "the theta tree is too small: it has no theta @ 1, only 1"
+      sampleClosedIR (IRDestruct (AcTheta 0) (IRDestruct (AcSubtree 0) tree)) @?= VError "the theta tree is too small: it has no theta @ 0, only 0"
+      sampleClosedIR (IRDestruct (AcSubtree 3) tree) @?= VError "the theta tree is too small: it has no subtree @ 3, only 1"
       sampleClosedIR (IRDestruct AcFromLeft (IRConstruct TgRight [one])) @?= VError "fromLeft of a Right"
       sampleClosedIR (IRDestruct AcFromRight (IRConstruct TgLeft [one])) @?= VError "fromRight of a Left"
   , testCase "the failure propagates through an enclosing expression" $

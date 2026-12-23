@@ -449,8 +449,10 @@ refusal (a `Left`, a `VError`, or an `IRError` the interpreter raises,
 recognised by its `Error during interpretation:` prefix), promised-absent
 (below), crash. A crash is the violation. A field accessor applied to another
 constructor is no crash in a helper, in any mode: helpers run at made-up
-arguments, which may be outside their domain (`programRaise`). In `main` it is
-one. An evaluation the caller cuts short (`aoEval`) is `Unfinished`. The draws
+arguments, which may be outside their domain (`aoMayRaise`, `madeUp`). In `main` it is
+one. Any other raise of the program's own (`ownRaise`) without a made-up argument to
+blame is `OwnRaise`: no violation of the contract, but `sanity-check` fails on it
+(`ownRaises`). An evaluation the caller cuts short (`aoEval`) is `Unfinished`. The draws
 come from a seed; in the property, from the generated program's.
 
 `prop_Fuzz_AdmissionTotality` (Slow) runs it over the typed generator, with

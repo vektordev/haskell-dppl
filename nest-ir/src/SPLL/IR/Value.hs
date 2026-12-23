@@ -6,6 +6,7 @@
 module SPLL.IR.Value
   ( CompilerError
   , ThetaTree(..)
+  , thetaTreeTooSmall
   , GenericList(..)
   , ValueList
   , GenericValue(..)
@@ -34,6 +35,11 @@ import Data.Maybe (fromMaybe)
 type CompilerError = String
 
 data ThetaTree = ThetaTree [Double] [ThetaTree] deriving (Show, Read, Eq)
+
+-- | How the interpreter's message begins when a program reads past the end of its theta
+-- tree. @sanity-check@ knows by it that the argument is at fault.
+thetaTreeTooSmall :: String
+thetaTreeTooSmall = "the theta tree is too small: "
 
 data GenericList a = EmptyList | ListCont a (GenericList a) | AnyList deriving (Show, Read, Eq)
 type ValueList a = GenericList (GenericValue a)
