@@ -245,6 +245,15 @@ It checks any program (`SPLL.SanityCheck`). The program's own samples are the qu
 
 A program that parses and does not compile fails check 1, as does one without a sampler or a density.
 
+Two results to expect of programs that read a scene of many objects from a network:
+
+- `INCOMPLETE`, out of time in check 2 or 9: a query of the `-O0` compile grows
+  exponentially with the objects. A larger `-t` gives each check more time.
+- `no evidence` from check 1 where the answer is itself a scene: discrete values are
+  compared by exact hits, and each scene is too rare to be hit twice. The other checks
+  still judge its densities. A count or another summary of the scene gives check 1 something
+  to count.
+
 A picked theta tree is made as wide as the largest `theta _ @ i` and `subtree _ @ i` in the
 program and as deep as fits: at most 32 levels, and 10000 parameters and subtrees
 (`thetaTree`). The mock of a network with a shaped input is normalised here (`validLogits`),
