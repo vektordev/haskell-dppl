@@ -6,7 +6,8 @@
 -- ('findJulia', 'findTorchPython') and how a missing torch is reported
 -- ('noTorch').
 --
--- Part of @nest-ir:testkit@ (design @ir-self-contained-test-suite@, S2). The
+-- Part of @nest-ir:runner@, which @nest-ir:testkit@ re-exports (design
+-- @ir-self-contained-test-suite@, S2). The
 -- drivers themselves (what each case's queries call) stay with their callers:
 -- they are written per kind of case, and this module only needs the module
 -- sources and a driver.
@@ -21,11 +22,13 @@ module SPLL.TestKit.Runner
   , findJulia
   , juliaTestFlags
   , findTorchPython
+  , torchPythonCandidates
   , noTorch
   , runBounded
     -- * Emitting
   , forcedSource
   , stubTorch
+  , stubTorchText
   , qualifyConstructors
   , batchedRefusalReason
     -- * Running a batch
@@ -35,12 +38,12 @@ module SPLL.TestKit.Runner
   ) where
 
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar)
-import Control.Exception (SomeException, try, evaluate)
+import Control.Exception (IOException, SomeException, try, evaluate)
 import Data.Char (isSpace)
 import Data.IORef (newIORef, readIORef, modifyIORef')
 import Data.List (intercalate, isPrefixOf)
 import Data.Maybe (fromMaybe, mapMaybe)
-import Data.Text (pack, unpack, replace)
+import Data.Text (Text, pack, unpack, replace)
 import System.Directory (getCurrentDirectory, findExecutable, doesFileExist)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
@@ -89,23 +92,31 @@ juliaTestFlags = ["--compile=min"]
 -- a conventional venv path under @HOME@, then @python3@. Returns the first whose
 -- @import torch@ succeeds.
 findTorchPython :: IO (Maybe FilePath)
-findTorchPython = do
-  envPy <- lookupEnv "NEST_TORCH_PYTHON"
-  home  <- lookupEnv "HOME"
-  let candidates = maybe [] (:[]) envPy
-                ++ maybe [] (\h -> [h ++ "/.local/share/nest/torchvenv/bin/python"]) home
-                ++ ["python3"]
-  firstWithTorch candidates
+findTorchPython = torchPythonCandidates >>= firstWithTorch
   where
     firstWithTorch [] = return Nothing
     firstWithTorch (c:cs) = do
       ok <- hasTorch c
       if ok then return (Just c) else firstWithTorch cs
     hasTorch c = do
-      res <- try (readProcessWithExitCode c ["-c", "import torch"] "") :: IO (Either SomeException (ExitCode, String, String))
+      res <- timeout torchImportMicros (try (readProcessWithExitCode c ["-c", "import torch"] "")) :: IO (Maybe (Either IOException (ExitCode, String, String)))
       return $ case res of
-        Right (ExitSuccess, _, _) -> True
+        Just (Right (ExitSuccess, _, _)) -> True
         _ -> False
+
+-- | Where a torch-enabled python may be, in the order they are tried. Not each exists.
+torchPythonCandidates :: IO [FilePath]
+torchPythonCandidates = do
+  envPy <- lookupEnv "NEST_TORCH_PYTHON"
+  home  <- lookupEnv "HOME"
+  return $ maybe [] (:[]) envPy
+        ++ maybe [] (\h -> [h ++ "/.local/share/nest/torchvenv/bin/python"]) home
+        ++ ["python3"]
+
+-- | A python whose import takes longer (2 s here, more from a cold disk) counts as one
+-- without torch.
+torchImportMicros :: Int
+torchImportMicros = 120 * 1000 * 1000
 
 -- | What a torch-dependent check does when 'findTorchPython' found nothing:
 -- @Nothing@ means skip (only when @NEST_SKIP_TORCH=1@ asks for it, noted on
@@ -152,7 +163,10 @@ forcedSource act = do
 -- backend never uses torch, and the text-backend drivers run on a python
 -- that need not have it.
 stubTorch :: String -> String
-stubTorch = unpack . replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n") . pack
+stubTorch = unpack . stubTorchText . pack
+
+stubTorchText :: Text -> Text
+stubTorchText = replace (pack "from torch.nn import Module") (pack "\nclass Module:\n  pass\n")
 
 -- | Prefix every ADT constructor name in a value with @modName.@, so an
 -- ADT-valued query point names constructors that live inside the generated

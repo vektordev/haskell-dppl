@@ -77,7 +77,7 @@ import TestSupport (topKConf, bcConf, reasonablyClose)
 import CompileStore (CompileStore, CompileRegistry, registryStore, storeConfig, fetchCompile, keyedCompile)
 import ImpactManifest
 import End2EndTesting (programRuntimeFields, shapedCases)
-import Rewrites (commuteSites)
+import SPLL.Rewrites (commuteSites)
 import TestCompileCost (CostRun, compileCostSweep)
 
 -- The expected-value tables that used to live here have moved into the

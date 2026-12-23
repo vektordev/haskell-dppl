@@ -8,11 +8,12 @@
 module TestCLI (cliTests) where
 
 import Data.List (isInfixOf)
-import System.Directory (getFileSize, doesFileExist)
+import System.Directory (doesFileExist, findExecutable, getFileSize)
+import System.Environment (getEnv, getEnvironment, lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (readProcessWithExitCode)
+import System.Process (CreateProcess(cwd, env), proc, readCreateProcessWithExitCode, readProcess, readProcessWithExitCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertFailure)
 
@@ -75,8 +76,39 @@ cliTests = testGroup "CLI"
           -- About a million draws in three seconds, against a heap that holds
           -- some ten thousand comfortably and a hundred thousand not at all.
           withSanityCheck "main = Uniform < 0.3" ["-t", "3", "+RTS", "-N1", "-M16m"] $ \code out -> do
-            assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess)
+            passes code out
             assertBool out ("Samples against the density: ok" `isInfixOf` out)
+      , testCase "both Python backends are compared, wherever the command is called from" $
+          withSystemTempDirectory "nest-elsewhere" $ \dir ->
+            withSanityCheckIn (Just dir) "main = Uniform < 0.3" ["-t", "1"] $ \code out -> do
+              skipTorch <- (== Just "1") <$> lookupEnv "NEST_SKIP_TORCH"
+              let compared name = any (\l -> all (`isInfixOf` l) ["  ok  ", name, "queries"]) (lines out)
+              assertBool out (compared "check 3 (Python)" && any ("ok            check 12" `isInfixOf`) (lines out))
+              assertBool out (skipTorch || compared "check 3 (--batched)")
+              passes code out
+      -- The interpreter the command runs is one that spoils the module first, so the whole
+      -- way from an answer to the exit code is under test.
+      , testCase "a wrong answer of the emitted Python exits 1" $
+          withSpoiledPython "main.forward = lambda x, *a: T(0.123, T(0, False))" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "FAILED (check 3 (Python))" `isInfixOf` out && "the module VTuple (VFloat 0.123)" `isInfixOf` out)
+      , testCase "a wrong cumulative answer of the emitted Python exits 1" $
+          withSpoiledPython "main.integrate = lambda x, *a: T(0.123, T(0, False))" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "FAILED (check 3 (Python))" `isInfixOf` out && "cdf(" `isInfixOf` out)
+      , testCase "an emitted module that crashes the Python process exits 1" $
+          withSpoiledPython "main.forward = lambda *a: __import__('os').abort()" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "the Python process ended" `isInfixOf` out)
+      , testCase "an emitted module that does not load exits 1" $
+          withSpoiledPython "raise Exception('spoiled')" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "loading the module raises Exception: spoiled" `isInfixOf` out)
+      , testCase "an emitted module that does not answer exits 2" $
+          withSpoiledPython "def _forever(*a):\n  while True: pass\nmain.forward = _forever" $ \code out ->
+            assertBool out (code == ExitFailure 2 && "out of time: check 3 (Python)" `isInfixOf` out)
+      , testCase "a program that a backend refuses exits 0, and the headline names the check" $
+          withSanityCheck "data PR = Fail | Ok pos::Int\nmain = finish (if Uniform < 0.5 then Ok 1 else Ok 2)\nfinish a = if isFail a then Fail else (if pos a == 1 then a else Fail)" ["-t", "1", "-I"] $ \code out ->
+            assertBool out (code == ExitSuccess && "ok; no verdict: check 3 (--batched)" `isInfixOf` out && "outside the tensor fragment" `isInfixOf` out)
+      , testCase "a Python that cannot run the module exits 2" $
+          withPython "exit 1" $ \code out ->
+            assertBool out (code == ExitFailure 2 && "check 3 (Python) not run: no python3" `isInfixOf` out)
       , testCase "a program with no density cannot pass" $
           withSanityCheck "main = Uniform + Normal" ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
@@ -87,7 +119,7 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("FAILED (check 6)" `isInfixOf` out)
           withSanityCheck src ["-t", "1", "--mayFail"] $ \code out ->
-            assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess)
+            passes code out
       , testCase "a program whose density does not finish exits 2" $
           withSanityCheck "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0" ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 2:\n" ++ out) (code == ExitFailure 2)
@@ -104,10 +136,47 @@ cliTests = testGroup "CLI"
 
 -- | Run @sanity-check@ on a program, with extra flags.
 withSanityCheck :: String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
-withSanityCheck program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
+withSanityCheck = withSanityCheckIn Nothing
+
+-- | Run @sanity-check@ on a coin whose emitted scalar module has this appended.
+withSpoiledPython :: String -> (ExitCode -> String -> IO ()) -> IO ()
+withSpoiledPython text k = findExecutable "python3" >>= \found -> case found of
+  Nothing -> assertFailure "no python3"
+  Just python -> withPython (unlines
+    [ "for a in \"$@\"; do case \"$a\" in */module.py) printf '\\n%s\\n' " ++ quoted text ++ " >> \"$a\";; esac; done"
+    , "exec " ++ quoted python ++ " \"$@\"" ]) k
+  where quoted t = "'" ++ concatMap (\c -> if c == '\'' then "'\\''" else [c]) t ++ "'"
+
+-- | The same with this shell script for the only Python there is.
+withPython :: String -> (ExitCode -> String -> IO ()) -> IO ()
+withPython script k = withSystemTempDirectory "nest-python3" $ \dir -> do
+  let fake = dir </> "python3"
+      src = dir </> "prog.ppl"
+  sh <- maybe "/bin/sh" id <$> findExecutable "sh"
+  -- Written by another process: a fork by a test beside this one could hold a handle of
+  -- ours for a moment, and a file open for writing cannot be run ("Text file busy").
+  _ <- readProcess sh ["-c", "cat > \"$0\" && chmod +x \"$0\"", fake] ("#!" ++ sh ++ "\n" ++ script ++ "\n")
+  writeFile src "main = Uniform < 0.3"
+  others <- getEnvironment
+  path <- getEnv "PATH"
+  let environment = ("PATH", dir ++ ":" ++ path) : ("HOME", dir) : [ e | e@(n, _) <- others, n `notElem` ["PATH", "HOME", "NEST_TORCH_PYTHON"] ]
+  (code, out, err) <- readCreateProcessWithExitCode (proc "haskell-dppl-exe" ["-i", src, "sanity-check", "-t", "1"]) { env = Just environment } ""
+  k code (out ++ err)
+
+-- | Exit code 0; or 2 for want of a torch alone, where the suite was told to do without
+-- one (@NEST_SKIP_TORCH@).
+passes :: ExitCode -> String -> IO ()
+passes code out = do
+  skipTorch <- (== Just "1") <$> lookupEnv "NEST_SKIP_TORCH"
+  let withoutTorch = any ("INCOMPLETE (check 3 (--batched) not run" `isInfixOf`) (lines out)
+  assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess || (skipTorch && code == ExitFailure 2 && withoutTorch))
+
+-- | The same from another directory.
+withSanityCheckIn :: Maybe FilePath -> String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
+withSanityCheckIn from program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
   let src = dir </> "prog.ppl"
   writeFile src program
-  (code, out, err) <- readProcessWithExitCode "haskell-dppl-exe" (["-i", src, "sanity-check"] ++ flags) ""
+  (code, out, err) <- readCreateProcessWithExitCode (proc "haskell-dppl-exe" (["-i", src, "sanity-check"] ++ flags)) { cwd = from } ""
   k code (out ++ err)
 
 -- | Run @stagediff@ on two programs, with extra subcommand flags.

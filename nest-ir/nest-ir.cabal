@@ -13,6 +13,8 @@ extra-source-files:
     pythonLib.py
     pythonLibBatched.py
     juliaLib.jl
+    python_limits_probe.py
+    python_session.py
     test/julia_ad_probe.jl
     test/prelude_numerics_probe.py
 
@@ -61,19 +63,57 @@ library
     , vector
   default-language: Haskell2010
 
-library testkit
+library runner
   visibility: public
   exposed-modules:
       SPLL.TestKit.Answer
-      SPLL.TestKit.Census
-      SPLL.TestKit.Fixtures
-      SPLL.TestKit.FuzzBudget
-      SPLL.TestKit.IRFuzz
+      SPLL.TestKit.Embed
+      SPLL.TestKit.PythonLimits
+      SPLL.TestKit.PythonSession
       SPLL.TestKit.Runner
+      SPLL.TestKit.RuntimeFiles
   other-modules:
       Paths_nest_ir
   autogen-modules:
       Paths_nest_ir
+  hs-source-dirs:
+      runner
+  ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
+  build-depends:
+      MonadRandom
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , directory
+    , erf
+    , filepath
+    , mtl
+    , nest-ir
+    , process
+    , statistics
+    , template-haskell
+    , temporary
+    , text
+    , vector
+  default-language: Haskell2010
+
+library testkit
+  visibility: public
+  exposed-modules:
+      SPLL.TestKit.Census
+      SPLL.TestKit.Fixtures
+      SPLL.TestKit.FuzzBudget
+      SPLL.TestKit.IRFuzz
+  other-modules:
+      Paths_nest_ir
+  autogen-modules:
+      Paths_nest_ir
+  reexported-modules:
+      SPLL.TestKit.Answer
+    , SPLL.TestKit.Runner
+    , SPLL.TestKit.PythonLimits
+    , SPLL.TestKit.PythonSession
+    , SPLL.TestKit.RuntimeFiles
   hs-source-dirs:
       testkit
   ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wredundant-constraints -Werror
@@ -89,6 +129,7 @@ library testkit
     , filepath
     , mtl
     , nest-ir
+    , nest-ir:runner
     , process
     , statistics
     , tasty

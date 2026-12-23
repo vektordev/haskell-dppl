@@ -1,5 +1,5 @@
 -- | Semantics-preserving source rewrites over parsed programs: the rewrite
--- families of the invariance net (task
+-- families of the invariance net and of @sanity-check@'s warning (task
 -- rewrite-invariance-net-draw-apply-helper-alias, milestone M0 of design
 -- law-carrying-modality, M2 of transformation-differential-testing).
 --
@@ -52,7 +52,7 @@
 -- one produced, and 'shrinkSteps' is the QuickCheck shrinker that drops steps,
 -- the last one first, so a failing sequence shrinks to the shortest one that
 -- still fails.
-module Rewrites
+module SPLL.Rewrites
   ( Family(..)
   , allFamilies
   , familyName
@@ -68,6 +68,7 @@ module Rewrites
   , commutativeInjFs
   , commuteSites
   , ofToggles
+  , allRewrites
   , Step(..)
   , renderStep
   , stepsOf
@@ -82,7 +83,7 @@ import Control.Monad (foldM)
 import Data.Foldable (toList)
 import Data.Maybe (isJust)
 import Test.QuickCheck (Gen, chooseInt, elements)
-import Data.List (delete, isPrefixOf, nub)
+import Data.List (delete, isPrefixOf, nub, transpose)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 
@@ -604,6 +605,12 @@ ofToggles p =
 -- ---------------------------------------------------------------------------
 -- Rewrite sequences
 -- ---------------------------------------------------------------------------
+
+-- | Every one-site rewrite of a program, 'ofToggles' included, with what was done to it.
+-- The families take turns, so that any first part of the list has some of each.
+allRewrites :: Program -> [(String, Program)]
+allRewrites p = concat (transpose (toggles : [ [ (familyName f ++ ", " ++ variantSite v, variantProgram v) | v <- variants f p ] | f <- allFamilies ]))
+  where toggles = [ ("of-clause, " ++ site, q) | (site, q) <- ofToggles p ]
 
 -- | One rewrite: a family, the node it rewrites (its declaration and its
 -- path from the declaration's root), and which of the family's rewrites at

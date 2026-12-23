@@ -49,6 +49,9 @@ dependencies:
 
 library:
   source-dirs: src
+  dependencies:
+  # Running the emitted Python (sanity-check).
+  - nest-ir:runner
   # The warning-cleanup backlog is empty: src/ and app/ build with zero
   # warnings under this block, so it is -Werror. There are no -Wno-* here and
   # none may be added -- fix the code, or (for a genuine false positive) scope
@@ -148,7 +151,6 @@ tests:
     - End2EndTesting
     - TestTolerances
     - ImpactManifest
-    - Rewrites
     - TestDuplicationCensus
     - TestPythonLimits
     - CompileStore

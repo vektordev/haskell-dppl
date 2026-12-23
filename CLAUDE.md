@@ -182,10 +182,12 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `CompilerConfig` — `CompilerConfig` and the defaults (re-exports `SemiringFamily`, defined in `SPLL.IR.SemiringFamily`); `OptimizerProjection` projects it onto the IR optimizer's `OptimizerConfig`.
 - `Prelude` — `compile`, smart constructors and the `run*` query entry points.
 - `DuplicationCensus` — counts copies of large subtrees in unoptimized IR, the tripwire for exponential compile blowups (`docs/testing.md`, "Duplication census").
+- `Rewrites` — semantics-preserving rewrites of a program, by family and site: the suite's rewrite-invariance net and `sanity-check`'s warning (`docs/testing.md`, "Rewrite invariance").
 - `StageDiff` — compiles two equivalent programs side by side and names the first stage that diverges (`docs/testing.md`, "Rewrite invariance").
 - `SanityCheck` — the CLI `sanity-check`: checks a program without expected values, by the invariants below and its samples against its density (`docs/testing.md`, "`sanity-check`").
 - `SanityCheck/SampleDensity` — the statistics of samples against a density, on any sampler and density; streaming, so memory does not grow with the draws.
 - `SanityCheck/Invariants` — the judgements the command and the test suite share: compiles that must agree, P(ANY) = 1, sums to one, topK, per-value vectors.
+- `SanityCheck/Backends` — an emitted Python module against the interpreter: its networks, its arguments, when two answers agree.
 - `SanityCheck/Admission` — the admission oracle: every query type modality inference admitted is compiled and answers.
 - `SanityCheck/Contract` — the IR contract on a compile's stages, before and after the optimizer.
 - `CompileCap` — runs a compile under an allocation, time and heap cap.
@@ -239,11 +241,19 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 `nest-ir/src/`: `IRInterpreter` (reference semantics), `StandardLibrary` (IR
 stdlib), `Utils`.
 
+`nest-ir/runner/` is the public sublibrary `nest-ir:runner`, what running an
+emitted module takes, without a test framework: the frontend's library depends
+on it for `sanity-check`. `SPLL.TestKit.Answer` (driver output protocol,
+`probAgrees`), `SPLL.TestKit.Runner` (one backend process per batch, the torch
+worker, `findTorchPython`/`noTorch`, `findJulia`, `runtimeDir`),
+`SPLL.TestKit.PythonSession` (one module in a process of its own, asked over a
+pipe; the other side is `nest-ir/python_session.py`), `SPLL.TestKit.PythonLimits`
+(CPython's static limits) and `SPLL.TestKit.RuntimeFiles` (the runtimes built
+into the binary).
+
 `nest-ir/testkit/` is the public sublibrary `nest-ir:testkit`, the backend
-agreement harness every test binary depends on: `SPLL.TestKit.Answer` (driver
-output protocol, `probAgrees`), `SPLL.TestKit.Runner` (one backend process per
-batch, the torch worker, `findTorchPython`/`noTorch`, `findJulia`,
-`runtimeDir`), `SPLL.TestKit.Census` (the construct inventory and the
+agreement harness every test binary depends on: it re-exports `runner` and has
+`SPLL.TestKit.Census` (the construct inventory and the
 fuzzers' reach), `SPLL.TestKit.Fixtures` (the fixture sweep, and `runFixtures`
 for the frontend's live agreement sweep), `SPLL.TestKit.IRFuzz` (the IR fuzz
 generator) and `SPLL.TestKit.FuzzBudget` (`NEST_FUZZ_SCALE` and the fuzz

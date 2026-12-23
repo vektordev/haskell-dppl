@@ -347,7 +347,7 @@ guard below holds a margin of half on both.
 
 **The guard.** `End2End.PythonLimits` (`test/TestPythonLimits.hs`, Slow) compiles,
 without running, every corpus program's scalar module at -O2 and -O0 in
-`python3` (`test/python_limits_probe.py`), and fails a program whose
+`python3` (`SPLL.TestKit.PythonLimits`, shared with `sanity-check`), and fails a program whose
 module does not compile, passes the 160-bracket budget, 99 indentation levels or 20
 nested blocks, or comes within half of the parser-stack or AST-depth limits.
 Its last test prints the corpus's maxima against each limit. Pinned besides

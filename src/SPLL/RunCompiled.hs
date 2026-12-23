@@ -19,6 +19,7 @@ module SPLL.RunCompiled
   , runProbWith
   , runIntegWith
   , withTopKCutoff
+  , hiddenArguments
   , runWriteLogitsC
   , runWriteLogitsRandC
   ) where
@@ -36,7 +37,7 @@ import Control.Monad.Random (Rand, RandomGen, evalRand)
 import System.Random (mkStdGen)
 import Data.Char (toUpper)
 import Data.List (find)
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe)
 
 -- Variants of the run* functions that take an already-compiled IREnv, so that
 -- callers issuing many queries against the same program pay for compilation once.
@@ -81,9 +82,7 @@ runProbWith oracle compiled name args x =
       -- (task topk-logspace-unsound).
       -- The runtime cutoff follows it, read from the env's TOP_K_CUTOFF (the
       -- compiled-in default, or whatever 'withTopKCutoff' set).
-      where args' = case topKCutoff compiled of
-              Just cutoff -> x : accProbInit compiled : cutoff : args
-              Nothing     -> x : args
+      where args' = x : fst (hiddenArguments compiled) ++ args
 
 -- The IRCompiler emits the TOP_K_CUTOFF constant iff topKThreshold was set,
 -- so a compiled IREnv carries its own marker for the extra acc_prob and
@@ -114,6 +113,14 @@ withTopKCutoff thresh env = case topKCutoff env of
       VFloat one | one == 0 -> log thresh
       _                     -> thresh
 
+-- | What a compiled probability function and an integrate function take between the value
+-- and the program's own arguments: under topK, the accumulated probability to start from
+-- (the former only) and the cutoff.
+hiddenArguments :: CheckedIR -> ([IRValue], [IRValue])
+hiddenArguments compiled = case topKCutoff compiled of
+  Just cutoff -> ([accProbInit compiled, cutoff], [cutoff])
+  Nothing -> ([], [])
+
 -- The IRCompiler emits ACC_PROB_INIT alongside TOP_K_CUTOFF, in the same
 -- space (linear 1.0 / log-space 0.0), so the caller never has to know
 -- separately whether the compilation was log-space.
@@ -131,7 +138,7 @@ runIntegWith oracle compiled name args sample =
   case integFun (lookupIREnv name (checkedEnv compiled)) of
     -- A topK-compiled integrate function takes the runtime cutoff right
     -- after the sample (no acc_prob: its root seeds its own).
-    Just (integ, _) -> generateDet oracle compiled (map IRConst (sample : maybeToList (topKCutoff compiled) ++ args)) integ
+    Just (integ, _) -> generateDet oracle compiled (map IRConst (sample : snd (hiddenArguments compiled) ++ args)) integ
     Nothing -> Left (missingVariant "integrate" "integ" (lookupIREnv name (checkedEnv compiled)))
 
 -- | Modality inference decides per definition which of the three variants are

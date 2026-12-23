@@ -1,8 +1,10 @@
+{-# LANGUAGE PatternSynonyms #-}
 -- | What a backend answered, and when two answers agree: the protocol every
 -- agreement driver prints (one line per query), the serializers a driver uses
 -- to print a value, and the tolerance the comparison allows.
 --
--- Part of @nest-ir:testkit@ (design @ir-self-contained-test-suite@, S2). It
+-- Part of @nest-ir:runner@, which @nest-ir:testkit@ re-exports (design
+-- @ir-self-contained-test-suite@, S2). It
 -- knows nothing of SPLL programs: the frontend's typed agreement property
 -- ("BackendAgreement") and the IR fuzz generator ("IRFuzz") both read their
 -- drivers' output through it.
@@ -10,7 +12,9 @@ module SPLL.TestKit.Answer
   ( probTolerance
   , Answer(..)
   , probAgrees
+  , resultAnswer
   , answersAgree
+  , answersAgreeBy
   , parseAnswerLine
   , readNum
   , oneLine
@@ -19,7 +23,11 @@ module SPLL.TestKit.Answer
   ) where
 
 import Data.Char (toLower, isSpace)
+import Data.Maybe (fromMaybe)
 import Text.Read (readMaybe)
+
+import SPLL.IntermediateRepresentation (IRValue)
+import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC, resultImpossible)
 
 -- | Absolute tolerance for probability comparisons: a backend against the
 -- interpreter, and (spliced into generated Julia and Python assertion code)
@@ -57,12 +65,27 @@ probAgrees a b
   | isInfinite a || isInfinite b = a == b
   | otherwise = abs (a - b) <= probTolerance * max 1 (max (abs a) (abs b))
 
+-- | An evaluated probability or integrate result, but for its branch count. topK drops the
+-- impossibility flag.
+resultAnswer :: IRValue -> Maybe Answer
+resultAnswer r = case r of
+  VProbDim p d -> Just (Answered p d flag)
+  VProbDimBC p d _ -> Just (Answered p d flag)
+  _ -> Nothing
+  where flag = fromMaybe False (resultImpossible r)
+
 answersAgree :: Answer -> Answer -> Bool
-answersAgree (Answered p1 d1 i1) (Answered p2 d2 i2) = probAgrees p1 p2 && d1 == d2 && i1 == i2
-answersAgree (AnsweredVec xs) (AnsweredVec ys) = length xs == length ys && and (zipWith slot xs ys)
-  where slot (Just a) (Just b) = probAgrees a b
+answersAgree = answersAgreeBy (const probAgrees)
+
+-- | The same, given when two probabilities of a dimension agree. The dimension and the
+-- impossibility flag agree exactly.
+answersAgreeBy :: (Int -> Double -> Double -> Bool) -> Answer -> Answer -> Bool
+answersAgreeBy near a b = case (a, b) of
+  (Answered p1 d1 i1, Answered p2 d2 i2) -> near d1 p1 p2 && d1 == d2 && i1 == i2
+  (AnsweredVec xs, AnsweredVec ys) -> length xs == length ys && and (zipWith slot xs ys)
+  _ -> False
+  where slot (Just x) (Just y) = near 0 x y
         slot _ _ = True
-answersAgree _ _ = False
 
 oneLine :: String -> String
 oneLine = take 400 . map (\c -> if c == '\n' then ' ' else c)

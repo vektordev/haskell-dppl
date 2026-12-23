@@ -12,7 +12,9 @@ module SPLL.SanityCheck.Invariants
     -- * Two compiles of one program
   , Tolerance(..)
   , configTolerance
+  , close
   , sameAnswer
+  , sameMeasure
   , countingChangesNothing
   , logMatchesLinear
   , neverInflates
@@ -72,6 +74,7 @@ data Tolerance = Tolerance
   , tolDensity :: Double      -- ^ absolute, above
   , tolRelative :: Double }
 
+-- | Are two answers of this dimension within the tolerance?
 close :: Tolerance -> Int -> Double -> Double -> Bool
 close tol d a b
   | isInfinite a || isInfinite b = a == b
@@ -106,6 +109,14 @@ sameAnswer tol expected actual = case (expected, actual) of
   (VProbDim p d, VProbDim q e) -> agree tol (p, d) (q, e) (d == e)
   (VProbDim _ _, v) -> notAResult v
   (v, _) -> notAResult v
+
+-- | The same probability at the same dimension, from two programs that mean the same
+-- ("SPLL.Rewrites"). They need not reach a zero the same way, so it has no dimension worth
+-- comparing.
+sameMeasure :: Tolerance -> (Double, Int) -> (Double, Int) -> Verdict
+sameMeasure tol a@(p, d) b@(q, e)
+  | isNaN p && isNaN q && d == e = Nothing
+  | otherwise = agree tol a b (d == e || (p == 0 && q == 0))
 
 -- | Branch counting adds a field and leaves probability and dimension alone. A
 -- zero has no dimension worth comparing.
