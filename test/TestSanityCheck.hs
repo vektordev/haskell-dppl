@@ -11,7 +11,7 @@ module TestSanityCheck (sanityCheckTests) where
 import Control.Concurrent (threadDelay)
 import Control.Exception (ErrorCall(..), toException, try)
 import Control.Monad (forever)
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import Data.List (isInfixOf, nub, sort, unfoldr)
 import Data.Maybe (isJust)
 import System.Mem (performMajorGC)
@@ -619,7 +619,23 @@ verdictTests = testGroup "honest verdicts"
                     , ("[Float]", True, constructVList []), ("[Float]", True, constructVList [VFloat 1]), ("[Float]", False, constructVList [VFloat 1, VInt 1])
                     , ("Obj", True, anObj [VInt 1, VFloat 1]), ("Obj", True, VADT "Nil" []), ("Obj", False, anObj [VInt 1]), ("Obj", False, anObj [VFloat 1, VFloat 1]), ("Obj", False, VADT "Other" [])
                     , ("Tensor[2] Float", True, tensor), ("Tensor[3] Float", False, tensor)
-                    , ("Symbol", True, VTuple (VInt 0) (VInt 7)) ] ]
+                    , ("Symbol", True, VTuple (VInt 0) (VInt 7)), ("Symbol", False, VInt 7), ("(Float -> Float)", False, VFloat 1), ("(Int, Float -> Float)", False, VTuple (VInt 1) (VFloat 1)) ] ]
+      -- A Symbol is one of the three mocks, and a network of the program's has to take it.
+      let floats = constructVList . map VFloat
+          mock decl v = parsed (decls ++ decl ++ "\nmain s = net s") >>= \p -> return (givenArguments p [VTuple (VInt (fst v)) (snd v)])
+          anInt = "neural net :: (Symbol -> Int) of [0, 1, 2]"
+          aPair = "neural net :: (Symbol -> (Bool, Float))"
+          anADT = "neural net :: (Symbol -> Obj) of {Nil | Obj [0, 1] _}"
+      sequence_ [ do r <- mock decl v
+                     assertEqual (decl ++ ": " ++ show v) fits (isRight r)
+                     either (\why -> assertBool why (all (`isInfixOf` why) ["(0, SEED)", "(1, (VALUE, SEED))", "(2, [P, ...])"])) (const (return ())) r
+                | (decl, fits, v) <-
+                    [ (anInt, True, (0, VInt 7)), (anInt, False, (0, VFloat 7)), (anInt, False, (5, VInt 7)), (anInt, False, (3, floats [0.2, 0.3, 0.5]))
+                    , (anInt, True, (1, VTuple (VInt 2) (VInt 7))), (anInt, False, (1, VTuple (VInt 3) (VInt 7))), (anInt, False, (1, VInt 7)), (anInt, False, (1, VTuple (VInt 2) (VFloat 7)))
+                    , (anInt, True, (2, floats [0.2, 0.3, 0.5])), (anInt, False, (2, floats [0.2, 0.3])), (anInt, False, (2, constructVList (map VInt [0, 0, 1])))
+                    , (aPair, True, (1, VTuple (VTuple (VBool True) (VFloat 1)) (VInt 7))), (aPair, False, (1, VTuple (VTuple (VBool True) (VInt 1)) (VInt 7))), (aPair, True, (2, floats [0.5, 0.5, 0, 1]))
+                    , (anADT, True, (1, VTuple (constructVList [VInt 0]) (VInt 7))), (anADT, True, (1, VTuple (constructVList [VInt 1, VInt 1, VFloat 2]) (VInt 7)))
+                    , (anADT, False, (1, VTuple (constructVList [VInt 1, VInt 1]) (VInt 7))), (anADT, False, (1, VTuple (constructVList [VInt 2]) (VInt 7))) ] ]
       -- Each has to be there, and none may be too many.
       sequence_ [ given "Float" as >>= \r -> assertBool (show r) (isLeft r) | as <- [[], [VFloat 1, VFloat 1]] ]
       -- A type that the program leaves open takes anything.
@@ -913,10 +929,19 @@ pythonTests = testGroup "the emitted Python"
         , ("differ", False, countedVector [0.5, 0.5] [2, 3], countedVector [0.5, 0.4] [2, 3])
         , ("differ", False, countedVector [0.5, 0.5] [2, 3], vector [0.5, 0.5] [VInt 0, VInt 1]) ] ]
   , testCase "raises of the module's sampler alone: a stray one may be the program's, many are not" $ do
-      let blamed made raised interpreted = isJust (raiseProblem interpreted (OwnRaises made raised (if raised > 0 then Just "mine" else Nothing)))
+      let blamed made raised interpreted = isJust (raiseProblem interpreted (OwnRaises made raised 0 (if raised > 0 then Just "mine" else Nothing)))
       assertEqual "blamed" [False, False, True, True, False, True, False]
         [ blamed 1000 0 20000, blamed 1000 1 20000, blamed 1000 5 20000, blamed 1000 1000 20000
         , blamed 1000 5 100, blamed 1000 1000 100, blamed 1000 1000 0 ]
+      -- Few draws by the interpreter: the exact probability, which a power of the module's
+      -- share of the draws (e^-7 for 7) does not come near.
+      sequence_ [ assertEqual (show (interpreted, made, raised)) want (blamed made raised interpreted) | (interpreted, made, raised, want) <-
+        [ (0, 49, 49, False), (1, 49, 49, False), (2, 49, 49, True), (7, 49, 49, True)  -- 1/50, 1/1275, 4e-9
+        , (3, 10, 10, False), (4, 10, 10, True)                                         -- 1/286, 1/1001
+        , (1, 998, 998, False), (1, 1000, 1000, True)                                   -- 1/999, 1/1001
+        , (7, 3, 3, False), (7, 4, 4, False), (7, 6, 6, True)                           -- 1/120, 1/330, 1/1716
+        , (7, 49, 25, False), (7, 49, 40, True)                                         -- 0.012, 5e-5
+        , (100, 49, 1, False), (100, 49, 6, False), (100, 49, 7, True) ] ]              -- 0.33, 0.0010, 0.0003
   , testCase "arguments: a Symbol is a column wherever it is, and a tensor of any rank a flat list" $ do
       let decls = [ADTDecl "Scene" [("Empty", []), ("Scene", [("img", TSymbol), ("rest", TADT "Scene")])] Nothing, ADTDecl "Obj" [("Nil", []), ("Obj", [("size", TInt)])] Nothing]
           symbol n = VTuple (VInt 0) (VInt n)
@@ -1158,6 +1183,21 @@ sanityBackendTests = testGroup "the emitted Python, run"
       sequence_ [ do wrong <- run defaultCompilerConfig (past . (\o -> (mayFail o) { soArgs = Just as })) other
                      findsBy "list index out of range" PythonAgrees Drawn wrong
                 | (as, other) <- [([VThetaTree (ThetaTree [0.5] [])], "main ths = Normal + (theta ths @ 0)"), ([], "main = if Uniform < 0.3 then error \"mine\" else 1")] ]
+  , testCase "a sampler that raises only in batches is wrong, and a rare raise in one is not" $ do
+      let inBatches c = if not (batched c) then "" else "_gen = main.generate\ndef _batch(*a):\n  if a[-1] > 1: raise IndexError('list index out of range')\n  return _gen(*a)\nmain.generate = _batch\n"
+      wrong <- run defaultCompilerConfig (appending inBatches) "main = if Uniform < 0.3 then 1 else 0"
+      fails wrong [BatchedAgrees]
+      findsBy "only in batches" BatchedAgrees Drawn wrong
+      -- Single draws made in place of a batch are others, so they rarely repeat its raise.
+      sequence_ [ do r <- run defaultCompilerConfig (\o -> o { soMayFail = True, soSeed = seed }) "main = if Uniform < 0.01 then error \"mine\" else Normal"
+                     assertEqual (renderSanityReport r) [] (failedChecks r)
+                | seed <- [1, 2] ]
+  , testCase "few draws of the interpreter's: a module that always raises is still wrong" $ do
+      -- Check 1 gets a handful of draws here, too few to blame the module by: the others count.
+      let src = "trans fog = if fog then Uniform < 0.9 else Uniform < 0.2\nwalk n fog = if n == 0 then fog else walk (n - 1) (trans fog)\n\
+                \main = if walk 13 False then Normal else (if walk 13 False then Normal + 2.0 else Normal + 1.0)"
+      r <- run defaultCompilerConfig { noIntegrate = True } (\o -> appending (const "def _raise(*a): raise IndexError('InferenceList index out of range')\nmain.generate = _raise") o { soSeed = 1 }) src
+      findsBy "the interpreter's sampler raised in none of " PythonAgrees Drawn r
   , testCase "a constructor without fields, or with a Python word for its name, makes the trip" $ do
       r <- run defaultCompilerConfig (\o -> o { soArgs = Nothing }) "data C = Red | None | Both l::C, r::C\nmain = if Uniform < 0.3 then None else (if Uniform < 0.5 then Red else Both None Red)"
       assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))

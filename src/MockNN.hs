@@ -1,6 +1,8 @@
 module MockNN
   ( evaluateMockNN
   , evaluateMockNNFor
+  , isMockSymbol
+  , mockableBy
   , shapedMockLogits
   , planAwareMockLogits
   , MockSlot (..)
@@ -46,6 +48,32 @@ evaluateMockNN part (VTuple a lst@(VList vals)) | a == VInt 2 =
 evaluateMockNN _ v = error $ "Mock NN parameter " ++ show v ++ " is not one of the three\n"
                           ++ "supported forms: (0, seed) random, (1, (spikeAt, seed)) spiking,\n"
                           ++ "or (2, [logit0, ...]) literal."
+
+-- | Is this one of the three forms?
+isMockSymbol :: IRValue -> Bool
+isMockSymbol v = case v of
+  VTuple (VInt 0) (VInt _) -> True
+  VTuple (VInt 1) (VTuple _ (VInt _)) -> True
+  VTuple (VInt 2) (VList ps) -> all (\p -> case p of { VFloat _ -> True; _ -> False }) ps
+  _ -> False
+
+-- | Does 'evaluateMockNN' answer for this plan and value of one of the forms, instead of
+-- raising? The spike has to be a value that the plan can give, as 'spikingMockNN' reads it.
+mockableBy :: PartitionPlan -> IRValue -> Bool
+mockableBy plan symbol = case symbol of
+  VTuple (VInt 1) (VTuple spike _) -> spikes plan spike
+  VTuple (VInt 2) (VList ps) -> length (toList ps) == getSize plan
+  _ -> True
+  where
+    spikes p v = case (p, v) of
+      (Discretes _ (MultiDiscretes vals), _) -> v `elem` map valueToIR vals
+      (Continuous, VFloat _) -> True
+      (TuplePlan a b, VTuple x y) -> spikes a x && spikes b y
+      (TensorPlan sh a, VTensor sh' xs) -> sh == sh' && all (spikes a) xs
+      (EitherPlan a b, VEither e) -> either (spikes a) (spikes b) e
+      (ADTPlan _ cs, VList xs) | VInt i : fields <- toList xs, i >= 0, (_, ps) : _ <- drop i cs ->
+        length ps == length fields && and (zipWith spikes ps fields)
+      _ -> False
 
 -- | The mock network for a declaration whose input has type @inputTy@ (task
 -- tensor-type-shaped-neural-inputs).

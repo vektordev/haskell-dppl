@@ -313,7 +313,7 @@ parseSanityCheckOpts = SanityCheckCmd
         <*> optional (option readValueList
             ( short 'p'
             <> metavar "PARAMS"
-            <> help "Parameters passed to main, separated by commas: -p '2.0, [1, 2], (0, 7)'. A Float needs its decimal point. A Symbol is a mock network, (0, N) being the N-th random one. Without -p they are drawn from the parameters' types, and the report names them. The checks speak only for the parameters that main was at."))
+            <> help "Parameters passed to main, separated by commas: -p '2.0, [1, 2], (0, 7)'. A Float needs its decimal point. A Symbol is a mock network, in one of three forms: (0, SEED), a random one; (1, (VALUE, SEED)), one that favours VALUE; (2, [P, ...]), one with exactly these outputs, as many as the network has. A parameter of function type cannot be given. Without -p they are drawn from the parameters' types, and the report names them. The checks speak only for the parameters that main was at."))
         <*> switch
             ( long "mayFail"
             <> help "The program may fail by design (a partial operation): a draw or a query that raises is no failure, and probabilities may sum to less than 1.")
@@ -345,15 +345,24 @@ orNothingChecked act = act `catches`
       Nothing -> hPutStrLn stderr ("sanity-check: " ++ show (e :: SomeException)) >> nothingChecked) ]
   where nothingChecked = exitWith (ExitFailure 3)
 
+-- | Go on after an exit or a crash.
+evenIfItFails :: IO () -> IO ()
+evenIfItFails act = act `catches`
+  [ Handler (\code -> case code of { ExitFailure _ -> return (); _ -> throwIO code })
+  , Handler (\e -> case fromException e of
+      Just (SomeAsyncException _) -> throwIO e
+      Nothing -> hPutStrLn stderr ("Error: " ++ show (e :: SomeException))) ]
+
 transpile :: GlobalOpts -> IO ()
 transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, topKCutoff=tkc, commandOpts=options, optimiziationLevel=oLvl, pruneAnys=anyChecks, noInteg=nInteg, noProb=nProb, noGen=nGen, debugIntermediates=dbgInter, noTypeCheck=nTypeChk, batchedMode=batchedFlag, logSpaceMode=logSpaceFlag, optStatsMode=optStatsFlag, extraSemiringsMode=extraSR, marginalSlotsBudget=mSlots, materializationBudget=matBudget, marginalsReport=wantMarginals, duplicationReport=wantCensus, memoRecursionMode=memoRec}) = do
   let beforeVerdict :: IO a -> IO a
       beforeVerdict = case options of { SanityCheckCmd{} -> orNothingChecked; _ -> id }
   prog <- beforeVerdict (parseProgram inFile)
   let conf = (CompilerConfig {SPLL.CompilerConfig.countBranches = cb, topKThreshold = tkc, verbose=verb, optimizerLevel=oLvl, pruneAnyChecks=anyChecks, noIntegrate=nInteg, noProbability=nProb,noGenerate=nGen, showIntermediates=dbgInter, checkQueryType=not nTypeChk, batched=batchedFlag, logSpace=logSpaceFlag, optStats=optStatsFlag, materializationCardinality=matBudget, marginalSlots=mSlots, extraSemirings=extraSR, memoRecursion=memoRec})
-  beforeVerdict $ do
-    reportMarginals wantMarginals conf prog
-    reportDuplicationCensus wantCensus conf prog
+  -- What keeps a report from being made is said, and sanity-check then judges it.
+  let reported = case options of { SanityCheckCmd{} -> evenIfItFails; _ -> id }
+  reported (reportMarginals wantMarginals conf prog)
+  reported (reportDuplicationCensus wantCensus conf prog)
   -- The compile-time warnings that read only the program (today: functions
   -- over the --marginalSlots budget), for every subcommand. 'compiledWarnings'
   -- below adds the ones that depend on what a compile emitted.

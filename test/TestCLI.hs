@@ -231,6 +231,18 @@ cliTests = testGroup "CLI"
                     assertBool (ps ++ ": " ++ show code ++ "\n" ++ out) (code == ExitFailure 2 && "main has Symbol, Float" `isInfixOf` last (lines out)))
                 ["(0, 7)", "(0, 7), 2", "(0, 7), 2.0, 1.0"]
           withSanityCheck src ["-t", "1", "-p", "(0, 7), 2.0"] passes
+          let net = "neural net :: (Symbol -> Int) of [0, 1, 2]\nmain s = net s"
+          mapM_ (\ps -> withSanityCheck net ["-t", "1", "-p", ps] $ \code out ->
+                    assertBool (ps ++ ": " ++ show code ++ "\n" ++ out) (code == ExitFailure 2 && all (`isInfixOf` last (lines out)) ["(0, SEED)", "(1, (VALUE, SEED))", "(2, [P, ...])"]))
+                ["7", "2.0", "(0, 7.0)", "(5, 7)", "(2, [0.2, 0.3])"]
+          mapM_ (\ps -> withSanityCheck net ["-t", "1", "-p", ps] passes) ["(1, (2, 7))", "(2, [0.2, 0.3, 0.5])"]
+          mapM_ (\flags -> withSanityCheck "main :: (Float -> Float) -> Float\nmain f = f 1.0 + Normal" (["-t", "1"] ++ flags) $ \code out ->
+                    assertBool out (code == ExitFailure 2 && "a parameter of function type cannot be given with -p" `isInfixOf` last (lines out))) [["-p", "1.0"], []]
+          withSanityCheck coin ["--help"] $ \_ text -> assertBool text (all (`isInfixOf` unwords (words text)) ["(0, SEED)", "(1, (VALUE, SEED))", "(2, [P, ...])"])
+      , testCase "a program that does not compile fails, with a report before the subcommand or without" $
+          mapM_ (\before -> withSanityCheckOf before Nothing "main = if 3 then 1.0 else Normal" ["-t", "1"] $ \code out ->
+                    assertBool (unwords before ++ ": " ++ show code ++ "\n" ++ out) (code == ExitFailure 1 && "=== sanity-check: FAILED" `isInfixOf` last (lines out)))
+                [[], ["--duplicationCensus"], ["--marginals"]]
       ]
   ]
 
