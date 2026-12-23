@@ -3,7 +3,7 @@
 -- (milestone M4, task transformation-differential-testing-m4-isolation-automation).
 --
 -- Two programs that denote the same distribution -- typically a program and
--- a semantics-preserving rewrite of it ("Rewrites" in the test suite) -- are
+-- a semantics-preserving rewrite of it ("SPLL.Rewrites") -- are
 -- compiled side by side, keeping every stage's output ('compileStages', the
 -- programs @-d@ prints). The stages are compared in pipeline order, and the
 -- first one whose outputs differ /more than the rewrite explains/ is reported:

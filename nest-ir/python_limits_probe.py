@@ -1,7 +1,8 @@
 """Measure emitted Python modules against CPython's static limits.
 
-Used by test/TestPythonLimits.hs (task python-nesting-limits-stress-test).
-Reads "key<TAB>path" lines on stdin and prints, per module,
+Run by SPLL.TestKit.PythonLimits, for test/TestPythonLimits.hs (task
+python-nesting-limits-stress-test) and the sanity-check command. The optional argument
+is the most private memory it may hold, in bytes. Reads "key<TAB>path" lines on stdin and prints, per module,
 
     key  status  bracket  indent  blocks  elif  astdepth  error
 
@@ -27,6 +28,12 @@ import ast
 import sys
 
 sys.setrecursionlimit(1000000)
+if len(sys.argv) > 1:
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_DATA, (int(sys.argv[1]), int(sys.argv[1])))
+    except Exception:
+        pass  # not on this system
 
 LOOPS = (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try,
          getattr(ast, "TryStar", ast.Try))
@@ -91,7 +98,7 @@ def main():
         if not raw:
             continue
         key, path = raw.split("\t", 1)
-        src = open(path).read()
+        src = open(path, encoding="utf-8").read()
         bracket, indent = text_measures(src)
         status, err = "ok", ""
         try:

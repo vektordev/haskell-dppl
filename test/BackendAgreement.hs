@@ -78,7 +78,6 @@ module BackendAgreement
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import Control.Exception (SomeException, SomeAsyncException(..), try, evaluate, fromException, throwIO)
 import Data.List (intercalate, isPrefixOf, find)
-import Data.Maybe (fromMaybe)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -86,7 +85,7 @@ import Text.Read (readMaybe)
 
 import SPLL.Lang.Types
 import SPLL.IntermediateRepresentation
-import SPLL.IR.PResult (resultImpossible, pattern VProbDim)
+import SPLL.IR.PResult (pattern VProbDim)
 import SPLL.CompilerConfig
 import SPLL.Prelude (runProbC, runIntegC, runWriteLogitsRandC, runGenC, compile)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
@@ -188,7 +187,7 @@ renderDisagreement d = unlines
 -- takes its own and is answered by 'interpreterBodyAnswer' instead.
 interpreterAnswer :: Program -> CheckedIR -> [IRValue] -> Query -> Maybe Answer
 interpreterAnswer p env args q = case run of
-  Just (Right r@(VProbDim pr d)) -> Just (Answered pr d (fromMaybe False (resultImpossible r)))
+  Just (Right r@(VProbDim _ _)) -> resultAnswer r
   _ -> Nothing
   where
     run = case q of

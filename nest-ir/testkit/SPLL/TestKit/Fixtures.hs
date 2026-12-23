@@ -564,8 +564,8 @@ hexDigest = concatMap hex . BS.unpack
 harnessFingerprint :: IO String
 harnessFingerprint = do
   root <- runtimeDir
-  srcs <- forM ["Fixtures.hs", "Answer.hs", "Runner.hs"] $ \f -> do
-    let p = root </> "testkit" </> "SPLL" </> "TestKit" </> f
+  srcs <- forM [("testkit", "Fixtures.hs"), ("runner", "Answer.hs"), ("runner", "Runner.hs")] $ \(dir, f) -> do
+    let p = root </> dir </> "SPLL" </> "TestKit" </> f
     ok <- doesFileExist p
     if ok then readFile p >>= \s -> evaluate (length s) >> return s else return ("missing " ++ f)
   return (hashKey ("fixture-sweep v1" : srcs))

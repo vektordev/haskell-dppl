@@ -1,0 +1,3 @@
+data Object = Nil | Obj px::Float
+pos o = px o
+main = draw o = (if Uniform < 0.3 then Nil else Obj Normal) in if isObj o then pos o else 5.0

@@ -95,6 +95,7 @@ backendTestPaths =
   , dim "Python", dim "BatchedPython", dim "BatchedPython, bucketed and dense reassembly", dim "Julia"
   , ["batched enum bucketing"]
   , ["batched forward evaluator on a per-element argument"]
+  , ["SanityCheck", "the emitted Python, run"]
   , ["BranchCountBackends", "Julia"]
   , ["BranchCountBackends", "Python"]
   ]

@@ -59,7 +59,8 @@ import TestCaseParser (TestCase(..), Backend(..), parseTestCasesFromString, expe
 import CorpusSweep
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), StageRow(Rewrite, Same, Diverges), defaultStageDiffOpts, stageDiff, stageDiffStages, renderStageReport, answersStage)
 import TestTolerances (probTolerance, samplingTolerance)
-import Rewrites
+import SPLL.Rewrites
+import SPLL.SanityCheck.Invariants (Tolerance(..), sameMeasure)
 import ImpactManifest
 import End2EndTesting (programRuntimeFields)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
@@ -379,10 +380,7 @@ forceOutcome o@(Refused m) = length m `seq` o
 -- 1, since densities can be large), dim exactly -- unless both are zero, where
 -- the dim carries no information. Two NaNs agree with each other only.
 agrees :: (Double, Int) -> (Double, Int) -> Bool
-agrees (p1, d1) (p2, d2)
-  | isNaN p1 || isNaN p2 = isNaN p1 && isNaN p2 && d1 == d2
-  | p1 == 0 && p2 == 0 = True
-  | otherwise = abs (p1 - p2) <= probTolerance * max 1 (abs p1) && d1 == d2
+agrees a b = isNothing (sameMeasure (Tolerance probTolerance probTolerance probTolerance) a b)
 
 -- ---------------------------------------------------------------------------
 -- The oracle
@@ -1360,7 +1358,7 @@ rewriteKey m p qs orig vs
         Nothing -> return Nothing
         Just (o : cs) -> do
           h <- harnessFingerprint m
-          src <- sourcesFingerprint m ["test/TestRewrites.hs", "test/Rewrites.hs"]
+          src <- sourcesFingerprint m ["test/TestRewrites.hs", "src/SPLL/Rewrites.hs"]
           i <- interpreterFingerprint m
           return $ Just $ hashKey $
             [rewriteCheckVersion, h, src, i, show qs, programRuntimeFields p, o]

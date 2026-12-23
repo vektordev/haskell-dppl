@@ -91,6 +91,7 @@ module SPLL.Prelude
   , runIntegWith
   , runIntegNamedC
   , withTopKCutoff
+  , hiddenArguments
   , runWriteLogitsC
   , runWriteLogitsRandC
   , printIfVerbose

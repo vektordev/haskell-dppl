@@ -64,14 +64,19 @@ builds each corpus program's fixture in memory and hands it to the test kit,
 and `Slow.Backends` holds the codegen and runtime unit tests that still sit in
 frontend groups.
 
-The backend agreement harness is a public sublibrary of the IR package,
-`nest-ir:testkit` (`nest-ir/testkit/`), which every test binary depends on. It
-imports nothing from the frontend and knows nothing of SPLL programs:
+The backend agreement harness is two public sublibraries of the IR package:
+`nest-ir:testkit` (`nest-ir/testkit/`), which every test binary depends on, and
+below it `nest-ir:runner` (`nest-ir/runner/`), which has no test framework among
+its dependencies and is also under `sanity-check`; `testkit` re-exports it. They
+import nothing from the frontend and know nothing of SPLL programs. In `runner`:
 `SPLL.TestKit.Answer` (the drivers' output protocol, `parseAnswerLine`, the
 `_ser` serializers, `probAgrees` and `probTolerance`), `SPLL.TestKit.Runner`
 (`runModuleBatch`: one Python or Julia process per batch, each case's module in
 its own namespace; the shared torch worker; `findTorchPython`/`noTorch`,
-`findJulia`, `juliaTestFlags`, `qualifyConstructors`) and
+`findJulia`, `juliaTestFlags`, `qualifyConstructors`), `SPLL.TestKit.PythonSession`
+(one module in a process of its own, asked over a pipe),
+`SPLL.TestKit.PythonLimits` (CPython's static limits) and `SPLL.TestKit.RuntimeFiles`
+(the Python files, built into the binary). In `testkit`:
 `SPLL.TestKit.Census` (the construct inventory `irConstructs`, the certified
 construct lists and the program censuses), `SPLL.TestKit.Fixtures` (the
 fixture sweep and `runFixtures`, which the frontend's live sweep also calls) and
@@ -122,7 +127,7 @@ current list for whichever binary you run):
   and the fixture exporter (see "Live agreement sweep" and "IR fixtures")
 - `test/BackendTier.hs` — moves the default groups' backend-running unit tests
   into `Slow.Backends`, by path (see "Slow and Aspirational tests")
-- `test/Rewrites.hs` / `test/TestRewrites.hs` — the rewrite-invariance net
+- `test/TestRewrites.hs` (over `src/SPLL/Rewrites.hs`) — the rewrite-invariance net
   (groups `RewriteInvariance`, `RewriteInvarianceCorpus`, `RewriteSequences`,
   `RewriteIntegration` and `OfToggleCompilesIdentically`; see "Rewrite invariance" below)
 - `test/TestKnownIssues.hs` — drives `test/cases/known-issues/`: pinned
@@ -212,7 +217,7 @@ are only called once per program, for crash-freedom.
 
 `stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS] [--mayFail]`
 checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails, or 2 if none does
-but one ran out of time or had no value to judge at (`INCOMPLETE`; "What a run can say"
+but one ran out of time, had no value to judge at, or found no Python to run (`INCOMPLETE`; "What a run can say"
 below). The program's
 own samples are the query points. `Symbol` parameters get a random mock network, other
 parameters a value of their type; `-p` overrides both. The mock of a network with a
@@ -223,7 +228,8 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 |---|---|---|
 | 1 | samples and density disagree: P(match) below 1%, or no sampler or no density | `SanityCheck.SampleDensity` |
 | 2 | `-O0` (under `-O 0`: `-O2`) answers differently, `p` and `cdf` | `Invariants.sameAnswer`: `Corpus.UnoptimizedMatchesOptimized` |
-| 4 | a compile runs into its cap | `CompileCap`: the performance pins, the cost ledger |
+| 3 (Python), 3 (`--batched`) | the emitted module does not load, crashes, raises where the interpreter answers, or answers differently, `p` and `cdf`; the compile or the code generator crashes | `Backends.backendAgrees`, on `SPLL.TestKit.PythonSession`; the suite's agreement sweeps share `Answer.answersAgreeBy` and the runtimes |
+| 4 | a compile, or a code generator, runs into its cap | `CompileCap`: the performance pins, the cost ledger |
 | 5 | a sample has no finite, positive density, or a cumulative query there crashes, raises or gives no probability | `Invariants.supportProblem` (`logSupportProblem`): `Corpus.SamplesInSupport`; `cumulativeProblem` |
 | 6 | the sampler raises (`--mayFail` allows the program's own raise) or crashes | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
 | 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
@@ -231,18 +237,65 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 | 9 | log space answers differently | `Invariants.logMatchesLinear`: `Corpus.LogSpaceMatchesLinear` |
 | 10 | the compiler crashes, or an admitted query type is refused, crashes or is missing | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
 | 11 | the IR contract is broken before or after the optimizer, in any compile made | `SanityCheck.Contract`: `IRContract` |
+| 12 | an emitted module does not compile in `python3`, or passes a limit that the backends keep (`Kept`) | `SPLL.TestKit.PythonLimits`: `End2End.PythonLimits` |
 | `-k` | topK at threshold 0 differs, or at the cutoff raises a probability | `Invariants.sameAnswer`, `neverInflates`: `Corpus.TopK*`, `TestFuzz` |
 | `-c` | branch counting changes an answer | `Invariants.countingChangesNothing`: `Corpus.ProbWithBranchCounting`, `TestFuzz` |
-| `--batched` | the batched compile crashes (a refusal is `not checked`) | |
 | an `Enumerated` signature | a per-value query disagrees with its point queries | `Invariants.perValueProblems`: `TestPerValue` |
 
-The numbers are those of docs-repo task `sanity-check-command`. `--batched` adds that
-compile to checks 4 and 11.
+The numbers are those of docs-repo task `sanity-check-command`. The compiles for check 3 are
+in checks 4 and 11 as well.
+
+#### Running the emitted Python
+
+Checks 3 and 12 take the program as the user's flags compile it (`-O`, `-k`, `-c`,
+`--logSpace`, `--memoRecursion`, ...), for scalar Python and for `--batched`, whether or not
+the flag is given. Each module is measured (check 12), then loaded once in a process of its
+own and asked at the program's own draws, at P(ANY), and for a per-value `main` for the vector
+too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
+
+- **What an answer is held to.** The interpreter's on the *scalar* compile with the same flags,
+  also for `--batched`, so that a fault of the batched passes shows. Dimension, impossibility
+  flag, branch count and per-value domain agree exactly, the probability within
+  `configTolerance`; under `--logSpace` the logs are compared, so an answer that linear space
+  cannot hold is judged too. Under topK, an answer that
+  changes when the cutoff moves by 1e-9 is no evidence, since rounding decides it.
+- **Networks** are answered by the command: a module's call comes back over the pipe, so it
+  reads the very function the interpreter does. A `--batched` module gets its `Symbol`
+  arguments as a column with one handle for each value.
+- **Batches** are of 2 values at first and up to 16, as long as they are quick. If one raises,
+  each of its values is asked alone, to name the one that does; if none does, that is a
+  violation too.
+- **Which Python.** Scalar modules run on `python3`, without torch. `--batched` ones run on the
+  first of `NEST_TORCH_PYTHON`, `~/.local/share/nest/torchvenv/bin/python` and `python3` that
+  can import torch. Without one the check is `no tool`: exit 2, with the reason in the
+  headline. (The suite's rule, that a missing torch fails, is its own.)
+- **From any directory.** The runtimes and scripts are built into the executable
+  (`SPLL.TestKit.RuntimeFiles`) and written to a temporary directory with the module.
+- **Limits.** Importing the runtime, loading the module and measuring it may take 60 s each
+  (`loadSeconds`), the queries what other checks have, but at least 3 s (`moduleSeconds`). The
+  process may hold as much private memory as the command's own heap (3 GB). It is killed when
+  the check ends, and kills itself should the command be gone. Values go over the pipe a batch
+  at a time, and neither side keeps them.
+- **The recursion limit** is 20000, as in every harness of the suite. Python's default is 1000:
+  a program that recurses deeper needs `sys.setrecursionlimit` where it is used.
+
+#### Warnings
+
+Two things are reported and never fail the command, whatever comes of them (`srAdvice`; they
+are no `Result`, so `statusOf` cannot see them). The headline names a warning.
+
+- **rewrites**: programs that mean the same (`SPLL.Rewrites`, all families and the `of` clause
+  in turn) should answer alike, within `configTolerance`, at 5 of the program's draws. A
+  different answer or a crash warns; a refusal is counted. All of them together get the
+  time of one check, so a large program has only the first few compared.
+- **duplication**: the most copies of one subtree in the `-O0` IR ("Duplication census"), with
+  the IR's size before and after the optimizer and that of the modules. More than 64 copies
+  warn (`manyCopies`; the corpus has none between 48 and 105).
 
 #### What a run can say
 
 Every check ends in one outcome, and the headline and the exit code follow from the
-outcomes alone (`statusOf`). Checks 2, 5, 9, topK and branch counting have two, one for
+outcomes alone (`statusOf`). Checks 2, 3, 5, 9, topK and branch counting have two, one for
 densities (point probabilities included) and one for cumulative values, so neither hides
 behind the other.
 
@@ -252,6 +305,7 @@ behind the other.
 | violated | `FAILED` | `FAILED`, exit 1, whatever the others say |
 | out of time | `out of time` | `INCOMPLETE`, exit 2, unless a check fails |
 | no value to judge at | `no value` | the same |
+| no Python, or none with torch | `no tool` | the same |
 | does not apply | `n/a` | |
 | refused | `refused` | exit 0; the headline names it (`ok; no verdict: check 9 (cumulative)`) |
 | no evidence | `no evidence` | the same |
@@ -264,7 +318,9 @@ up `main`'s arguments, without `-p`.
 |---|---|---|---|---|---|---|
 | 1 | P(match) < 1%; no compile, sampler or density; out of memory | | | no test point could be judged | no round of draws finished; one draw or density took over half the time | no argument can be picked; raises at a picked one |
 | 2, 9, `-k`, `-c` (each part) | an answer differs, or only one compile answers; the other compile crashes or is refused | no cumulative variant | neither compile answers, or a raise that may be | every answer too small to compare, or infinite | nothing judged in the time; one answer took over half of it; the other compile ran into its cap (check 4 fails too) | as check 1 |
-| 4 | a compile runs into its cap | | | | | |
+| 3, each backend (each part) | an answer differs; only the interpreter answers, or only the module; the module does not load; its process ends; the compile or the code generator crashes | no cumulative variant | the compile or the code generator refuses the program; neither side answers | as check 2 | loading takes over 60 s; the compile ran into its cap (check 4 fails too); else as check 2 | as check 1; also when the interpreter crashes at a picked argument, or only the module raises there |
+| 4 | a compile or a code generator runs into its cap | | | | | |
+| 12 | a module does not compile in `python3`, or passes a kept limit | | both backends refuse the program | | measuring took over 60 s | there is no compile |
 | 5, densities | a draw has none, and linear space could hold it | | no log-space compile to judge a 0 by | | as check 2 | as check 1; under `--mayFail`, no draw has a density |
 | 5, cumulative | no probability, a crash, a raise | no cumulative variant | every query refused | | as check 2 | as check 1 |
 | 6 | raises, or crashes | | | | no draw finished; one took over half the time | raises at a picked argument; under `--mayFail`, every draw raises |
@@ -273,7 +329,10 @@ up `main`'s arguments, without `-p`.
 | 10 | the compiler crashes; an admitted query is missing, refused statically or crashes | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
 | 11 | an environment does not type-check | | nothing was compiled | | | |
 | per-value | a vector disagrees with the point queries | | the function is refused; a helper raises or does not end at made-up arguments | every element too small to compare | as check 2 | as check 1 |
-| `--batched` | the compile crashes | | the compile is refused | | the compile, or the exact one, ran into its cap | |
+
+Checks 3 and 12 alone can end in `no tool`. A module past a limit that is only a margin (a long
+`elif` chain, a deep AST) still loads, so check 12 holds and mentions it; the corpus guard
+fails there.
 
 - **Time.** One rule (`outOfTime`): a part of a check has no verdict if its time ended
   before it had judged anything, or if a single query or draw had by then run for more than
@@ -298,15 +357,16 @@ up `main`'s arguments, without `-p`.
   `--logSpace` does not.
 - **Adding a check.** A `Check` constructor with its name (`describeCheck`, and `checkNumber`
   or `featureName`), and a `Result` for each part. One that asks at the program's draws goes through
-  `overSamples`, which bounds its time and memory and words the outcome. The headline and
-  the exit code need no change; `TestSanityCheck` covers the new constructor in "the table
+  `overSamples` (`overBatches` for several draws at once), which bounds its time and
+  memory and words the outcome. The headline and the exit code need no change; `TestSanityCheck` covers the new constructor in "the table
   of outcomes" once `featureConfig` or the default run makes it.
 - **Caps.** Every compile may allocate 64 GB, take 300 s and hold 3 GB
   (`defaultSanityOpts`); the suite's default is 8 GB and 80 s. The memory held is read
   from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
   corpus binary, only the first two apply.
 - **Time limits.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
-  it (at least 1 s) or 1000 samples, check 8 after 20000 draws or 1000 distinct values.
+  it (at least 1 s, check 3 at least 3 s) or 1000 samples, check 8 after 20000 draws or
+  1000 distinct values.
   Check 10 gives each evaluation a 25th of it (at least 1 s).
 - **Known over-promises fail check 10** (an ADT-valued program has no cumulative
   variant yet): they are bugs, `docs/modality-and-admission.md`. `-I` leaves the
@@ -315,7 +375,8 @@ up `main`'s arguments, without `-p`.
   counts and the first failure, check 5 up to 200 generators (`maxOutOfRange`), check 8 the
   distinct values, check 1 at most 200 test
   points (`maxPoints`) and the 10000 draws a round that size its boxes (`maxEarlier`).
-  `TestCLI` runs a million draws in a 16 MB heap.
+  `TestCLI` runs a million draws in a 16 MB heap. At most three compiles are held at a time:
+  the exact one, the scalar one with the user's flags, and the batched one.
 
 Check 1's statistics are `SPLL.SanityCheck.SampleDensity` (its haddock has the model).
 In rounds of growing size, each test point's box is sized from earlier draws, and
@@ -850,7 +911,7 @@ impact-skipped (below).
 task `python-nesting-limits-stress-test`). One test per corpus program, `slow`
 ones included bar `slowForCompileCost`, on the -O2 and -O0 compiles End2End
 already holds. Every scalar module is written out and compiled, not run, by
-`python3` (`test/python_limits_probe.py`, one process per program), which
+`python3` (`SPLL.TestKit.PythonLimits`, `nest-ir/python_limits_probe.py`, one process per program), which
 measures bracket nesting, indentation, nested loop blocks
 (comprehensions included), the longest `elif` chain and the AST depth. A
 program fails when its module does not compile, or passes the limit the
@@ -877,7 +938,7 @@ programs alone drove one of the first two groups past 8 GB.
 
 ## Rewrite invariance
 
-`test/Rewrites.hs` holds semantics-preserving source rewrites. Four come from
+`src/SPLL/Rewrites.hs` holds semantics-preserving source rewrites. Four come from
 task `rewrite-invariance-net-draw-apply-helper-alias` (law-carrying-modality M0):
 draw introduction (`C[e]` → `draw z = e in C[z]`, only where `C` evaluates `e`
 once and unconditionally -- never out of an `if` arm or a function body),

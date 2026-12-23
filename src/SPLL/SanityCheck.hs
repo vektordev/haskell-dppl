@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveFunctor #-}
 {-# LANGUAGE PatternSynonyms #-}
 -- | The @sanity-check@ command (docs-repo task sanity-check-command): checks of a
 -- program that need no expected values, since its own samples are the query points.
@@ -37,6 +38,7 @@ module SPLL.SanityCheck
   , outcomeOf
   , failedChecks
   , sanityCheck
+  , Advice(..)
   , Status(..)
   , statusOf
   , sanityStatus
@@ -62,10 +64,13 @@ import Control.Monad (mfilter, replicateM)
 import Control.Monad.Random (Rand, evalRand, getRandom, getRandomR)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Control.Applicative ((<|>))
-import Data.List (find, intercalate, nub, sortOn)
+import Data.Either (isLeft)
+import Data.List (find, intercalate, isInfixOf, nub, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
+import qualified Data.Text as T
 import GHC.Clock (getMonotonicTime)
+import System.Directory (findExecutable)
 import System.Mem (performMajorGC)
 import System.Random (StdGen, mkStdGen, split)
 import System.Timeout (timeout)
@@ -74,25 +79,32 @@ import Text.Printf (printf)
 import MockNN (programMockOracle)
 import SPLL.CompileCap (CapOutcome(..), HeapLimitExceeded, PointCap(..), underCap, withHeapLimit)
 import SPLL.CompilerConfig (CompilerConfig(..))
+import SPLL.DuplicationCensus (Duplicate(..), FunctionCensus(..), censusEnv, defaultMinSize, worstDuplicate)
 import SPLL.IntermediateRepresentation (IRFunGroup(..), IRValue, lookupIREnv)
 import SPLL.IR.Neural (NeuralOracle, NeuralPrimitive(..), lookupNeuralPrimitive, neuralOracle)
 import SPLL.IR.PResult (pattern VProbDim, pattern VProbDimBC)
 import SPLL.IR.Value (constructVList, shapeNumel)
 import SPLL.PartitionPlan
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
+import SPLL.IRUtil (irEnvNodeCount)
 import SPLL.Lang.Lang (getTypeInfo, neuralInputType, neuralValueType)
 import SPLL.Lang.Types
 import SPLL.Prelude
-  ( StageSnapshot, compileStagesChecked, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
+  ( CodeGenTarget(..), StageSnapshot, compileStagesChecked, emitCompiled, hiddenArguments, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
   , runGenWith, runIntegWith, runProbWith, withTopKCutoff )
 import SPLL.ReservedNames (perValuePointSuffix)
+import SPLL.Rewrites (allRewrites)
 import SPLL.SanityCheck.Admission
   ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, irErrorRaise, overPromises, ownRaise
   , renderViolation, unfinished, violations )
 import qualified SPLL.SanityCheck.Admission as Admission
+import SPLL.SanityCheck.Backends
 import SPLL.SanityCheck.Contract
 import SPLL.SanityCheck.Invariants
 import SPLL.SanityCheck.SampleDensity
+import SPLL.TestKit.PythonLimits
+import SPLL.TestKit.PythonSession
+import SPLL.TestKit.Runner (stubTorchText, torchPythonCandidates)
 import SPLL.Typing.RType (RType(..))
 
 data SanityOpts = SanityOpts
@@ -115,16 +127,36 @@ data SanityOpts = SanityOpts
   , soCompile :: CompilerConfig -> Program -> ([StageSnapshot], Either CompilerError CheckedIR)
     -- ^ The compiler under check: 'compileStagesChecked', but in the tests, which plant
     -- a fault in it for each check to find.
+  , soEmit :: CompilerConfig -> CheckedIR -> Either CompilerError String
+    -- ^ The Python code generators under check, likewise.
+  , soPythons :: IO [FilePath]
+    -- ^ The Pythons to run a scalar module on, and to compile any with: the first that works.
+  , soTorchPythons :: IO [FilePath]
+    -- ^ The same for a batched module, which needs torch.
   }
 
 -- | The caps are looser than the test suite's (8 GB allocated, 80 s) because a user's
 -- program may be larger than any in the corpus.
 defaultSanityOpts :: CompilerConfig -> SanityOpts
-defaultSanityOpts conf = SanityOpts conf 10 0 Nothing False (PointCap 300 64000000000) 3000000000 compileStagesChecked
+defaultSanityOpts conf = SanityOpts
+  { soConfig = conf, soSeconds = 10, soSeed = 0, soArgs = Nothing, soMayFail = False
+  , soCompileCap = PointCap 300 64000000000, soHeapBytes = 3000000000
+  , soCompile = compileStagesChecked, soEmit = emitCompiled TargetPython False
+  , soPythons = maybe [] (: []) <$> findExecutable "python3", soTorchPythons = torchPythonCandidates }
 
 -- | The time limit of every check that asks queries, but for check 1.
 querySeconds :: SanityOpts -> Double
 querySeconds opts = max 1 (soSeconds opts / 5)
+
+-- | The time limit of what a Python process does before it can answer: importing torch
+-- (2 s, and more from a cold disk), then running the module; and of compiling a module.
+loadSeconds :: Double
+loadSeconds = 60
+
+-- | The time limit of the queries of an emitted module. Each is asked of the interpreter
+-- too, and the first ones that torch sees can take a second.
+moduleSeconds :: SanityOpts -> Double
+moduleSeconds opts = max 3 (querySeconds opts)
 
 -- | The most samples such a check asks at.
 maxQueryPoints :: Int
@@ -137,9 +169,9 @@ maxSupport = 1000
 maxSupportDraws = 20000
 
 data Check
-  = SamplesMatch | SameUnoptimized | CompileCaps | SamplesInSupport | SamplerNeverRaises | MarginalAnyIsOne
-  | SumsToOne | LogSpaceMatches | AdmissionHolds | ContractHolds
-  | TopKZeroExact | TopKNeverInflates | BranchCountingNeutral | PerValueAgrees | BatchedCompiles
+  = SamplesMatch | SameUnoptimized | PythonAgrees | BatchedAgrees | CompileCaps | SamplesInSupport | SamplerNeverRaises
+  | MarginalAnyIsOne | SumsToOne | LogSpaceMatches | AdmissionHolds | ContractHolds | PythonLimits
+  | TopKZeroExact | TopKNeverInflates | BranchCountingNeutral | PerValueAgrees
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 -- | What a check judges apart, so that neither part hides behind the other.
@@ -161,6 +193,7 @@ data Reason
   | NoValue
     -- ^ There was nothing to judge at: no argument for @main@, one that the command
     -- picked and @main@ raises at, or, of a program that may raise, no draw with a density.
+  | NoTool        -- ^ There is no Python here, or none with torch, to run the module on.
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 data Result = Result { rsCheck :: Check, rsPart :: Part, rsOutcome :: Outcome }
@@ -174,7 +207,14 @@ data SanityReport = SanityReport
   , srSamples :: Either String SampleCheck
     -- ^ What check 1 saw; 'Left' if it could not be made.
   , srResults :: [Result]
+  , srAdvice :: [Advice]
+    -- ^ What is reported and never fails the command: it is no 'Result', so 'statusOf'
+    -- does not see it.
   }
+
+-- | A remark on the program, or a warning.
+data Advice = Advice { adWarns :: Bool, adName :: String, adText :: String }
+  deriving (Show, Eq)
 
 outcomeOf :: Check -> Part -> SanityReport -> Maybe Outcome
 outcomeOf c part r = rsOutcome <$> find (\x -> rsCheck x == c && rsPart x == part) (srResults r)
@@ -187,7 +227,7 @@ matchThreshold :: Double
 matchThreshold = 0.01
 
 data Status
-  = Passed      -- ^ No check failed, and none that applies lacked the time or a value to judge at.
+  = Passed      -- ^ No check failed, and none that applies lacked the time, a value to judge at or a Python.
   | Violated    -- ^ A check failed.
   | Incomplete  -- ^ Neither.
   deriving (Show, Eq)
@@ -195,7 +235,7 @@ data Status
 statusOf :: [Outcome] -> Status
 statusOf os
   | not (null [ () | Failed _ <- os ]) = Violated
-  | not (null [ () | NotChecked why _ <- os, why `elem` [OutOfTime, NoValue] ]) = Incomplete
+  | not (null [ () | NotChecked why _ <- os, why `elem` [OutOfTime, NoValue, NoTool] ]) = Incomplete
   | otherwise = Passed
 
 sanityStatus :: SanityReport -> Status
@@ -297,7 +337,7 @@ raisingOf opts args
 
 -- | How running a check within its time ended.
 data Ended a = Finished a | CutShort Cut | OutOfMemory String
-  deriving (Show, Eq)
+  deriving (Show, Eq, Functor)
 
 -- | What was still running at the end of the time, for how many seconds, and which part
 -- of the check waited for it.
@@ -375,35 +415,48 @@ raisedAtPicked why = "a raise at the arguments picked for it: " ++ why
 -- 'querySeconds', and conclude for each of these parts. The first list is asked at no
 -- value in particular, and is no evidence without the others.
 overSamples :: SanityOpts -> Raising -> Subject -> [Part] -> [(Part, IO Finding)] -> (IRValue -> [(Part, IO Finding)]) -> IO [(Part, Outcome)]
-overSamples opts raising subj parts first at = do
+overSamples opts raising subj parts first at =
+  overBatches opts (querySeconds opts) raising subj parts (1, 1) (map one first) (concatMap (map one . at))
+  where one (part, query) = (part, (: []) <$> query)
+
+-- | The same, asking at several values at once, with a finding for each. The batches are of
+-- the first size and double up to the second, as long as one takes little of the time: a
+-- batch of slow answers must not look like one that never comes ('outOfTime').
+overBatches :: SanityOpts -> Double -> Raising -> Subject -> [Part] -> (Int, Int) -> [(Part, IO [Finding])] -> ([IRValue] -> [(Part, IO [Finding])]) -> IO [(Part, Outcome)]
+overBatches opts seconds raising subj parts (smallest, largest) first at = do
   ref <- newIORef (Map.fromList [ (p, noQueries) | p <- parts ])
   let count part f = modifyIORef' ref (Map.adjust f part)
-      note :: Announce -> Int -> (Part, IO Finding) -> IO ()
-      note announce drawn (part, query) = do
-        announce part (partQuery part)
-        finding <- query
-        case finding of
-          Compared verdict -> do
-            -- Forced, so that the text does not hold on to the answers.
-            bad <- forced verdict
-            count part (\t -> t { tlCompared = tlCompared t + drawn, tlBad = tlBad t + maybe 0 (const 1) bad, tlFirst = tlFirst t <|> bad })
-          Lost -> count part (\t -> t { tlLost = tlLost t + drawn })
-          Declined _ | drawn == 0 -> return ()
-          Declined why -> forced (Just why) >>= \w -> count part (\t -> t { tlRefused = tlRefused t + 1, tlFirstRefused = tlFirstRefused t <|> w })
-          Raises why -> forced (Just why) >>= \w -> count part (\t -> t { tlRaised = tlRaised t + drawn, tlFirstRaised = tlFirstRaised t <|> w })
-      loop :: Announce -> Int -> StdGen -> IO ()
-      loop _ 0 _ = return ()
-      loop announce n g = do
-        let (g1, g') = split g
+      note :: Announce -> Int -> (Part, IO [Finding]) -> IO ()
+      note announce drawn (part, query) = announce part (partQuery part) >> query >>= mapM_ (enter part drawn)
+      enter part drawn finding = case finding of
+        Compared verdict -> do
+          -- Forced, so that the text does not hold on to the answers.
+          bad <- forced verdict
+          count part (\t -> t { tlCompared = tlCompared t + drawn, tlBad = tlBad t + maybe 0 (const 1) bad, tlFirst = tlFirst t <|> bad })
+        Lost -> count part (\t -> t { tlLost = tlLost t + drawn })
+        Declined _ | drawn == 0 -> return ()
+        Declined why -> forced (Just why) >>= \w -> count part (\t -> t { tlRefused = tlRefused t + 1, tlFirstRefused = tlFirstRefused t <|> w })
+        Raises why -> forced (Just why) >>= \w -> count part (\t -> t { tlRaised = tlRaised t + drawn, tlFirstRaised = tlFirstRaised t <|> w })
+      loop :: Announce -> Int -> Int -> StdGen -> IO ()
+      loop announce size n g | n > 0 = do
+        t0 <- getMonotonicTime
         announce Whole "the sampler"
+        (xs, g') <- draws (min size n) g
+        if null xs then return () else mapM_ (note announce 1) (at xs)
+        t <- getMonotonicTime
+        loop announce (if t - t0 < seconds / 20 then min largest (2 * size) else size) (n - size) g'
+      loop _ _ _ _ = return ()
+      draws :: Int -> StdGen -> IO ([IRValue], StdGen)
+      draws 0 g = return ([], g)
+      draws k g = do
+        let (g1, g') = split g
         drawn <- drawValue subj g1
-        either (const (return ())) (mapM_ (note announce 1) . at) drawn
-        loop announce (n - 1) g'
-  ended <- timed opts seconds (\announce -> mapM_ (note announce 0) first >> loop announce maxQueryPoints (mkStdGen (soSeed opts)))
+        (xs, g'') <- draws (k - 1) g'
+        return (either (const xs) (: xs) drawn, g'')
+  ended <- timed opts seconds (\announce -> mapM_ (note announce 0) first >> loop announce smallest maxQueryPoints (mkStdGen (soSeed opts)))
   tallies <- readIORef ref
   return [ (part, concludeQueries raising seconds part ended t) | (part, t) <- Map.toList tallies ]
   where
-    seconds = querySeconds opts
     forced v = evaluate (maybe 0 length v `seq` v)
 
 partQuery :: Part -> String
@@ -456,18 +509,27 @@ sanityCheck opts prog = do
     Just why -> return (Left (OverCap why), CompileNote "the exact compile" (Just why) [])
     Nothing -> compileNoted opts prog ("the exact compile", conf)
   admission <- admissionCheckOf warned verdicts compiled
+  unoptimized <- newIORef Nothing
   let unasked why outcome = (Left why, Result SamplesMatch Whole outcome : [ Result c p (NotChecked NoValue "check 1 could not run") | (c, p) <- plannedQueries opts prog ], [])
   (samples, asked, notes) <- case (compiled, args) of
     (Left why, _) -> return (unasked (whyNot why) (Failed ["there is no compile"]))
     (Right env, _) | Left why <- missing env -> return (unasked why (Failed ["there is no sampler or no density"]))
     (_, Left why) -> return (unasked why (NotChecked NoValue why))
-    (Right env, Right as) -> runQueries opts prog conf raising env as
-  (batchedChecks, extra) <- case capOf compiled of
-    _ | not (batched (soConfig opts)) -> return ([], [])
-    Just _ -> return ([Result BatchedCompiles Whole (NotChecked OutOfTime "the exact compile ran into its cap")], [])
-    Nothing -> do
-      (r, n) <- compileNoted opts prog ("--batched", conf { batched = True })
-      return ([Result BatchedCompiles Whole (batchedOutcome r)], [n])
+    (Right env, Right as) -> runQueries opts prog conf raising env (writeIORef unoptimized . Just) as
+  -- What the queries of the emitted modules and of the rewrites are asked at.
+  let askable = case (samples, args) of
+        (Left _, _) -> Left "check 1 could not run"
+        (_, Left why) -> Left why
+        (_, Right as) -> maybe (Right as) Left (find (const (raising == RaiseUnsettles)) [ why | Result SamplesMatch Whole (NotChecked NoValue why) <- asked ])
+  (emittedResults, extra, sizes) <- case compiled of
+    Left _ -> return ([ Result c Whole (NotChecked NoValue "there is no compile") | c <- [PythonAgrees, BatchedAgrees, PythonLimits] ], [], [])
+    Right env -> emittedChecks opts prog conf raising env askable
+  advice <- case compiled of
+    Left _ -> return []
+    Right env -> do
+      rewritten <- rewriteAdvice opts prog conf env askable
+      copies <- readIORef unoptimized >>= maybe (duplicationAt0 opts prog conf env) return . fmap Right
+      return [rewritten, duplicationAdvice copies (irEnvNodeCount (checkedEnv env)) sizes]
   let allNotes = note : notes ++ extra
   return SanityReport
     { srWarnings = either (const []) id warned
@@ -475,7 +537,8 @@ sanityCheck opts prog = do
     , srSamples = samples
     , srResults = sortOn (\r -> (rsCheck r, rsPart r)) $
         [ Result CompileCaps Whole (capsOutcome allNotes), Result ContractHolds Whole (contractOutcome allNotes)
-        , Result AdmissionHolds Whole admission ] ++ asked ++ batchedChecks
+        , Result AdmissionHolds Whole admission ] ++ asked ++ emittedResults
+    , srAdvice = advice
     }
   where
     conf = sanityConfig (soConfig opts)
@@ -546,14 +609,6 @@ admissionSummary report = case report of
   _ -> "no verdicts"
   where inference c = Admission.ckMode c `elem` [Admission.ModeProbability, Admission.ModeIntegrate]
 
--- | The batched compile must not crash. It may refuse a program.
-batchedOutcome :: Either NoCompile a -> Outcome
-batchedOutcome r = case r of
-  Right _ -> Held "compiles"
-  Left why@(Crashed _) -> Failed [whyNot why]
-  Left why@(OverCap _) -> NotChecked OutOfTime (whyNot why)
-  Left why -> NotChecked NoAnswer (whyNot why)
-
 -- | What 'runQueries' judges of this program besides check 1.
 plannedQueries :: SanityOpts -> Program -> [(Check, Part)]
 plannedQueries opts prog =
@@ -582,9 +637,10 @@ contractOutcome notes = case [ cnConfig n ++ ", " ++ stage ++ ": " ++ msg | n <-
   where checks = concatMap cnContract notes
 
 -- | Check 1, and every check that reads the program's answers ('plannedQueries').
-runQueries :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> [IRValue]
+-- It hands on what it saw of the @-O0@ compile's duplication, if it made one.
+runQueries :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> (Duplication -> IO ()) -> [IRValue]
            -> IO (Either String SampleCheck, [Result], [CompileNote])
-runQueries opts prog conf raising env args = do
+runQueries opts prog conf raising env sawUnoptimized args = do
   sampled <- try (withHeapLimit (soHeapBytes opts) (checkFor (soSeconds opts) subj (soSeed opts)))
              >>= either (\e -> maybe (throwIO e) (return . Left . ("while sampling, " ++)) (outgrew e)) (return . Right)
   (sampler, samplerTime) <- case scCounts <$> sampled of
@@ -621,8 +677,10 @@ runQueries opts prog conf raising env args = do
           Finished (Right v) -> maybe (Held "1 query") (Failed . (: [])) ((if raising == RaiseAllowed then anyIsAtMostOne else anyIsOne) v)
       mass <- sumsToOne opts raising subj
       cumulative <- if not hasCdf then return [] else overSamples opts raising subj [Cumulative] [] (\x -> [(Cumulative, cumulativeAt x)])
-      (unoptimized, note0) <- against ("-O" ++ show otherLevel, conf { optimizerLevel = otherLevel })
-                                      [(SameUnoptimized, \e -> compareWith e (evidently id (sameAnswer configTolerance)))]
+      (unoptimized, note0) <- withCompile ("-O" ++ show otherLevel, conf { optimizerLevel = otherLevel }) $ \name other -> do
+        outcomes <- judgedBy name other [(SameUnoptimized, \e -> compareWith e (evidently id (sameAnswer configTolerance)))]
+        sequence_ [ duplicationOf opts e >>= either (const (return ())) sawUnoptimized | otherLevel == 0, Right e <- [other] ]
+        return outcomes
       (logged, noteLog) <- withCompile ("--logSpace", conf { logSpace = True }) $ \name other -> do
         outcomes <- judgedBy name other [(LogSpaceMatches, \e -> compareWith e (evidently exp (withExact (logMatchesLinear configTolerance))))]
         support <- either (return . NotChecked NoAnswer) (densitiesInSupport (either (Left . whyNot) Right other) . scCounts) sampled
@@ -778,6 +836,275 @@ runQueries opts prog conf raising env args = do
                | otherwise -> Compared Nothing
             m : _ | rule /= RaiseFails && ownRaise prog m -> Raises (at m)
                   | otherwise -> Compared (Just (at m))
+
+-- ---------------------------------------------------------------------------
+-- The emitted Python: checks 3 and 12
+
+-- | Emit the program for each Python backend as the user's flags have it, measure the
+-- module against CPython's limits, and compare its answers with the interpreter's at the
+-- program's draws ('askable', or why there is nothing to ask at). One module at a time.
+-- Also gives the size of each module, in characters.
+--
+-- The answers a @--batched@ module is held to are those of the scalar compile with the
+-- same flags, so that its own compile is under check as well.
+emittedChecks :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> Either String [IRValue] -> IO ([Result], [CompileNote], [(String, Int)])
+emittedChecks opts prog conf raising exact askable = do
+  -- Without a flag that matters here, that is the compile there is.
+  (scalar, noteScalar) <- if show (userConfig False) == show conf then return (Right exact, []) else fmap (: []) <$> compileFor Scalar
+  (results, limitsScalar, note1, size1) <- emitted Scalar scalar scalar
+  (batchedEnv, noteBatched) <- compileFor Batched
+  (results', limitsBatched, note2, size2) <- emitted Batched scalar batchedEnv
+  return ( Result PythonLimits Whole (limitsOutcome [("Python", limitsScalar), ("--batched", limitsBatched)]) : results ++ results'
+         , noteScalar ++ note1 ++ noteBatched : note2, size1 ++ size2 )
+  where
+    userConfig isBatched = (soConfig opts) { batched = isBatched, verbose = 0, showIntermediates = False, optStats = False }
+    configOf mode = userConfig (mode == Batched)
+    compileFor mode = compileNoted opts prog ("the compile for " ++ backendName mode, configOf mode)
+    checkOf mode = case mode of { Scalar -> PythonAgrees; Batched -> BatchedAgrees }
+
+    emitted :: Mode -> Either NoCompile CheckedIR -> Either NoCompile CheckedIR -> IO ([Result], Outcome, [CompileNote], [(String, Int)])
+    emitted mode reference compiled = do
+      source <- case compiled of
+        Left why -> return (Left why)
+        Right env -> (>>= either (Left . Refused) Right) <$> capped opts (evaluate (either (\e -> length e `seq` Left e) (\src -> let t = T.pack src in t `seq` Right t) (soEmit opts (configOf mode) env)))
+      let result part o = Result (checkOf mode) part o
+          notes = [ CompileNote ("the code generator for " ++ backendName mode) (Just why) [] | Left (OverCap why) <- [source], Right _ <- [compiled] ]
+      case source of
+        Left why -> let o = noModule why in return ([result Whole o], o, notes, [])
+        Right src -> do
+          limit <- moduleLimits opts src
+          outcomes <- case (askable, reference) of
+            (Left why, _) -> return [(Whole, NotChecked NoValue why)]
+            (_, Left why) -> return [(Whole, NotChecked NoAnswer ("no scalar compile to compare with: " ++ firstLine (whyNot why)))]
+            (Right args, Right env) -> moduleAgrees opts prog raising exact mode (configOf mode) env args src
+          return (map (uncurry result) outcomes, limit, notes, [(backendName mode, T.length src)])
+
+backendName :: Mode -> String
+backendName mode = case mode of { Scalar -> "Python"; Batched -> "--batched" }
+
+-- | A program that a backend does not take is no violation; a crash is one.
+noModule :: NoCompile -> Outcome
+noModule why = case why of
+  Crashed _ -> Failed [whyNot why]
+  OverCap _ -> NotChecked OutOfTime (whyNot why)
+  Refused _ -> NotChecked NoAnswer (whyNot why)
+
+-- | Check 12 on one module. A module past a limit that is only a margin still runs.
+moduleLimits :: SanityOpts -> T.Text -> IO Outcome
+moduleLimits opts src = soPythons opts >>= \found -> case found of
+  [] -> return (NotChecked NoTool "no python3 to compile the module with")
+  python : _ -> do
+    r <- measureModules python loadSeconds (soHeapBytes opts) [("m", src)]
+    return $ case r of
+      Left (NoProbe why) -> NotChecked NoTool ("python3 cannot measure it: " ++ why)
+      Left (ProbeDied why) -> Failed ["compiling the module, " ++ why]
+      Left ProbeLate -> NotChecked OutOfTime (printf "compiling the module took longer than %.0f s" loadSeconds)
+      Right measured -> case Map.lookup "m" measured of
+        Nothing -> Failed ["compiling the module gave no result"]
+        Just ms | bad@(_ : _) <- maybe (pastLimits [Kept] ms) (: []) (doesNotCompile ms) -> Failed bad
+                | otherwise -> Held (intercalate ", " ([ limitName l ++ " " ++ show (limitOf l ms) | l <- limits ] ++ map ("a Python with less room may not load it: " ++) (pastLimits [Margin] ms)))
+
+limitsOutcome :: [(String, Outcome)] -> Outcome
+limitsOutcome modules
+  | bad@(_ : _) <- [ name ++ ": " ++ why | (name, Failed whys) <- modules, why <- whys ] = Failed bad
+  | (name, NotChecked reason why) : _ <- [ m | m@(_, NotChecked reason _) <- modules, reason /= NoAnswer ] = NotChecked reason (name ++ ": " ++ why)
+  | ok@(_ : _) <- [ name ++ ": " ++ how | (name, Held how) <- modules ] = Held (intercalate "; " ok)
+  | otherwise = NotChecked NoAnswer (intercalate "; " [ name ++ ": " ++ firstLine why | (name, NotChecked _ why) <- modules ])
+
+-- | Check 3 on one module: its answers against the interpreter's on this compile.
+moduleAgrees :: SanityOpts -> Program -> Raising -> CheckedIR -> Mode -> CompilerConfig -> CheckedIR -> [IRValue] -> T.Text -> IO [(Part, Outcome)]
+moduleAgrees opts prog raising exact mode conf reference args src = do
+  passed <- trySync (evaluate (let r = (,) <$> forward <*> integrate in length (show r) `seq` r))
+  case either (Left . firstLine . show) id passed of
+    Left why -> return [(Whole, NotChecked NoAnswer ("an argument that Python has no form for: " ++ why))]
+    Right (f, i) -> do
+      pythons <- if mode == Batched then soTorchPythons opts else soPythons opts
+      attempt [] pythons SessionSpec
+        { ssPython = "", ssMode = mode, ssModule = if mode == Batched then src else stubTorchText src
+        , ssNetworks = backendNetworks prog oracle, ssArgs = \m -> if m == Forward then f else i
+        , ssMemory = soHeapBytes opts, ssSeconds = 3 * loadSeconds + moduleSeconds opts }
+  where
+    oracle = checkOracle prog
+    types = either (const []) (maybe [] parameterTypes . lookup "main" . functions) (rtypedProgram prog)
+    (hiddenForward, hiddenIntegrate) = hiddenArguments reference
+    own = backendArguments mode types args
+    forward = (map plainArgument hiddenForward ++) <$> own
+    integrate = (map plainArgument hiddenIntegrate ++) <$> own
+    point = pointName prog "main"
+    hasCdf = isJust (integFun (lookupIREnv point (checkedEnv reference)))
+    parts = Densities : [ Cumulative | hasCdf ]
+    whole o = [(Whole, o)]
+
+    -- The first Python that can import the runtime is the one.
+    attempt said [] _ = return (whole (NotChecked NoTool (tool ++ concat [ " (" ++ firstLine why ++ ")" | why <- take 1 (reverse said) ])))
+    attempt said (python : others) spec = do
+      r <- withPythonSession spec { ssPython = python } $ \s -> do
+        up <- timed opts loadSeconds (\_ -> loadRuntime s)
+        case up of
+          Finished (Left why) -> return (Left why)
+          Finished (Right ()) -> Right <$> (timed opts loadSeconds (\_ -> loadModule s) >>= started "loading the module" (questions s))
+          _ -> Right <$> started "importing the runtime library" (return []) (fmap (const (Right ())) up)
+      either (\why -> attempt (why : said) others spec) return (either Left id r)
+    tool = if mode == Batched then "no Python that can import torch; NEST_TORCH_PYTHON names one" else "no python3"
+
+    started :: String -> IO [(Part, Outcome)] -> Ended (Either String ()) -> IO [(Part, Outcome)]
+    started what next ended = case ended of
+      Finished (Right ()) -> next
+      Finished (Left why) -> return (whole (Failed [what ++ " raises " ++ why]))
+      CutShort _ -> return (whole (NotChecked OutOfTime (printf "%s was still running after %.0f s" what loadSeconds)))
+      OutOfMemory why -> return (whole (Failed [what ++ ", " ++ why]))
+
+    questions s = do
+      outcomes <- overBatches opts (moduleSeconds opts) raising (programSubject prog exact args) parts sizes
+                    (if pruneAnyChecks conf then [] else [(Densities, compareAt s Forward point [VAny])])
+                    (\xs -> [ (Densities, compareAt s Forward point xs) ]
+                         ++ [ (Densities, compareAt s Forward "main" xs) | point /= "main" ]
+                         ++ [ (Cumulative, compareAt s Integrate point xs) | hasCdf ])
+      return (outcomes ++ [ (Cumulative, NotChecked DoesNotApply "no cumulative variant") | not hasCdf ])
+    -- Several at once, for faults that a batch of one hides.
+    sizes = if mode == Batched then (2, 16) else (1, 1)
+
+    query method e f x = case method of
+      Forward -> runProbWith oracle e f args x
+      Integrate -> runIntegWith oracle e f args x
+
+    compareAt s method f xs = do
+      expected <- mapM (askWhy . query method reference f) xs
+      together <- askModule s f method xs
+      answers <- case together of
+        Right as -> return as
+        -- A raise is of the whole batch. Whose it is shows when each is asked alone.
+        Left why | length xs == 1 -> return [Left why]
+                 | otherwise -> do
+          alone <- mapM (\x -> either Left (concatEither why) <$> askModule s f method [x]) xs
+          return (if any isLeft alone then alone else map (const (Left ("a batch of " ++ show (length xs) ++ " raises, and none of it alone: " ++ why))) xs)
+      return (zipWith3 (judge method f) xs expected answers)
+    concatEither why as = case as of { [a] -> a; _ -> Left why }
+
+    judge method f x expected answer = case (expected, answer) of
+      (Left why, _) | noFault why -> Raises (at (noAnswerText why))
+      (Left why, Left _) -> Declined (at (noAnswerText why))
+      (Left why, Right v) -> Compared (Just (at ("the interpreter does not answer (" ++ noAnswerText why ++ "), the module does: " ++ show v)))
+      (Right _, Left why) | picked && raisesOwn why -> Raises (at ("the module raises " ++ why))
+                          | otherwise -> Compared (Just (at ("only the interpreter answers; the module raises " ++ why)))
+      (Right a, Right b) -> case backendAgrees (logSpace conf) a b of
+        Nothing -> Lost
+        Just Nothing -> Compared Nothing
+        Just bad | onTie method f x a -> Lost
+                 | otherwise -> Compared (at <$> bad)
+      where at m = (if method == Integrate then "cdf(" else "p(") ++ brief (show x) ++ (if f == "main" || f == point then "" else ", " ++ f) ++ "): " ++ m
+
+    picked = isNothing (soArgs opts) && not (null args)
+
+    -- At an argument that the command picked, neither a raise nor a crash of the
+    -- interpreter says anything of the module.
+    noFault why = raising /= RaiseFails && ownRaise prog (noAnswerText why)
+               || picked && (case why of { CrashedQuery _ -> True; RefusedQuery _ -> False })
+
+    -- The module may evaluate an arm that the interpreter does not take, and a picked
+    -- argument may be outside the domain of a partial operation there. The batched
+    -- runtime has one message for a head, a tail and an index.
+    raisesOwn why = ownRaise prog why || "IndexError: InferenceList index out of range" `isInfixOf` why
+
+    -- topK drops a branch below its cutoff, and rounding decides for one that is at it.
+    onTie method f x a = case topKThreshold conf of
+      Nothing -> False
+      Just t -> or [ either (const True) (\b -> maybe False isJust (backendAgrees (logSpace conf) a b)) (query method (withTopKCutoff (t * k) reference) f x)
+                   | k <- [1 - 1e-9, 1 + 1e-9] ]
+
+-- ---------------------------------------------------------------------------
+-- What is reported and never fails the command
+
+-- | The values the rewritten programs are asked at.
+rewritePoints :: Int
+rewritePoints = 5
+
+-- | Do programs that mean the same ("SPLL.Rewrites") answer alike? One after the other,
+-- for 'querySeconds' in all.
+rewriteAdvice :: SanityOpts -> Program -> CompilerConfig -> CheckedIR -> Either String [IRValue] -> IO Advice
+rewriteAdvice _ _ _ _ (Left why) = return (Advice False "rewrites" ("not compared: " ++ firstLine why))
+rewriteAdvice opts prog conf env (Right args) = do
+  ref <- newIORef (0 :: Int, [], [], 0 :: Int)
+  ended <- timed opts (querySeconds opts) $ \_ -> do
+    points <- answeredDraws rewritePoints (50 :: Int) (mkStdGen (soSeed opts))
+    if null points then return False else do
+      mapM_ (\(name, p) -> judged points p >>= evaluateFinding name >>= \f -> modifyIORef' ref f) (allRewrites prog)
+      return True
+  (alike, bad, crashed, refused) <- readIORef ref
+  let count n what = [ printf "%d %s" n what | n > 0 ] :: [String]
+      counts = intercalate ", " (count alike "answer alike" ++ count (length bad) "do not" ++ count (length crashed) "crash the compiler or a query" ++ count refused "have no answer")
+      text = (if null counts then "no program compared" else "of the programs that mean the same, " ++ counts)
+          ++ (case ended of { CutShort _ -> "; then the time ran out"; OutOfMemory why -> "; then " ++ why; Finished _ -> "" })
+          ++ concat [ ", e.g. " ++ why | why : _ <- [reverse bad ++ reverse crashed] ]
+  return $ case ended of
+    Finished False -> Advice False "rewrites" "not compared: the program has no answer at its draws"
+    _ -> Advice (not (null bad && null crashed)) "rewrites" text
+  where
+    prob p e x = runProbWith (checkOracle p) e (pointName p "main") args x
+    subj = programSubject prog env args
+    answeredDraws 0 _ _ = return []
+    answeredDraws _ 0 _ = return []
+    answeredDraws k tries g = do
+      let (g1, g') = split g
+      drawn <- drawValue subj g1
+      answer <- either (return . Left) (\x -> fmap ((,) x) <$> ask (prob prog env x)) drawn
+      case answer of
+        Right (x, VProbDim p d) | not (isNaN p) -> ((x, (p, d)) :) <$> answeredDraws (k - 1 :: Int) (tries - 1) g'
+        _ -> answeredDraws k (tries - 1) g'
+
+    -- What there is to say of a program: 'Right' of a difference, 'Left' of no answer.
+    judged points p = do
+      compiled <- capped opts (evaluate (let c = snd (soCompile opts conf p) in either length (length . show . checkedEnv) c `seq` c))
+      case compiled of
+        Left (Crashed e) -> return (Left (True, firstLine (show e)))
+        Left why -> return (Left (False, whyNot why))
+        Right (Left err) -> return (Left (False, err))
+        Right (Right e) -> firstOf points (\(x, a) -> askWhy (prob p e x) >>= \r -> return $ case r of
+          Right (VProbDim q d) -> maybe (Right Nothing) (Right . Just . (("p(" ++ brief (show x) ++ "): ") ++)) (sameMeasure configTolerance a (q, d))
+          Right v -> Right (Just ("not a probability result: " ++ show v))
+          Left (CrashedQuery why) -> Left (True, why)
+          Left (RefusedQuery why) -> Left (False, why))
+    firstOf [] _ = return (Right Nothing)
+    firstOf (x : xs) f = f x >>= \r -> case r of { Right Nothing -> firstOf xs f; _ -> return r }
+    evaluateFinding name r = do
+      let say why = let t = name ++ ": " ++ firstLine why in length t `seq` t
+      return $ \(alike, bad, crashed, refused) -> case r of
+        Right Nothing -> (alike + 1, bad, crashed, refused)
+        Right (Just why) -> let t = say why in t `seq` (alike, t : bad, crashed, refused)
+        Left (True, why) -> let t = say why in t `seq` (alike, bad, t : crashed, refused)
+        Left (False, _) -> (alike, bad, crashed, refused + 1)
+
+-- | The most copies of one piece of code in the @-O0@ IR ("SPLL.DuplicationCensus"), what
+-- it is, and how large that IR is.
+data Duplication = Duplication { duCopies :: !Int, duNodes :: !Int, duAllNodes :: !Int, duWhere :: String }
+
+duplicationOf :: SanityOpts -> CheckedIR -> IO (Either NoCompile Duplication)
+duplicationOf opts env = capped opts $ evaluate $
+  let e = checkedEnv env
+      most = [ (dupCount d, dupSize d, fcGroup c ++ "'s " ++ fcVariant c) | c <- censusEnv defaultMinSize e, Just d <- [worstDuplicate c] ]
+      (n, size, at) = if null most then (1, 0, "") else maximum most
+  in length at `seq` Duplication n size (irEnvNodeCount e) at
+
+-- | The same for a program whose @-O0@ compile no check has made.
+duplicationAt0 :: SanityOpts -> Program -> CompilerConfig -> CheckedIR -> IO (Either NoCompile Duplication)
+duplicationAt0 opts prog conf env
+  | optimizerLevel conf == 0 = duplicationOf opts env
+  | otherwise = fst <$> compileNoted opts prog ("-O0", conf { optimizerLevel = 0 }) >>= either (return . Left) (duplicationOf opts)
+
+-- | More copies of one piece of code than this are a warning. In the corpus
+-- (@test/duplication-census-pins.txt@) the counts leave a gap from 48, small arithmetic
+-- programs, to 105, large scenes and tuples whose compile really suffers.
+manyCopies :: Int
+manyCopies = 64
+
+duplicationAdvice :: Either NoCompile Duplication -> Int -> [(String, Int)] -> Advice
+duplicationAdvice counted optimized sizes = case counted of
+  Left why -> Advice False "duplication" ("not counted, " ++ firstLine (whyNot why) ++ "; " ++ size)
+  Right d
+    | duCopies d <= 1 -> Advice False "duplication" (printf "no piece of code occurs twice; %d IR nodes at -O0, " (duAllNodes d) ++ size)
+    | otherwise -> Advice (duCopies d > manyCopies) "duplication"
+        (printf "a piece of %d IR nodes occurs %d times in %s; %d IR nodes at -O0, " (duNodes d) (duCopies d) (duWhere d) (duAllNodes d) ++ size)
+  where size = intercalate ", " ((show optimized ++ " optimized") : [ printf "%.0f kB of %s" (fromIntegral n / 1000 :: Double) name | (name, n) <- sizes ])
 
 -- | What the end of check 1's time cut short.
 cutOf :: DrawCounts -> Cut
@@ -951,18 +1278,21 @@ validLogits plan xs = fst (go plan xs)
 mainArguments :: Program -> StdGen -> Either CompilerError [IRValue]
 mainArguments = argumentsOf "main"
 
+-- | The types of a typed function's parameters.
+parameterTypes :: Expr -> [RType]
+parameterTypes e = case node e of
+  Lambda _ b | TArrow a _ <- rType (getTypeInfo e) -> a : parameterTypes b
+  _ -> []
+
 argumentsOf :: String -> Program -> StdGen -> Either CompilerError [IRValue]
 argumentsOf f prog g = do
   typed <- rtypedProgram prog
   body <- maybe (Left ("the program has no " ++ f)) Right (lookup f (functions typed))
-  gens <- mapM (\t -> maybe (Left (noValue t)) Right (drawOf (3 :: Int) t)) (paramTypes body)
+  gens <- mapM (\t -> maybe (Left (noValue t)) Right (drawOf (3 :: Int) t)) (parameterTypes body)
   return (evalRand (sequence gens) g)
   where
     noValue t = f ++ " has a parameter of type " ++ show t
              ++ ", which no value can be drawn for; pass the parameters with -p"
-    paramTypes e = case node e of
-      Lambda _ b | TArrow a _ <- rType (getTypeInfo e) -> a : paramTypes b
-      _ -> []
 
     drawOf :: Int -> RType -> Maybe (Rand StdGen IRValue)
     drawOf depth t = case t of
@@ -994,6 +1324,8 @@ renderSanityReport r = unlines $
   renderSamples r
   ++ [ "=== Other checks ===" ]
   ++ concatMap line [ x | x <- srResults r, rsCheck x /= SamplesMatch ]
+  ++ [ "=== Never a failure ===" | not (null (srAdvice r)) ]
+  ++ [ (if adWarns a then "  WARNING       " else "  ok            ") ++ adName a ++ ": " ++ adText a | a <- srAdvice r ]
   ++ [ "=== sanity-check: " ++ headline r ++ " ===" ]
   where
     line x = case rsOutcome x of
@@ -1004,15 +1336,18 @@ renderSanityReport r = unlines $
 
 -- | The verdict, with every check that has none and should have.
 headline :: SanityReport -> String
-headline r = case sanityStatus r of
-  Violated -> "FAILED (" ++ intercalate ", " (map checkLabel (failedChecks r)) ++ ")"
-  Incomplete -> "INCOMPLETE (" ++ intercalate "; " (late ++ valueless) ++ ")"
-  Passed -> "ok" ++ concat [ "; no verdict: " ++ intercalate ", " open | not (null open) ]
+headline r = verdict ++ concat [ "; warnings: " ++ intercalate ", " warnings | not (null warnings) ]
   where
+    warnings = map adName (filter adWarns (srAdvice r))
+    verdict = case sanityStatus r of
+      Violated -> "FAILED (" ++ intercalate ", " (map checkLabel (failedChecks r)) ++ ")"
+      Incomplete -> "INCOMPLETE (" ++ intercalate "; " (late ++ valueless ++ toolless) ++ ")"
+      Passed -> "ok" ++ concat [ "; no verdict: " ++ intercalate ", " open | not (null open) ]
     without reasons = nub [ checkLabel c ++ partSuffix p | Result c p (NotChecked why _) <- srResults r, why `elem` reasons ]
     open = without [NoAnswer, NoEvidence]
     late = [ "out of time: " ++ intercalate ", " cs | cs <- [without [OutOfTime]], not (null cs) ]
     valueless = take 1 [ "nothing to judge main at: " ++ firstLine why ++ passThem | Result _ _ (NotChecked NoValue why) <- srResults r ]
+    toolless = nub [ checkLabel c ++ " not run: " ++ firstLine why | Result c _ (NotChecked NoTool why) <- srResults r ]
     passThem | null (srArgs r) = ""
              | otherwise = "; main was at " ++ argumentsText (srArgs r) ++ ", pass others with -p"
 
@@ -1026,18 +1361,22 @@ reasonName why = case why of
   NoEvidence -> "no evidence"
   OutOfTime -> "out of time"
   NoValue -> "no value"
+  NoTool -> "no tool"
 
 partSuffix :: Part -> String
 partSuffix p = case p of { Whole -> ""; Densities -> " (densities)"; Cumulative -> " (cumulative)" }
 
 checkLabel :: Check -> String
-checkLabel c = maybe (featureName c) (("check " ++) . show) (checkNumber c)
+checkLabel c = maybe (featureName c) (("check " ++) . show) (checkNumber c) ++ case c of
+  PythonAgrees -> " (Python)"
+  BatchedAgrees -> " (--batched)"
+  _ -> ""
 
 -- | A check's number in the task; the ones that depend on a feature have none.
 checkNumber :: Check -> Maybe Int
 checkNumber c = lookup c
-  [ (SamplesMatch, 1), (SameUnoptimized, 2), (CompileCaps, 4), (SamplesInSupport, 5), (SamplerNeverRaises, 6), (MarginalAnyIsOne, 7)
-  , (SumsToOne, 8), (LogSpaceMatches, 9), (AdmissionHolds, 10), (ContractHolds, 11) ]
+  [ (SamplesMatch, 1), (SameUnoptimized, 2), (PythonAgrees, 3), (BatchedAgrees, 3), (CompileCaps, 4), (SamplesInSupport, 5), (SamplerNeverRaises, 6), (MarginalAnyIsOne, 7)
+  , (SumsToOne, 8), (LogSpaceMatches, 9), (AdmissionHolds, 10), (ContractHolds, 11), (PythonLimits, 12) ]
 
 featureName :: Check -> String
 featureName c = case c of
@@ -1045,13 +1384,14 @@ featureName c = case c of
   TopKNeverInflates -> "topK"
   BranchCountingNeutral -> "branch counting"
   PerValueAgrees -> "per-value queries"
-  BatchedCompiles -> "--batched"
   _ -> show c
 
 describeCheck :: Check -> String
 describeCheck c = case c of
   SamplesMatch -> "the samples match the density"
   SameUnoptimized -> "-O0 and the optimized compile agree"
+  PythonAgrees -> "the emitted Python answers as the interpreter does"
+  BatchedAgrees -> "the emitted --batched Python answers as the interpreter does"
   CompileCaps -> "every compile stays within its time and memory cap"
   SamplesInSupport -> "every sample has a finite, positive density and a cumulative probability"
   SamplerNeverRaises -> "the sampler never raises"
@@ -1060,11 +1400,11 @@ describeCheck c = case c of
   LogSpaceMatches -> "log space and linear space agree"
   AdmissionHolds -> "the compiler neither crashes nor drops a query type it admitted"
   ContractHolds -> "the IR type-checks before and after the optimizer"
+  PythonLimits -> "the emitted Python is within CPython's static limits"
   TopKZeroExact -> "topK at threshold 0 is exact"
   TopKNeverInflates -> "topK never raises a probability"
   BranchCountingNeutral -> "branch counting changes no answer"
   PerValueAgrees -> "per-value queries agree with point queries"
-  BatchedCompiles -> "the batched compile does not crash"
 
 renderSamples :: SanityReport -> [String]
 renderSamples r = case srSamples r of
