@@ -80,7 +80,7 @@ import System.Random (StdGen, mkStdGen, split)
 import System.Timeout (timeout)
 import Text.Printf (printf)
 
-import MockNN (programMockOracle)
+import MockNN (isMockSymbol, mockableBy, programMockOracle)
 import SPLL.CompileCap (CapOutcome(..), HeapLimitExceeded, PointCap(..), underCap, withHeapLimit)
 import SPLL.CompilerConfig (CompilerConfig(..))
 import SPLL.DuplicationCensus (Duplicate(..), FunctionCensus(..), censusEnv, defaultMinSize, worstDuplicate)
@@ -439,16 +439,17 @@ raisedAtPicked why = "a raise at the arguments picked for it: " ++ why
 -- | Ask at the values the program draws, up to 'maxQueryPoints' of them, for at most
 -- 'querySeconds', and conclude for each of these parts. The first list is asked at no
 -- value in particular, and is no evidence without the others.
-overSamples :: SanityOpts -> Raising -> Subject -> [Part] -> [(Part, IO Finding)] -> (IRValue -> [(Part, IO Finding)]) -> IO [(Part, Outcome)]
-overSamples opts raising subj parts first at =
-  overBatches opts (querySeconds opts) raising subj parts (1, 1) (map one first) (concatMap (map one . at))
+overSamples :: SanityOpts -> Raising -> Seen -> Subject -> [Part] -> [(Part, IO Finding)] -> (IRValue -> [(Part, IO Finding)]) -> IO [(Part, Outcome)]
+overSamples opts raising seen subj parts first at =
+  overBatches opts (querySeconds opts) raising seen subj parts (1, 1) (map one first) (concatMap (map one . at))
   where one (part, query) = (part, (: []) <$> query)
 
 -- | The same, asking at several values at once, with a finding for each. The batches are of
 -- the first size and double up to the second, as long as one takes little of the time: a
 -- batch of slow answers must not look like one that never comes ('outOfTime').
-overBatches :: SanityOpts -> Double -> Raising -> Subject -> [Part] -> (Int, Int) -> [(Part, IO [Finding])] -> ([IRValue] -> [(Part, IO [Finding])]) -> IO [(Part, Outcome)]
-overBatches opts seconds raising subj parts (smallest, largest) first at = do
+overBatches :: SanityOpts -> Double -> Raising -> Seen -> Subject -> [Part] -> (Int, Int) -> [(Part, IO [Finding])] -> ([IRValue] -> [(Part, IO [Finding])]) -> IO [(Part, Outcome)]
+overBatches opts seconds raising seen subj parts (smallest, largest) first at = do
+  draw <- drawingFrom seen subj
   ref <- newIORef (Map.fromList [ (p, noQueries) | p <- parts ])
   let count part f = modifyIORef' ref (Map.adjust f part)
       note :: Announce -> Int -> (Part, IO [Finding]) -> IO ()
@@ -475,7 +476,7 @@ overBatches opts seconds raising subj parts (smallest, largest) first at = do
       draws 0 g = return ([], g)
       draws k g = do
         let (g1, g') = split g
-        drawn <- drawValue subj g1
+        drawn <- draw g1
         (xs, g'') <- draws (k - 1) g'
         return (either (const xs) (: xs) drawn, g'')
   ended <- timed opts seconds (\announce -> mapM_ (note announce 0) first >> loop announce smallest maxQueryPoints (mkStdGen (soSeed opts)))
@@ -493,7 +494,32 @@ partQuery p = case p of
 
 -- | One draw, or what it raised.
 drawValue :: Subject -> StdGen -> IO (Either String IRValue)
-drawValue subj g = answered <$> trySync (evaluate (let v = subjectDraw subj g in length (show v) `seq` v))
+drawValue subj g = answered <$> drawAttempt subj g
+
+drawAttempt :: Subject -> StdGen -> IO (Either SomeException IRValue)
+drawAttempt subj g = trySync (evaluate (let v = subjectDraw subj g in length (show v) `seq` v))
+
+-- | The draws of @main@ that the interpreter has made of the seed's own stream, and how many
+-- of them raised by the program's doing. Every check but the first starts that stream
+-- anew, so a second reading of it is no new draw. Check 1's are others ('checkFor').
+data Stream = Stream { stDraws :: !Int, stRaised :: !Int }
+
+type Seen = IORef Stream
+
+-- | 'drawValue', reading the stream from its start and noting the draws that are new.
+drawingFrom :: Seen -> Subject -> IO (StdGen -> IO (Either String IRValue))
+drawingFrom seen subj = do
+  place <- newIORef 0
+  return $ \g -> do
+    drawn <- drawAttempt subj g
+    let raised = case drawn of
+          Left e -> subjectRaises subj (firstLine (show e))
+          Right (VError _) -> True
+          Right _ -> False
+    modifyIORef' place (+ 1)
+    n <- readIORef place
+    modifyIORef' seen (\s -> if n <= stDraws s then s else Stream n (stRaised s + fromEnum raised))
+    return (answered drawn)
 
 answered :: Either SomeException IRValue -> Either String IRValue
 answered r = case r of
@@ -527,7 +553,14 @@ askWhy q = do
 -- The checks
 
 sanityCheck :: SanityOpts -> Program -> IO SanityReport
-sanityCheck opts prog = do
+sanityCheck opts prog = case soArgs opts of
+  Nothing -> sanityCheckAt opts prog (mainArguments prog (mkStdGen (soSeed opts)))
+  -- A declaration that crashes this crashes the compiler too, and that is reported.
+  Just as -> trySync (evaluate (givenArguments prog as)) >>= sanityCheckAt opts prog . either (const (Right as)) id
+
+sanityCheckAt :: SanityOpts -> Program -> Either CompilerError [IRValue] -> IO SanityReport
+sanityCheckAt opts prog args = do
+  seen <- newIORef (Stream 0 0)
   warned <- capped opts (evaluate (let ws = map renderCompileWarning (programWarnings conf prog) in sum (map length ws) `seq` ws))
   -- The warnings and the typing are parts of the compile: once one ran into the cap, the
   -- rest would only do so again.
@@ -542,7 +575,7 @@ sanityCheck opts prog = do
     (Left why, _) -> return (unasked (whyNot why) (Failed ["there is no compile"]))
     (Right env, _) | Left why <- missing env -> return (unasked why (Failed ["there is no sampler or no density"]))
     (_, Left why) -> return (unasked why (NotChecked NoValue why))
-    (Right env, Right as) -> runQueries opts prog conf raising env (writeIORef unoptimized . Just) as
+    (Right env, Right as) -> runQueries opts prog conf raising seen env (writeIORef unoptimized . Just) as
   -- What the queries of the emitted modules and of the rewrites are asked at.
   let askable = case (samples, args) of
         (Left _, _) -> Left "check 1 could not run"
@@ -550,7 +583,7 @@ sanityCheck opts prog = do
         (_, Right as) -> maybe (Right as) Left (find (const (raising == RaiseUnsettles)) [ why | Result SamplesMatch Whole (NotChecked NoValue why) <- asked ])
   (emittedResults, extra, sizes) <- case compiled of
     Left _ -> return ([ Result c Whole (NotChecked NoValue "there is no compile") | c <- [PythonAgrees, BatchedAgrees, PythonLimits] ], [], [])
-    Right env -> emittedChecks opts prog conf raising env (scCounts <$> samples) askable
+    Right env -> emittedChecks opts prog conf raising seen env (scCounts <$> samples) askable
   advice <- case compiled of
     Left _ -> return []
     Right env -> do
@@ -570,7 +603,6 @@ sanityCheck opts prog = do
     }
   where
     conf = sanityConfig (soConfig opts)
-    args = maybe (mainArguments prog (mkStdGen (soSeed opts))) (givenArguments prog) (soArgs opts)
     raising = raisingOf opts args
     capLeft r = maybe (Right ()) Left (capOf r)
     capOf :: Either NoCompile a -> Maybe String
@@ -666,15 +698,16 @@ contractOutcome notes = case [ cnConfig n ++ ", " ++ stage ++ ": " ++ msg | n <-
 
 -- | Check 1, and every check that reads the program's answers ('plannedQueries').
 -- It hands on what it saw of the @-O0@ compile's duplication, if it made one.
-runQueries :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> (Duplication -> IO ()) -> [IRValue]
+runQueries :: SanityOpts -> Program -> CompilerConfig -> Raising -> Seen -> CheckedIR -> (Duplication -> IO ()) -> [IRValue]
            -> IO (Either String SampleCheck, [Result], [CompileNote])
-runQueries opts prog conf raising env sawUnoptimized args = do
+runQueries opts prog conf raising seen env sawUnoptimized args = do
   sampled <- try (withHeapLimit (soHeapBytes opts) (checkFor (soSeconds opts) subj (soSeed opts)))
              >>= either (\e -> maybe (throwIO e) (return . Left . ("while sampling, " ++)) (outgrew e)) (return . Right)
   (sampler, samplerTime) <- case scCounts <$> sampled of
     -- A slow density says nothing of the sampler, which is then asked alone.
     Right c | Just (Pending AskingDensity _) <- drawPending c, drawsMade c == 0 || isJust (outOfTime (soSeconds opts) Densities (drawsMade c) (cutOf c)) -> do
       alone <- surveyDraws (querySeconds opts) subj { subjectDensity = const (Right (1, 0)) } (soSeed opts) maxQueryPoints
+      writeIORef seen (Stream (drawsMade alone) (drawsRaised alone))
       return (Right alone, querySeconds opts)
     c -> return (c, soSeconds opts)
   let ofCounts judge = either (NotChecked NoAnswer) judge
@@ -703,8 +736,8 @@ runQueries opts prog conf raising env sawUnoptimized args = do
             | excused err -> NotChecked (if raising == RaiseUnsettles then NoValue else NoAnswer) ("P(ANY) raised: " ++ err)
             | otherwise -> Failed ["P(ANY): " ++ err]
           Finished (Right v) -> maybe (Held "1 query") (Failed . (: [])) ((if raising == RaiseAllowed then anyIsAtMostOne else anyIsOne) v)
-      mass <- sumsToOne opts raising subj
-      cumulative <- if not hasCdf then return [] else overSamples opts raising subj [Cumulative] [] (\x -> [(Cumulative, cumulativeAt x)])
+      mass <- sumsToOne opts raising seen subj
+      cumulative <- if not hasCdf then return [] else overSamples opts raising seen subj [Cumulative] [] (\x -> [(Cumulative, cumulativeAt x)])
       (unoptimized, note0) <- withCompile ("-O" ++ show otherLevel, conf { optimizerLevel = otherLevel }) $ \name other -> do
         outcomes <- judgedBy name other [(SameUnoptimized, \e -> compareWith e (evidently id (sameAnswer configTolerance)))]
         sequence_ [ duplicationOf opts e >>= either (const (return ())) sawUnoptimized | otherLevel == 0, Right e <- [other] ]
@@ -817,7 +850,7 @@ runQueries opts prog conf raising env sawUnoptimized args = do
       Left why -> return [ Result c Whole (Failed ["the exact compile succeeds, but at " ++ name ++ ": " ++ whyNot why]) | (c, _) <- checks ]
       Right env' -> concat <$> mapM (\(c, run) -> withoutCdf c <$> run env') checks
 
-    compareWith env' judge = overSamples opts raising subj parts [ onBoth Densities VAny | not (pruneAnyChecks conf) ]
+    compareWith env' judge = overSamples opts raising seen subj parts [ onBoth Densities VAny | not (pruneAnyChecks conf) ]
                                          (\x -> [ onBoth part x | part <- parts ])
       where
         onBoth part x = (,) part $ do
@@ -838,20 +871,20 @@ runQueries opts prog conf raising env sawUnoptimized args = do
     -- A helper's arguments are made up, and nobody can pass better ones: where it raises at
     -- them, that is not for the user to settle.
     perValueCheck (f, path)
-      | f == "main" = checkAt raising args
+      | f == "main" = checkAt seen raising args
       | otherwise = case argumentsOf f prog (mkStdGen (soSeed opts)) of
           Left why -> return (NotChecked NoAnswer why)
-          Right [] -> checkAt (if raising == RaiseAllowed then RaiseAllowed else RaiseFails) []
+          Right [] -> newIORef (Stream 0 0) >>= \own -> checkAt own (if raising == RaiseAllowed then RaiseAllowed else RaiseFails) []
           Right as -> (\o -> case o of
             NotChecked NoValue why -> NotChecked NoAnswer (why ++ madeUp as)
             NotChecked OutOfTime why -> NotChecked OutOfTime (why ++ madeUp as)
-            _ -> o) <$> checkAt RaiseUnsettles as
+            _ -> o) <$> (newIORef (Stream 0 0) >>= \own -> checkAt own RaiseUnsettles as)
       where
         madeUp as = "; its arguments were made up, and -p does not set them: " ++ argumentsText as
-        checkAt rule as
+        checkAt stream rule as
           | isNothing (probFun (lookupIREnv f (checkedEnv env))) =
               return (NotChecked NoAnswer (firstLine (either id (const "") (runProbWith oracle env f as VAny))))
-          | otherwise = named <$> overSamples opts rule (subjectWith prog oracle env (f, pointName prog f) as) [Whole]
+          | otherwise = named <$> overSamples opts rule stream (subjectWith prog oracle env (f, pointName prog f) as) [Whole]
                                               [perValueAt rule as VAny] (\x -> [perValueAt rule as x])
         named os = case os of
           [(_, Held how)] -> Held (f ++ ": " ++ how)
@@ -880,8 +913,8 @@ runQueries opts prog conf raising env sawUnoptimized args = do
 --
 -- The answers a @--batched@ module is held to are those of the scalar compile with the
 -- same flags, so that its own compile is under check as well. The draws are check 1's.
-emittedChecks :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> Either String DrawCounts -> Either String [IRValue] -> IO ([Result], [CompileNote], [(String, Int)])
-emittedChecks opts prog conf raising exact drawn askable = do
+emittedChecks :: SanityOpts -> Program -> CompilerConfig -> Raising -> Seen -> CheckedIR -> Either String DrawCounts -> Either String [IRValue] -> IO ([Result], [CompileNote], [(String, Int)])
+emittedChecks opts prog conf raising seen exact drawn askable = do
   -- Without a flag that matters here, that is the compile there is.
   (scalar, noteScalar) <- if show (userConfig False) == show conf then return (Right exact, []) else fmap (: []) <$> compileFor Scalar
   (results, limitsScalar, note1, size1) <- emitted Scalar scalar scalar
@@ -909,7 +942,7 @@ emittedChecks opts prog conf raising exact drawn askable = do
           outcomes <- case (askable, reference) of
             (Left why, _) -> return [(Whole, NotChecked NoValue why)]
             (_, Left why) -> return [(Whole, NotChecked NoAnswer ("no scalar compile to compare with: " ++ firstLine (whyNot why)))]
-            (Right args, Right env) -> moduleAgrees opts prog raising exact drawn mode (configOf mode) env args src
+            (Right args, Right env) -> moduleAgrees opts prog raising seen exact drawn mode (configOf mode) env args src
           return (map (uncurry result) outcomes, limit, notes, [(backendName mode, T.length src)])
 
 backendName :: Mode -> String
@@ -950,8 +983,8 @@ limitsOutcome modules
 
 -- | Check 3 on one module: its answers against the interpreter's on this compile, and its
 -- own draws against its own density.
-moduleAgrees :: SanityOpts -> Program -> Raising -> CheckedIR -> Either String DrawCounts -> Mode -> CompilerConfig -> CheckedIR -> [IRValue] -> T.Text -> IO [(Part, Outcome)]
-moduleAgrees opts prog raising exact drawn mode conf reference args src
+moduleAgrees :: SanityOpts -> Program -> Raising -> Seen -> CheckedIR -> Either String DrawCounts -> Mode -> CompilerConfig -> CheckedIR -> [IRValue] -> T.Text -> IO [(Part, Outcome)]
+moduleAgrees opts prog raising seen exact drawn mode conf reference args src
  | mode == Batched, holdsSymbol (adts prog) returned = return (whole (NotChecked NoAnswer "a Symbol in main's result has no batched form"))
  | otherwise = do
   passed <- trySync (evaluate (let r = (\own -> [ (m, hidden m ++ own) | m <- [minBound .. maxBound] ]) <$> backendArguments (adts prog) mode types args in length (show r) `seq` r))
@@ -1002,15 +1035,17 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
 
     questions s = do
       doubted <- newIORef []
-      raises <- newIORef (OwnRaises 0 0 Nothing)
-      outcomes <- overBatches opts (moduleSeconds opts) raising (programSubject prog exact args) parts sizes
+      raises <- newIORef (OwnRaises 0 0 0 Nothing)
+      outcomes <- overBatches opts (moduleSeconds opts) raising seen (programSubject prog exact args) parts sizes
                     (if pruneAnyChecks conf then [] else [(Densities, compareAt s Forward point [VAny])])
                     (\xs -> [ (Densities, compareAt s Forward point xs) ]
                          ++ [ (Densities, compareAt s Forward "main" xs) | point /= "main" ]
                          ++ [ (Cumulative, compareAt s Integrate point xs) | hasCdf ]
                          ++ [ (Drawn, drawnAt s doubted raises (length xs)) ])
       doubts <- readIORef doubted
-      blame <- raiseProblem (either (const 0) drawsMade drawn) <$> readIORef raises
+      stream <- readIORef seen
+      let interpreted = either (const 0) drawsMade drawn + stDraws stream
+      blame <- if sawIn drawsRaised || stRaised stream > 0 then return Nothing else raiseProblem interpreted <$> readIORef raises
       settled <- mapM (\(p, o) -> (,) p <$> if p == Drawn then settleDraws (reverse doubts) (blamed blame o) else return o) outcomes
       return (settled ++ [ (Cumulative, NotChecked DoesNotApply "no cumulative variant") | not hasCdf ])
     -- Several at once, for faults that a batch of one hides.
@@ -1083,27 +1118,34 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
     -- 'doubted'.
     drawnAt :: Session -> IORef [(IRValue, Double)] -> IORef OwnRaises -> Int -> IO [Finding]
     drawnAt s doubted raises n = drawModule s "main" n >>= \r -> case r of
-      -- A batch raises as a whole, where only some of the draws may have to.
-      Left why | n > 1 && drawsOwn why -> concat <$> replicateM n (drawnAt s doubted raises 1)
-               | otherwise -> (: []) <$> noDraw raises why
+      -- A batch raises as a whole, where only some of the draws may have to. The single
+      -- draws are new ones, so they don't clear it as they would a query: if none of them
+      -- raises, the batch counts as one raise in its n draws.
+      Left why | n > 1 && drawsOwn why -> do
+        before <- orRaised <$> readIORef raises
+        alone <- replicateM n (drawnAt s doubted raises 1)
+        after <- orRaised <$> readIORef raises
+        batch <- if after > before then return [] else (: []) <$> noDraw raises n why
+        return (batch ++ concat alone)
+               | otherwise -> (: []) <$> noDraw raises n why
       Right draws -> do
         modifyIORef' raises (\o -> o { orDraws = orDraws o + length (filter isRight draws) })
         let values = [ v | Right v <- draws ]
         answers <- if null values then return [] else askAll s point Unpruned values
         found <- sequence (zipWith (ownDensity doubted) values answers)
-        none <- sequence [ noDraw raises why | Left why <- draws ]
+        none <- sequence [ noDraw raises 1 why | Left why <- draws ]
         return (none ++ found)
 
-    -- A raise of the program's own kind is excused at a picked argument, and where the
-    -- interpreter's sampler raised in check 1. If it never did, they are counted, for
-    -- 'raiseProblem'.
-    noDraw raises why
+    -- A raise of so many draws at once. One of the program's own kind is counted, and may be
+    -- excused ('excusedAtPicked', or the interpreter's sampler raised in this run) or
+    -- blamed ('raiseProblem') in the end.
+    noDraw raises n why
       | "unexpected answer: ?function" `isPrefixOf` why = return (Declined "the module draws a function, which has no form here")
       | "NotImplementedError: batched generate: " `isPrefixOf` why = return (Declined said)
       | not (drawsOwn why) = return (Compared (Just said))
       | otherwise = do
-          if (picked && excusedAtPicked why) || sawIn drawsRaised then return () else evaluate (length said) >>
-            modifyIORef' raises (\o -> o { orDraws = orDraws o + 1, orRaised = orRaised o + 1, orFirst = orFirst o <|> Just said })
+          if picked && excusedAtPicked why then return () else evaluate (length said) >>
+            modifyIORef' raises (\o -> o { orDraws = orDraws o + n, orRaised = orRaised o + 1, orBatches = orBatches o + fromEnum (n > 1), orFirst = orFirst o <|> Just said })
           -- Without '--mayFail', check 6 judges the program for it.
           return ((if raising == RaiseFails then Declined else Raises) said)
       where said = "the module's generate raises " ++ why
@@ -1164,21 +1206,30 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
                              | otherwise -> fault (linearFault p q)
         other -> fault ("and in log space there is no answer: " ++ either id show other)
 
--- | The draws of an emitted module, those that raised as the program itself may, and the
--- first such raise.
-data OwnRaises = OwnRaises { orDraws :: !Int, orRaised :: !Int, orFirst :: !(Maybe String) }
+-- | The draws of an emitted module, and those that raised as the program itself may, with
+-- no picked argument to excuse it. A batch
+-- that raised, and none of its draws alone, is one raise.
+data OwnRaises = OwnRaises
+  { orDraws :: !Int
+  , orRaised :: !Int
+  , orBatches :: !Int          -- ^ the raises of a batch alone
+  , orFirst :: !(Maybe String) -- ^ what the first raise said
+  }
 
 -- | Are these raises the module's fault, given the number of the interpreter's draws, none
 -- of which raised? A program may raise so rarely that the interpreter just did not meet it.
--- Had both the same chance to raise, each of the module's raises would be among the module's
--- draws, and not the interpreter's, with their share of all draws. The module is blamed if
--- that explains them with a probability below 0.001.
+-- Had both the same chance to raise, the raises would be any of all the draws, and the
+-- probability that they are all the module's is hypergeometric. The module is blamed if that
+-- is below 0.001.
 raiseProblem :: Int -> OwnRaises -> Maybe String
-raiseProblem interpreted (OwnRaises made raised first) = case first of
-  Just why | share ^ raised < (0.001 :: Double) ->
-    Just (printf "%d of %d draws, e.g. %s; the interpreter's sampler raised in none of %d" raised made why interpreted)
+raiseProblem interpreted (OwnRaises made raised batches first) = case first of
+  Just why | chance < (0.001 :: Double) ->
+    Just (printf "%s, e.g. %s; the interpreter's sampler raised in none of %d draws" how why interpreted)
   _ -> Nothing
-  where share = fromIntegral made / fromIntegral (max 1 (made + interpreted))
+  where
+    chance = product [ fromIntegral (made - i) / fromIntegral (made + interpreted - i) | i <- [0 .. raised - 1] ]
+    how | batches == raised = printf "%d batches raise (only in batches: redrawn one at a time, none does)" raised
+        | otherwise = printf "%d raises in %d draws" raised made :: String
 
 -- ---------------------------------------------------------------------------
 -- What is reported and never fails the command
@@ -1340,10 +1391,11 @@ supportOutcome raising seconds c logged
 -- | Check 8: the probabilities of a discrete program's values sum to one, if there are
 -- few enough of them. A sum cut short is no evidence, and no reason to call the run
 -- incomplete: a program too slow for a small support shows in the other checks.
-sumsToOne :: SanityOpts -> Raising -> Subject -> IO Outcome
-sumsToOne opts raising subj = do
+sumsToOne :: SanityOpts -> Raising -> Seen -> Subject -> IO Outcome
+sumsToOne opts raising seen subj = do
+  draw <- drawingFrom seen subj
   ref <- newIORef emptyLedger
-  ended <- timed opts (querySeconds opts) (\announce -> loop announce ref maxSupportDraws (mkStdGen (soSeed opts)))
+  ended <- timed opts (querySeconds opts) (\announce -> loop draw announce ref maxSupportDraws (mkStdGen (soSeed opts)))
   ledger <- readIORef ref
   return $ case ended of
     OutOfMemory why -> Failed ["summing the probabilities, " ++ why]
@@ -1361,14 +1413,14 @@ sumsToOne opts raising subj = do
     problem | mayFail = massProblem massTolerance False . ledgerMass
             | otherwise = ledgerProblem massTolerance
     -- 'Just' once the question is settled.
-    loop :: Announce -> IORef MassLedger -> Int -> StdGen -> IO (Maybe Outcome)
-    loop _ _ 0 _ = return Nothing
-    loop announce ref n g = do
+    loop :: (StdGen -> IO (Either String IRValue)) -> Announce -> IORef MassLedger -> Int -> StdGen -> IO (Maybe Outcome)
+    loop _ _ _ 0 _ = return Nothing
+    loop draw announce ref n g = do
       let (g1, g') = split g
       announce Whole "the sampler"
-      drawn <- drawValue subj g1
+      drawn <- draw g1
       case drawn of
-        Left _ -> loop announce ref (n - 1) g'
+        Left _ -> loop draw announce ref (n - 1) g'
         Right v -> do
           announce Densities "the density"
           answer <- trySync (evaluate (either (\e -> length e `seq` Left e) (\(p, d) -> p `seq` d `seq` Right (p, d)) (subjectDensity subj v)))
@@ -1380,7 +1432,7 @@ sumsToOne opts raising subj = do
             Right (LedgerOn ledger')
               | ledgerSize ledger' > maxSupport -> return (Just (NotChecked DoesNotApply ("more than " ++ show maxSupport ++ " values")))
               | Just why <- problem ledger' -> return (Just (Failed [why]))
-              | otherwise -> writeIORef ref ledger' >> loop announce ref (n - 1) g'
+              | otherwise -> writeIORef ref ledger' >> loop draw announce ref (n - 1) g'
     whole ledger | mayFail || isNothing (massProblem massTolerance True (ledgerMass ledger)) = Just (Held (summary ledger))
                  | otherwise = Nothing
     summary ledger = printf "%d values, summing to %.4f" (ledgerSize ledger) (ledgerMass ledger) :: String
@@ -1474,22 +1526,35 @@ givenArguments prog as = case rtypedProgram prog of
   Left _ -> Right as
   Right typed
     | Just body <- lookup "main" (functions typed), not (fits (parameters (functionType body))) ->
-        Left (printf "-p gives %d value%s that do%s not fit main's parameters: main has %s" (length as) (if one then "" else "s" :: String) (if one then "es" else "" :: String)
-                     (described (parameters (functionType body))))
+        Left (printf "-p gives %d value%s that do%s not fit main's parameters: main has %s%s" (length as) (if one then "" else "s" :: String) (if one then "es" else "" :: String)
+                     (described (parameters (functionType body))) (hints (parameters (functionType body))))
     | otherwise -> Right as
   where
     one = length as == 1
     -- main may return a function that it does not spell as a lambda.
     parameters (ts, r) = ts ++ arrows r
     arrows t = case t of { TArrow a b -> a : arrows b; _ -> [] }
-    fits ts = length ts == length as && and (zipWith (hasType (adts prog)) ts as)
+    fits ts = length ts == length as && and (zipWith (hasType (adts prog) (fitsMock prog)) ts as)
+    hints ts = concat ([ "; " ++ functionGiven | any (holdsFunction (adts prog)) ts ] ++ [ "; " ++ mockForms | any (holdsSymbol (adts prog)) ts ])
     described [] = "none"
     described ts = intercalate ", " (map prettyRType ts)
 
--- | Is this a value of the type? Where the type leaves it open, or a mock network decides
--- what it reads (a @Symbol@), it is.
-hasType :: [ADTDecl] -> RType -> IRValue -> Bool
-hasType decls = go
+functionGiven, mockForms :: String
+functionGiven = "a parameter of function type cannot be given with -p"
+mockForms = "a Symbol is a mock network: (0, SEED) a random one, (1, (VALUE, SEED)) one that favours VALUE, (2, [P, ...]) one with these outputs, as many as the network has"
+
+-- | Can a network of the program's that takes a @Symbol@ be mocked by this value? Which one
+-- a parameter reaches is not known, so one that can is enough. Without such a network, only the
+-- form counts.
+fitsMock :: Program -> IRValue -> Bool
+fitsMock prog v = isMockSymbol v && (null plans || any (`mockableBy` v) plans)
+  where plans = [ makePartitionPlan (adts prog) out (resolvePartitionAnnotation (writeLogitsDecls prog) out tag)
+                | (_, ty, tag) <- neurals prog, neuralInputType ty == Just TSymbol, Just out <- [neuralValueType ty] ]
+
+-- | Is this a value of the type? Where the type leaves it open, it is. The predicate says
+-- it of a @Symbol@.
+hasType :: [ADTDecl] -> (IRValue -> Bool) -> RType -> IRValue -> Bool
+hasType decls symbol = go
   where
     go t v = case (t, v) of
       (TFloat, _) -> case v of { VFloat _ -> True; _ -> False }
@@ -1505,6 +1570,8 @@ hasType decls = go
         VADT c xs -> or [ length xs == length fs && and (zipWith (go . snd) fs xs)
                         | d <- decls, dataName d == name, (c', fs) <- constructors d, c' == c ]
         _ -> False
+      (TSymbol, _) -> symbol v
+      (TArrow _ _, _) -> False
       _ -> True
 
 -- | The types of a typed function's parameters, and of its result.
@@ -1521,7 +1588,7 @@ argumentsOf f prog g = do
   return (evalRand (sequence gens) g)
   where
     noValue t = f ++ " has a parameter of type " ++ show t
-             ++ ", which no value can be drawn for; pass the parameters with -p"
+             ++ ", which no value can be drawn for; " ++ (if holdsFunction (adts prog) t then functionGiven else "pass the parameters with -p")
 
     drawOf :: Int -> RType -> Maybe (Rand StdGen IRValue)
     drawOf depth t = case t of

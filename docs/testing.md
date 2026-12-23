@@ -226,8 +226,10 @@ It checks any program (`SPLL.SanityCheck`). The program's own samples are the qu
 - `-t SECONDS` (10): how long check 1 draws. Compiling and the other checks come on top
   ("Time limits" below). More time means more evidence, not more memory.
 - `-p PARAMS`: `main`'s parameters, separated by commas and written as for `probability`; a
-  `Float` needs its decimal point, and a `Symbol` is a mock network, `(0, N)` for the `N`-th
-  random one. Without it the command picks a value of each type, and the report names them
+  `Float` needs its decimal point, and a `Symbol` is a mock network in one of three forms
+  (`MockNN`): `(0, SEED)`, a random one; `(1, (VALUE, SEED))`, one that favours `VALUE`;
+  `(2, [P, ...])`, one with exactly these outputs, as many as the network has. A parameter of
+  function type cannot be given. Without `-p` the command picks a value of each type, and the report names them
   (`main at:`). The checks speak only for the parameters that `main` was at.
 - `--mayFail`: the program raises by design (a partial operation, `error`), and that is no
   failure.
@@ -305,19 +307,26 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   density is 0 at its own draws fails here as well as in check 5. This sees a value that the
   program cannot give, not one that comes too often: always drawing 1 from a coin passes.
 - **Its own raises.** A raise of the kind that the program itself can make (a partial operation,
-  `error`, a read past a theta tree) is excused if the interpreter's sampler raised in check
-  1's draws, whatever the two raises are, or at picked arguments. Otherwise the module
-  is blamed, once chance does not explain it: with a share `s` of all draws, the
-  interpreter's included, being the module's, `k` raises count from `s^k < 0.001`
-  (`raiseProblem`). Fewer may be a rare raise that check 1 did not meet, and are reported
-  without a verdict on them.
+  `error`, a read past a theta tree) is excused if the interpreter's sampler raised in this
+  run, whatever the two raises are, or at picked arguments. Otherwise the module
+  is blamed, once chance does not explain it: with `m` draws by the module, `n` by the
+  interpreter, and each draw as likely to raise, `k` raises are all the module's with
+  probability `C(m, k) / C(m + n, k)`, and they count from below 0.001 (`raiseProblem`).
+  Fewer may be a rare raise that the interpreter did not meet, and are reported
+  without a verdict on them. `n` counts check 1's draws and the longest reading of the
+  stream that all other checks draw from (`Seen`), not the few of check 10.
+  A batch that raises is drawn again one at a time. These are new draws, so they
+  don't clear it as they would a query: if none raises, the batch is one raise in its draws,
+  and the message says so if there are no others ("only in batches").
+  Known limit: under `--mayFail`, one raise by the interpreter excuses a module that always
+  raises, and one that raises only in batches.
 - **Networks** are answered by the command: a module's call comes back over the pipe, so it
   reads the very function the interpreter does. A `--batched` module gets its `Symbol`
   arguments as a column with one handle for each value, also inside tuples, lists, `Either`s
   and records. One inside anything else, or in `main`'s result, has no batched form: `refused`.
 - **Batches** are of 2 values at first and up to 16, as long as they are quick. If one raises,
   each of its values is asked alone, to name the one that does; if none does, that is a
-  violation too.
+  violation too. (Draws: "Its own raises".)
 - **Which Python.** Scalar modules run on `python3`, without torch. `--batched` ones run on the
   first of `NEST_TORCH_PYTHON`, `~/.local/share/nest/torchvenv/bin/python` and `python3` that
   can import torch. Without one the check is `no tool`: exit 2, with the reason in the

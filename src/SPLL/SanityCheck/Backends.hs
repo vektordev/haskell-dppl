@@ -7,6 +7,7 @@ module SPLL.SanityCheck.Backends
   ( backendNetworks
   , backendArguments
   , holdsSymbol
+  , holdsFunction
   , backendAgrees
   ) where
 
@@ -66,10 +67,16 @@ backendArguments decls mode types args = (++ map plainArgument (drop (length typ
 
 -- | Is there a @Symbol@ in some value of this type?
 holdsSymbol :: [ADTDecl] -> RType -> Bool
-holdsSymbol decls = go []
+holdsSymbol = holds (== TSymbol)
+
+-- | Is there a function in one?
+holdsFunction :: [ADTDecl] -> RType -> Bool
+holdsFunction = holds (\t -> case t of { TArrow _ _ -> True; _ -> False })
+
+holds :: (RType -> Bool) -> [ADTDecl] -> RType -> Bool
+holds wanted decls = go []
   where
-    go seen t = case t of
-      TSymbol -> True
+    go seen t = wanted t || case t of
       Tuple a b -> go seen a || go seen b
       TEither a b -> go seen a || go seen b
       ListOf a -> go seen a
