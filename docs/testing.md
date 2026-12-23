@@ -215,16 +215,50 @@ are only called once per program, for crash-freedom.
 
 ### `sanity-check`: checking a program without expected values
 
-`stack run -- -i a.ppl sanity-check [-t SECONDS] [--seed N] [-p PARAMS] [--mayFail]`
-checks any program (`SPLL.SanityCheck`), and exits 1 if a check fails, or 2 if none does
-but one ran out of time, had no value to judge at, or found no Python to run (`INCOMPLETE`; "What a run can say"
-below). The program's
-own samples are the query points. `Symbol` parameters get a random mock network, other
-parameters a value of their type; `-p` overrides both. A theta tree is made as wide as the
-largest `theta _ @ i` and `subtree _ @ i` in the program and as deep as fits: at most 32
-levels, and 10000 parameters and subtrees (`thetaTree`). The mock of a network with a
-shaped input is normalised here (`validLogits`), since its projection of the input need
-not be a distribution. The compile is the exact, linear, scalar one at the given `-O`.
+```bash
+stack run -- -i a.ppl sanity-check            # 10 to 20 s for a small program
+stack run -- -i a.ppl -I sanity-check -t 60 -p '(0, 7), 2.0' --mayFail
+```
+
+It checks any program (`SPLL.SanityCheck`). The program's own samples are the query points.
+`sanity-check --help` has the options:
+
+- `-t SECONDS` (10): how long check 1 draws. Compiling and the other checks come on top
+  ("Time limits" below). More time means more evidence, not more memory.
+- `-p PARAMS`: `main`'s parameters, separated by commas and written as for `probability`; a
+  `Float` needs its decimal point, and a `Symbol` is a mock network, `(0, N)` for the `N`-th
+  random one. Without it the command picks a value of each type, and the report names them
+  (`main at:`). The checks speak only for the parameters that `main` was at.
+- `--mayFail`: the program raises by design (a partial operation, `error`), and that is no
+  failure.
+- `--seed N` (0): of the draws and of the picked parameters.
+- The options for all commands go before `sanity-check`. `-I` leaves the cumulative variant
+  out, which an ADT-valued program needs to pass check 10 ("Known over-promises" below);
+  `-k` and `-c` add the checks of those features.
+
+| exit code | |
+|---|---|
+| 0 | no check failed. The headline names warnings, and checks that gave no verdict on this program |
+| 1 | a check failed (`FAILED`), and nothing else |
+| 2 | none failed, but one ran out of time, had no value to judge at (parameters that `main` raises at, or that do not fit it), or found no Python to run (`INCOMPLETE`; "What a run can say" below) |
+| 3 | nothing was checked: the options or the program could not be read, or the command itself failed. There is no report |
+
+A program that parses and does not compile fails check 1, as does one without a sampler or a density.
+
+Two results to expect of programs that read a scene of many objects from a network:
+
+- `INCOMPLETE`, out of time in check 2 or 9: a query of the `-O0` compile grows
+  exponentially with the objects. A larger `-t` gives each check more time.
+- `no evidence` from check 1 where the answer is itself a scene: discrete values are
+  compared by exact hits, and each scene is too rare to be hit twice. The other checks
+  still judge its densities. A count or another summary of the scene gives check 1 something
+  to count.
+
+A picked theta tree is made as wide as the largest `theta _ @ i` and `subtree _ @ i` in the
+program and as deep as fits: at most 32 levels, and 10000 parameters and subtrees
+(`thetaTree`). The mock of a network with a shaped input is normalised here (`validLogits`),
+since its projection of the input need not be a distribution. The compile is the exact,
+linear, scalar one at the given `-O`.
 
 | check | fails when | its judgement, and who shares it |
 |---|---|---|
@@ -269,6 +303,13 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   interpreter's log-space compile tells (`linearLoses`, as in check 5). So a program whose
   density is 0 at its own draws fails here as well as in check 5. This sees a value that the
   program cannot give, not one that comes too often: always drawing 1 from a coin passes.
+- **Its own raises.** A raise of the kind that the program itself can make (a partial operation,
+  `error`, a read past a theta tree) is excused if the interpreter's sampler raised in check
+  1's draws, whatever the two raises are, or at picked arguments. Otherwise the module
+  is blamed, once chance does not explain it: with a share `s` of all draws, the
+  interpreter's included, being the module's, `k` raises count from `s^k < 0.001`
+  (`raiseProblem`). Fewer may be a rare raise that check 1 did not meet, and are reported
+  without a verdict on them.
 - **Networks** are answered by the command: a module's call comes back over the pipe, so it
   reads the very function the interpreter does. A `--batched` module gets its `Symbol`
   arguments as a column with one handle for each value, also inside tuples, lists, `Either`s
@@ -333,10 +374,10 @@ up `main`'s arguments, without `-p`.
 
 | check | violated | does not apply | refused | no evidence | out of time | no value |
 |---|---|---|---|---|---|---|
-| 1 | P(match) < 1%; no compile, sampler or density; out of memory | | | no test point could be judged; no round of draws finished, but some have a density (the headline says to raise `-t`) | no draw has a density; one draw or density took over half the time | no argument can be picked; raises at a picked one |
+| 1 | P(match) < 1%; no compile, sampler or density; out of memory | | | no test point could be judged; no round of draws finished, but some have a density (the headline says to raise `-t`) | no draw has a density; one draw or density took over half the time | no argument can be picked; the ones from `-p` do not fit `main`'s types (`givenArguments`); raises at a picked one |
 | 2, 9, `-k`, `-c` (each part) | an answer differs, or only one compile answers; the other compile crashes or is refused | no cumulative variant | neither compile answers, or a raise that may be | every answer too small to compare, or infinite | nothing judged in the time; one answer took over half of it; the other compile ran into its cap (check 4 fails too) | as check 1 |
 | 3, each backend, `p` and `cdf` | an answer differs; only the interpreter answers, or only the module (under `--mayFail` too); the module does not load; its process ends; the compile or the code generator crashes | no cumulative variant | the compile or the code generator refuses the program; neither side answers | as check 2 | loading takes over 60 s; the compile ran into its cap (check 4 fails too); else as check 2 | as check 1; also when the interpreter crashes at a picked argument, or only the module raises there |
-| 3, each backend, its draws | `generate` crashes, or raises where the interpreter's never does; the module's own `p` at a draw raises, or is 0, infinity or NaN and linear space could hold it | | `--batched` cannot draw values of different shapes; the program raises as well (checks 5 and 6 judge that) | linear space cannot hold the density at any draw | as above | `generate` raises at a picked argument |
+| 3, each backend, its draws | `generate` crashes, or raises, too often for chance, where the interpreter's never does, `--mayFail` or not; the module's own `p` at a draw raises, or is 0, infinity or NaN and linear space could hold it | | `--batched` cannot draw values of different shapes; the program raises as well (checks 5 and 6 judge that) | linear space cannot hold the density at any draw | as above | `generate` raises at a picked argument |
 | 4 | a compile or a code generator runs into its cap | | | | | |
 | 12 | a module does not compile in `python3`, or passes a kept limit | | both backends refuse the program | | measuring took over 60 s | there is no compile |
 | 5, densities | a draw has none, and linear space could hold it | | no log-space compile to judge a 0 by | | as check 2 | as check 1; under `--mayFail`, no draw has a density |

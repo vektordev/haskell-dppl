@@ -13,13 +13,14 @@ import SPLL.Lang.Types (CompilerError, GenericValue (VError))
 import SPLL.Prelude (runProb, runInteg, runGen, batchedRefusal, refusedVariantsReport, CodeGenTarget(..), compile, emitCompiled, marginalReport, renderMarginalReport, programWarnings, compiledWarnings, renderCompileWarning, memoRecursionIgnored)
 import SPLL.Lang.Lang (adts)
 import Control.Monad.Random (evalRandIO)
-import Text.Megaparsec (runParser)
+import Text.Megaparsec (eof, runParser)
 import Control.Monad.State (runStateT)
 import Data.Maybe (fromMaybe)
+import System.Environment (getArgs)
 import System.Exit (exitFailure, exitWith, ExitCode (ExitFailure))
 import System.IO (hPutStr, hPutStrLn, stderr)
 import Control.Monad (when)
-import Control.Exception (SomeException, evaluate, try)
+import Control.Exception (Handler(..), SomeAsyncException(..), SomeException, catches, evaluate, fromException, throwIO, try)
 import SPLL.DuplicationCensus (censusEnv, defaultMinSize, renderCensus)
 import SPLL.StageDiff (StageDiffOpts(..), StageReport(..), defaultStageDiffOpts, stageDiff, renderStageReport)
 import SPLL.SanityCheck (SanityOpts(..), SanityReport(..), Status(..), defaultSanityOpts, sanityCheck, sanityStatus, renderSanityReport)
@@ -99,7 +100,8 @@ readValue = eitherReader (\s ->
 
 readValueList :: ReadM [IRValue]
 readValueList = eitherReader (\s ->
-  case runParser (runStateT pCSV 0) "CLI" s of
+  -- To the end: what follows the values would else be dropped without a word.
+  case runParser (runStateT (pCSV <* eof) 0) "CLI" s of
     Left err -> Left (errorBundlePretty err)
     Right (val, _) -> Right (map valueToIR val))
 
@@ -212,7 +214,7 @@ parseGlobalOpts = GlobalOpts
           <> command "probability" (info parseProbabilityOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of a given value to be the output of the program"))
           <> command "cumulative" (info parseIntegrateOpts (progDesc "Runs probabilistic inference on the program. Returns the probability of the program output to be less than the given sample"))
           <> command "stagediff" (info parseStageDiffOpts (progDesc "Compiles the input program and a second one that should denote the same distribution (a rewrite of it) side by side, and reports the first pipeline stage whose output differs more than the rewrite explains (design transformation-differential-testing, isolation loop). Exits 1 if some stage diverges."))
-          <> command "sanity-check" (info parseSanityCheckOpts (progDesc "Checks the program without expected values, and exits 1 if a check fails, or 2 if none does but one that applies ran out of time, had no value of main to judge at, or found no Python to run (INCOMPLETE). Check 1 draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there: it reports P(match), which starts at 50% and moves with the evidence, and the worst test point, and fails below 1%, or if the program has no sampler or no density. The others are the test suite's invariants: -O0, log space and the optimized compile agree, every sample has a density, P(ANY) is 1, and so on. The Python emitted for the program, scalar and --batched, is run and must answer as the interpreter does, and stay within CPython's static limits: that takes a python3, and one that can import torch (NEST_TORCH_PYTHON, or python3 itself). Every compile runs under a time and memory cap. Check 1 judges the program compiled exactly, in linear space; -k and -c add the checks of those features. Rewrites of the program that answer differently and code that is duplicated many times are warnings and do not change the exit code. An admitted query type that the compiler refuses to build fails the command; -I leaves cumulative queries out. Neural programs run on mock networks."))
+          <> command "sanity-check" (info parseSanityCheckOpts (progDesc sanityCheckHelp <> footer sanityCheckFooter))
         )
 
 parseCompileOpts :: Parser CommandOpts
@@ -278,6 +280,21 @@ parseStageDiffOpts = StageDiffCmd
             <> metavar "PARAMS"
             <> help "Parameters passed to both main functions, as for probability."))
 
+sanityCheckHelp, sanityCheckFooter :: String
+sanityCheckHelp = "Checks the program without expected values. \
+  \Check 1 draws samples for a fixed time and compares how often they fall around test points with the computed probabilities there: \
+  \it reports P(match), which starts at 50% and moves with the evidence, and the worst test point, and fails below 1%, or if the program has no sampler or no density. \
+  \The others are the test suite's invariants: -O0, log space and the optimized compile agree, every sample has a density, P(ANY) is 1, and so on. \
+  \The Python emitted for the program, scalar and --batched, is run and must answer as the interpreter does, and stay within CPython's static limits: \
+  \that takes a python3, and one that can import torch (NEST_TORCH_PYTHON, or python3 itself). \
+  \Every compile runs under a time and memory cap. Neural programs run on mock networks. \
+  \Rewrites of the program that answer differently and code that is duplicated many times are warnings and do not change the exit code. \
+  \The options for all commands (haskell-dppl-exe --help) go before sanity-check. Of them, -k and -c add the checks of those features; check 1 judges the program compiled exactly, in linear space, whatever they are. \
+  \An admitted query type that the compiler refuses to build fails check 10; -I leaves cumulative queries out, and that finding with them."
+sanityCheckFooter = "Exit codes: 0, no check failed; 1, a check failed; \
+  \2, none failed, but one that applies ran out of time, had no value of main to judge at, or found no Python to run (INCOMPLETE); \
+  \3, nothing was checked: the options or the program could not be read, or the command itself failed."
+
 parseSanityCheckOpts :: Parser CommandOpts
 parseSanityCheckOpts = SanityCheckCmd
         <$> option positiveSeconds
@@ -286,7 +303,7 @@ parseSanityCheckOpts = SanityCheckCmd
             <> metavar "SECONDS"
             <> value 10
             <> showDefault
-            <> help "How long to draw samples for in check 1. Compiling comes on top, and up to a fifth of this (at least 1 s) for each other check that asks queries. Memory use does not grow with it.")
+            <> help "How long to draw samples for in check 1. Compiling comes on top, and up to a fifth of this for each other check that asks queries (at least 1 s, and 10 s where Python is run). Memory use does not grow with it.")
         <*> option auto
             ( long "seed"
             <> metavar "SEED"
@@ -296,10 +313,10 @@ parseSanityCheckOpts = SanityCheckCmd
         <*> optional (option readValueList
             ( short 'p'
             <> metavar "PARAMS"
-            <> help "Parameters passed to the main function, as for probability. Without it they are drawn from the parameters' types, with a random mock network for a Symbol."))
+            <> help "Parameters passed to main, separated by commas: -p '2.0, [1, 2], (0, 7)'. A Float needs its decimal point. A Symbol is a mock network, (0, N) being the N-th random one. Without -p they are drawn from the parameters' types, and the report names them. The checks speak only for the parameters that main was at."))
         <*> switch
             ( long "mayFail"
-            <> help "The program may fail by design (a partial operation): a draw that raises is no failure, and discrete probabilities may sum to less than 1.")
+            <> help "The program may fail by design (a partial operation): a draw or a query that raises is no failure, and probabilities may sum to less than 1.")
   where
     positiveSeconds = auto >>= \s ->
       if s > 0 && s <= 1e9 then return s else readerError "the time must be a positive number of seconds"
@@ -308,19 +325,35 @@ parseSanityCheckOpts = SanityCheckCmd
 main :: IO ()
 --main = someFunc
 --main = testParse
-main = transpile =<< execParser opts
+main = do
+         -- Read by hand, since options that cannot be read say nothing of the command.
+         checking <- elem "sanity-check" <$> getArgs
+         transpile =<< (if checking then orNothingChecked else id) (execParser opts)
          where
            opts = info (parseGlobalOpts <**> helper)
              ( fullDesc
             <> progDesc "Compiles or computes probabilistic programs"
             <> header "Haskell DPPL" )
 
+-- | For @sanity-check@: whatever ends the command before it has a verdict exits 3, since 1
+-- says that a check failed. The success of @--help@ stays one, and so does a signal.
+orNothingChecked :: IO a -> IO a
+orNothingChecked act = act `catches`
+  [ Handler (\code -> case code of { ExitFailure _ -> nothingChecked; _ -> throwIO code })
+  , Handler (\e -> case fromException e of
+      Just (SomeAsyncException _) -> throwIO e
+      Nothing -> hPutStrLn stderr ("sanity-check: " ++ show (e :: SomeException)) >> nothingChecked) ]
+  where nothingChecked = exitWith (ExitFailure 3)
+
 transpile :: GlobalOpts -> IO ()
 transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, topKCutoff=tkc, commandOpts=options, optimiziationLevel=oLvl, pruneAnys=anyChecks, noInteg=nInteg, noProb=nProb, noGen=nGen, debugIntermediates=dbgInter, noTypeCheck=nTypeChk, batchedMode=batchedFlag, logSpaceMode=logSpaceFlag, optStatsMode=optStatsFlag, extraSemiringsMode=extraSR, marginalSlotsBudget=mSlots, materializationBudget=matBudget, marginalsReport=wantMarginals, duplicationReport=wantCensus, memoRecursionMode=memoRec}) = do
-  prog <- parseProgram inFile
+  let beforeVerdict :: IO a -> IO a
+      beforeVerdict = case options of { SanityCheckCmd{} -> orNothingChecked; _ -> id }
+  prog <- beforeVerdict (parseProgram inFile)
   let conf = (CompilerConfig {SPLL.CompilerConfig.countBranches = cb, topKThreshold = tkc, verbose=verb, optimizerLevel=oLvl, pruneAnyChecks=anyChecks, noIntegrate=nInteg, noProbability=nProb,noGenerate=nGen, showIntermediates=dbgInter, checkQueryType=not nTypeChk, batched=batchedFlag, logSpace=logSpaceFlag, optStats=optStatsFlag, materializationCardinality=matBudget, marginalSlots=mSlots, extraSemirings=extraSR, memoRecursion=memoRec})
-  reportMarginals wantMarginals conf prog
-  reportDuplicationCensus wantCensus conf prog
+  beforeVerdict $ do
+    reportMarginals wantMarginals conf prog
+    reportDuplicationCensus wantCensus conf prog
   -- The compile-time warnings that read only the program (today: functions
   -- over the --marginalSlots budget), for every subcommand. 'compiledWarnings'
   -- below adds the ones that depend on what a compile emitted.
@@ -373,9 +406,11 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
       putStr (renderStageReport report)
       maybe (return ()) (const (exitWith (ExitFailure 1))) (firstDivergence report)
     SanityCheckCmd{secondsS=seconds, seedS=seed, paramsS=params, mayFailS=mayFail} -> do
-      report <- cleaningUpOnSignals $ sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
-      mapM_ (hPutStrLn stderr) (srWarnings report)
-      putStr (renderSanityReport report)
+      report <- beforeVerdict $ do
+        report <- cleaningUpOnSignals $ sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
+        mapM_ (hPutStrLn stderr) (srWarnings report)
+        putStr (renderSanityReport report)
+        return report
       case sanityStatus report of
         Passed -> return ()
         Violated -> exitWith (ExitFailure 1)

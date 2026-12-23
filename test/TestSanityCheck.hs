@@ -13,6 +13,7 @@ import Control.Exception (ErrorCall(..), toException, try)
 import Control.Monad (forever)
 import Data.Either (isLeft)
 import Data.List (isInfixOf, nub, sort, unfoldr)
+import Data.Maybe (isJust)
 import System.Mem (performMajorGC)
 import System.Timeout (timeout)
 import System.Random (StdGen, mkStdGen, random, randomR, split)
@@ -606,6 +607,26 @@ verdictTests = testGroup "honest verdicts"
   , testCase "5: a parameter that no argument can be picked for" $ do
       r <- check' defaultCompilerConfig id "main :: (Float -> Float) -> Float\nmain f = f 1.0 + Normal"
       assertBool (renderSanityReport r) (sanityStatus r == Incomplete && "-p" `isInfixOf` last (lines (renderSanityReport r)))
+  , testCase "arguments that the user gave are held to main's types" $ do
+      let decls = "data Obj = Nil | Obj size :: Int, at :: Float\n"
+          given ty as = parsed (decls ++ "main :: " ++ ty ++ " -> Float\nmain x = Normal") >>= \p -> return (givenArguments p as)
+          anObj = VADT "Obj"
+          tensor = VTensor [EFixed 2] (map VFloat [1, 2])
+      sequence_ [ given ty [v] >>= \r -> assertEqual (ty ++ ": " ++ show v) fits (either (const False) (== [v]) r)
+                | (ty, fits, v) <-
+                    [ ("Float", True, VFloat 1), ("Float", False, VInt 1), ("Int", True, VInt 1), ("Int", False, VFloat 1), ("Bool", True, VBool True), ("Bool", False, VInt 1)
+                    , ("(Float, Int)", True, VTuple (VFloat 1) (VInt 1)), ("(Float, Int)", False, VTuple (VInt 1) (VInt 1))
+                    , ("[Float]", True, constructVList []), ("[Float]", True, constructVList [VFloat 1]), ("[Float]", False, constructVList [VFloat 1, VInt 1])
+                    , ("Obj", True, anObj [VInt 1, VFloat 1]), ("Obj", True, VADT "Nil" []), ("Obj", False, anObj [VInt 1]), ("Obj", False, anObj [VFloat 1, VFloat 1]), ("Obj", False, VADT "Other" [])
+                    , ("Tensor[2] Float", True, tensor), ("Tensor[3] Float", False, tensor)
+                    , ("Symbol", True, VTuple (VInt 0) (VInt 7)) ] ]
+      -- Each has to be there, and none may be too many.
+      sequence_ [ given "Float" as >>= \r -> assertBool (show r) (isLeft r) | as <- [[], [VFloat 1, VFloat 1]] ]
+      -- A type that the program leaves open takes anything.
+      open <- parsed "main x = Normal"
+      assertEqual "open" (Right [VInt 1]) (givenArguments open [VInt 1])
+      r <- check' defaultCompilerConfig (\o -> o { soArgs = Just [VInt 1] }) "main :: Float -> Float\nmain x = Normal * x"
+      assertEqual (renderSanityReport r) (Incomplete, []) (sanityStatus r, failedChecks r)
   , testCase "6: --mayFail covers the density, but not a crash" $ do
       let src = "main = if Uniform < 0.5 then head [] else 1"
           may o = o { soMayFail = True }
@@ -850,7 +871,7 @@ pythonTests = testGroup "the emitted Python"
   , testCase "a code generator that runs into the cap fails check 4" $ do
       r <- check' defaultCompilerConfig (\o -> o { soCompileCap = PointCap 60 100000000, soEmit = \_ _ -> Right (cycle "x") }) aCoin
       fails r [CompileCaps]
-      assertBool (renderSanityReport r) ("the code generator for Python allocated" `isInfixOf` renderSanityReport r)
+      assertBool (renderSanityReport r) ("the code generator for Python: allocated" `isInfixOf` renderSanityReport r)
   , testCase "main raises at a picked argument: the module is not judged at it" $ do
       let src = "data Obj = Nil | Obj size :: Int\nmain :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
       r <- check' defaultCompilerConfig (\o -> o { soArgs = Nothing, soEmit = realEmit, soPythons = return [], soTorchPythons = return [] }) src
@@ -861,6 +882,9 @@ pythonTests = testGroup "the emitted Python"
           counted p n = VTuple (VFloat p) (VTuple (VInt 1) (VTuple (VFloat n) (VBool False)))
           agree logs a b = case backendAgrees logs a b of { Nothing -> "no evidence"; Just Nothing -> "agree"; Just (Just _) -> "differ" }
           vector ps dom = let t = VTensor [EFixed (length ps)] in VTuple (t (map VFloat ps)) (VTuple (t (map (const (VInt 0)) ps)) (VTuple (t (map (const (VBool False)) ps)) (t dom)))
+          -- With its branch counts, under -c.
+          countedVector ps ns = let t = VTensor [EFixed (length ps)] in
+            VTuple (t (map VFloat ps)) (VTuple (t (map (const (VInt 0)) ps)) (VTuple (t (map VFloat ns)) (VTuple (t (map (const (VBool False)) ps)) (t (zipWith (const . VInt) [0 ..] ps)))))
           (inf, nan) = (1 / 0, 0 / 0)
       sequence_ [ assertEqual (show (logs, a, b)) want (agree logs a b) | (want, logs, a, b) <-
         [ ("agree", False, result 0.5 1 False, result (0.5 + 1e-9) 1 False)
@@ -883,7 +907,16 @@ pythonTests = testGroup "the emitted Python"
         , ("differ", False, vector [0.5, 0] [VInt 1, VInt 2], vector [0.5, 0.1] [VInt 1, VInt 2])
         , ("differ", False, vector [0.5, 0] [VInt 1, VInt 2], vector [0.5, 0] [VInt 1, VInt 3])
         , ("differ", False, vector [0.5, 0] [VInt 1, VInt 2], vector [0.5] [VInt 1])
-        , ("no evidence", False, vector [0, 0] [VInt 1, VInt 2], vector [0, 0] [VInt 1, VInt 2]) ] ]
+        , ("no evidence", False, vector [0, 0] [VInt 1, VInt 2], vector [0, 0] [VInt 1, VInt 2])
+        , ("agree", False, countedVector [0.5, 0.5] [2, 3], countedVector [0.5, 0.5] [2, 3])
+        , ("differ", False, countedVector [0.5, 0.5] [2, 3], countedVector [0.5, 0.5] [2, 4])
+        , ("differ", False, countedVector [0.5, 0.5] [2, 3], countedVector [0.5, 0.4] [2, 3])
+        , ("differ", False, countedVector [0.5, 0.5] [2, 3], vector [0.5, 0.5] [VInt 0, VInt 1]) ] ]
+  , testCase "raises of the module's sampler alone: a stray one may be the program's, many are not" $ do
+      let blamed made raised interpreted = isJust (raiseProblem interpreted (OwnRaises made raised (if raised > 0 then Just "mine" else Nothing)))
+      assertEqual "blamed" [False, False, True, True, False, True, False]
+        [ blamed 1000 0 20000, blamed 1000 1 20000, blamed 1000 5 20000, blamed 1000 1000 20000
+        , blamed 1000 5 100, blamed 1000 1000 100, blamed 1000 1000 0 ]
   , testCase "arguments: a Symbol is a column wherever it is, and a tensor of any rank a flat list" $ do
       let decls = [ADTDecl "Scene" [("Empty", []), ("Scene", [("img", TSymbol), ("rest", TADT "Scene")])] Nothing, ADTDecl "Obj" [("Nil", []), ("Obj", [("size", TInt)])] Nothing]
           symbol n = VTuple (VInt 0) (VInt n)
@@ -1103,12 +1136,28 @@ sanityBackendTests = testGroup "the emitted Python, run"
       -- The interpreter's sampler never raises, so the module is wrong to.
       r <- run defaultCompilerConfig raising src
       fails r [PythonAgrees, BatchedAgrees]
+      -- '--mayFail' does not change that.
       allowed <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) src
-      noFailure allowed
+      fails allowed [PythonAgrees, BatchedAgrees]
+      findsBy "the interpreter's sampler raised in none of " PythonAgrees Drawn allowed
+      -- It is excused where the interpreter raises too.
+      shared <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) "main = if Uniform < 0.3 then error \"mine\" else 1"
+      noFailure shared
       -- At a picked argument there is no telling whose fault it is.
       picked <- run defaultCompilerConfig (raising . (\o -> o { soArgs = Nothing })) "main x = if x < 0.0 then error \"mine\" else Normal + x"
       noFailure picked
       assertEqual (renderSanityReport picked) Incomplete (sanityStatus picked)
+  , testCase "a module that reads past the end of a theta tree is excused where the interpreter does so too" $ do
+      -- The tree ends after 33 levels, which one draw in five gets to.
+      let src = "main ths = if Uniform < 0.05 then [] else (Normal + (theta ths @ 0)) : main (subtree ths @ 0)"
+          mayFail o = o { soMayFail = True, soSeconds = 5 }
+          past o = o { soEmit = \conf e -> (++ "\ndef _raise(*a): raise IndexError('list index out of range')\nmain.generate = _raise\n") <$> realEmit conf e }
+      r <- run defaultCompilerConfig (\o -> (mayFail o) { soArgs = Nothing }) src
+      assertBool (renderSanityReport r) (all (`notElem` failedChecks r) [PythonAgrees, BatchedAgrees])
+      -- Not where the interpreter never does, nor in a program that reads no tree.
+      sequence_ [ do wrong <- run defaultCompilerConfig (past . (\o -> (mayFail o) { soArgs = Just as })) other
+                     findsBy "list index out of range" PythonAgrees Drawn wrong
+                | (as, other) <- [([VThetaTree (ThetaTree [0.5] [])], "main ths = Normal + (theta ths @ 0)"), ([], "main = if Uniform < 0.3 then error \"mine\" else 1")] ]
   , testCase "a constructor without fields, or with a Python word for its name, makes the trip" $ do
       r <- run defaultCompilerConfig (\o -> o { soArgs = Nothing }) "data C = Red | None | Both l::C, r::C\nmain = if Uniform < 0.3 then None else (if Uniform < 0.5 then Red else Both None Red)"
       assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))

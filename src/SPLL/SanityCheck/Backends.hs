@@ -13,6 +13,7 @@ module SPLL.SanityCheck.Backends
 import Control.Applicative ((<|>))
 import Control.Monad (zipWithM)
 import Data.Foldable (toList)
+import Data.List (zip4)
 import Data.Maybe (isJust, isNothing)
 
 import SPLL.IntermediateRepresentation (IRValue)
@@ -97,8 +98,9 @@ backendAgrees inLogs own theirs = case (elements own, elements theirs) of
 
     elements v = case resultAnswer v of
       Just a -> Just ([(a, branchCount v)], [])
-      Nothing -> case decodePerValue v of
-        Right pv -> Just ([ (Answered p d i, Nothing) | (p, d, i) <- zip3 (pvProbs pv) (pvDims pv) (pvImposs pv) ], map valueTokens (pvValues pv))
+      Nothing -> case decodePerValueCounted v of
+        Right (pv, counts) -> Just ( [ (Answered p d i, n) | (p, d, i, n) <- zip4 (pvProbs pv) (pvDims pv) (pvImposs pv) (maybe (repeat Nothing) (map Just) counts) ]
+                                   , map valueTokens (pvValues pv) )
         Left _ -> Nothing
 
     branchCount v = case v of { VProbDimBC _ _ n -> Just n; _ -> Nothing }
