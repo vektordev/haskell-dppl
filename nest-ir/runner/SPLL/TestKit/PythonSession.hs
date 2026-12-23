@@ -16,16 +16,20 @@ module SPLL.TestKit.PythonSession
   , Network(..)
   , InputShape(..)
   , Session
+  , NoSession(..)
   , withPythonSession
   , loadRuntime
   , loadModule
   , Method(..)
   , askModule
+  , drawModule
     -- * Arguments
   , plainArgument
   , symbolArgument
   , pairArgument
   , listArgument
+  , eitherArgument
+  , recordArgument
     -- * The protocol
   , valueTokens
   , parseValueTokens
@@ -34,6 +38,7 @@ module SPLL.TestKit.PythonSession
 
 import Control.Exception (IOException, SomeAsyncException(..), SomeException, bracket, evaluate, fromException, throwIO, try)
 import Control.Monad (replicateM, void)
+import Data.Bifunctor (bimap)
 import qualified Data.ByteString as B
 import qualified Data.Text as T
 import Data.List (intercalate)
@@ -44,7 +49,7 @@ import System.IO.Temp (createTempDirectory, getCanonicalTemporaryDirectory)
 import System.Process (CreateProcess(std_err, std_in, std_out), ProcessHandle, StdStream(..), createProcess, proc, terminateProcess, waitForProcess)
 import Text.Read (readMaybe)
 
-import SPLL.CodeGenPyTorch (pyMangle, pyVal)
+import SPLL.CodeGenPyTorch (pyMangle, pyUnmangle, pyVal)
 import SPLL.IntermediateRepresentation (IRValue)
 import SPLL.IR.Value
 import SPLL.TestKit.Answer (oneLine, readNum)
@@ -58,8 +63,9 @@ data SessionSpec = SessionSpec
   , ssMode :: Mode
   , ssModule :: T.Text       -- ^ The source; a scalar one without its import of torch ('SPLL.TestKit.Runner.stubTorch').
   , ssNetworks :: [Network]
+  , ssSeed :: Int            -- ^ Of the random numbers that the module draws.
   , ssArgs :: Method -> [String]
-    -- ^ What a query passes after the value: Python expressions ('plainArgument' and the others).
+    -- ^ What a query passes after the value, and a draw in all: Python expressions ('plainArgument' and the others).
   , ssMemory :: Integer      -- ^ The most private memory the process may hold, in bytes.
   , ssSeconds :: Double
     -- ^ It kills itself after this long, should the caller be gone. Longer than anything
@@ -75,26 +81,32 @@ data InputShape = InSymbol | InFloat | InInt | InBool | InPair InputShape InputS
 
 data Session = Session { seSpec :: SessionSpec, seIn :: Handle, seOut :: Handle, seErrors :: FilePath }
 
--- | Start the process. 'Left' if there is none to be had: no such executable, or no place
--- for its files. An exception of the action itself is the caller's.
-withPythonSession :: SessionSpec -> (Session -> IO a) -> IO (Either String a)
+-- | Why there is no process.
+data NoSession
+  = NoPlace String    -- ^ No place for its files, whatever the executable.
+  | NoPython String   -- ^ No such executable.
+  deriving (Show, Eq)
+
+-- | Start the process. An exception of the action itself is the caller's.
+withPythonSession :: SessionSpec -> (Session -> IO a) -> IO (Either NoSession a)
 withPythonSession spec act = bracket (tryIO (getCanonicalTemporaryDirectory >>= (`createTempDirectory` "nest-python")))
                                      (either (const (return ())) (void . tryIO . removeDirectoryRecursive)) $ \made -> case made of
-  Left why -> return (Left why)
-  Right dir -> bracket (tryIO (start dir)) (either (const (return ())) stop) $
-    either (return . Left) (\(hin, hout, _) -> Right <$> act (Session spec hin hout (dir </> "stderr")))
+  Left why -> return (Left (NoPlace why))
+  Right dir -> tryIO (files dir) >>= either (return . Left . NoPlace) (\() -> bracket (tryIO (start dir)) (either (const (return ())) stop) $
+    either (return . Left . NoPython) (\(hin, hout, _) -> Right <$> act (Session spec hin hout (dir </> "stderr"))))
   where
     tryIO :: IO b -> IO (Either String b)
     tryIO io = either (\e -> Left (show (e :: IOException))) Right <$> try io
-    start dir = do
-      let script = dir </> "python_session.py"
-          modul = dir </> "module.py"
+    script = "python_session.py"
+    modul = "module.py"
+    files dir = do
       mapM_ (\(f, bytes) -> B.writeFile (dir </> f) bytes) ((script, pythonSessionScript) : pythonRuntime)
-      writeUtf8 modul (ssModule spec)
+      writeUtf8 (dir </> modul) (ssModule spec)
+    start dir = do
       errors <- openFile (dir </> "stderr") WriteMode
       (hin, hout, _, ph) <- createProcess (proc (ssPython spec)
-          [ "-X", "utf8", "-u", script, if ssMode spec == Batched then "batched" else "scalar", modul
-          , show (ssMemory spec), show (max 1 (ceiling (min 1e9 (ssSeconds spec))) :: Int) ])
+          [ "-X", "utf8", "-u", dir </> script, if ssMode spec == Batched then "batched" else "scalar", dir </> modul
+          , show (ssMemory spec), show (max 1 (ceiling (min 1e9 (ssSeconds spec))) :: Int), show (ssSeed spec) ])
         { std_in = CreatePipe, std_out = CreatePipe, std_err = UseHandle errors }
       case (hin, hout) of
         (Just i, Just o) -> mapM_ (`hSetEncoding` utf8) [i, o] >> hSetBuffering i (BlockBuffering Nothing) >> return (i, o, ph)
@@ -117,7 +129,7 @@ loadModule :: Session -> IO (Either String ())
 loadModule s = requests s $
   [ "networks [" ++ intercalate ", " [ "(" ++ show (pyMangle (nwName n)) ++ ", " ++ shape (nwInput n) ++ ")" | n <- ssNetworks (seSpec s) ] ++ "]"
   , "load" ]
-  ++ [ "args " ++ methodName m ++ " lambda _n: (" ++ concatMap (++ ", ") (ssArgs (seSpec s) m) ++ ")" | m <- [Forward, Integrate] ]
+  ++ [ "args " ++ methodName m ++ " lambda _n: (" ++ concatMap (++ ", ") (ssArgs (seSpec s) m) ++ ")" | m <- [minBound .. maxBound] ]
   where
     shape t = case t of
       InSymbol -> "('sym',)"
@@ -135,11 +147,16 @@ requests s (l : ls) = request s [l] >>= \r -> case r of
   AllBad why -> return (Left why)
   Died why -> return (Left why)
 
-data Method = Forward | Integrate
-  deriving (Show, Eq)
+-- | What to ask.
+data Method
+  = Forward
+  | Unpruned    -- ^ 'Forward' again, for arguments that leave topK nothing to prune.
+  | Integrate
+  | Generate    -- ^ Has no value to ask at ('drawModule').
+  deriving (Show, Eq, Enum, Bounded)
 
 methodName :: Method -> String
-methodName m = case m of { Forward -> "forward"; Integrate -> "integrate" }
+methodName m = case m of { Forward -> "forward"; Unpruned -> "unpruned"; Integrate -> "integrate"; Generate -> "generate" }
 
 -- | Ask one method of a function (its name in the program) at some values: an answer for
 -- each, or what it raised. 'Left' is a raise of the whole batch, which a batched module
@@ -147,17 +164,26 @@ methodName m = case m of { Forward -> "forward"; Integrate -> "integrate" }
 askModule :: Session -> String -> Method -> [IRValue] -> IO (Either String [Either String IRValue])
 askModule s f method vs = case mapM valueTokens vs of
   Left why -> return (Left why)
-  Right tokens -> do
-    first <- request s (unwords ["ask", pyMangle f, methodName method, show (length vs)] : map unwords tokens)
-    rest <- case first of
-      Got _ -> others
-      Bad _ -> others
-      _ -> return []
-    return $ case [ why | Just why <- map whole (first : rest) ] of
-      why : _ -> Left why
-      [] -> Right [ r >>= parseValueTokens | r <- map single (first : rest) ]
+  Right tokens -> replies s (length vs) (unwords ["ask", pyMangle f, methodName method, show (length vs)] : map unwords tokens)
+
+-- | Have a function's @generate@ draw so many values, at least one, with 'Left' as for
+-- 'askModule'.
+drawModule :: Session -> String -> Int -> IO (Either String [Either String IRValue])
+drawModule s f n = replies s n [unwords ["draw", pyMangle f, show n]]
+
+-- | The answers to a request for so many.
+replies :: Session -> Int -> [String] -> IO (Either String [Either String IRValue])
+replies s n ls = do
+  one <- request s ls
+  rest <- case one of
+    Got _ -> others
+    Bad _ -> others
+    _ -> return []
+  return $ case [ why | Just why <- map whole (one : rest) ] of
+    why : _ -> Left why
+    [] -> Right [ r >>= parseValueTokens | r <- map single (one : rest) ]
   where
-    others = replicateM (length vs - 1) (reply s)
+    others = replicateM (n - 1) (reply s)
     whole r = case r of { AllBad why -> Just why; Died why -> Just why; _ -> Nothing }
     single r = case r of { Got toks -> Right toks; Bad why -> Left why; AllBad why -> Left why; Died why -> Left why }
 
@@ -201,19 +227,35 @@ died s = do
 
 -- | An argument that every value of a batch shares, as the emitted module spells it.
 plainArgument :: IRValue -> String
-plainArgument = pyVal
+plainArgument = pyVal . flat
+  where
+    -- A tensor of any rank is one row-major list there, as the module documents its
+    -- networks' inputs.
+    flat v = case v of
+      VTensor sh xs -> VTensor [EFixed (shapeNumel sh)] (map flat xs)
+      VTuple a b -> VTuple (flat a) (flat b)
+      VEither e -> VEither (bimap flat flat e)
+      VADT c xs -> VADT c (map flat xs)
+      VList l -> VList (fmap flat l)
+      _ -> v
 
--- | An argument for a network's @Symbol@ input. A batched module gets a column of handles,
--- one for each value, as it would a batch of images.
-symbolArgument :: Mode -> IRValue -> Either String String
-symbolArgument Scalar v = Right (pyVal v)
-symbolArgument Batched v = (\toks -> "_sym(" ++ show (unwords toks) ++ ", _n)") <$> valueTokens v
+-- | An argument of a batched module for a network's @Symbol@ input: a column of handles,
+-- one for each value, as it would get a batch of images.
+symbolArgument :: IRValue -> Either String String
+symbolArgument v = (\toks -> "_sym(" ++ show (unwords toks) ++ ", _n)") <$> valueTokens v
 
 pairArgument :: String -> String -> String
 pairArgument a b = "T(" ++ a ++ ", " ++ b ++ ")"
 
 listArgument :: [String] -> String
 listArgument xs = "toList([" ++ intercalate ", " xs ++ "])"
+
+eitherArgument :: Either String String -> String
+eitherArgument = either (\a -> "Left(" ++ a ++ ")") (\b -> "Right(" ++ b ++ ")")
+
+-- | A value of an ADT, by its constructor.
+recordArgument :: String -> [String] -> String
+recordArgument c xs = pyMangle c ++ "(" ++ intercalate ", " xs ++ ")"
 
 -- ---------------------------------------------------------------------------
 -- The protocol
@@ -262,7 +304,7 @@ parseValueTokens toks0 = go toks0 >>= \(v, rest) -> if null rest then Right v el
       "t" : rest -> do { (a, r1) <- go rest; (b, r2) <- go r1; Right (VTuple a b, r2) }
       "l" : rest -> (\(a, r) -> (VEither (Left a), r)) <$> go rest
       "r" : rest -> (\(b, r) -> (VEither (Right b), r)) <$> go rest
-      ('a' : s) : rest | (k, ':' : name) <- break (== ':') s, Just n <- readMaybe k -> (\(xs, r) -> (VADT name xs, r)) <$> many n rest
+      ('a' : s) : rest | (k, ':' : name) <- break (== ':') s, Just n <- readMaybe k -> (\(xs, r) -> (VADT (pyUnmangle name) xs, r)) <$> many n rest
       ('q' : s) : rest | Just n <- readMaybe s -> (\(xs, r) -> (constructVList xs, r)) <$> many n rest
       ('v' : s) : rest | Just n <- readMaybe s -> (\(xs, r) -> (VTensor [EFixed n] xs, r)) <$> many n rest
       _ -> bad toks

@@ -230,14 +230,14 @@ not be a distribution. The compile is the exact, linear, scalar one at the given
 |---|---|---|
 | 1 | samples and density disagree: P(match) below 1%, or no sampler or no density | `SanityCheck.SampleDensity` |
 | 2 | `-O0` (under `-O 0`: `-O2`) answers differently, `p` and `cdf` | `Invariants.sameAnswer`: `Corpus.UnoptimizedMatchesOptimized` |
-| 3 (Python), 3 (`--batched`) | the emitted module does not load, crashes, raises where the interpreter answers, or answers differently, `p` and `cdf`; the compile or the code generator crashes | `Backends.backendAgrees`, on `SPLL.TestKit.PythonSession`; the suite's agreement sweeps share `Answer.answersAgreeBy` and the runtimes |
+| 3 (Python), 3 (`--batched`) | the emitted module does not load, crashes, raises where the interpreter answers, or answers differently, `p` and `cdf`; its `generate` raises, or draws what its own `p` excludes; the compile or the code generator crashes | `Backends.backendAgrees`, on `SPLL.TestKit.PythonSession`; the suite's agreement sweeps share `Answer.answersAgreeBy` and the runtimes |
 | 4 | a compile, or a code generator, runs into its cap | `CompileCap`: the performance pins, the cost ledger |
 | 5 | a sample has no finite, positive density, or a cumulative query there crashes, raises or gives no probability | `Invariants.supportProblem` (`logSupportProblem`): `Corpus.SamplesInSupport`; `cumulativeProblem` |
 | 6 | the sampler raises (`--mayFail` allows the program's own raise) or crashes | `Invariants.raisedProblem`: `Corpus.SamplesInSupport` |
 | 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
 | 8 | a discrete program's probabilities don't sum to 1 | `Invariants.massProblem`: `End2End.Normalization` |
 | 9 | log space answers differently | `Invariants.logMatchesLinear`: `Corpus.LogSpaceMatchesLinear` |
-| 10 | the compiler crashes, an admitted query type is refused, crashes or is missing, or a function raises with no made-up argument to blame | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
+| 10 | the compiler crashes, an admitted query type is refused, crashes or is missing, or a function raises with no made-up argument to blame, but for an `error` written into a helper | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
 | 11 | the IR contract is broken before or after the optimizer, in any compile made | `SanityCheck.Contract`: `IRContract` |
 | 12 | an emitted module does not compile in `python3`, or passes a limit that the backends keep (`Kept`) | `SPLL.TestKit.PythonLimits`: `End2End.PythonLimits` |
 | `-k` | topK at threshold 0 differs, or at the cutoff raises a probability | `Invariants.sameAnswer`, `neverInflates`: `Corpus.TopK*`, `TestFuzz` |
@@ -259,11 +259,19 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   also for `--batched`, so that a fault of the batched passes shows. Dimension, impossibility
   flag, branch count and per-value domain agree exactly, the probability within
   `configTolerance`; under `--logSpace` the logs are compared, so an answer that linear space
-  cannot hold is judged too. Under topK, an answer that
-  changes when the cutoff moves by 1e-9 is no evidence, since rounding decides it.
+  cannot hold is judged too. Under topK, rounding decides for a branch that is just at the
+  cutoff: an answer that the interpreter gives at a cutoff 1e-9 (relatively) lower or higher
+  is no violation, and no evidence.
+- **Its own draws** (`drawnAt`). As many as the queries, from `generate`, seeded by `--seed`.
+  The random numbers are the module's, so there is nothing of the interpreter's to compare a
+  draw with. It is held to the module's own `p`, with topK's cutoff at 0: a density of 0,
+  infinity or NaN is a violation, unless linear space cannot hold the true one, which the
+  interpreter's log-space compile tells (`linearLoses`, as in check 5). This sees a value that
+  the program cannot give, not one that comes too often: always drawing 1 from a coin passes.
 - **Networks** are answered by the command: a module's call comes back over the pipe, so it
   reads the very function the interpreter does. A `--batched` module gets its `Symbol`
-  arguments as a column with one handle for each value.
+  arguments as a column with one handle for each value, also inside tuples, lists, `Either`s
+  and records. One inside anything else, or in `main`'s result, has no batched form: `refused`.
 - **Batches** are of 2 values at first and up to 16, as long as they are quick. If one raises,
   each of its values is asked alone, to name the one that does; if none does, that is a
   violation too.
@@ -273,9 +281,15 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   headline. (The suite's rule, that a missing torch fails, is its own.)
 - **From any directory.** The runtimes and scripts are built into the executable
   (`SPLL.TestKit.RuntimeFiles`) and written to a temporary directory with the module.
+  Without a usable one (`TMPDIR`) the outcome is `no tool`.
+- **Cleaning up.** The process and the directories go when the check ends, however it ends:
+  SIGINT, SIGTERM (which `timeout` sends) and SIGHUP included (`app/EndingSignals.hs`). After a
+  SIGKILL nothing can: the directory stays, and a busy process kills itself after the time
+  that it could have needed at most, about 3 minutes.
 - **Limits.** Importing the runtime, loading the module and measuring it may take 60 s each
-  (`loadSeconds`), the queries what other checks have, but at least 5 s (`moduleSeconds`). The
-  process may hold as much private memory as the command's own heap (3 GB). It is killed when
+  (`loadSeconds`), the queries and draws what other checks have, but at least 10 s
+  (`moduleSeconds`). The process may hold as much private memory as the
+  command's own heap (3 GB). It is killed when
   the check ends, and kills itself should the command be gone. Values go over the pipe a batch
   at a time, and neither side keeps them.
 - **The recursion limit** is 20000, as in every harness of the suite. Python's default is 1000:
@@ -288,7 +302,7 @@ are no `Result`, so `statusOf` cannot see them). The headline names a warning.
 
 - **rewrites**: programs that mean the same (`SPLL.Rewrites`, all families and the `of` clause
   in turn) should answer alike, within `configTolerance`, at 5 of the program's draws. A
-  different answer or a crash warns; a refusal is counted. All of them together get the
+  different answer or a crash warns, one in making the program included; a refusal is counted. All of them together get the
   time of one check, so a large program has only the first few compared.
 - **duplication**: the most copies of one subtree in the `-O0` IR ("Duplication census"), with
   the IR's size before and after the optimizer and that of the modules. More than 64 copies
@@ -299,7 +313,7 @@ are no `Result`, so `statusOf` cannot see them). The headline names a warning.
 Every check ends in one outcome, and the headline and the exit code follow from the
 outcomes alone (`statusOf`). Checks 2, 3, 5, 9, topK and branch counting have two, one for
 densities (point probabilities included) and one for cumulative values, so neither hides
-behind the other.
+behind the other. Check 3 has a third, for the module's own draws.
 
 | outcome | in the report | the run |
 |---|---|---|
@@ -307,7 +321,7 @@ behind the other.
 | violated | `FAILED` | `FAILED`, exit 1, whatever the others say |
 | out of time | `out of time` | `INCOMPLETE`, exit 2, unless a check fails |
 | no value to judge at | `no value` | the same |
-| no Python, or none with torch | `no tool` | the same |
+| no Python, none with torch, or no temporary directory | `no tool` | the same |
 | does not apply | `n/a` | |
 | refused | `refused` | exit 0; the headline names it (`ok; no verdict: check 9 (cumulative)`) |
 | no evidence | `no evidence` | the same |
@@ -320,7 +334,8 @@ up `main`'s arguments, without `-p`.
 |---|---|---|---|---|---|---|
 | 1 | P(match) < 1%; no compile, sampler or density; out of memory | | | no test point could be judged; no round of draws finished, but some have a density (the headline says to raise `-t`) | no draw has a density; one draw or density took over half the time | no argument can be picked; raises at a picked one |
 | 2, 9, `-k`, `-c` (each part) | an answer differs, or only one compile answers; the other compile crashes or is refused | no cumulative variant | neither compile answers, or a raise that may be | every answer too small to compare, or infinite | nothing judged in the time; one answer took over half of it; the other compile ran into its cap (check 4 fails too) | as check 1 |
-| 3, each backend (each part) | an answer differs; only the interpreter answers, or only the module; the module does not load; its process ends; the compile or the code generator crashes | no cumulative variant | the compile or the code generator refuses the program; neither side answers | as check 2 | loading takes over 60 s; the compile ran into its cap (check 4 fails too); else as check 2 | as check 1; also when the interpreter crashes at a picked argument, or only the module raises there |
+| 3, each backend, `p` and `cdf` | an answer differs; only the interpreter answers, or only the module (under `--mayFail` too); the module does not load; its process ends; the compile or the code generator crashes | no cumulative variant | the compile or the code generator refuses the program; neither side answers | as check 2 | loading takes over 60 s; the compile ran into its cap (check 4 fails too); else as check 2 | as check 1; also when the interpreter crashes at a picked argument, or only the module raises there |
+| 3, each backend, its draws | `generate` crashes, or raises where the interpreter's never does; the module's own `p` at a draw raises, or is 0, infinity or NaN and linear space could hold it | | `--batched` cannot draw values of different shapes; the program raises as well (checks 5 and 6 judge that) | linear space cannot hold the density at any draw | as above | `generate` raises at a picked argument |
 | 4 | a compile or a code generator runs into its cap | | | | | |
 | 12 | a module does not compile in `python3`, or passes a kept limit | | both backends refuse the program | | measuring took over 60 s | there is no compile |
 | 5, densities | a draw has none, and linear space could hold it | | no log-space compile to judge a 0 by | | as check 2 | as check 1; under `--mayFail`, no draw has a density |
@@ -328,7 +343,7 @@ up `main`'s arguments, without `-p`.
 | 6 | raises, or crashes | | | | no draw finished; one took over half the time | raises at a picked argument; under `--mayFail`, every draw raises |
 | 7 | not 1 (under `--mayFail`: above 1), or no answer | `--pruneAnyChecks` | raises under `--mayFail` | | no answer in time | as check 1 |
 | 8 | the sum is above 1, or below it once nothing new turns up (not under `--mayFail`) | a density; over 1000 values | no probability at a draw (check 5 judges that) | the draws may not have found every value, in the time or in 20000 draws | no value was judged in the time | as check 1 |
-| 10 | the compiler crashes; an admitted query is missing, refused statically or crashes; a raise in a helper without parameters, or in `main` without picked arguments (not under `--mayFail`) | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
+| 10 | the compiler crashes; an admitted query is missing, refused statically or crashes; a raise in a helper without parameters, but for an `error` of its own, or in `main` without picked arguments (not under `--mayFail`) | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
 | 11 | an environment does not type-check | | nothing was compiled | | | |
 | per-value | a vector disagrees with the point queries | | the function is refused; a helper raises at made-up arguments | every element too small to compare | as check 2 | as check 1 |
 
@@ -343,17 +358,22 @@ fails there.
   Few judged draws are no reason: the report gives their number. Two checks need many
   answers before they can say anything, 1 and 8. Cut short with some, they have no
   evidence, and a density too slow for them still counts in the other checks.
-- **What was still running** when the time ended is always reported, with for how long
-  (`stillRunning`). That is seldom of interest, but a query that hangs late in the time shows
-  nowhere else, since it changes the outcome only from half the time on.
+- **What was still running** when the time ended is reported, with for how long, if that was
+  over a tenth of the check's time (`stillRunning`). A query that hangs late shows nowhere
+  else, since it changes the outcome only from half the time on.
 - **Weak evidence** in check 1, or answers too small to compare, leave the exit code at 0.
 - **Whose raise** (`Raising`). At arguments the user gave, or without any, a raise is a
   violation. `--mayFail` allows it, in the sampler and in the queries, and it is counted in
   the report. At picked arguments it is neither: the headline names them and says to pass
-  others with `-p`. A read past the end of a theta tree is such a raise: the picked tree is
-  too small only for a program that recurses into subtrees. A helper's arguments are made
-  up too, but a helper without parameters has none to blame, and its raise fails check 10
-  (`Admission.ownRaises`). Any other exception is a crash, and always a violation.
+  others with `-p`. It hides no wrong answer at another value. A read past the end of a theta
+  tree is such a raise: the picked tree is too small for a program that recurses into
+  subtrees, or that needs more than its 10000 values, as one with a very large index and a
+  subtree does. A `--batched` module may read past it on its own, since it evaluates arms that
+  are not taken. A helper's arguments are made
+  up too, and `-p` does not set them; the report names them. A helper without parameters has
+  none to blame, and its raise fails check 10
+  (`Admission.ownRaises`). Its own `error` does not: the author wrote it, as for a case that
+  nobody reaches, and one that does reach `main` is reported there. Any other exception is a crash, and always a violation.
 - **Tolerance** (`configTolerance`). Two compiles may differ by 1e-6 relatively.
   Probabilities and cumulative values (dim 0) also by 1e-14 absolutely, for the rounding of
   `1 - p`. Densities get no such floor: in many dimensions they are tiny. An agreement
@@ -375,7 +395,7 @@ fails there.
   from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
   corpus binary, only the first two apply.
 - **Time limits.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
-  it (at least 1 s, check 3 at least 5 s) or 1000 samples, check 8 after 20000 draws or
+  it (at least 1 s, check 3 at least 10 s) or 1000 samples, check 8 after 20000 draws or
   1000 distinct values.
   Check 10 gives each evaluation a 25th of it (at least 1 s).
 - **Known over-promises fail check 10** (an ADT-valued program has no cumulative
@@ -386,7 +406,8 @@ fails there.
   distinct values, check 1 at most 200 test
   points (`maxPoints`) and the 10000 draws a round that size its boxes (`maxEarlier`).
   `TestCLI` runs a million draws in a 16 MB heap. At most three compiles are held at a time:
-  the exact one, the scalar one with the user's flags, and the batched one.
+  the exact one, the scalar one with the user's flags, and the batched one; and the log-space
+  one, if a module's own draw had a density of 0.
 
 Check 1's statistics are `SPLL.SanityCheck.SampleDensity` (its haddock has the model).
 In rounds of growing size, each test point's box is sized from earlier draws, and

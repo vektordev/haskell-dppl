@@ -2,17 +2,20 @@
 
 The Python side of nest-ir's SPLL.TestKit.PythonSession, which starts it as
 
-    python3 python_session.py scalar|batched MODULE MEMORY_BYTES SECONDS
+    python3 python_session.py scalar|batched MODULE MEMORY_BYTES SECONDS SEED
 
 with the runtime libraries beside it. It answers requests until its input ends:
 
     runtime           import the runtime library            -> ok | err MESSAGE
     networks LIST     the networks' names and input shapes  -> ok | err MESSAGE
     load              run the module                        -> ok | err MESSAGE
-    args METHOD EXPR  the arguments after the value, as a
+    args QUERY EXPR   the arguments after the value, as a
                       function of the batch size            -> ok | err MESSAGE
-    ask FUNC METHOD N followed by N lines, one value each   -> one line per value,
+    ask FUNC QUERY N  followed by N lines, one value each   -> one line per value,
                       ok VALUE | err MESSAGE, or for a whole batch: all MESSAGE
+    draw FUNC N       N values of its generate              -> the same
+
+A QUERY is a method, or 'unpruned': forward with other arguments.
 
 While it works on a request it may ask back, for a network's output:
 
@@ -27,7 +30,7 @@ its caller died and left it computing.
 import os
 import sys
 
-_MODE, _MODULE, _MEMORY, _SECONDS = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+_MODE, _MODULE, _MEMORY, _SECONDS, _SEED = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:6])
 
 # The protocol has a descriptor of its own: whatever else prints goes to stderr.
 _out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
@@ -134,9 +137,15 @@ def _ser(v, k):
         elif isinstance(v, (_ns["Left"], _ns["Right"])):
             out.append("l" if isinstance(v, _ns["Left"]) else "r")
             go(v.val)
-        elif hasattr(v, "_fields") and _ns.get(type(v).__name__) is type(v):
-            out.append("a" + str(len(v._fields)) + ":" + type(v).__name__)
-            for x in v._fields:
+        elif hasattr(v, "tags"):  # an EnumBatch: constructors without fields
+            tag = int(v.tags[k] if v.tags.dim() else v.tags)
+            out.append("a0:" + next(n for n, c in _ns.items() if isinstance(c, type) and vars(c).get("_enum") == v._enum
+                                    and c._enum_tag == tag))
+        elif _ns.get(type(v).__name__) is type(v):
+            # A scalar module's constructor without fields has no '_fields' either.
+            fields = getattr(v, "_fields", [])
+            out.append("a" + str(len(fields)) + ":" + type(v).__name__)
+            for x in fields:
                 go(x)
         elif k is not None and _torch.is_tensor(v):
             go((v[k] if v.dim() > 0 else v).tolist())
@@ -222,9 +231,12 @@ def _runtime():
     if _BATCHED:
         import torch as _torch
         _torch.set_num_threads(1)
+        _torch.manual_seed(_SEED)
         import pythonLibBatched as lib
     else:
         import pythonLib as lib
+    import random
+    random.seed(_SEED)
     # The runtime's names, for '_parse', whatever the module imports.
     for name in ("T", "Left", "Right", "toList", "InferenceList"):
         _ns[name] = getattr(lib, name)
@@ -237,20 +249,40 @@ def _load():
         _ns[name] = (_batched_net if _BATCHED else _scalar_net)(name, shape)
 
 
-def _ask(func, method, lines):
-    fn = getattr(_ns[func], method)
+def _ask(func, query, lines):
+    fn = getattr(_ns[func], "forward" if query == "unpruned" else query)
+    args = _args[query]
     if not _BATCHED:
-        for line in lines:
-            try:
-                reply = "ok " + _ser(fn(_parse(line), *_args[method](1)), None)
-            except Exception as e:
-                reply = "err " + _msg(e)
-            _say(reply)
+        _each([lambda line=line: fn(_parse(line), *args(1)) for line in lines])
         return
     import pythonLibBatched
+    # A bucket gets arguments of its own size. The runtime would slice the columns in a
+    # tuple or a list to it, but not those in a record.
+    _whole(len(lines), lambda n: pythonLibBatched.bucketed(
+        lambda values, rows: fn(values, *args(len(rows))), [_parse(line) for line in lines], _torch.arange(n)))
+
+
+def _draw(func, n):
+    fn = getattr(_ns[func], "generate")
+    args = _args["generate"]
+    if _BATCHED:
+        _whole(n, lambda n: fn(*args(n), n))
+    else:
+        _each([lambda: fn(*args(1))] * n)
+
+
+def _each(calls):
+    for call in calls:
+        try:
+            reply = "ok " + _ser(call(), None)
+        except Exception as e:
+            reply = "err " + _msg(e)
+        _say(reply)
+
+
+def _whole(n, call):
     try:
-        n = len(lines)
-        r = pythonLibBatched.bucketed(fn, [_parse(line) for line in lines], *_args[method](n))
+        r = call(n)
         replies = ["ok " + _ser(r, k) for k in range(n)]
     except Exception as e:
         _say("all " + _msg(e))
@@ -266,8 +298,12 @@ def main():
             return
         cmd, _, rest = line.rstrip("\n").partition(" ")
         if cmd == "ask":
-            func, method, n = rest.split(" ")
-            _ask(func, method, [_in.readline().rstrip("\n") for _ in range(int(n))])
+            func, query, n = rest.split(" ")
+            _ask(func, query, [_in.readline().rstrip("\n") for _ in range(int(n))])
+            continue
+        if cmd == "draw":
+            func, n = rest.split(" ")
+            _draw(func, int(n))
             continue
         try:
             if cmd == "networks":
@@ -277,8 +313,8 @@ def main():
             elif cmd == "load":
                 _load()
             elif cmd == "args":
-                method, _, expr = rest.partition(" ")
-                _args[method] = eval(expr, dict(_ns, _sym=_sym))
+                query, _, expr = rest.partition(" ")
+                _args[query] = eval(expr, dict(_ns, _sym=_sym))
             else:
                 raise ValueError("unknown request " + cmd)
             _say("ok")

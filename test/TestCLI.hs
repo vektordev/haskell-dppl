@@ -7,15 +7,19 @@
 -- (@haskell-dppl-exe@, put on PATH by the test-suite's @build-tools@ entry).
 module TestCLI (cliTests) where
 
-import Data.List (isInfixOf)
-import System.Directory (doesFileExist, findExecutable, getFileSize)
+import Control.Concurrent (threadDelay)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
+import System.Directory (createDirectory, doesFileExist, findExecutable, getFileSize, listDirectory)
 import System.Environment (getEnv, getEnvironment, lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (CreateProcess(cwd, env), proc, readCreateProcessWithExitCode, readProcess, readProcessWithExitCode)
+import System.Process
+  ( CreateProcess(cwd, env, std_err, std_out), StdStream(..), callProcess, getPid, proc, readCreateProcessWithExitCode, readProcess, readProcessWithExitCode
+  , waitForProcess, withCreateProcess )
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (testCase, assertBool, assertFailure)
+import Test.Tasty.HUnit (testCase, assertBool, assertEqual, assertFailure)
 
 cliTests :: TestTree
 cliTests = testGroup "CLI"
@@ -103,6 +107,59 @@ cliTests = testGroup "CLI"
       , testCase "an emitted module that does not answer exits 2" $
           withSpoiledPython "def _forever(*a):\n  while True: pass\nmain.forward = _forever" $ \code out ->
             assertBool out (code == ExitFailure 2 && "out of time: check 3 (Python)" `isInfixOf` out)
+      -- Task sanity-check-command-backend-check-review-fixes, by its cases.
+      , testCase "1: a Symbol in a record is a column of handles, and a correct program passes" $
+          sequence_ [ withSanityCheck src ["-t", "1", "--seed", seed] $ \code out -> do
+                        passes code out
+                        skipTorch <- skippingTorch
+                        assertBool out (skipTorch || all (`elem` checked "check 3 (--batched)" out) ["densities", "draws"])
+                    | seed <- ["1", "2"]
+                    , src <- [ "data Scene = Scene img::Symbol\nneural net :: (Symbol -> Int) of [0, 1, 2]\nmain o = net (img o)"
+                             , "data Scene = Empty | Scene img::Symbol, w::Float, rest::Scene\nneural net :: (Symbol -> Int) of [0, 1, 2]\n\
+                               \main :: Scene -> (Int, Float)\nmain o = if isEmpty o then (0, Normal) else (net (img o), Normal + w o)" ] ]
+      , testCase "2: at a topK tie only an answer from beside the cutoff passes" $ do
+          let tie = "main = if Uniform < 0.1 then 1 else 2"
+          withSpoiled tie ["-k", "0.1"] ["-t", "1"] [] "_f = main.forward\nmain.forward = lambda x, *a: T(0.77, T(0, False)) if x == 1 else _f(x, *a)" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "the module VTuple (VFloat 0.77)" `isInfixOf` out)
+          -- The other side of the tie.
+          withSpoiled tie ["-k", "0.1"] ["-t", "1"] [] "_f = main.forward\nmain.forward = lambda x, acc, cutoff, *a: _f(x, acc, cutoff * (1 + 1e-12), *a)" $ \_ out ->
+            assertBool out (not ("FAILED" `isInfixOf` out))
+      , testCase "3: a generate that raises, or draws what its own density excludes, exits 1" $
+          sequence_ [ withSpoiled src [] ["-t", "1"] [] ("main.generate = lambda *a: " ++ body) $ \code out ->
+                        assertBool out (code == ExitFailure 1 && "FAILED (check 3 (Python))" `isInfixOf` out && why `isInfixOf` out)
+                    | (src, body, why) <-
+                        [ (coin, "1 / 0", "the module's generate raises ZeroDivisionError")
+                        , (coin, "5.0", "the module draws VFloat 5.0, and its own density there raises")
+                        , ("main = Uniform", "5.0", "the module draws VFloat 5.0, and its own density there is 0.0, and its log is -Infinity")
+                        , ("main = if Uniform < 0.3 then 1 else 2", "3", "the module draws VInt 3, and its own density there is 0.0") ] ]
+      , testCase "4: without a usable temporary directory checks 3 and 12 are not run, and it exits 2" $
+          withSpoiled coin [] ["-t", "1"] [("TMPDIR", "/nonexistent")] "" $ \code out ->
+            assertBool out (code == ExitFailure 2 && all (`isInfixOf` out) ["check 3 (Python) not run: no temporary directory", "check 12 not run: Python: no temporary directory"])
+      , testCase "5: no process and no directory is left behind, however it ends" $
+          sequence_ [ leavesNothing seconds signal | (seconds, signal) <- [("60", "TERM"), ("60", "HUP"), ("60", "INT"), ("60", "TERM HUP"), ("1", "")] ]
+      , testCase "6: at picked arguments, a raise by the module does not hide a wrong answer" $ do
+          let raising = "raise_ = IndexError('InferenceList index out of range')\ndef _f(x, *a):\n  if x == True: raise raise_\n  return T(0.123, T(0, False))\nmain.forward = _f"
+              src = "main :: Float -> Bool\nmain p = Uniform < p"
+          withSpoiled src [] ["-t", "1", "--seed", "1"] [] raising $ \code out ->
+            assertBool out (code == ExitFailure 1 && "the module VTuple (VFloat 0.123)" `isInfixOf` out)
+      , testCase "7: a module that answers where the interpreter raises exits 1, --mayFail or not" $ do
+          let src = "main :: [Float] -> Bool\nmain xs = if Uniform < 0.5 then head xs == 1.0 else False"
+          withSanityCheck src ["-t", "1", "--mayFail", "-p", "[]"] $ \code out ->
+            assertBool out (code /= ExitFailure 1)
+          withSpoiled src [] ["-t", "1", "--mayFail", "-p", "[]"] [] "_f = main.forward\ndef _g(x, *a):\n  try: return _f(x, *a)\n  except IndexError: return T(0.5, T(0, False))\nmain.forward = _g" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "the interpreter does not answer (head of an empty list), the module does" `isInfixOf` out)
+      , testCase "8: a network with a Tensor[2,2] input is checked" $
+          withSanityCheck "neural net :: (Tensor[2,2] Float -> Int) of [0, 1, 2]\nmain x = net x" ["-t", "1"] $ \code out -> do
+            passes code out
+            assertBool out (all (`elem` checked "check 3 (Python)" out) ["densities", "cumulative", "draws"])
+      , testCase "11: an error that a helper holds for a case nobody reaches is no violation" $
+          withSanityCheck "nothing = error \"unreachable\"\nmain = Uniform < 0.3" ["-t", "1"] passes
+      , testCase "11: only a batched module is excused for reading past the end of a picked tree" $ do
+          let src = "main ths = if theta ths @ 0 > 5.0 then Normal + (theta ths @ 20000) else Normal"
+          withSanityCheck src ["-t", "1"] $ \code out ->
+            assertBool out (code == ExitFailure 2 && not ("FAILED" `isInfixOf` out))
+          withSpoiled src [] ["-t", "1"] [] "def _f(*a): raise IndexError('list index out of range')\nmain.forward = _f" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "FAILED (check 3 (Python))" `isInfixOf` out)
       , testCase "a program that a backend refuses exits 0, and the headline names the check" $
           withSanityCheck "data PR = Fail | Ok pos::Int\nmain = finish (if Uniform < 0.5 then Ok 1 else Ok 2)\nfinish a = if isFail a then Fail else (if pos a == 1 then a else Fail)" ["-t", "1", "-I"] $ \code out ->
             assertBool out (code == ExitSuccess && "ok; no verdict: check 3 (--batched)" `isInfixOf` out && "outside the tensor fragment" `isInfixOf` out)
@@ -140,38 +197,86 @@ withSanityCheck = withSanityCheckIn Nothing
 
 -- | Run @sanity-check@ on a coin whose emitted scalar module has this appended.
 withSpoiledPython :: String -> (ExitCode -> String -> IO ()) -> IO ()
-withSpoiledPython text k = findExecutable "python3" >>= \found -> case found of
+withSpoiledPython = withSpoiled coin [] ["-t", "1"] []
+
+coin :: String
+coin = "main = Uniform < 0.3"
+
+-- | The same for this program, with these flags before and after the subcommand, and these
+-- environment variables.
+withSpoiled :: String -> [String] -> [String] -> [(String, String)] -> String -> (ExitCode -> String -> IO ()) -> IO ()
+withSpoiled src before after vars text k = spoiler text >>= \script ->
+  inPython script src before after vars (\p -> readCreateProcessWithExitCode p "" >>= \(code, out, err) -> k code (out ++ err))
+
+-- | A shell script that appends this to the module, and runs Python.
+spoiler :: String -> IO String
+spoiler text = findExecutable "python3" >>= \found -> case found of
   Nothing -> assertFailure "no python3"
-  Just python -> withPython (unlines
+  Just python -> return (unlines
     [ "for a in \"$@\"; do case \"$a\" in */module.py) printf '\\n%s\\n' " ++ quoted text ++ " >> \"$a\";; esac; done"
-    , "exec " ++ quoted python ++ " \"$@\"" ]) k
+    , "exec " ++ quoted python ++ " \"$@\"" ])
   where quoted t = "'" ++ concatMap (\c -> if c == '\'' then "'\\''" else [c]) t ++ "'"
 
--- | The same with this shell script for the only Python there is.
+-- | The parts of a check that were judged and held.
+checked :: String -> String -> [String]
+checked name out = [ part | l <- lines out, "  ok  " `isPrefixOf` l, name `isInfixOf` l, "queries)" `isSuffixOf` l
+                          , part <- ["densities", "cumulative", "draws"], ("(" ++ part ++ ")") `isInfixOf` l ]
+
+-- | A run whose emitted module never answers is sent these signals, one right after the
+-- other, or none; its Python and its temporary directories must be gone.
+leavesNothing :: String -> String -> IO ()
+leavesNothing seconds signals = withSystemTempDirectory "nest-signal" $ \dir -> do
+  let pidFile = dir </> "pid"
+      tmp = dir </> "tmp"
+      said = "after " ++ (if null signals then "a time-out" else signals) ++ ": "
+  createDirectory tmp
+  script <- spoiler ("def _forever(*a):\n  import os\n  with open(" ++ show pidFile ++ ", 'w') as f: f.write(str(os.getpid()))\n  while True: pass\nmain.forward = _forever")
+  inPython script coin [] ["-t", seconds] [("TMPDIR", tmp)] $ \p ->
+    withCreateProcess p { std_out = CreatePipe, std_err = CreatePipe } $ \_ _ _ ph -> do
+      running <- getPid ph
+      let busy n = doesFileExist pidFile >>= \there -> if there then return () else if n == 0 then assertFailure "the module was never asked" else threadDelay 100000 >> busy (n - 1 :: Int)
+      busy 1200
+      threadDelay 200000
+      sequence_ [ callProcess "sh" ["-c", "for s in " ++ signals ++ "; do kill -$s " ++ show pid ++ " 2>/dev/null; sleep 0.05; done; true"] | not (null signals), Just pid <- [running] ]
+      ended <- timeout 60000000 (waitForProcess ph)
+      assertBool (said ++ show ended) (maybe False (/= ExitSuccess) ended)
+      python <- readFile pidFile
+      (alive, _, _) <- readProcessWithExitCode "sh" ["-c", "kill -0 " ++ python] ""
+      assertBool (said ++ "its Python is still there") (alive /= ExitSuccess)
+      left <- listDirectory tmp
+      assertEqual (said ++ "directories left behind") [] left
+
+-- | Run @sanity-check@ on the coin, with this shell script for the only Python there is.
 withPython :: String -> (ExitCode -> String -> IO ()) -> IO ()
-withPython script k = withSystemTempDirectory "nest-python3" $ \dir -> do
+withPython script k = inPython script coin [] ["-t", "1"] [] (\p -> readCreateProcessWithExitCode p "" >>= \(code, out, err) -> k code (out ++ err))
+
+inPython :: String -> String -> [String] -> [String] -> [(String, String)] -> (CreateProcess -> IO a) -> IO a
+inPython script program before after vars k = withSystemTempDirectory "nest-python3" $ \dir -> do
   let fake = dir </> "python3"
       src = dir </> "prog.ppl"
   sh <- maybe "/bin/sh" id <$> findExecutable "sh"
   -- Written by another process: a fork by a test beside this one could hold a handle of
   -- ours for a moment, and a file open for writing cannot be run ("Text file busy").
   _ <- readProcess sh ["-c", "cat > \"$0\" && chmod +x \"$0\"", fake] ("#!" ++ sh ++ "\n" ++ script ++ "\n")
-  writeFile src "main = Uniform < 0.3"
+  writeFile src program
   others <- getEnvironment
   path <- getEnv "PATH"
-  let environment = ("PATH", dir ++ ":" ++ path) : ("HOME", dir) : [ e | e@(n, _) <- others, n `notElem` ["PATH", "HOME", "NEST_TORCH_PYTHON"] ]
-  (code, out, err) <- readCreateProcessWithExitCode (proc "haskell-dppl-exe" ["-i", src, "sanity-check", "-t", "1"]) { env = Just environment } ""
-  k code (out ++ err)
+  let own = ("PATH", dir ++ ":" ++ path) : ("HOME", dir) : vars
+      environment = own ++ [ e | e@(n, _) <- others, n `notElem` ("NEST_TORCH_PYTHON" : map fst own) ]
+  k (proc "haskell-dppl-exe" (["-i", src] ++ before ++ ["sanity-check"] ++ after)) { env = Just environment }
 
 -- | Exit code 0; or 2 for want of a torch alone, where the suite was told to do without
 -- one (@NEST_SKIP_TORCH@).
 passes :: ExitCode -> String -> IO ()
 passes code out = do
-  skipTorch <- (== Just "1") <$> lookupEnv "NEST_SKIP_TORCH"
+  skipTorch <- skippingTorch
   let withoutTorch = any ("INCOMPLETE (check 3 (--batched) not run" `isInfixOf`) (lines out)
   assertBool ("expected exit 0:\n" ++ out) (code == ExitSuccess || (skipTorch && code == ExitFailure 2 && withoutTorch))
 
--- | The same from another directory.
+skippingTorch :: IO Bool
+skippingTorch = (== Just "1") <$> lookupEnv "NEST_SKIP_TORCH"
+
+-- | Run @sanity-check@ on a program, from another directory.
 withSanityCheckIn :: Maybe FilePath -> String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
 withSanityCheckIn from program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
   let src = dir </> "prog.ppl"

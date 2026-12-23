@@ -84,7 +84,8 @@ pastLimits kinds ms =
 
 -- | Why the probe gave no measures.
 data ProbeFailure
-  = NoProbe String     -- ^ It could not be started, or could not run the probe.
+  = NoDirectory String -- ^ There is no temporary directory to write the modules to.
+  | NoProbe String     -- ^ It could not be started, or could not run the probe.
   | ProbeDied String   -- ^ The interpreter ended on a module.
   | ProbeLate
   deriving (Show, Eq)
@@ -93,7 +94,7 @@ data ProbeFailure
 -- so many seconds and hold so many bytes.
 measureModules :: FilePath -> Double -> Integer -> [(String, T.Text)] -> IO (Either ProbeFailure (Map.Map String Measures))
 measureModules _ _ _ [] = return (Right Map.empty)
-measureModules python seconds memory modules = withSystemTempDirectory "nest-python-limits" $ \dir -> do
+measureModules python seconds memory modules = fmap (either (\e -> Left (NoDirectory (show (e :: IOException)))) id) . try $ withSystemTempDirectory "nest-python-limits" $ \dir -> do
   let probe = dir </> "python_limits_probe.py"
       files = [ (k, dir </> ("m" ++ show i ++ ".py"), src) | (i, (k, src)) <- zip [0 :: Int ..] modules ]
   B.writeFile probe pythonLimitsScript

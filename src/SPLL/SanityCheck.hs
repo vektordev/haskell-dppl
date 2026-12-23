@@ -66,7 +66,7 @@ import Control.Monad.Random (Rand, evalRand, getRandom, getRandomR)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Control.Applicative ((<|>))
 import Data.Either (isLeft)
-import Data.List (find, intercalate, isInfixOf, nub, sort, sortOn)
+import Data.List (find, intercalate, isInfixOf, isPrefixOf, nub, sort, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.Text as T
@@ -130,6 +130,8 @@ data SanityOpts = SanityOpts
     -- a fault in it for each check to find.
   , soEmit :: CompilerConfig -> CheckedIR -> Either CompilerError String
     -- ^ The Python code generators under check, likewise.
+  , soRewrites :: Program -> [(String, Program)]
+    -- ^ The programs that mean the same as this one ("SPLL.Rewrites"), likewise.
   , soPythons :: IO [FilePath]
     -- ^ The Pythons to run a scalar module on, and to compile any with: the first that works.
   , soTorchPythons :: IO [FilePath]
@@ -142,7 +144,7 @@ defaultSanityOpts :: CompilerConfig -> SanityOpts
 defaultSanityOpts conf = SanityOpts
   { soConfig = conf, soSeconds = 10, soSeed = 0, soArgs = Nothing, soMayFail = False
   , soCompileCap = PointCap 300 64000000000, soHeapBytes = 3000000000
-  , soCompile = compileStagesChecked, soEmit = emitCompiled TargetPython False
+  , soCompile = compileStagesChecked, soEmit = emitCompiled TargetPython False, soRewrites = allRewrites
   , soPythons = maybe [] (: []) <$> findExecutable "python3", soTorchPythons = torchPythonCandidates }
 
 -- | The time limit of every check that asks queries, but for check 1.
@@ -154,10 +156,10 @@ querySeconds opts = max 1 (soSeconds opts / 5)
 loadSeconds :: Double
 loadSeconds = 60
 
--- | The time limit of the queries of an emitted module. Each is asked of the interpreter
--- too, and a batched module can take a second for each.
+-- | The time limit of the queries and draws of an emitted module. Each query is asked of the
+-- interpreter too, and a batched module can take a second for each.
 moduleSeconds :: SanityOpts -> Double
-moduleSeconds opts = max 5 (querySeconds opts)
+moduleSeconds opts = max 10 (querySeconds opts)
 
 -- | The most samples such a check asks at.
 maxQueryPoints :: Int
@@ -169,6 +171,10 @@ maxSupport, maxSupportDraws :: Int
 maxSupport = 1000
 maxSupportDraws = 20000
 
+-- | The most draws of a module's own that are looked up in log space.
+maxDoubted :: Int
+maxDoubted = 200
+
 data Check
   = SamplesMatch | SameUnoptimized | PythonAgrees | BatchedAgrees | CompileCaps | SamplesInSupport | SamplerNeverRaises
   | MarginalAnyIsOne | SumsToOne | LogSpaceMatches | AdmissionHolds | ContractHolds | PythonLimits
@@ -176,7 +182,11 @@ data Check
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 -- | What a check judges apart, so that neither part hides behind the other.
-data Part = Whole | Densities | Cumulative
+data Part
+  = Whole
+  | Densities
+  | Cumulative
+  | Drawn       -- ^ Check 3: the values that an emitted module draws itself.
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 data Outcome
@@ -211,6 +221,8 @@ data SanityReport = SanityReport
   , srAdvice :: [Advice]
     -- ^ What is reported and never fails the command: it is no 'Result', so 'statusOf'
     -- does not see it.
+  , srSeconds :: Double
+    -- ^ How long check 1 had.
   }
 
 -- | A remark on the program, or a warning.
@@ -370,10 +382,11 @@ outOfTime seconds part judged (Cut waiting what s)
   | otherwise = Nothing
   where stuck = s > 0.5 * seconds
 
--- | For a verdict that stands all the same: what the end of the time cut short. It may be
--- the first sign of a query that never ends.
-stillRunning :: Cut -> String
-stillRunning (Cut _ what s) = printf "%s was still running at the end, after %.2f s" what s
+-- | For a verdict that stands all the same: what the end of the time cut short, if it had
+-- run for more than a tenth of these seconds. It may be the first sign of a query that
+-- never ends.
+stillRunning :: Double -> Cut -> [String]
+stillRunning seconds (Cut _ what s) = [ printf "%s was still running at the end, after %.2f s" what s | s > 0.1 * seconds ]
 
 -- | How a part of a check that asks at many points stands.
 data Tally = Tally
@@ -400,8 +413,9 @@ data Finding
 -- | The outcome of one part, from how its queries went.
 concludeQueries :: Raising -> Double -> Part -> Ended () -> Tally -> Outcome
 concludeQueries raising seconds part ended t
-  | RaiseUnsettles <- raising, Just why <- tlFirstRaised t = NotChecked NoValue (raisedAtPicked why)
+  -- Before a raise at a picked argument: a fault is one, whatever raised at another value.
   | Just why <- tlFirst t = Failed [ printf "%d of %d queries, e.g. %s" (tlBad t) (max (tlBad t) (tlCompared t)) why ]
+  | RaiseUnsettles <- raising, Just why <- tlFirstRaised t = NotChecked NoValue (raisedAtPicked why)
   | OutOfMemory why <- ended = Failed [ "answering the queries, " ++ why ]
   | CutShort cut <- ended, Just late <- outOfTime seconds part answers cut = late
   | tlCompared t > 0 = Held (intercalate "; " (printf "%d queries" (tlCompared t) : rest))
@@ -413,7 +427,7 @@ concludeQueries raising seconds part ended t
     rest = [ printf "%d with answers too small, or infinite, to compare" (tlLost t) | tlLost t > 0 ]
         ++ [ printf "%d refused, e.g. %s" (tlRefused t) why | Just why <- [tlFirstRefused t] ]
         ++ [ printf "%d raised, e.g. %s" (tlRaised t) why | Just why <- [tlFirstRaised t] ]
-        ++ [ stillRunning cut | CutShort cut <- [ended], answers > 0, cutPart cut `elem` [Whole, part] ]
+        ++ concat [ stillRunning seconds cut | CutShort cut <- [ended], answers > 0, cutPart cut `elem` [Whole, part] ]
 
 raisedAtPicked :: String -> String
 raisedAtPicked why = "a raise at the arguments picked for it: " ++ why
@@ -471,6 +485,7 @@ partQuery p = case p of
   Whole -> "a query"
   Densities -> "the density"
   Cumulative -> "the cumulative probability"
+  Drawn -> "a draw of the module's own"
 
 -- | One draw, or what it raised.
 drawValue :: Subject -> StdGen -> IO (Either String IRValue)
@@ -531,7 +546,7 @@ sanityCheck opts prog = do
         (_, Right as) -> maybe (Right as) Left (find (const (raising == RaiseUnsettles)) [ why | Result SamplesMatch Whole (NotChecked NoValue why) <- asked ])
   (emittedResults, extra, sizes) <- case compiled of
     Left _ -> return ([ Result c Whole (NotChecked NoValue "there is no compile") | c <- [PythonAgrees, BatchedAgrees, PythonLimits] ], [], [])
-    Right env -> emittedChecks opts prog conf raising env askable
+    Right env -> emittedChecks opts prog conf raising env (scCounts <$> samples) askable
   advice <- case compiled of
     Left _ -> return []
     Right env -> do
@@ -547,6 +562,7 @@ sanityCheck opts prog = do
         [ Result CompileCaps Whole (capsOutcome allNotes), Result ContractHolds Whole (contractOutcome allNotes)
         , Result AdmissionHolds Whole admission ] ++ asked ++ emittedResults
     , srAdvice = advice
+    , srSeconds = soSeconds opts
     }
   where
     conf = sanityConfig (soConfig opts)
@@ -758,7 +774,7 @@ runQueries opts prog conf raising env sawUnoptimized args = do
         OutOfMemory why -> Failed ["asking in log space, " ++ why]
         Finished (Just why) -> Failed [why]
         CutShort cut | Just late <- outOfTime (querySeconds opts) Densities n cut -> late
-        CutShort cut -> Held (looked n ++ "; " ++ stillRunning cut)
+        CutShort cut -> Held (intercalate "; " (looked n : stillRunning (querySeconds opts) cut))
         Finished Nothing -> Held (looked n)
       where looked n = show n ++ " looked up in log space"
 
@@ -822,8 +838,12 @@ runQueries opts prog conf raising env sawUnoptimized args = do
       | otherwise = case argumentsOf f prog (mkStdGen (soSeed opts)) of
           Left why -> return (NotChecked NoAnswer why)
           Right [] -> checkAt (if raising == RaiseAllowed then RaiseAllowed else RaiseFails) []
-          Right as -> (\o -> case o of { NotChecked NoValue why -> NotChecked NoAnswer why; _ -> o }) <$> checkAt RaiseUnsettles as
+          Right as -> (\o -> case o of
+            NotChecked NoValue why -> NotChecked NoAnswer (why ++ madeUp as)
+            NotChecked OutOfTime why -> NotChecked OutOfTime (why ++ madeUp as)
+            _ -> o) <$> checkAt RaiseUnsettles as
       where
+        madeUp as = "; its arguments were made up, and -p does not set them: " ++ argumentsText as
         checkAt rule as
           | isNothing (probFun (lookupIREnv f (checkedEnv env))) =
               return (NotChecked NoAnswer (firstLine (either id (const "") (runProbWith oracle env f as VAny))))
@@ -855,9 +875,9 @@ runQueries opts prog conf raising env sawUnoptimized args = do
 -- Also gives the size of each module, in characters.
 --
 -- The answers a @--batched@ module is held to are those of the scalar compile with the
--- same flags, so that its own compile is under check as well.
-emittedChecks :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> Either String [IRValue] -> IO ([Result], [CompileNote], [(String, Int)])
-emittedChecks opts prog conf raising exact askable = do
+-- same flags, so that its own compile is under check as well. The draws are check 1's.
+emittedChecks :: SanityOpts -> Program -> CompilerConfig -> Raising -> CheckedIR -> Either String DrawCounts -> Either String [IRValue] -> IO ([Result], [CompileNote], [(String, Int)])
+emittedChecks opts prog conf raising exact drawn askable = do
   -- Without a flag that matters here, that is the compile there is.
   (scalar, noteScalar) <- if show (userConfig False) == show conf then return (Right exact, []) else fmap (: []) <$> compileFor Scalar
   (results, limitsScalar, note1, size1) <- emitted Scalar scalar scalar
@@ -885,7 +905,7 @@ emittedChecks opts prog conf raising exact askable = do
           outcomes <- case (askable, reference) of
             (Left why, _) -> return [(Whole, NotChecked NoValue why)]
             (_, Left why) -> return [(Whole, NotChecked NoAnswer ("no scalar compile to compare with: " ++ firstLine (whyNot why)))]
-            (Right args, Right env) -> moduleAgrees opts prog raising exact mode (configOf mode) env args src
+            (Right args, Right env) -> moduleAgrees opts prog raising exact drawn mode (configOf mode) env args src
           return (map (uncurry result) outcomes, limit, notes, [(backendName mode, T.length src)])
 
 backendName :: Mode -> String
@@ -905,6 +925,7 @@ moduleLimits opts src = soPythons opts >>= \found -> case found of
   python : _ -> do
     r <- measureModules python loadSeconds (soHeapBytes opts) [("m", src)]
     return $ case r of
+      Left (NoDirectory why) -> NotChecked NoTool (noDirectory why)
       Left (NoProbe why) -> NotChecked NoTool ("python3 cannot measure it: " ++ why)
       Left (ProbeDied why) -> Failed ["compiling the module, " ++ why]
       Left ProbeLate -> NotChecked OutOfTime (printf "compiling the module took longer than %.0f s" loadSeconds)
@@ -913,6 +934,9 @@ moduleLimits opts src = soPythons opts >>= \found -> case found of
         Just ms | bad@(_ : _) <- maybe (pastLimits [Kept] ms) (: []) (doesNotCompile ms) -> Failed bad
                 | otherwise -> Held (intercalate ", " ([ limitName l ++ " " ++ show (limitOf l ms) | l <- limits ] ++ map ("a Python with less room may not load it: " ++) (pastLimits [Margin] ms)))
 
+noDirectory :: String -> String
+noDirectory why = "no temporary directory for the module (TMPDIR): " ++ why
+
 limitsOutcome :: [(String, Outcome)] -> Outcome
 limitsOutcome modules
   | bad@(_ : _) <- [ name ++ ": " ++ why | (name, Failed whys) <- modules, why <- whys ] = Failed bad
@@ -920,28 +944,33 @@ limitsOutcome modules
   | ok@(_ : _) <- [ name ++ ": " ++ how | (name, Held how) <- modules ] = Held (intercalate "; " ok)
   | otherwise = NotChecked NoAnswer (intercalate "; " [ name ++ ": " ++ firstLine why | (name, NotChecked _ why) <- modules ])
 
--- | Check 3 on one module: its answers against the interpreter's on this compile.
-moduleAgrees :: SanityOpts -> Program -> Raising -> CheckedIR -> Mode -> CompilerConfig -> CheckedIR -> [IRValue] -> T.Text -> IO [(Part, Outcome)]
-moduleAgrees opts prog raising exact mode conf reference args src = do
-  passed <- trySync (evaluate (let r = (,) <$> forward <*> integrate in length (show r) `seq` r))
+-- | Check 3 on one module: its answers against the interpreter's on this compile, and its
+-- own draws against its own density.
+moduleAgrees :: SanityOpts -> Program -> Raising -> CheckedIR -> Either String DrawCounts -> Mode -> CompilerConfig -> CheckedIR -> [IRValue] -> T.Text -> IO [(Part, Outcome)]
+moduleAgrees opts prog raising exact drawn mode conf reference args src
+ | mode == Batched, holdsSymbol (adts prog) returned = return (whole (NotChecked NoAnswer "a Symbol in main's result has no batched form"))
+ | otherwise = do
+  passed <- trySync (evaluate (let r = (\own -> [ (m, hidden m ++ own) | m <- [minBound .. maxBound] ]) <$> backendArguments (adts prog) mode types args in length (show r) `seq` r))
   case either (Left . firstLine . show) id passed of
     Left why -> return [(Whole, NotChecked NoAnswer ("an argument that Python has no form for: " ++ why))]
-    Right (f, i) -> do
+    Right passing -> do
       pythons <- if mode == Batched then soTorchPythons opts else soPythons opts
       attempt [] pythons SessionSpec
         { ssPython = "", ssMode = mode, ssModule = if mode == Batched then src else stubTorchText src
-        , ssNetworks = backendNetworks prog oracle, ssArgs = \m -> if m == Forward then f else i
+        , ssNetworks = backendNetworks prog oracle, ssArgs = \m -> fromMaybe [] (lookup m passing), ssSeed = soSeed opts
         , ssMemory = soHeapBytes opts, ssSeconds = 3 * loadSeconds + moduleSeconds opts }
   where
     oracle = checkOracle prog
-    types = either (const []) (maybe [] parameterTypes . lookup "main" . functions) (rtypedProgram prog)
-    (hiddenForward, hiddenIntegrate) = hiddenArguments reference
-    own = backendArguments mode types args
-    forward = (map plainArgument hiddenForward ++) <$> own
-    integrate = (map plainArgument hiddenIntegrate ++) <$> own
+    (types, returned) = maybe ([], NotSetYet) functionType (either (const Nothing) (lookup "main" . functions) (rtypedProgram prog))
+    hidden m = map plainArgument $ case m of
+      Forward -> fst (hiddenArguments reference)
+      Unpruned -> fst (hiddenArguments unpruned)
+      Integrate -> snd (hiddenArguments reference)
+      Generate -> []
+    unpruned = maybe reference (const (withTopKCutoff 0 reference)) (topKThreshold conf)
     point = pointName prog "main"
     hasCdf = isJust (integFun (lookupIREnv point (checkedEnv reference)))
-    parts = Densities : [ Cumulative | hasCdf ]
+    parts = [Densities, Drawn] ++ [ Cumulative | hasCdf ]
     whole o = [(Whole, o)]
 
     -- The first Python that can import the runtime is the one.
@@ -953,7 +982,11 @@ moduleAgrees opts prog raising exact mode conf reference args src = do
           Finished (Left why) -> return (Left why)
           Finished (Right ()) -> Right <$> (timed opts loadSeconds (\_ -> loadModule s) >>= started "loading the module" (questions s))
           _ -> Right <$> started "importing the runtime library" (return []) (fmap (const (Right ())) up)
-      either (\why -> attempt (why : said) others spec) return (either Left id r)
+      case r of
+        Left (NoPlace why) -> return (whole (NotChecked NoTool (noDirectory why)))
+        Left (NoPython why) -> attempt (why : said) others spec
+        Right (Left why) -> attempt (why : said) others spec
+        Right (Right outcomes) -> return outcomes
     tool = if mode == Batched then "no Python that can import torch; NEST_TORCH_PYTHON names one" else "no python3"
 
     started :: String -> IO [(Part, Outcome)] -> Ended (Either String ()) -> IO [(Part, Outcome)]
@@ -964,44 +997,64 @@ moduleAgrees opts prog raising exact mode conf reference args src = do
       OutOfMemory why -> return (whole (Failed [what ++ ", " ++ why]))
 
     questions s = do
+      doubted <- newIORef []
       outcomes <- overBatches opts (moduleSeconds opts) raising (programSubject prog exact args) parts sizes
                     (if pruneAnyChecks conf then [] else [(Densities, compareAt s Forward point [VAny])])
                     (\xs -> [ (Densities, compareAt s Forward point xs) ]
                          ++ [ (Densities, compareAt s Forward "main" xs) | point /= "main" ]
-                         ++ [ (Cumulative, compareAt s Integrate point xs) | hasCdf ])
-      return (outcomes ++ [ (Cumulative, NotChecked DoesNotApply "no cumulative variant") | not hasCdf ])
+                         ++ [ (Cumulative, compareAt s Integrate point xs) | hasCdf ]
+                         ++ [ (Drawn, drawnAt s doubted (length xs)) ])
+      doubts <- readIORef doubted
+      settled <- mapM (\(p, o) -> (,) p <$> if p == Drawn then settleDraws (reverse doubts) o else return o) outcomes
+      return (settled ++ [ (Cumulative, NotChecked DoesNotApply "no cumulative variant") | not hasCdf ])
     -- Several at once, for faults that a batch of one hides.
     sizes = if mode == Batched then (2, 16) else (1, 1)
 
     query method e f x = case method of
       Forward -> runProbWith oracle e f args x
       Integrate -> runIntegWith oracle e f args x
+      _ -> runProbWith oracle unpruned f args x
 
     compareAt s method f xs = do
       expected <- mapM (askWhy . query method reference f) xs
+      answers <- askAll s f method xs
+      sequence (zipWith3 (judged method f) xs expected answers)
+
+    askAll s f method xs = do
       together <- askModule s f method xs
-      answers <- case together of
+      case together of
         Right as -> return as
         -- A raise is of the whole batch. Whose it is shows when each is asked alone.
         Left why | length xs == 1 -> return [Left why]
                  | otherwise -> do
           alone <- mapM (\x -> either Left (concatEither why) <$> askModule s f method [x]) xs
           return (if any isLeft alone then alone else map (const (Left ("a batch of " ++ show (length xs) ++ " raises, and none of it alone: " ++ why))) xs)
-      return (zipWith3 (judge method f) xs expected answers)
     concatEither why as = case as of { [a] -> a; _ -> Left why }
 
+    -- topK drops a branch below its cutoff, and rounding decides for one that is at it. An
+    -- answer that the interpreter gives just beside the cutoff is then no fault, and no
+    -- evidence either.
+    judged method f x expected answer = case (judge method f x expected answer, topKThreshold conf) of
+      (Compared (Just bad), Just t) -> do
+        beside <- mapM (\k -> askWhy (query method (withTopKCutoff (t * k) reference) f x)) [1 - 1e-9, 1 + 1e-9]
+        let isFault e = case judge method f x e answer of { Compared (Just _) -> True; _ -> False }
+        return (if all isFault beside then Compared (Just bad) else Lost)
+      (finding, _) -> return finding
+
     judge method f x expected answer = case (expected, answer) of
+      -- What may raise by design still raises in both.
+      (Left why, Right _) | raising == RaiseAllowed, RefusedQuery _ <- why, ownRaise prog (noAnswerText why) -> onlyModule why
       (Left why, _) | noFault why -> Raises (at (noAnswerText why))
       (Left why, Left _) -> Declined (at (noAnswerText why))
-      (Left why, Right v) -> Compared (Just (at ("the interpreter does not answer (" ++ noAnswerText why ++ "), the module does: " ++ show v)))
+      (Left why, Right _) -> onlyModule why
       (Right _, Left why) | picked && raisesOwn why -> Raises (at ("the module raises " ++ why))
                           | otherwise -> Compared (Just (at ("only the interpreter answers; the module raises " ++ why)))
       (Right a, Right b) -> case backendAgrees (logSpace conf) a b of
         Nothing -> Lost
         Just Nothing -> Compared Nothing
-        Just bad | onTie method f x a -> Lost
-                 | otherwise -> Compared (at <$> bad)
-      where at m = (if method == Integrate then "cdf(" else "p(") ++ brief (show x) ++ (if f == "main" || f == point then "" else ", " ++ f) ++ "): " ++ m
+        Just bad -> Compared (at <$> bad)
+      where onlyModule why = Compared (Just (at ("the interpreter does not answer (" ++ noAnswerText why ++ "), the module does: " ++ either id show answer)))
+            at m = (if method == Integrate then "cdf(" else "p(") ++ brief (show x) ++ (if f == "main" || f == point then "" else ", " ++ f) ++ "): " ++ m
 
     picked = isNothing (soArgs opts) && not (null args)
 
@@ -1013,16 +1066,80 @@ moduleAgrees opts prog raising exact mode conf reference args src = do
     -- The module may evaluate an arm that the interpreter does not take, and a picked
     -- argument may be outside the domain of a partial operation there. The batched
     -- runtime has one message for a head, a tail and an index. A theta tree is a plain
-    -- list, and may be too small only for a chain of subtrees ('thetaTree').
+    -- list, whose end only a batched module reads past where the interpreter does not.
     raisesOwn why = ownRaise prog why || "IndexError: InferenceList index out of range" `isInfixOf` why
                  || why `elem` map ("Exception: " ++) (errorMessages prog)
-                 || (not (null (subtreeReads prog)) && "IndexError: list index out of range" `isInfixOf` why)
+                 || (mode == Batched && "IndexError: list index out of range" `isInfixOf` why)
 
-    -- topK drops a branch below its cutoff, and rounding decides for one that is at it.
-    onTie method f x a = case topKThreshold conf of
-      Nothing -> False
-      Just t -> or [ either (const True) (\b -> maybe False isJust (backendAgrees (logSpace conf) a b)) (query method (withTopKCutoff (t * k) reference) f x)
-                   | k <- [1 - 1e-9, 1 + 1e-9] ]
+    -- Have the module draw, and ask its own density at the draws, with topK pruning
+    -- nothing. The random numbers are its own, so there is no draw of the interpreter's to
+    -- compare with. The first draws with a density of 0, infinity or NaN are kept in
+    -- 'doubted'.
+    drawnAt :: Session -> IORef [(IRValue, Double)] -> Int -> IO [Finding]
+    drawnAt s doubted n = drawModule s "main" n >>= \r -> case r of
+      -- A batch raises as a whole, where only some of the draws may have to.
+      Left why | n > 1 && drawsOwn why && raising /= RaiseFails -> concat <$> replicateM n (drawnAt s doubted 1)
+               | otherwise -> return [noDraw why]
+      Right draws -> do
+        let values = [ v | Right v <- draws ]
+        answers <- if null values then return [] else askAll s point Unpruned values
+        found <- sequence (zipWith (ownDensity doubted) values answers)
+        return ([ noDraw why | Left why <- draws ] ++ found)
+
+    noDraw why
+      | "NotImplementedError: batched generate: " `isPrefixOf` why = Declined said
+      | drawsOwn why && raising /= RaiseFails = Raises said
+      -- Check 6 has judged the program for that.
+      | drawsOwn why && sawIn drawsRaised = Declined said
+      | otherwise = Compared (Just said)
+      where said = "the module's generate raises " ++ why
+
+    -- A batched module has no other word for an @error@ of the program's that is reached.
+    drawsOwn why = raisesOwn why
+                || (mode == Batched && not (null (errorMessages prog)) && "generate: result is an unmasked poison()" `isInfixOf` why)
+
+    ownDensity doubted v answer = case answer of
+      Right (VProbDim p _) -> positive p
+      Right (VProbDimBC p _ _) -> positive p
+      Right other -> return (fault ("its own density there is no probability result: " ++ show other))
+      Left why -> askWhy (query Unpruned reference point v) >>= \expected -> return $ case judge Unpruned point v expected answer of
+        -- Check 5 has judged a program whose own draws have no density.
+        Declined _ | not (sawIn drawsNoDensity || sawIn drawsDensityRaised) -> fault ("its own density there raises " ++ why)
+        finding -> finding
+      where
+        fault m = Compared (Just (drawnValue v m))
+        positive p
+          | not (isNaN p || isInfinite p) && (logSpace conf || p > 0) = return (Compared Nothing)
+          | otherwise = modifyIORef' doubted (\vs -> if length vs < maxDoubted then (v, p) : vs else vs) >> return Lost
+    drawnValue v m = "the module draws " ++ brief (show v) ++ ", and " ++ m
+
+    sawIn count = either (const False) ((> 0) . count) drawn
+
+    -- A density of 0, infinity or NaN at a draw is right only where linear space cannot
+    -- hold it, which the interpreter's log-space compile tells, as in check 5.
+    settleDraws doubts outcome = case outcome of
+      Failed _ -> return outcome
+      _ | null doubts -> return outcome
+      _ -> do
+        (compiled, _) <- compileNoted opts prog ("--logSpace", (sanityConfig (soConfig opts)) { logSpace = True })
+        case compiled of
+          Left why -> return (NotChecked (case why of { OverCap _ -> OutOfTime; _ -> NoAnswer }) ("the module's density at a draw is 0, infinity or NaN, and there is no log-space compile to judge it by: " ++ firstLine (whyNot why)))
+          Right e -> do
+            ended <- timed opts (moduleSeconds opts) (\announce -> announce Drawn "the density in log space" >> firstFault e doubts)
+            return $ case ended of
+              Finished (Just why) -> Failed [why]
+              Finished Nothing -> outcome
+              OutOfMemory why -> Failed ["asking in log space, " ++ why]
+              CutShort (Cut _ what t) -> NotChecked OutOfTime (printf "%s was still running after %.1f s" what t)
+    firstFault _ [] = return Nothing
+    firstFault e ((v, p) : rest) = do
+      logged <- ask (runProbWith oracle e point args v)
+      let fault m = let why = drawnValue v ("its own density there is " ++ show p ++ ", " ++ m) in length why `seq` return (Just why)
+      case logged of
+        Right (VProbDim q _) | not (logSpace conf) && linearLoses p q -> firstFault e rest
+                             | logSpace conf -> fault ("in log space, where the interpreter has " ++ show q)
+                             | otherwise -> fault (linearFault p q)
+        other -> fault ("and in log space there is no answer: " ++ either id show other)
 
 -- ---------------------------------------------------------------------------
 -- What is reported and never fails the command
@@ -1041,13 +1158,20 @@ rewriteAdvice opts prog conf env (Right args) = do
     announce Whole "the program at its draws"
     points <- answeredDraws rewritePoints (50 :: Int) (mkStdGen (soSeed opts))
     if null points then return False else do
-      mapM_ (\(name, p) -> announce Whole (brief name) >> judged points p >>= evaluateFinding name >>= \f -> modifyIORef' ref f) (allRewrites prog)
+      let go rest = trySync (evaluate (nextRewrite rest)) >>= \next -> case next of
+            Left e -> evaluateFinding "a rewrite of the program" (Left (True, "making it crashes: " ++ show e)) >>= modifyIORef' ref
+            Right Nothing -> return ()
+            Right (Just ((name, p), others)) -> do
+              announce Whole (brief name)
+              judged points p >>= evaluateFinding name >>= modifyIORef' ref
+              go others
+      go (soRewrites opts prog)
       return True
   (alike, bad, crashed, refused) <- readIORef ref
   let count n what = [ printf "%d %s" n what | n > 0 ] :: [String]
       counts = intercalate ", " (count alike "answer alike" ++ count (length bad) "do not" ++ count (length crashed) "crash the compiler or a query" ++ count refused "have no answer")
       text = (if null counts then "no program compared" else "of the programs that mean the same, " ++ counts)
-          ++ (case ended of { CutShort cut -> "; then the time ran out: " ++ stillRunning cut; OutOfMemory why -> "; then " ++ why; Finished _ -> "" })
+          ++ (case ended of { CutShort cut -> "; then the time ran out" ++ concatMap (": " ++) (stillRunning (querySeconds opts) cut); OutOfMemory why -> "; then " ++ why; Finished _ -> "" })
           ++ concat [ ", e.g. " ++ why | why : _ <- [reverse bad ++ reverse crashed] ]
   return $ case ended of
     Finished False -> Advice False "rewrites" "not compared: the program has no answer at its draws"
@@ -1055,6 +1179,10 @@ rewriteAdvice opts prog conf env (Right args) = do
   where
     prob p e x = runProbWith (checkOracle p) e (pointName p "main") args x
     subj = programSubject prog env args
+    -- The next one, made in full, since that may crash.
+    nextRewrite rest = case rest of
+      [] -> Nothing
+      one@(name, p) : others -> length name `seq` length (show p) `seq` Just (one, others)
     answeredDraws 0 _ _ = return []
     answeredDraws _ 0 _ = return []
     answeredDraws k tries g = do
@@ -1149,7 +1277,7 @@ samplerOutcome raising seconds c
   | drawsMade c == drawsRaised c = NotChecked NoValue ("every draw raised" ++ maybe "" (", e.g. " ++) (firstRaise c))
   | otherwise = Held (show (drawsMade c) ++ " draws" ++ raised)
   where raised = (if drawsRaised c == 0 then "" else ", " ++ show (drawsRaised c) ++ " of them raised")
-              ++ concat [ "; " ++ stillRunning (cutOf c) | Just (Pending Sampling _) <- [drawPending c] ]
+              ++ concat [ "; " ++ late | Just (Pending Sampling _) <- [drawPending c], late <- stillRunning seconds (cutOf c) ]
 
 -- | The outcome of check 5's densities, on the draws check 1 made. The last argument is
 -- what log space said of the ones that are 0, infinite or NaN, if there are any.
@@ -1186,9 +1314,9 @@ sumsToOne opts raising subj = do
     CutShort (Cut _ what s)
       | ledgerSize ledger == 0 -> NotChecked OutOfTime (printf "%s was still running after %.1f s; no value was judged before" what s)
       | otherwise -> case whole ledger of
-          Just (Held how) -> Held (how ++ "; " ++ late)
-          _ -> NotChecked NoEvidence (summary ledger ++ " when the time ran out, and there may be more; " ++ late)
-      where late = stillRunning (Cut Whole what s)
+          Just (Held how) -> Held (how ++ late)
+          _ -> NotChecked NoEvidence (summary ledger ++ " when the time ran out, and there may be more" ++ late)
+      where late = concatMap ("; " ++) (stillRunning (querySeconds opts) (Cut Whole what s))
   where
     mayFail = raising == RaiseAllowed
     problem | mayFail = massProblem massTolerance False . ledgerMass
@@ -1298,17 +1426,17 @@ validLogits plan xs = fst (go plan xs)
 mainArguments :: Program -> StdGen -> Either CompilerError [IRValue]
 mainArguments = argumentsOf "main"
 
--- | The types of a typed function's parameters.
-parameterTypes :: Expr -> [RType]
-parameterTypes e = case node e of
-  Lambda _ b | TArrow a _ <- rType (getTypeInfo e) -> a : parameterTypes b
-  _ -> []
+-- | The types of a typed function's parameters, and of its result.
+functionType :: Expr -> ([RType], RType)
+functionType e = case node e of
+  Lambda _ b | TArrow a _ <- rType (getTypeInfo e) -> let (as, r) = functionType b in (a : as, r)
+  _ -> ([], rType (getTypeInfo e))
 
 argumentsOf :: String -> Program -> StdGen -> Either CompilerError [IRValue]
 argumentsOf f prog g = do
   typed <- rtypedProgram prog
   body <- maybe (Left ("the program has no " ++ f)) Right (lookup f (functions typed))
-  gens <- mapM (\t -> maybe (Left (noValue t)) Right (drawOf (3 :: Int) t)) (parameterTypes body)
+  gens <- mapM (\t -> maybe (Left (noValue t)) Right (drawOf (3 :: Int) t)) (fst (functionType body))
   return (evalRand (sequence gens) g)
   where
     noValue t = f ++ " has a parameter of type " ++ show t
@@ -1340,8 +1468,10 @@ argumentsOf f prog g = do
 -- has parameters up to the largest one read, and subtrees up to the largest of those; the
 -- subtrees that no index names are left empty. How deep a program goes shows only when it
 -- runs, since it may pass a subtree on to itself. So the tree is as deep as
--- 'maxTreeValues' and 'maxTreeDepth' allow, and a read past its end is a raise at a picked
--- argument ('SPLL.IR.Value.thetaTreeTooSmall').
+-- 'maxTreeValues' and 'maxTreeDepth' allow. Two kinds of program outgrow it: one that
+-- recurses into subtrees, and one that needs more values than that, as with a very large
+-- index and a subtree. Their read past its end is a raise at a picked argument
+-- ('SPLL.IR.Value.thetaTreeTooSmall').
 thetaTree :: Program -> Rand StdGen ThetaTree
 thetaTree prog = node' depth
   where
@@ -1418,7 +1548,7 @@ reasonName why = case why of
   NoTool -> "no tool"
 
 partSuffix :: Part -> String
-partSuffix p = case p of { Whole -> ""; Densities -> " (densities)"; Cumulative -> " (cumulative)" }
+partSuffix p = case p of { Whole -> ""; Densities -> " (densities)"; Cumulative -> " (cumulative)"; Drawn -> " (draws)" }
 
 checkLabel :: Check -> String
 checkLabel c = maybe (featureName c) (("check " ++) . show) (checkNumber c) ++ case c of
@@ -1463,10 +1593,10 @@ describeCheck c = case c of
 renderSamples :: SanityReport -> [String]
 renderSamples r = case srSamples r of
   Left why -> [ "=== Samples against the density: NOT RUN ===", "  " ++ why ]
-  Right sc -> renderSampleCheck (rsOutcome <$> find ((== SamplesMatch) . rsCheck) (srResults r)) (srArgs r) sc
+  Right sc -> renderSampleCheck (rsOutcome <$> find ((== SamplesMatch) . rsCheck) (srResults r)) (srSeconds r) (srArgs r) sc
 
-renderSampleCheck :: Maybe Outcome -> [IRValue] -> SampleCheck -> [String]
-renderSampleCheck outcome args sc =
+renderSampleCheck :: Maybe Outcome -> Double -> [IRValue] -> SampleCheck -> [String]
+renderSampleCheck outcome seconds args sc =
   [ "=== Samples against the density: " ++ verdict ++ " ===" ]
   ++ [ "  main at: " ++ argumentsText args | not (null args) ]
   ++ [ "  no verdict: " ++ firstLine why | Just (NotChecked reason why) <- [outcome], reason /= NoEvidence || scRounds sc == 0 ]
@@ -1480,7 +1610,7 @@ renderSampleCheck outcome args sc =
   ++ [ printf "  not checked: %s of the draws have no density that this check reads, e.g. %s" (share (drawsNoDensity counts + drawsDensityRaised counts + drawsOutOfRange counts)) (brief why)
      | Just why <- [firstNoDensity counts <|> firstDensityRaise counts <|> firstOutOfRange counts] ]
   -- The other checks may never meet the value that a density does not end at.
-  ++ [ "  " ++ stillRunning (cutOf counts) | isJust (drawPending counts) ]
+  ++ [ "  " ++ late | isJust (drawPending counts), late <- stillRunning seconds (cutOf counts) ]
   where
     counts = scCounts sc
     made = drawsMade counts
