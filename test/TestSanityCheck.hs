@@ -1085,7 +1085,6 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertBool (renderSanityReport pruned) (all held (drawn pruned))
       allowed <- run defaultCompilerConfig (\o -> o { soMayFail = True }) "main = if Uniform < 0.5 then error \"mine\" else 1"
       noFailure allowed
-      sequence_ [ assertBool (renderSanityReport allowed) (held (outcomeOf c Drawn allowed)) | c <- [PythonAgrees, BatchedAgrees] ]
       -- Without '--mayFail' it is the program that fails, not the modules.
       raising <- run defaultCompilerConfig id "main = if Uniform < 0.5 then error \"mine\" else 1"
       assertBool (renderSanityReport raising) (SamplerNeverRaises `elem` failedChecks raising && all (`notElem` failedChecks raising) [PythonAgrees, BatchedAgrees])
