@@ -12,6 +12,7 @@ module SPLL.CodeGenPyTorch (
   normalRefName,
   replaceCalls,
   pyMangle,
+  pyUnmangle,
   groupClassName,
   pyDouble,
   pyAttrBase,
@@ -273,6 +274,12 @@ pyMangle :: String -> String
 pyMangle name
   | pythonNeedsEscape (dropWhileEnd (== '_') name) = name ++ "_"
   | otherwise                                     = name
+
+-- | The name that 'pyMangle' made this one of.
+pyUnmangle :: String -> String
+pyUnmangle name = case reverse name of
+  '_' : rest | pyMangle (reverse rest) == name -> reverse rest
+  _ -> name
 
 -- | 'pyMangle' for a constructor reference in a rendered value, which the test
 -- harness may have qualified with a module path. Only the final segment is an

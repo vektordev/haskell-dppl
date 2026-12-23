@@ -6,10 +6,12 @@
 module SPLL.SanityCheck.Backends
   ( backendNetworks
   , backendArguments
+  , holdsSymbol
   , backendAgrees
   ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (zipWithM)
 import Data.Foldable (toList)
 import Data.Maybe (isJust, isNothing)
 
@@ -18,7 +20,7 @@ import SPLL.IR.Neural (NeuralOracle, NeuralPrimitive(..), lookupNeuralPrimitive)
 import SPLL.IR.PResult (pattern VProbDimBC)
 import SPLL.IR.Value
 import SPLL.Lang.Lang (neuralInputType)
-import SPLL.Lang.Types (Program(..))
+import SPLL.Lang.Types (ADTDecl(..), Program(..))
 import SPLL.SanityCheck.Invariants
 import SPLL.TestKit.Answer (Answer(..), answersAgreeBy, resultAnswer)
 import SPLL.TestKit.PythonSession
@@ -46,14 +48,33 @@ backendNetworks prog oracle =
 -- batched module is a column with one handle for each value, wherever in the arguments it
 -- is. 'Left' if there is no form for one. May raise, like the code generator, at a value
 -- that Python has none for.
-backendArguments :: Mode -> [RType] -> [IRValue] -> Either String [String]
-backendArguments mode types args = sequence (zipWith go (map Just types ++ repeat Nothing) args)
+backendArguments :: [ADTDecl] -> Mode -> [RType] -> [IRValue] -> Either String [String]
+backendArguments decls mode types args = (++ map plainArgument (drop (length types) args)) <$> zipWithM go types args
   where
-    go t v = case (t, v) of
-      (Just TSymbol, _) -> symbolArgument mode v
-      (Just (Tuple a b), VTuple x y) -> pairArgument <$> go (Just a) x <*> go (Just b) y
-      (Just (ListOf a), VList xs) -> listArgument <$> mapM (go (Just a)) (toList xs)
-      _ -> Right (plainArgument v)
+    go t v
+      | mode == Scalar || not (holdsSymbol decls t) = Right (plainArgument v)
+      | otherwise = case (t, v) of
+          (TSymbol, _) -> symbolArgument v
+          (Tuple a b, VTuple x y) -> pairArgument <$> go a x <*> go b y
+          (TEither a _, VEither (Left x)) -> eitherArgument . Left <$> go a x
+          (TEither _ b, VEither (Right y)) -> eitherArgument . Right <$> go b y
+          (ListOf a, VList xs) -> listArgument <$> mapM (go a) (toList xs)
+          (TADT _, VADT c xs) | fields : _ <- [ fs | d <- decls, (c', fs) <- constructors d, c' == c ], length fields == length xs ->
+            recordArgument c <$> zipWithM go (map snd fields) xs
+          _ -> Left ("a Symbol inside a " ++ show t ++ " has no batched form")
+
+-- | Is there a @Symbol@ in some value of this type?
+holdsSymbol :: [ADTDecl] -> RType -> Bool
+holdsSymbol decls = go []
+  where
+    go seen t = case t of
+      TSymbol -> True
+      Tuple a b -> go seen a || go seen b
+      TEither a b -> go seen a || go seen b
+      ListOf a -> go seen a
+      TTensor _ a -> go seen a
+      TADT name | name `notElem` seen -> or [ go (name : seen) f | d <- decls, dataName d == name, (_, fs) <- constructors d, (_, f) <- fs ]
+      _ -> False
 
 -- | Is a backend's answer the interpreter's own? 'Nothing' if they agree, but that is no
 -- evidence ('evident'). The dimension, the impossibility flag and a per-value query's

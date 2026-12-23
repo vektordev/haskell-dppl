@@ -11,6 +11,7 @@ module TestSanityCheck (sanityCheckTests) where
 import Control.Concurrent (threadDelay)
 import Control.Exception (ErrorCall(..), toException, try)
 import Control.Monad (forever)
+import Data.Either (isLeft)
 import Data.List (isInfixOf, nub, sort, unfoldr)
 import System.Mem (performMajorGC)
 import System.Timeout (timeout)
@@ -25,13 +26,13 @@ import SPLL.IntermediateRepresentation (Accessor(..), IREnv(..), IRExpr(..), IRF
 import SPLL.IR.PResult (ResultField(..), ResultLayout(..), fieldOf, packFields)
 import SPLL.IR.Value (Extent(..), GenericMultiValue(..), GenericValue(..), ThetaTree(..), constructVList)
 import SPLL.IRTypeCheck (CheckedIR, passOver)
-import SPLL.Lang.Types (CompilerError, Program)
+import SPLL.Lang.Types (ADTDecl(..), CompilerError, Program)
 import SPLL.Parser (tryParseProgram)
 import SPLL.PartitionPlan (PartitionPlan(..))
-import SPLL.TestKit.PythonSession (parseValueTokens, valueTokens)
+import SPLL.TestKit.PythonSession (Mode(..), parseValueTokens, valueTokens)
 import SPLL.Prelude (StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
 import SPLL.SanityCheck
-import SPLL.SanityCheck.Backends (backendAgrees)
+import SPLL.SanityCheck.Backends (backendAgrees, backendArguments)
 import SPLL.SanityCheck.Admission
   ( AdmissionOpts(..), AdmissionReport(..), admissionCheck, admissionReport, admissionVerdicts, ownRaise, ownRaises, renderViolation, violations )
 import qualified SPLL.SanityCheck.Admission as Admission
@@ -70,7 +71,7 @@ sanityCheckTests = testGroup "SanityCheck"
           judged sc = length [ () | PointResult { prEvidence = Right _ } <- scPoints sc ]
           -- A tenth of the mass at sd 1e-4, which the uniform points of a box miss.
           narrowRun = last <$> checkRounds (twoScales 0.1 1e-4 1 0.1) 100 [500, 2000]
-          report sc = renderSanityReport (SanityReport [] [] (Right sc) [Result SamplesMatch Whole (samplesOutcome RaiseFails 60 sc)] [])
+          report sc = renderSanityReport (SanityReport [] [] (Right sc) [Result SamplesMatch Whole (samplesOutcome RaiseFails 60 sc)] [] 60)
       in [ testCase "a box whose draws show mass that its points missed is left out" $ do
              sc <- narrowRun
              assertEqual "left out" [(uneven, length (scPoints sc))] (leftOut sc)
@@ -454,7 +455,7 @@ outcomeTests = testGroup "the table of outcomes"
                      sequence_ [ assertEqual (show (x, why)) s (ending (no why) x) | (why, s) <- status ]
                 | x <- srResults r ]
   , testCase "the headline names what has no verdict" $ do
-      let line os = last (lines (renderSanityReport (SanityReport [] [VInt 7] (Left "x") os [])))
+      let line os = last (lines (renderSanityReport (SanityReport [] [VInt 7] (Left "x") os [] 10)))
           says text os = assertBool (line os) (text `isInfixOf` line os)
       says "ok; no verdict: check 2 (densities) ===" [Result SameUnoptimized Densities (NotChecked NoEvidence "x"), Result SumsToOne Whole (NotChecked DoesNotApply "x")]
       says "INCOMPLETE (out of time: check 1, check 8)" [Result SamplesMatch Whole (NotChecked OutOfTime "x"), Result SumsToOne Whole (NotChecked OutOfTime "x")]
@@ -484,7 +485,9 @@ outcomeTests = testGroup "the table of outcomes"
           , (RaiseFails, late Densities 0.5, lost, none NoEvidence), (RaiseFails, late Densities 1.5, bad, failed)
           -- The program's own raise.
           , (RaiseAllowed, done, some, held), (RaiseAllowed, done, raised, none NoAnswer)
-          , (RaiseUnsettles, done, some, none NoValue), (RaiseUnsettles, done, raised, none NoValue), (RaiseUnsettles, done, compared, held) ] ]
+          , (RaiseUnsettles, done, some, none NoValue), (RaiseUnsettles, done, raised, none NoValue), (RaiseUnsettles, done, compared, held)
+          -- But no raise hides a wrong answer.
+          , (RaiseUnsettles, done, bad { tlRaised = 1, tlFirstRaised = Just "x" }, failed) ] ]
   , testCase "the draws of check 1: checks 1, 5 and 6" $ do
       judged <- last <$> checkRounds (continuous normals (normal 1) 1) 100 [500, 2000]
       wrong <- last <$> checkRounds (continuous normals (normal 1.5) 1) 100 [2000, 8000]
@@ -592,7 +595,7 @@ verdictTests = testGroup "honest verdicts"
   , testCase "5: main raises at an argument the command picked: no violation, and no pass" $ do
       let src = obj ++ "main :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
           nil = VADT "Nil" []
-      rs <- mapM (\seed -> check' defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 0.3 }) src) [1 .. 8]
+      rs <- mapM (\seed -> check' defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 1 }) src) [1 .. 8]
       sequence_ [ assertEqual (renderSanityReport r) (if srArgs r == [nil] then Incomplete else Passed) (sanityStatus r) | r <- rs ]
       let raising = [ last (lines (renderSanityReport r)) | r <- rs, srArgs r == [nil] ]
       assertBool "both are picked" (not (null raising) && length raising < length rs)
@@ -681,11 +684,17 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                      fails r [AdmissionHolds]
                      r' <- check' defaultCompilerConfig (\o -> o { soMayFail = True }) src
                      assertEqual (body ++ "\n" ++ renderSanityReport r') Passed (sanityStatus r')
-                | body <- [ "head []", "tail []", "if Uniform < 0.5 then head [] else 1", "error \"mine\"", "size Nil == 1" ] ]
+                | body <- [ "head []", "tail []", "if Uniform < 0.5 then head [] else 1", "size Nil == 1" ] ]
+  , testCase "2: an error written into a helper is meant, unless it reaches main" $ do
+      let with use = check' defaultCompilerConfig id ("nothing = error \"unreachable\"\nmain = " ++ use)
+      sequence_ [ with use >>= \r -> assertEqual (use ++ "\n" ++ renderSanityReport r) Passed (sanityStatus r)
+                | use <- [ "Uniform < 0.3", "if Uniform < 2.0 then Normal else nothing" ] ]
+      reached <- with "if Uniform < 0.5 then 1 else nothing"
+      assertBool (renderSanityReport reached) (all (`elem` failedChecks reached) [SamplerNeverRaises, AdmissionHolds])
   , testCase "3: a sum of probabilities that is cut short is no evidence" $ do
       r <- check' defaultCompilerConfig id "flips n = if n == 0 then [] else (Uniform < 0.5) : flips (n - 1)\nmain = flips 300"
       case outcomeOf SumsToOne Whole r of
-        Just (NotChecked NoEvidence why) -> assertBool why (all (`isInfixOf` why) ["when the time ran out", "was still running at the end, after"])
+        Just (NotChecked NoEvidence why) -> assertBool why ("when the time ran out" `isInfixOf` why)
         o -> assertFailure (show o)
   , testCase "4: a density too slow for a round of draws is no evidence, and the headline says what to do" $ do
       r <- check' defaultCompilerConfig id (slowSum ++ "main = f 8")
@@ -693,20 +702,25 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
       case outcomeOf SamplesMatch Whole r of { Just (NotChecked NoEvidence _) -> return (); o -> assertFailure (show o) }
       assertBool (headlineOf r) ("ok; no verdict: check 1 (too few draws, raise -t)" `isInfixOf` headlineOf r)
       assertBool (renderSanityReport r) ("too few for a test point; raise -t" `isInfixOf` renderSanityReport r)
-  , testCase "5: what was still running at the end is always reported, with for how long" $ do
+  , testCase "5: what was still running at the end is reported from a tenth of the time on, with for how long" $ do
       sc <- last <$> checkRounds (continuous normals (normal 1) 1) 100 [500]
       let hung s c = c { drawPending = Just (Pending AskingDensity s) }
           sc' s = sc { scCounts = hung s (scCounts sc) }
-          report x = renderSanityReport (SanityReport [] [] (Right x) [Result SamplesMatch Whole (samplesOutcome RaiseFails 4 x)] [])
+          report x = renderSanityReport (SanityReport [] [] (Right x) [Result SamplesMatch Whole (samplesOutcome RaiseFails 4 x)] [] 4)
       assertBool (report (sc' 1.61)) (all (`isInfixOf` report (sc' 1.61)) ["density: ok", "the density of a draw was still running at the end, after 1.61 s"])
       assertBool "nothing was" (not ("still running" `isInfixOf` report sc))
+      assertBool "it had only begun" (not ("still running" `isInfixOf` report (sc' 0.3)))
+      assertEqual "nor there" (Held "5 queries") (concludeQueries RaiseFails 2 Densities (CutShort (Cut Densities "the density" 0.1)) noQueries { tlCompared = 5 })
       case concludeQueries RaiseFails 2 Densities (CutShort (Cut Densities "the density" 0.7)) noQueries { tlCompared = 5 } of
         Held how -> assertBool how ("the density was still running at the end, after 0.70 s" `isInfixOf` how)
         o -> assertFailure (show o)
   , testCase "6: a per-value helper that is too slow is out of time, with parameters and without" $
       sequence_ [ do r <- check' defaultCompilerConfig id (slowSum ++ helper ++ " = (if Uniform < 0.3 then 1 else 2, f 18)\nmain = Uniform < 0.3")
                      assertEqual (renderSanityReport r) Incomplete (sanityStatus r)
-                     case outcomeOf PerValueAgrees Whole r of { Just (NotChecked OutOfTime _) -> return (); o -> assertFailure (show o) }
+                     case outcomeOf PerValueAgrees Whole r of
+                       -- '-p' is main's: a helper's arguments are named, and as made up.
+                       Just (NotChecked OutOfTime why) -> assertEqual why ("Int -> " `isInfixOf` helper) ("its arguments were made up, and -p does not set them: (VInt " `isInfixOf` why)
+                       o -> assertFailure (show o)
                 | helper <- ["post :: Int -> (Enumerated Int, Float)\npost m", "post :: (Enumerated Int, Float)\npost"] ]
   , testCase "the program's own raise in a cumulative query is a violation, and allowed it is none" $
       sequence_ [ do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const fault)) (compileStagesChecked conf p) }) mine
@@ -870,10 +884,25 @@ pythonTests = testGroup "the emitted Python"
         , ("differ", False, vector [0.5, 0] [VInt 1, VInt 2], vector [0.5, 0] [VInt 1, VInt 3])
         , ("differ", False, vector [0.5, 0] [VInt 1, VInt 2], vector [0.5] [VInt 1])
         , ("no evidence", False, vector [0, 0] [VInt 1, VInt 2], vector [0, 0] [VInt 1, VInt 2]) ] ]
+  , testCase "arguments: a Symbol is a column wherever it is, and a tensor of any rank a flat list" $ do
+      let decls = [ADTDecl "Scene" [("Empty", []), ("Scene", [("img", TSymbol), ("rest", TADT "Scene")])] Nothing, ADTDecl "Obj" [("Nil", []), ("Obj", [("size", TInt)])] Nothing]
+          symbol n = VTuple (VInt 0) (VInt n)
+          column n = "_sym(\"t i0 i" ++ show (n :: Integer) ++ "\", _n)"
+          batch t v = backendArguments decls Batched [t] [v]
+          scene = TADT "Scene"
+      sequence_ [ assertEqual (show t) (Right [want]) (batch t v) | (t, v, want) <-
+        [ (TSymbol, symbol 7, column 7)
+        , (scene, VADT "Scene" [symbol 7, VADT "Scene" [symbol 8, VADT "Empty" []]], "Scene(" ++ column 7 ++ ", Scene(" ++ column 8 ++ ", Empty()))")
+        , (TEither TSymbol TInt, VEither (Left (symbol 7)), "Left(" ++ column 7 ++ ")"), (TEither TSymbol TInt, VEither (Right (VInt 3)), "Right(3)")
+        , (ListOf (Tuple TInt TSymbol), constructVList [VTuple (VInt 1) (symbol 7)], "toList([T(1, " ++ column 7 ++ ")])")
+        , (TADT "Obj", VADT "Obj" [VInt 1], "Obj(1)")
+        , (Tuple TInt (TTensor [EFixed 2, EFixed 2] TInt), VTuple (VInt 0) (VTensor [EFixed 2, EFixed 2] (map VInt [1 .. 4])), "T(0, [1, 2, 3, 4])") ] ]
+      assertBool "no batched form" (isLeft (batch (TTensor [EFixed 1] TSymbol) (VTensor [EFixed 1] [symbol 7])))
+      assertEqual "a scalar module takes it as it is" (Right ["Scene(T(0, 7), Empty())"]) (backendArguments decls Scalar [scene] [VADT "Scene" [symbol 7, VADT "Empty" []]])
   , testCase "a value makes the trip to Python and back, whatever is in it" $ do
       let deep n = foldr (\_ v -> VEither (Left v)) (VFloat 0.1) [1 .. n :: Int]
           values = [ VFloat (-1e-300), VFloat (1 / 0), VInt (-3), VBool True, VUnit, VTuple (VInt 1) (VTuple VUnit (VBool False)), VEither (Right (VInt 2))
-                   , constructVList [VFloat 1, VFloat 2], constructVList [], VTensor [EFixed 2] [VFloat 1, VInt 2], VADT "Obj" [VInt 1, VADT "Nil" []], deep 5000 ]
+                   , constructVList [VFloat 1, VFloat 2], constructVList [], VTensor [EFixed 2] [VFloat 1, VInt 2], VADT "Obj" [VInt 1, VADT "Nil" []], VADT "None" [], VADT "None_" [], deep 5000 ]
       sequence_ [ assertEqual (take 80 (show v)) (Right v) (valueTokens v >>= parseValueTokens) | v <- values ]
       assertBool "and what has no form there is refused" (either (const True) (const False) (valueTokens (VTensor [EFixed 1, EFixed 1] [VInt 1])))
   ]
@@ -914,6 +943,12 @@ adviceTests = testGroup "warnings"
                     , ("boom", True, aCoin, \_ _ -> error "boom")
                     , ("have no answer", False, aCoin, \_ _ -> ([], Left "refused"))
                     , ("the time ran out", False, aCoin, \_ _ -> endless 1 `seq` ([], Left "never")) ] ]
+  , testCase "rewrites: one that cannot be made is a warning, and the ones before it count" $
+      sequence_ [ do r <- check' defaultCompilerConfig (\o -> o { soRewrites = rewrites }) aCoin
+                     let a = advice "rewrites" r
+                     assertBool (show a) (adWarns a && all (`isInfixOf` adText a) ["1 answer alike", "1 crash", "making it crashes: boom"])
+                     noFailure r
+                | rewrites <- [ \p -> ("same", p) : error "boom", \p -> [("same", p), ("broken", error "boom")] ] ]
   , testCase "duplication: a piece copied many times warns, and the run passes" $ do
       few <- check' defaultCompilerConfig id aCoin
       assertBool (show (advice "duplication" few)) (not (adWarns (advice "duplication" few)))
@@ -1013,17 +1048,17 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertBool (renderSanityReport picked) (BatchedAgrees `notElem` failedChecks picked)
       given <- raisingAt (Just [at, constructVList [VInt 3, VInt 4]])
       assertBool (renderSanityReport given) (BatchedAgrees `elem` failedChecks given)
-  , testCase "a picked theta tree reaches the module, and only its depth excuses a raise there" $ do
+  , testCase "a picked theta tree reaches the module, and only a batched one is excused for reading past its end" $ do
       let short o = o { soEmit = \conf e -> (++ "\ndef _short(*a): raise IndexError('list index out of range')\nmain.forward = _short\n") <$> realEmit conf e }
           deep = "main ths = Normal + (theta (subtree ths @ 5) @ 20)"
           flat = "main ths = Normal + (theta ths @ 20)"
       sequence_ [ do r <- run defaultCompilerConfig (\o -> o { soArgs = Nothing }) src
                      sequence_ [ assertBool (src ++ "\n" ++ renderSanityReport r) (held (outcomeOf c p r)) | (c, p) <- both ]
                 | src <- [deep, flat] ]
-      excused <- run defaultCompilerConfig short deep
-      noFailure excused
-      r <- run defaultCompilerConfig short flat
-      fails r [PythonAgrees, BatchedAgrees]
+      -- Whatever the program reads: a batched module evaluates the arm it does not take.
+      sequence_ [ run defaultCompilerConfig short src >>= (`fails` [PythonAgrees]) | src <- [deep, flat] ]
+      given <- run defaultCompilerConfig (short . (\o -> o { soArgs = Just [VThetaTree (ThetaTree (replicate 21 0.5) [])] })) flat
+      fails given [PythonAgrees, BatchedAgrees]
   , testCase "a Python without torch is no batched backend, and the next one is tried" $ do
       pythons <- soPythons (defaultSanityOpts defaultCompilerConfig)
       r <- run defaultCompilerConfig (\o -> o { soTorchPythons = return ["/nowhere/python"] }) aCoin
@@ -1037,6 +1072,63 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertEqual (renderSanityReport rounded) [] (failedChecks rounded)
       other <- topK "1.5" "0.12"
       fails other [PythonAgrees, BatchedAgrees]
+  , testCase "the module's own draws: a wrong one fails, in either backend and in log space" $
+      sequence_ [ do r <- run conf (appending (\c -> "main.generate = lambda *a: " ++ (if batched c then "torch.full((a[-1],), 5.0, dtype=torch.float64)" else "5.0"))) "main = Uniform * 2.0"
+                     assertEqual (renderSanityReport r) [(PythonAgrees, Drawn), (BatchedAgrees, Drawn)] [ (c, p) | Result c p (Failed _) <- srResults r ]
+                     sequence_ [ findsBy "the module draws VFloat 5.0, and its own density there is " c Drawn r | c <- [PythonAgrees, BatchedAgrees] ]
+                | conf <- [defaultCompilerConfig, defaultCompilerConfig { logSpace = True }, defaultCompilerConfig { topKThreshold = Just 0.1 }] ]
+  , testCase "the module's own draws: what is no fault" $ do
+      let drawn r = [ outcomeOf c Drawn r | c <- [PythonAgrees, BatchedAgrees] ]
+          reason o = case o of { Just (NotChecked why _) -> Just why; _ -> Nothing }
+      -- topK prunes the density of one draw in twenty, and half the draws raise by design.
+      pruned <- run defaultCompilerConfig { topKThreshold = Just 0.2 } id "main = if Uniform < 0.05 then 1 else 2"
+      assertBool (renderSanityReport pruned) (all held (drawn pruned))
+      allowed <- run defaultCompilerConfig (\o -> o { soMayFail = True }) "main = if Uniform < 0.5 then error \"mine\" else 1"
+      noFailure allowed
+      -- Without '--mayFail' it is the program that fails, not the modules.
+      raising <- run defaultCompilerConfig id "main = if Uniform < 0.5 then error \"mine\" else 1"
+      assertBool (renderSanityReport raising) (SamplerNeverRaises `elem` failedChecks raising && all (`notElem` failedChecks raising) [PythonAgrees, BatchedAgrees])
+      -- A function has no form outside the module. Check 5 judges the program.
+      function <- run defaultCompilerConfig id "main = (\\y -> (\\x -> x, y)) 1.0"
+      fails function [SamplesInSupport]
+      -- A density that linear space cannot hold, and a batched module that cannot draw.
+      let xs n = "xs n = if n == 0 then [] else (Normal * 1000.0) : xs (n - 1)\nmain = xs " ++ show (n :: Int)
+      tiny <- run defaultCompilerConfig id (xs 110)
+      noFailure tiny
+      assertEqual (renderSanityReport tiny) [Just NoEvidence, Just NoAnswer] (map reason (drawn tiny))
+      noFailure =<< run defaultCompilerConfig (\o -> o { soSeed = 7 }) (xs 3)
+  , testCase "the module's own raise counts like the interpreter's" $ do
+      let raising o = o { soEmit = \conf e -> (++ "\ndef _raise(*a): raise Exception('mine')\nmain.generate = _raise\n") <$> realEmit conf e }
+          src = "main = if Uniform < 0.0 then error \"mine\" else (if Uniform < 0.3 then 1 else 2)"
+      -- The interpreter's sampler never raises, so the module is wrong to.
+      r <- run defaultCompilerConfig raising src
+      fails r [PythonAgrees, BatchedAgrees]
+      allowed <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) src
+      noFailure allowed
+      -- At a picked argument there is no telling whose fault it is.
+      picked <- run defaultCompilerConfig (raising . (\o -> o { soArgs = Nothing })) "main x = if x < 0.0 then error \"mine\" else Normal + x"
+      noFailure picked
+      assertEqual (renderSanityReport picked) Incomplete (sanityStatus picked)
+  , testCase "a constructor without fields, or with a Python word for its name, makes the trip" $ do
+      r <- run defaultCompilerConfig (\o -> o { soArgs = Nothing }) "data C = Red | None | Both l::C, r::C\nmain = if Uniform < 0.3 then None else (if Uniform < 0.5 then Red else Both None Red)"
+      assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))
+  -- Compiler bugs, by their docs-repo tasks. Once one is fixed, its program passes: turn
+  -- the case into one that says so.
+  , testCase "known issue: text-backends-uncurry-lambdas-and-application-chains" $ do
+      r <- run defaultCompilerConfig id "scale c = draw c2 = c in \\x -> x * c2\nmain = map (scale 2.0) [Uniform, Uniform]"
+      findsBy "the module's generate raises TypeError: Scale.generate() missing 1 required positional argument" PythonAgrees Drawn r
+      findsBy "the module's generate raises TypeError: Scale.generate() missing 2 required positional arguments" BatchedAgrees Drawn r
+      arms <- run defaultCompilerConfig id "main = draw f = if Uniform < 0.5 then (\\x -> \\y -> x + y) else (\\x -> if Uniform < 0.5 then (\\y -> y) else (\\y -> x)) in f 1.0 3.0"
+      findsBy "takes 1 positional argument but 2 were given" PythonAgrees Drawn arms
+  , testCase "known issue: batched-isclose-tolerance-ignores-cancellation" $ do
+      -- x is recovered as (x + y) - y, whose rounding error is that of the sum.
+      r <- run defaultCompilerConfig (appending (\c -> if batched c then "main.generate = lambda n: T(torch.full((n,), 1.0343795897633257, dtype=torch.float64), T(torch.full((n,), 6.240748315828748e-2, dtype=torch.float64), torch.full((n,), 0.9719721066050383, dtype=torch.float64)))" else ""))
+               "main = draw x = Uniform in draw y = Uniform in (x+y, (x, y))"
+      findsBy "and its own density there is 0.0, but its log is 0.0" BatchedAgrees Drawn r
+  , testCase "known issue: batched-generate-raises-for-an-untaken-error-helper" $ do
+      r <- run defaultCompilerConfig id "nothing = error \"unreachable\"\nmain = if Uniform < 2.0 then Normal else nothing"
+      findsBy "ValueError: nothing.generate: result is an unmasked poison()" BatchedAgrees Drawn r
+      assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))
   , testCase "nothing is agreement where there is nothing to compare" $ do
       -- 2^-60 is below what a probability's tolerance can show.
       r <- run defaultCompilerConfig id "xs n = if n == 0 then [] else (Uniform < 0.5) : xs (n - 1)\nmain = xs 60"

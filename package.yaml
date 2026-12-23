@@ -79,6 +79,10 @@ executables:
     - -Werror
     dependencies:
     - haskell-dppl
+    # EndingSignals: sanity-check cleans up on SIGTERM and SIGHUP.
+    when:
+    - condition: '!os(windows)'
+      dependencies: unix
 
 tests:
   haskell-dppl-test:

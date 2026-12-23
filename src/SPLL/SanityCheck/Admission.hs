@@ -103,11 +103,12 @@ data Outcome
     -- violation this oracle exists for.
   | OwnRaise String
     -- ^ The program itself failed at run time (a partial destructor out of its domain, or
-    -- its @error@), with no made-up argument to blame. A well-typed program may, so it is
+    -- an @error@ that reaches @main@), with no made-up argument to blame. A well-typed program may, so it is
     -- no violation of this contract; what else it is, the caller decides ('ownRaises').
   | Skipped String
     -- ^ Nothing to check: no argument could be built for a parameter, or the
-    -- program raised at one that was made up, or that may raise by design ('aoMayRaise').
+    -- program raised at one that was made up, or that may raise by design ('aoMayRaise',
+    -- or an @error@ written into a helper).
   | Unfinished
     -- ^ Cut short by the caller's limit ('aoEval'), so nothing is known. A helper that
     -- does not finish at an argument made up for it is 'Skipped' instead: it may be one
@@ -298,8 +299,8 @@ admissionReport opts conf p mainArgSets tp compiled = do
               Nothing -> return [Check nm pt ModeGenerate (cutShort as)]
               Just (Left e) -> do
                 msg <- describe e
-                return [Check nm pt ModeGenerate (thrown (mayRaise as) Skipped msg)]
-              Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (raised (mayRaise as) msg)]
+                return [Check nm pt ModeGenerate (thrown nm (mayRaise as) Skipped msg)]
+              Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (raised nm (mayRaise as) msg)]
               Just (Right x)
                 | admitted pt -> do
                     pr <- infer as ModeProbability (runProbNamedC p env nm as x)
@@ -328,27 +329,32 @@ admissionReport opts conf p mainArgSets tp compiled = do
           -- would only answer 'Left' with the reason.
           infer as m r
             | not (wanted m) || or [ not present | (m', _, present) <- variants, m' == m ] = return []
-            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome (mayRaise as) (cutShort as) r
+            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome nm (mayRaise as) (cutShort as) r
 
-    evalOutcome excused cut r = do
+    evalOutcome nm excused cut r = do
       out <- aoEval opts (trySync (evaluate (forceShow r)))
       case out of
         Nothing -> return cut
         Just (Left e) -> do
           msg <- describe e
-          return (thrown excused Refusal msg)
-        Just (Right (Left err))         -> return (answeredNot excused err)
-        Just (Right (Right (VError m))) -> return (answeredNot excused m)
+          return (thrown nm excused Refusal msg)
+        Just (Right (Left err))         -> return (answeredNot nm excused err)
+        Just (Right (Right (VError m))) -> return (answeredNot nm excused m)
         Just (Right (Right _))          -> return Value
 
     -- What an exception means. The compiler's own 'IRError' is what @refusal@ makes of it.
     -- An accessor's raise without an excuse stays a crash: the interpreter throws it.
-    thrown excused refusal msg
-      | own msg, excused || isJust (irErrorRaise msg) = raised excused msg
+    thrown nm excused refusal msg
+      | own msg, excused || isJust (irErrorRaise msg) = raised nm excused msg
       | Just m <- irErrorRaise msg = refusal m
       | otherwise = Crash msg
-    raised excused msg = let line = takeWhile (/= '\n') msg in if excused then Skipped ("raised: " ++ line) else OwnRaise line
-    answeredNot excused msg = if own msg then raised excused msg else Refusal msg
+    -- An @error@ that the author wrote into a helper is meant, as for a case that no caller
+    -- reaches. One that does reach @main@ is reported there.
+    raised nm excused msg
+      | excused || nm /= "main" && ownError p msg = Skipped ("raised: " ++ line)
+      | otherwise = OwnRaise line
+      where line = takeWhile (/= '\n') msg
+    answeredNot nm excused msg = if own msg then raised nm excused msg else Refusal msg
     own = ownRaise p
 
     perValue = [ sigName sg | sg <- signatures p, not (null (sigEnumerated sg)) ]
@@ -410,10 +416,13 @@ cutAtMadeUp = "did not finish at the argument made up for it"
 -- The message of an @error@ must match as a whole: it may be empty, or begin like one of
 -- the compiler's.
 ownRaise :: Program -> String -> Bool
-ownRaise p = \msg -> let line = takeWhile (/= '\n') msg in any (`isInfixOf` line) partial || any (`isSuffixOf` line) errors
+ownRaise p = \msg -> any (`isInfixOf` takeWhile (/= '\n') msg) partial || ownError p msg
   where
     partial = [ "No match in field accessor ", "head of an empty list", "tail of an empty list", thetaTreeTooSmall ]
-    errors = map ("Error during interpretation: " ++) (errorMessages p)
+
+-- | Is it an @error@ of the program's?
+ownError :: Program -> String -> Bool
+ownError p msg = any (`isSuffixOf` takeWhile (/= '\n') msg) (map ("Error during interpretation: " ++) (errorMessages p))
 
 -- | The messages of the program's @error@s, the first line of each.
 errorMessages :: Program -> [String]

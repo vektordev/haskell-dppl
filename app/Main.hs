@@ -1,5 +1,6 @@
 module Main (main) where
 
+import EndingSignals (cleaningUpOnSignals)
 import Options.Applicative
 import SPLL.Lang.Lang (Program)
 import SPLL.IntermediateRepresentation
@@ -372,7 +373,7 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
       putStr (renderStageReport report)
       maybe (return ()) (const (exitWith (ExitFailure 1))) (firstDivergence report)
     SanityCheckCmd{secondsS=seconds, seedS=seed, paramsS=params, mayFailS=mayFail} -> do
-      report <- sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
+      report <- cleaningUpOnSignals $ sanityCheck (defaultSanityOpts conf) { soSeconds = seconds, soSeed = seed, soArgs = params, soMayFail = mayFail } prog
       mapM_ (hPutStrLn stderr) (srWarnings report)
       putStr (renderSanityReport report)
       case sanityStatus report of
