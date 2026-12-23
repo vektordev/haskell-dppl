@@ -1,0 +1,2 @@
+neural isBig :: (Symbol -> Bool) of {True | False}
+main s = isBig s
