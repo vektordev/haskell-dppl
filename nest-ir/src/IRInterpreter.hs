@@ -31,6 +31,15 @@ asThetaTree :: IRValue -> ThetaTree
 asThetaTree (VThetaTree t) = t
 asThetaTree v = error ("Type error: theta access on a non-theta-tree value: " ++ show v)
 
+-- | Entry @i@ of a theta tree's parameters, or of its subtrees. That the tree has none is
+-- the argument's fault, so a 'raise'; no tree has a negative one.
+treeEntry :: Monad m => RandomFunctions m a -> String -> Int -> [b] -> m b
+treeEntry f what i xs
+  | i < 0 = failWith f ("Type error: there is no " ++ what ++ " @ " ++ show i)
+  | otherwise = case drop i xs of
+      x : _ -> return x
+      [] -> raise f (thetaTreeTooSmall ++ "it has no " ++ what ++ " @ " ++ show i ++ ", only " ++ show (length xs))
+
 -- | The capabilities 'generate' needs from whichever monad it is interpreting
 -- in: how to draw randomness, and how to report a program-level failure.
 --
@@ -434,11 +443,11 @@ generate f oracle adts' globalEnv env [] (IRUnaryOp OpIsAny a) = do
 generate f oracle adts' globalEnv env [] (IRDestruct (AcTheta i) a) = do
   tt <- generate f oracle adts' globalEnv env [] a
   let ThetaTree thetas _ = asThetaTree tt
-  return $ VFloat (thetas!!i)
+  VFloat <$> treeEntry f "theta" i thetas
 generate f oracle adts' globalEnv env [] (IRDestruct (AcSubtree i) a) = do
   tt <- generate f oracle adts' globalEnv env [] a
   let ThetaTree _ subtrees = asThetaTree tt
-  return $ VThetaTree (subtrees!!i)
+  VThetaTree <$> treeEntry f "subtree" i subtrees
 generate _ _ _ _ _ [] (IRConst val) = return val
 -- The constructor/accessor family (design ir-reengineering), dispatching on
 -- 'ConTag'/'Accessor' -- same value semantics, same 'VClosure' push-through

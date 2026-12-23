@@ -57,6 +57,7 @@ module SPLL.SanityCheck
   , subjectWith
   , validLogits
   , mainArguments
+  , maxTreeValues
   ) where
 
 import Control.Exception (AsyncException(..), SomeAsyncException(..), SomeException, evaluate, fromException, throwIO, try)
@@ -65,7 +66,7 @@ import Control.Monad.Random (Rand, evalRand, getRandom, getRandomR)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Control.Applicative ((<|>))
 import Data.Either (isLeft)
-import Data.List (find, intercalate, isInfixOf, nub, sortOn)
+import Data.List (find, intercalate, isInfixOf, nub, sort, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.Text as T
@@ -87,7 +88,7 @@ import SPLL.IR.Value (constructVList, shapeNumel)
 import SPLL.PartitionPlan
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
-import SPLL.Lang.Lang (getTypeInfo, neuralInputType, neuralValueType)
+import SPLL.Lang.Lang (getSubExprs, getTypeInfo, neuralInputType, neuralValueType)
 import SPLL.Lang.Types
 import SPLL.Prelude
   ( CodeGenTarget(..), StageSnapshot, compileStagesChecked, emitCompiled, hiddenArguments, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
@@ -95,7 +96,7 @@ import SPLL.Prelude
 import SPLL.ReservedNames (perValuePointSuffix)
 import SPLL.Rewrites (allRewrites)
 import SPLL.SanityCheck.Admission
-  ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, irErrorRaise, overPromises, ownRaise
+  ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, cutAtMadeUp, errorMessages, irErrorRaise, overPromises, ownRaise, ownRaises
   , renderViolation, unfinished, violations )
 import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Backends
@@ -188,8 +189,8 @@ data Outcome
 data Reason
   = DoesNotApply  -- ^ The program has nothing of what it checks, or the flags leave it out.
   | NoAnswer      -- ^ The queries have no answer, and that is another check's to judge or no fault.
-  | NoEvidence    -- ^ The answers show nothing, like two that are too small to compare.
-  | OutOfTime     -- ^ The time ran out before there was a verdict.
+  | NoEvidence    -- ^ The answers show nothing, like two that are too small to compare, or too few.
+  | OutOfTime     -- ^ The time ran out before there was an answer ('outOfTime').
   | NoValue
     -- ^ There was nothing to judge at: no argument for @main@, one that the command
     -- picked and @main@ raises at, or, of a program that may raise, no draw with a density.
@@ -369,6 +370,11 @@ outOfTime seconds part judged (Cut waiting what s)
   | otherwise = Nothing
   where stuck = s > 0.5 * seconds
 
+-- | For a verdict that stands all the same: what the end of the time cut short. It may be
+-- the first sign of a query that never ends.
+stillRunning :: Cut -> String
+stillRunning (Cut _ what s) = printf "%s was still running at the end, after %.2f s" what s
+
 -- | How a part of a check that asks at many points stands.
 data Tally = Tally
   { tlCompared :: !Int   -- ^ answers at a drawn value that were judged
@@ -407,6 +413,7 @@ concludeQueries raising seconds part ended t
     rest = [ printf "%d with answers too small, or infinite, to compare" (tlLost t) | tlLost t > 0 ]
         ++ [ printf "%d refused, e.g. %s" (tlRefused t) why | Just why <- [tlFirstRefused t] ]
         ++ [ printf "%d raised, e.g. %s" (tlRaised t) why | Just why <- [tlFirstRaised t] ]
+        ++ [ stillRunning cut | CutShort cut <- [ended], answers > 0, cutPart cut `elem` [Whole, part] ]
 
 raisedAtPicked :: String -> String
 raisedAtPicked why = "a raise at the arguments picked for it: " ++ why
@@ -492,7 +499,8 @@ askWhy :: Either CompilerError IRValue -> IO (Either Unanswered IRValue)
 askWhy q = do
   r <- trySync (evaluate (either (\e -> length e `seq` q) (\v -> length (show v) `seq` q) q))
   return (case r of
-    Left e -> Left (maybe (CrashedQuery (firstLine (show e))) RefusedQuery (irErrorRaise (show e)))
+    -- With the prefix of an 'IRError', which 'ownRaise' looks for.
+    Left e -> Left ((if isJust (irErrorRaise (show e)) then RefusedQuery else CrashedQuery) (firstLine (show e)))
     Right (Left err) -> Left (RefusedQuery (firstLine err))
     Right (Right v) -> either (Left . RefusedQuery) Right (answered (Right v)))
 
@@ -579,9 +587,9 @@ sanityCheck opts prog = do
           compileLimit act = either (const Nothing) Just <$> capped opts act
       report <- admissionReport (AdmissionOpts evalLimit compileLimit (mkStdGen (soSeed opts)) (soMayFail opts) (raising == RaiseUnsettles))
                                 conf prog (either (const []) (: []) args) tp compiled
-      return ( map renderViolation (violations report ++ overPromises report)
+      return ( map renderViolation (violations report ++ ownRaises report ++ overPromises report)
              , noVerdict seconds report
-             , admissionSummary report )
+             , admissionSummary seconds report )
     -- Why check 10 has no verdict on a program that it finds nothing wrong with, if so.
     noVerdict :: Double -> AdmissionReport -> Maybe Outcome
     noVerdict seconds report
@@ -598,13 +606,13 @@ sanityCheck opts prog = do
       _ -> "the sampler"
 
 -- | What the admission check saw of a program that passes it.
-admissionSummary :: AdmissionReport -> String
-admissionSummary report = case report of
+admissionSummary :: Double -> AdmissionReport -> String
+admissionSummary seconds report = case report of
   Checked _ cs -> intercalate "; " $
     ("every admitted query type of every function is there, and " ++ show (length [ () | c <- cs, inference c, Admission.ckOutcome c == Admission.Value ]) ++ " queries were answered")
     : [ show (length whys) ++ " refused, e.g. " ++ f ++ ": " ++ firstLine why
       | whys@((f, why) : _) <- [[ (Admission.ckFunction c, why) | c <- cs, inference c, Admission.Refusal why <- [Admission.ckOutcome c] ]] ]
-    ++ [ show (length whys) ++ " not asked, e.g. " ++ f ++ ": " ++ firstLine why
+    ++ [ show (length whys) ++ " not asked, e.g. " ++ f ++ ": " ++ firstLine why ++ (if why == cutAtMadeUp then printf " in %.1f s" seconds else "")
        | whys@((f, why) : _) <- [[ (Admission.ckFunction c, why) | c <- cs, Admission.Skipped why <- [Admission.ckOutcome c] ]] ]
   _ -> "no verdicts"
   where inference c = Admission.ckMode c `elem` [Admission.ModeProbability, Admission.ModeIntegrate]
@@ -750,7 +758,9 @@ runQueries opts prog conf raising env sawUnoptimized args = do
         OutOfMemory why -> Failed ["asking in log space, " ++ why]
         Finished (Just why) -> Failed [why]
         CutShort cut | Just late <- outOfTime (querySeconds opts) Densities n cut -> late
-        _ -> Held (show n ++ " looked up in log space")
+        CutShort cut -> Held (looked n ++ "; " ++ stillRunning cut)
+        Finished Nothing -> Held (looked n)
+      where looked n = show n ++ " looked up in log space"
 
     inLogSpace e x = do
       linear <- ask (prob env x)
@@ -760,8 +770,7 @@ runQueries opts prog conf raising env sawUnoptimized args = do
                       | otherwise -> Just (at ("no answer in log space: " ++ err))
         (Right (VProbDim p _), Right (VProbDim q d))
           | linearLoses p q -> Nothing
-          | isNaN q || isInfinite q -> Just (at (printf "%s, and its log is %s" (show p) (show q)))
-          | otherwise -> Just (at (printf "%s, but its log is %s (dim %d), which linear space can hold; --logSpace answers it" (show p) (show q) d))
+          | otherwise -> Just (at (printf "%s (dim %d), %s" (show p) d (linearFault p q)))
         (l, v) -> Just (at ("not a probability result: " ++ either id show l ++ ", in log space " ++ either id show v))
       where at m = "the density at " ++ brief (show x) ++ " is " ++ m
 
@@ -806,14 +815,14 @@ runQueries opts prog conf raising env sawUnoptimized args = do
               Compared verdict -> Compared (at <$> verdict)
               lost -> lost
 
-    -- A helper's arguments are made up, and nobody can pass better ones: where it has no
-    -- verdict on their account, that is not for the user to settle.
+    -- A helper's arguments are made up, and nobody can pass better ones: where it raises at
+    -- them, that is not for the user to settle.
     perValueCheck (f, path)
       | f == "main" = checkAt raising args
       | otherwise = case argumentsOf f prog (mkStdGen (soSeed opts)) of
           Left why -> return (NotChecked NoAnswer why)
           Right [] -> checkAt (if raising == RaiseAllowed then RaiseAllowed else RaiseFails) []
-          Right as -> (\o -> case o of { NotChecked _ why -> NotChecked NoAnswer why; _ -> o }) <$> checkAt RaiseUnsettles as
+          Right as -> (\o -> case o of { NotChecked NoValue why -> NotChecked NoAnswer why; _ -> o }) <$> checkAt RaiseUnsettles as
       where
         checkAt rule as
           | isNothing (probFun (lookupIREnv f (checkedEnv env))) =
@@ -1003,8 +1012,11 @@ moduleAgrees opts prog raising exact mode conf reference args src = do
 
     -- The module may evaluate an arm that the interpreter does not take, and a picked
     -- argument may be outside the domain of a partial operation there. The batched
-    -- runtime has one message for a head, a tail and an index.
+    -- runtime has one message for a head, a tail and an index. A theta tree is a plain
+    -- list, and may be too small only for a chain of subtrees ('thetaTree').
     raisesOwn why = ownRaise prog why || "IndexError: InferenceList index out of range" `isInfixOf` why
+                 || why `elem` map ("Exception: " ++) (errorMessages prog)
+                 || (not (null (subtreeReads prog)) && "IndexError: list index out of range" `isInfixOf` why)
 
     -- topK drops a branch below its cutoff, and rounding decides for one that is at it.
     onTie method f x a = case topKThreshold conf of
@@ -1025,16 +1037,17 @@ rewriteAdvice :: SanityOpts -> Program -> CompilerConfig -> CheckedIR -> Either 
 rewriteAdvice _ _ _ _ (Left why) = return (Advice False "rewrites" ("not compared: " ++ firstLine why))
 rewriteAdvice opts prog conf env (Right args) = do
   ref <- newIORef (0 :: Int, [], [], 0 :: Int)
-  ended <- timed opts (querySeconds opts) $ \_ -> do
+  ended <- timed opts (querySeconds opts) $ \announce -> do
+    announce Whole "the program at its draws"
     points <- answeredDraws rewritePoints (50 :: Int) (mkStdGen (soSeed opts))
     if null points then return False else do
-      mapM_ (\(name, p) -> judged points p >>= evaluateFinding name >>= \f -> modifyIORef' ref f) (allRewrites prog)
+      mapM_ (\(name, p) -> announce Whole (brief name) >> judged points p >>= evaluateFinding name >>= \f -> modifyIORef' ref f) (allRewrites prog)
       return True
   (alike, bad, crashed, refused) <- readIORef ref
   let count n what = [ printf "%d %s" n what | n > 0 ] :: [String]
       counts = intercalate ", " (count alike "answer alike" ++ count (length bad) "do not" ++ count (length crashed) "crash the compiler or a query" ++ count refused "have no answer")
       text = (if null counts then "no program compared" else "of the programs that mean the same, " ++ counts)
-          ++ (case ended of { CutShort _ -> "; then the time ran out"; OutOfMemory why -> "; then " ++ why; Finished _ -> "" })
+          ++ (case ended of { CutShort cut -> "; then the time ran out: " ++ stillRunning cut; OutOfMemory why -> "; then " ++ why; Finished _ -> "" })
           ++ concat [ ", e.g. " ++ why | why : _ <- [reverse bad ++ reverse crashed] ]
   return $ case ended of
     Finished False -> Advice False "rewrites" "not compared: the program has no answer at its draws"
@@ -1120,10 +1133,12 @@ samplesOutcome raising seconds sc
   | RaiseUnsettles <- raising, Just why <- firstRaise c <|> firstDensityRaise c = NotChecked NoValue (raisedAtPicked why)
   | scMatch sc < matchThreshold = Failed [ printf "P(match) is %.2g" (scMatch sc) ]
   | Just late <- outOfTime seconds Densities (drawsMade c) (cutOf c) = late
-  | scRounds sc == 0 = NotChecked OutOfTime (printf "%d draws in %.0f s are too few for a single test point" (drawsMade c) seconds)
+  | scRounds sc == 0 = NotChecked (if withDensity > 0 then NoEvidence else OutOfTime)
+                                  (printf "%d draws with a density in %.0f s are too few for a test point; raise -t" withDensity seconds)
   | isNothing (worstPoint sc) = NotChecked NoEvidence "no test point could be judged"
   | otherwise = Held (printf "P(match) is %.3f" (scMatch sc))
   where c = scCounts sc
+        withDensity = drawsMade c - drawsRaised c - drawsCrashed c - drawsNoDensity c - drawsDensityRaised c
 
 -- | Check 6's, on draws that may have been cut short after so many seconds.
 samplerOutcome :: Raising -> Double -> DrawCounts -> Outcome
@@ -1133,7 +1148,8 @@ samplerOutcome raising seconds c
   | Just late <- outOfTime seconds Whole (drawsMade c) (cutOf c) = late
   | drawsMade c == drawsRaised c = NotChecked NoValue ("every draw raised" ++ maybe "" (", e.g. " ++) (firstRaise c))
   | otherwise = Held (show (drawsMade c) ++ " draws" ++ raised)
-  where raised = if drawsRaised c == 0 then "" else ", " ++ show (drawsRaised c) ++ " of them raised"
+  where raised = (if drawsRaised c == 0 then "" else ", " ++ show (drawsRaised c) ++ " of them raised")
+              ++ concat [ "; " ++ stillRunning (cutOf c) | Just (Pending Sampling _) <- [drawPending c] ]
 
 -- | The outcome of check 5's densities, on the draws check 1 made. The last argument is
 -- what log space said of the ones that are 0, infinite or NaN, if there are any.
@@ -1155,7 +1171,8 @@ supportOutcome raising seconds c logged
     outOfRangeText = printf "%d of %d have density 0, infinity or NaN" (drawsOutOfRange c) (drawsMade c)
 
 -- | Check 8: the probabilities of a discrete program's values sum to one, if there are
--- few enough of them.
+-- few enough of them. A sum cut short is no evidence, and no reason to call the run
+-- incomplete: a program too slow for a small support shows in the other checks.
 sumsToOne :: SanityOpts -> Raising -> Subject -> IO Outcome
 sumsToOne opts raising subj = do
   ref <- newIORef emptyLedger
@@ -1168,7 +1185,10 @@ sumsToOne opts raising subj = do
                      | otherwise -> fromMaybe (NotChecked NoEvidence (summary ledger ++ ", and there may be more")) (whole ledger)
     CutShort (Cut _ what s)
       | ledgerSize ledger == 0 -> NotChecked OutOfTime (printf "%s was still running after %.1f s; no value was judged before" what s)
-      | otherwise -> fromMaybe (NotChecked OutOfTime (summary ledger ++ " when the time ran out, and there may be more")) (whole ledger)
+      | otherwise -> case whole ledger of
+          Just (Held how) -> Held (how ++ "; " ++ late)
+          _ -> NotChecked NoEvidence (summary ledger ++ " when the time ran out, and there may be more; " ++ late)
+      where late = stillRunning (Cut Whole what s)
   where
     mayFail = raising == RaiseAllowed
     problem | mayFail = massProblem massTolerance False . ledgerMass
@@ -1273,8 +1293,8 @@ validLogits plan xs = fst (go plan xs)
 -- | Arguments for @main@, drawn by the type of each parameter: a @Symbol@ gets a
 -- random mock network ("MockNN"), a type the program leaves open a float. Floats are
 -- positive, so that they can serve as a standard deviation, and those in a theta
--- tree are below 1 as well, so that they can serve as a probability. 'Left' for a
--- type with no value to draw, such as a function.
+-- tree ('thetaTree') are below 1 as well, so that they can serve as a probability.
+-- 'Left' for a type with no value to draw, such as a function.
 mainArguments :: Program -> StdGen -> Either CompilerError [IRValue]
 mainArguments = argumentsOf "main"
 
@@ -1312,12 +1332,44 @@ argumentsOf f prog g = do
         case [ VADT c <$> sequence xs | (c, fs) <- constructors decl, Just xs <- [mapM (drawOf (depth - 1) . snd) fs] ] of
           [] -> Nothing
           cs -> Just (getRandomR (0, length cs - 1) >>= (cs !!))
-      TThetaTree -> Just (VThetaTree <$> theta (3 :: Int))
+      TThetaTree -> Just (VThetaTree <$> thetaTree prog)
       _ -> Nothing
-    -- Wide enough for the indices a program is likely to read.
-    theta depth = ThetaTree <$> replicateM 16 (getRandomR (0.1, 0.9))
-                            <*> (if depth == 0 then return [] else replicateM 4 (theta (depth - 1)))
     float = VFloat <$> getRandomR (0.1, 2)
+
+-- | A theta tree that holds what the program reads. The indices are literals, so every node
+-- has parameters up to the largest one read, and subtrees up to the largest of those; the
+-- subtrees that no index names are left empty. How deep a program goes shows only when it
+-- runs, since it may pass a subtree on to itself. So the tree is as deep as
+-- 'maxTreeValues' and 'maxTreeDepth' allow, and a read past its end is a raise at a picked
+-- argument ('SPLL.IR.Value.thetaTreeTooSmall').
+thetaTree :: Program -> Rand StdGen ThetaTree
+thetaTree prog = node' depth
+  where
+    thetas = min maxTreeValues (1 + maximum (0 : [ i | ThetaI _ i <- expressions prog ]))
+    named = subtreeReads prog
+    width = 1 + maximum (-1 : named)
+    -- Of a tree so deep, in values and subtrees. No sum here is far above the bound.
+    size :: Int -> Int
+    size d = (nodesTo d) * thetas + (if d == 0 then 0 else nodesTo (d - 1) * width)
+    nodesTo d = sum (take (d + 1) (iterate (* length named) 1))
+    depth = if null named then 0 else last (0 : takeWhile ((<= maxTreeValues) . size) [1 .. maxTreeDepth])
+    node' :: Int -> Rand StdGen ThetaTree
+    node' d = ThetaTree <$> replicateM thetas (getRandomR (0.1, 0.9))
+                        <*> (if d == 0 then return [] else mapM (\i -> if i `elem` named then node' (d - 1) else return (ThetaTree [] [])) [0 .. width - 1])
+
+-- | The most parameters and subtrees in a picked theta tree, and the most levels below its
+-- root. The bounds keep it quick to pass to a Python module, whose brackets it nests twice a level.
+maxTreeValues, maxTreeDepth :: Int
+maxTreeValues = 10000
+maxTreeDepth = 32
+
+-- | The subtrees that the program names, by index.
+subtreeReads :: Program -> [Int]
+subtreeReads prog = sort (nub [ i | Subtree _ i <- expressions prog, i >= 0 ])
+
+expressions :: Program -> [ExprF Expr]
+expressions prog = concatMap (go . snd) (functions prog)
+  where go e = node e : concatMap go (getSubExprs e)
 
 renderSanityReport :: SanityReport -> String
 renderSanityReport r = unlines $
@@ -1343,7 +1395,9 @@ headline r = verdict ++ concat [ "; warnings: " ++ intercalate ", " warnings | n
       Violated -> "FAILED (" ++ intercalate ", " (map checkLabel (failedChecks r)) ++ ")"
       Incomplete -> "INCOMPLETE (" ++ intercalate "; " (late ++ valueless ++ toolless) ++ ")"
       Passed -> "ok" ++ concat [ "; no verdict: " ++ intercalate ", " open | not (null open) ]
-    without reasons = nub [ checkLabel c ++ partSuffix p | Result c p (NotChecked why _) <- srResults r, why `elem` reasons ]
+    without reasons = nub [ checkLabel c ++ partSuffix p ++ moreTime c why | Result c p (NotChecked why _) <- srResults r, why `elem` reasons ]
+    moreTime c why = if c == SamplesMatch && why == NoEvidence && either (const False) ((== 0) . scRounds) (srSamples r)
+                       then " (too few draws, raise -t)" else ""
     open = without [NoAnswer, NoEvidence]
     late = [ "out of time: " ++ intercalate ", " cs | cs <- [without [OutOfTime]], not (null cs) ]
     valueless = take 1 [ "nothing to judge main at: " ++ firstLine why ++ passThem | Result _ _ (NotChecked NoValue why) <- srResults r ]
@@ -1415,7 +1469,7 @@ renderSampleCheck :: Maybe Outcome -> [IRValue] -> SampleCheck -> [String]
 renderSampleCheck outcome args sc =
   [ "=== Samples against the density: " ++ verdict ++ " ===" ]
   ++ [ "  main at: " ++ argumentsText args | not (null args) ]
-  ++ [ "  no verdict: " ++ firstLine why | Just (NotChecked reason why) <- [outcome], reason /= NoEvidence ]
+  ++ [ "  no verdict: " ++ firstLine why | Just (NotChecked reason why) <- [outcome], reason /= NoEvidence || scRounds sc == 0 ]
   ++ [ printf "  P(match) = %s, P(mismatch) = %s" (percent (scMatch sc)) (percent (1 - scMatch sc))
      , printf "  %d test points judged by %d fresh draws (%d draws in all, %d rounds)"
          (length [ () | PointResult { prEvidence = Right _ } <- scPoints sc ]) (scRoundDraws sc) made (scRounds sc) ]
@@ -1425,6 +1479,8 @@ renderSampleCheck outcome args sc =
      | drawsOnManifold counts > 0 ]
   ++ [ printf "  not checked: %s of the draws have no density that this check reads, e.g. %s" (share (drawsNoDensity counts + drawsDensityRaised counts + drawsOutOfRange counts)) (brief why)
      | Just why <- [firstNoDensity counts <|> firstDensityRaise counts <|> firstOutOfRange counts] ]
+  -- The other checks may never meet the value that a density does not end at.
+  ++ [ "  " ++ stillRunning (cutOf counts) | isJust (drawPending counts) ]
   where
     counts = scCounts sc
     made = drawsMade counts

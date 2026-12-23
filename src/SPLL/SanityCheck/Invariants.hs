@@ -21,6 +21,7 @@ module SPLL.SanityCheck.Invariants
   , evident
   , tooSmall
   , linearLoses
+  , linearFault
     -- * One compile
   , anyIsOne
   , anyIsAtMostOne
@@ -180,6 +181,16 @@ linearLoses p logp
   | otherwise = isNaN p && (tiny || huge)
   where tiny = exp logp < 2.2250738585072014e-308
         huge = isInfinite (exp logp)
+
+-- | What is wrong with such an answer where it is ('linearLoses' says no), given the log.
+linearFault :: Double -> Double -> String
+linearFault p logp
+  | isNaN logp || isInfinite logp = "and its log is " ++ show logp
+  | isInfinite (exp logp) = itsLog ++ ", above a Double's range: infinity would be the overflow, " ++ show p ++ " is wrong; " ++ elsewhere
+  | exp logp < 2.2250738585072014e-308 = itsLog ++ ", below a Double's range: 0 would be the underflow, " ++ show p ++ " is wrong; " ++ elsewhere
+  | otherwise = itsLog ++ ", which linear space can hold; " ++ elsewhere
+  where itsLog = "but its log is " ++ show logp
+        elsewhere = "--logSpace answers it"
 
 -- ---------------------------------------------------------------------------
 -- One compile
