@@ -595,7 +595,7 @@ verdictTests = testGroup "honest verdicts"
   , testCase "5: main raises at an argument the command picked: no violation, and no pass" $ do
       let src = obj ++ "main :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
           nil = VADT "Nil" []
-      rs <- mapM (\seed -> check' defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 0.3 }) src) [1 .. 8]
+      rs <- mapM (\seed -> check' defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 1 }) src) [1 .. 8]
       sequence_ [ assertEqual (renderSanityReport r) (if srArgs r == [nil] then Incomplete else Passed) (sanityStatus r) | r <- rs ]
       let raising = [ last (lines (renderSanityReport r)) | r <- rs, srArgs r == [nil] ]
       assertBool "both are picked" (not (null raising) && length raising < length rs)
@@ -1088,6 +1088,9 @@ sanityBackendTests = testGroup "the emitted Python, run"
       -- Without '--mayFail' it is the program that fails, not the modules.
       raising <- run defaultCompilerConfig id "main = if Uniform < 0.5 then error \"mine\" else 1"
       assertBool (renderSanityReport raising) (SamplerNeverRaises `elem` failedChecks raising && all (`notElem` failedChecks raising) [PythonAgrees, BatchedAgrees])
+      -- A function has no form outside the module. Check 5 judges the program.
+      function <- run defaultCompilerConfig id "main = (\\y -> (\\x -> x, y)) 1.0"
+      fails function [SamplesInSupport]
       -- A density that linear space cannot hold, and a batched module that cannot draw.
       let xs n = "xs n = if n == 0 then [] else (Normal * 1000.0) : xs (n - 1)\nmain = xs " ++ show (n :: Int)
       tiny <- run defaultCompilerConfig id (xs 110)
@@ -1111,7 +1114,7 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))
   -- Compiler bugs, by their docs-repo tasks. Once one is fixed, its program passes: turn
   -- the case into one that says so.
-  , testCase "known issue: python-generate-partial-application-raises" $ do
+  , testCase "known issue: text-backends-uncurry-lambdas-and-application-chains" $ do
       r <- run defaultCompilerConfig id "scale c = draw c2 = c in \\x -> x * c2\nmain = map (scale 2.0) [Uniform, Uniform]"
       findsBy "the module's generate raises TypeError: Scale.generate() missing 1 required positional argument" PythonAgrees Drawn r
       findsBy "the module's generate raises TypeError: Scale.generate() missing 2 required positional arguments" BatchedAgrees Drawn r

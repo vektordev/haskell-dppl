@@ -1087,6 +1087,7 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
         return ([ noDraw why | Left why <- draws ] ++ found)
 
     noDraw why
+      | "unexpected answer: ?function" `isPrefixOf` why = Declined "the module draws a function, which has no form here"
       | "NotImplementedError: batched generate: " `isPrefixOf` why = Declined said
       | drawsOwn why && raising /= RaiseFails = Raises said
       -- Check 6 has judged the program for that.

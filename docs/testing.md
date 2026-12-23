@@ -266,8 +266,9 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   The random numbers are the module's, so there is nothing of the interpreter's to compare a
   draw with. It is held to the module's own `p`, with topK's cutoff at 0: a density of 0,
   infinity or NaN is a violation, unless linear space cannot hold the true one, which the
-  interpreter's log-space compile tells (`linearLoses`, as in check 5). This sees a value that
-  the program cannot give, not one that comes too often: always drawing 1 from a coin passes.
+  interpreter's log-space compile tells (`linearLoses`, as in check 5). So a program whose
+  density is 0 at its own draws fails here as well as in check 5. This sees a value that the
+  program cannot give, not one that comes too often: always drawing 1 from a coin passes.
 - **Networks** are answered by the command: a module's call comes back over the pipe, so it
   reads the very function the interpreter does. A `--batched` module gets its `Symbol`
   arguments as a column with one handle for each value, also inside tuples, lists, `Either`s

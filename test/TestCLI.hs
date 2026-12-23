@@ -112,10 +112,13 @@ cliTests = testGroup "CLI"
           sequence_ [ withSanityCheck src ["-t", "1", "--seed", seed] $ \code out -> do
                         passes code out
                         skipTorch <- skippingTorch
-                        assertBool out (skipTorch || all (`elem` checked "check 3 (--batched)" out) ["densities", "draws"])
+                        assertBool out (skipTorch || all (`elem` checked "check 3 (--batched)" out) parts)
                     | seed <- ["1", "2"]
-                    , src <- [ "data Scene = Scene img::Symbol\nneural net :: (Symbol -> Int) of [0, 1, 2]\nmain o = net (img o)"
-                             , "data Scene = Empty | Scene img::Symbol, w::Float, rest::Scene\nneural net :: (Symbol -> Int) of [0, 1, 2]\n\
+                    , (parts, src) <-
+                             [ (,) ["densities", "draws"] "data Scene = Scene img::Symbol\nneural net :: (Symbol -> Int) of [0, 1, 2]\nmain o = net (img o)"
+                             -- The runtime groups the values by their shape, and a column has to fit its group.
+                             , (,) ["densities"] "data Scene = Scene img::Symbol\nneural net :: (Symbol -> Int) of [0, 1, 2]\nmain o = if Uniform < 0.5 then left (net (img o)) else right Normal"
+                             , (,) ["densities", "draws"] "data Scene = Empty | Scene img::Symbol, w::Float, rest::Scene\nneural net :: (Symbol -> Int) of [0, 1, 2]\n\
                                \main :: Scene -> (Int, Float)\nmain o = if isEmpty o then (0, Normal) else (net (img o), Normal + w o)" ] ]
       , testCase "2: at a topK tie only an answer from beside the cutoff passes" $ do
           let tie = "main = if Uniform < 0.1 then 1 else 2"
