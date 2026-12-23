@@ -274,7 +274,7 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
 - **From any directory.** The runtimes and scripts are built into the executable
   (`SPLL.TestKit.RuntimeFiles`) and written to a temporary directory with the module.
 - **Limits.** Importing the runtime, loading the module and measuring it may take 60 s each
-  (`loadSeconds`), the queries what other checks have, but at least 3 s (`moduleSeconds`). The
+  (`loadSeconds`), the queries what other checks have, but at least 5 s (`moduleSeconds`). The
   process may hold as much private memory as the command's own heap (3 GB). It is killed when
   the check ends, and kills itself should the command be gone. Values go over the pipe a batch
   at a time, and neither side keeps them.
@@ -375,7 +375,7 @@ fails there.
   from the RTS statistics, which the CLI switches on (`-T`); without them, as in the
   corpus binary, only the first two apply.
 - **Time limits.** `-t` is check 1's. Every other check that asks queries stops after a fifth of
-  it (at least 1 s, check 3 at least 3 s) or 1000 samples, check 8 after 20000 draws or
+  it (at least 1 s, check 3 at least 5 s) or 1000 samples, check 8 after 20000 draws or
   1000 distinct values.
   Check 10 gives each evaluation a 25th of it (at least 1 s).
 - **Known over-promises fail check 10** (an ADT-valued program has no cumulative

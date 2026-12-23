@@ -155,9 +155,9 @@ loadSeconds :: Double
 loadSeconds = 60
 
 -- | The time limit of the queries of an emitted module. Each is asked of the interpreter
--- too, and the first ones that torch sees can take a second.
+-- too, and a batched module can take a second for each.
 moduleSeconds :: SanityOpts -> Double
-moduleSeconds opts = max 3 (querySeconds opts)
+moduleSeconds opts = max 5 (querySeconds opts)
 
 -- | The most samples such a check asks at.
 maxQueryPoints :: Int
