@@ -192,7 +192,68 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("computing the compile-time warnings crashes" `isInfixOf` out)
       ]
+  , testGroup "sanity-check as a whole (task sanity-check-command)"
+      [ testCase "a neural program passes all twelve checks, and a warning alone leaves the exit code at 0" $
+          withSanityCheck (twiceApplied ++ copied) ["-t", "1"] $ \code out -> do
+            passes code out
+            holdsAll [] out
+            assertBool out ("  WARNING       duplication" `isInfixOf` out && "warnings: duplication" `isInfixOf` last (lines out))
+      , testCase "a rewrite that crashes the compiler is a warning, and leaves the exit code at 0" $
+          withSanityCheck twiceApplied ["-t", "1"] $ \code out -> do
+            passes code out
+            assertBool out ("  WARNING       rewrites" `isInfixOf` out && "warnings: rewrites" `isInfixOf` last (lines out))
+        -- "BackendTier" puts this one in Slow: the duplicated code makes each rewrite slow.
+      , testCase "both warnings in one run" $
+          withSanityCheck (twiceApplied ++ copied) ["-t", "60"] $ \code out -> do
+            passes code out
+            holdsAll [] out
+            assertBool out (all (`isInfixOf` out) ["  WARNING       duplication", "  WARNING       rewrites"])
+      , testCase "topK, branch counting and a per-value signature go through every check" $
+          withSanityCheckOf ["-k", "0.1", "-c"] Nothing
+              "neural net :: (Symbol -> Int) of [0, 1, 2]\nmain :: Symbol -> (Enumerated Int, Bool)\n\
+              \main s = draw k = net s in (k, if k == 1 then Uniform < 0.2 else Uniform < 0.7)" ["-t", "1"] $ \code out -> do
+            passes code out
+            holdsAll ["topK at threshold 0", "topK never raises", "branch counting", "per-value queries"] out
+      , testCase "1 says that a check failed: what cannot be checked at all exits 3" $ do
+          let nothingChecked what (code, out) = assertBool (what ++ ": " ++ show code ++ "\n" ++ out) (code == ExitFailure 3 && not ("=== sanity-check" `isInfixOf` out))
+              run src flags = withSanityCheck src flags (\code out -> nothingChecked (unwords (src : flags)) (code, out))
+          run "main = = 3" []
+          mapM_ (run coin) [["--bogus"], ["-t", "0"], ["-p", "1.0 junk"], ["-p", "\"a\""]]
+          (code, out, err) <- readProcessWithExitCode "haskell-dppl-exe" ["-i", "/nonexistent.ppl", "sanity-check"] ""
+          nothingChecked "no file" (code, out ++ err)
+          -- The other commands keep their exit code, and help is no failure.
+          (other, _, _) <- readProcessWithExitCode "haskell-dppl-exe" ["-i", "/nonexistent.ppl", "generate"] ""
+          assertEqual "generate" (ExitFailure 1) other
+          withSanityCheck coin ["--help"] $ \help text -> assertBool text (help == ExitSuccess && "Exit codes" `isInfixOf` text)
+      , testCase "parameters that do not fit main are the caller's mistake, and exit 2" $ do
+          let src = "main :: Symbol -> Float -> Float\nmain s f = Normal * f"
+          mapM_ (\ps -> withSanityCheck src ["-t", "1", "-p", ps] $ \code out ->
+                    assertBool (ps ++ ": " ++ show code ++ "\n" ++ out) (code == ExitFailure 2 && "main has Symbol, Float" `isInfixOf` last (lines out)))
+                ["(0, 7)", "(0, 7), 2", "(0, 7), 2.0, 1.0"]
+          withSanityCheck src ["-t", "1", "-p", "(0, 7), 2.0"] passes
+      ]
   ]
+
+-- | A program that passes, and that the helper-extract rewrite makes the compiler crash on
+-- (docs task promote-helper-extract-rewrite-family-to-hard-failure). When that is fixed, any
+-- other that warns of its rewrites will do.
+twiceApplied :: String
+twiceApplied = "neural net :: (Symbol -> Int) of [0, 1, 2]\nmain s = (\\f -> f (f (net s))) (\\x -> x + 1)\n"
+
+-- | A function whose cumulative variant holds many copies of a path into the list.
+copied :: String
+copied = "wide = " ++ show [1 .. 48 :: Int] ++ "\n"
+
+-- | Every check from 1 to 12 held, and so did these others; no part of any did not.
+holdsAll :: [String] -> String -> IO ()
+holdsAll others out = do
+  skipTorch <- skippingTorch
+  let judged = takeWhile (not . ("=== Never" `isPrefixOf`)) (drop 1 (dropWhile (not . ("=== Other" `isPrefixOf`)) (lines out)))
+      held name = any (\l -> "  ok  " `isPrefixOf` l && name `isInfixOf` l) judged
+      open = [ l | l <- judged, not ("  ok  " `isPrefixOf` l), not (skipTorch && "--batched" `isInfixOf` l) ]
+  assertBool out ("Samples against the density: ok" `isInfixOf` out)
+  assertEqual out [] [ name | name <- ["check " ++ show n | n <- [2 .. 12 :: Int]] ++ others, not (held name) ]
+  assertEqual out [] open
 
 -- | Run @sanity-check@ on a program, with extra flags.
 withSanityCheck :: String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
@@ -281,10 +342,14 @@ skippingTorch = (== Just "1") <$> lookupEnv "NEST_SKIP_TORCH"
 
 -- | Run @sanity-check@ on a program, from another directory.
 withSanityCheckIn :: Maybe FilePath -> String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
-withSanityCheckIn from program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
+withSanityCheckIn = withSanityCheckOf []
+
+-- | The same with options for all commands, which go before the subcommand.
+withSanityCheckOf :: [String] -> Maybe FilePath -> String -> [String] -> (ExitCode -> String -> IO ()) -> IO ()
+withSanityCheckOf before from program flags k = withSystemTempDirectory "nest-cli" $ \dir -> do
   let src = dir </> "prog.ppl"
   writeFile src program
-  (code, out, err) <- readCreateProcessWithExitCode (proc "haskell-dppl-exe" (["-i", src, "sanity-check"] ++ flags)) { cwd = from } ""
+  (code, out, err) <- readCreateProcessWithExitCode (proc "haskell-dppl-exe" (["-i", src] ++ before ++ ["sanity-check"] ++ flags)) { cwd = from } ""
   k code (out ++ err)
 
 -- | Run @stagediff@ on two programs, with extra subcommand flags.

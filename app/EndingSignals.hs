@@ -12,8 +12,7 @@ cleaningUpOnSignals = id
 #else
 
 import Control.Concurrent (myThreadId, throwTo)
-import Control.Exception (Exception(..), asyncExceptionFromException, asyncExceptionToException, catch, finally, throwIO)
-import Control.Monad (unless)
+import Control.Exception (Exception(..), SomeException, asyncExceptionFromException, asyncExceptionToException, mask, throwIO, try)
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Foreign.C.Types (CInt(..))
@@ -33,15 +32,29 @@ instance Exception Ended where
 -- second signal does not disturb the cleaning up. One that the caller had ignored (@nohup@)
 -- stays ignored.
 cleaningUpOnSignals :: IO a -> IO a
-cleaningUpOnSignals act = do
+cleaningUpOnSignals act = mask $ \unmask -> do
   runner <- myThreadId
-  ending <- newIORef False
+  state <- newIORef Running
   signals <- concat <$> mapM (\s -> (\ignored -> [ s | not ignored ]) <$> isIgnored s) [sigTERM, sigHUP]
-  let restore = for_ signals $ \s -> installHandler s Default Nothing
   for_ signals $ \s -> installHandler s (Catch $ do
-    already <- atomicModifyIORef' ending ((,) True)
-    unless already (throwTo runner (Ended s))) Nothing
-  (act `catch` \(Ended s) -> restore >> raiseSignal s >> throwIO (Ended s)) `finally` restore
+    before <- atomicModifyIORef' state (\st -> (case st of { Running -> Ending s; _ -> st }, st))
+    case before of
+      Running -> throwTo runner (Ended s)
+      Ending _ -> return ()
+      -- It came while the action ended. The handlers are gone by now.
+      Over -> raiseSignal s) Nothing
+  -- Masked from here on, so that a signal after the action's end escapes nowhere.
+  result <- try (unmask act)
+  for_ signals $ \s -> installHandler s Default Nothing
+  ended <- atomicModifyIORef' state (\st -> (case st of { Running -> Over; _ -> st }, st))
+  case ended of
+    Ending s -> raiseSignal s >> throwIO (Ended s)
+    _ -> either rethrow return result
+
+rethrow :: SomeException -> IO a
+rethrow = throwIO
+
+data State = Running | Ending Signal | Over
 
 -- | Did the process start with this signal ignored? 'installHandler' does not tell: it
 -- knows only what was set through it. So ask the C library, which answers when a handler

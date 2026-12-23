@@ -43,6 +43,7 @@ module SPLL.SanityCheck.Invariants
     -- * Per-value queries
   , PerValueAnswer(..)
   , decodePerValue
+  , decodePerValueCounted
   , setSlot
   , perValueProblems
   ) where
@@ -304,15 +305,24 @@ data PerValueAnswer = PerValueAnswer { pvProbs :: [Double], pvDims :: [Int], pvI
   deriving Show
 
 decodePerValue :: IRValue -> Either String PerValueAnswer
-decodePerValue (VTuple (VTensor _ ps) (VTuple (VTensor _ ds) (VTuple (VTensor _ is) (VTensor _ vs)))) =
-  PerValueAnswer <$> mapM float ps <*> mapM int ds <*> mapM bool is <*> pure vs
-  where float (VFloat x) = Right x
+decodePerValue = fmap fst . decodePerValueCounted
+
+-- | The same, with the branch counts under @--countBranches@, which come before the
+-- impossibility flags.
+decodePerValueCounted :: IRValue -> Either String (PerValueAnswer, Maybe [Double])
+decodePerValueCounted v = case v of
+  VTuple (VTensor _ ps) (VTuple (VTensor _ ds) (VTuple (VTensor _ is) (VTensor _ vs))) ->
+    flip (,) Nothing <$> answer ps ds is vs
+  VTuple (VTensor _ ps) (VTuple (VTensor _ ds) (VTuple (VTensor _ ns) (VTuple (VTensor _ is) (VTensor _ vs)))) ->
+    (,) <$> answer ps ds is vs <*> (Just <$> mapM float ns)
+  _ -> Left ("not a per-value result: " ++ show v)
+  where answer ps ds is vs = PerValueAnswer <$> mapM float ps <*> mapM int ds <*> mapM bool is <*> pure vs
+        float (VFloat x) = Right x
         float x = Left ("not a float: " ++ show x)
         int (VInt x) = Right x
         int x = Left ("not an int dim: " ++ show x)
         bool (VBool b) = Right b
         bool x = Left ("not a bool: " ++ show x)
-decodePerValue v = Left ("not a per-value result: " ++ show v)
 
 -- | A tuple value with the slot at @path@ set to @v@; @rest@ supplies every
 -- other component (a pair whose other half is ignored at the path).

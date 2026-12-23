@@ -96,6 +96,7 @@ backendTestPaths =
   , ["batched enum bucketing"]
   , ["batched forward evaluator on a per-element argument"]
   , ["SanityCheck", "the emitted Python, run"]
+  , ["CLI", "sanity-check as a whole (task sanity-check-command)", "both warnings in one run"]
   , ["BranchCountBackends", "Julia"]
   , ["BranchCountBackends", "Python"]
   ]

@@ -57,6 +57,9 @@ module SPLL.SanityCheck
   , subjectWith
   , validLogits
   , mainArguments
+  , givenArguments
+  , OwnRaises(..)
+  , raiseProblem
   , maxTreeValues
   ) where
 
@@ -65,7 +68,7 @@ import Control.Monad (mfilter, replicateM)
 import Control.Monad.Random (Rand, evalRand, getRandom, getRandomR)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Control.Applicative ((<|>))
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import Data.List (find, intercalate, isInfixOf, isPrefixOf, nub, sort, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -88,7 +91,7 @@ import SPLL.IR.Value (constructVList, shapeNumel)
 import SPLL.PartitionPlan
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IRUtil (irEnvNodeCount)
-import SPLL.Lang.Lang (getSubExprs, getTypeInfo, neuralInputType, neuralValueType)
+import SPLL.Lang.Lang (getSubExprs, getTypeInfo, neuralInputType, neuralValueType, prettyRType)
 import SPLL.Lang.Types
 import SPLL.Prelude
   ( CodeGenTarget(..), StageSnapshot, compileStagesChecked, emitCompiled, hiddenArguments, programWarnings, refusedVariantsReport, renderCompileWarning, rtypedProgram
@@ -117,7 +120,7 @@ data SanityOpts = SanityOpts
     -- check that asks queries stops after 'querySeconds'.
   , soSeed :: Int
   , soArgs :: Maybe [IRValue]
-    -- ^ The arguments of @main@; 'Skip picks them ('mainArguments').
+    -- ^ The arguments of @main@ ('givenArguments'); 'Skip picks them ('mainArguments').
   , soMayFail :: Bool
     -- ^ The program may fail by design (the corpus's @no-normalization@): a raising
     -- draw is no failure, and a discrete program may sum to less than one.
@@ -345,7 +348,8 @@ data Raising
 raisingOf :: SanityOpts -> Either CompilerError [IRValue] -> Raising
 raisingOf opts args
   | soMayFail opts = RaiseAllowed
-  | isNothing (soArgs opts) && either (const True) (not . null) args = RaiseUnsettles
+  -- Without arguments that fit, main is asked nothing.
+  | either (const True) (\as -> isNothing (soArgs opts) && not (null as)) args = RaiseUnsettles
   | otherwise = RaiseFails
 
 -- | How running a check within its time ended.
@@ -566,7 +570,7 @@ sanityCheck opts prog = do
     }
   where
     conf = sanityConfig (soConfig opts)
-    args = maybe (mainArguments prog (mkStdGen (soSeed opts))) Right (soArgs opts)
+    args = maybe (mainArguments prog (mkStdGen (soSeed opts))) (givenArguments prog) (soArgs opts)
     raising = raisingOf opts args
     capLeft r = maybe (Right ()) Left (capOf r)
     capOf :: Either NoCompile a -> Maybe String
@@ -649,7 +653,7 @@ perValueFunctions :: Program -> [(String, [SigStep])]
 perValueFunctions prog = [ (sigName s, path) | s <- signatures prog, [path] <- [sigEnumerated s] ]
 
 capsOutcome :: [CompileNote] -> Outcome
-capsOutcome notes = case [ cnConfig n ++ " " ++ why | n@CompileNote { cnCap = Just why } <- notes ] of
+capsOutcome notes = case [ cnConfig n ++ ": " ++ why | n@CompileNote { cnCap = Just why } <- notes ] of
   [] -> Held ("compiles: " ++ show (length notes))
   bad -> Failed bad
 
@@ -998,14 +1002,16 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
 
     questions s = do
       doubted <- newIORef []
+      raises <- newIORef (OwnRaises 0 0 Nothing)
       outcomes <- overBatches opts (moduleSeconds opts) raising (programSubject prog exact args) parts sizes
                     (if pruneAnyChecks conf then [] else [(Densities, compareAt s Forward point [VAny])])
                     (\xs -> [ (Densities, compareAt s Forward point xs) ]
                          ++ [ (Densities, compareAt s Forward "main" xs) | point /= "main" ]
                          ++ [ (Cumulative, compareAt s Integrate point xs) | hasCdf ]
-                         ++ [ (Drawn, drawnAt s doubted (length xs)) ])
+                         ++ [ (Drawn, drawnAt s doubted raises (length xs)) ])
       doubts <- readIORef doubted
-      settled <- mapM (\(p, o) -> (,) p <$> if p == Drawn then settleDraws (reverse doubts) o else return o) outcomes
+      blame <- raiseProblem (either (const 0) drawsMade drawn) <$> readIORef raises
+      settled <- mapM (\(p, o) -> (,) p <$> if p == Drawn then settleDraws (reverse doubts) (blamed blame o) else return o) outcomes
       return (settled ++ [ (Cumulative, NotChecked DoesNotApply "no cumulative variant") | not hasCdf ])
     -- Several at once, for faults that a batch of one hides.
     sizes = if mode == Batched then (2, 16) else (1, 1)
@@ -1075,28 +1081,43 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
     -- nothing. The random numbers are its own, so there is no draw of the interpreter's to
     -- compare with. The first draws with a density of 0, infinity or NaN are kept in
     -- 'doubted'.
-    drawnAt :: Session -> IORef [(IRValue, Double)] -> Int -> IO [Finding]
-    drawnAt s doubted n = drawModule s "main" n >>= \r -> case r of
+    drawnAt :: Session -> IORef [(IRValue, Double)] -> IORef OwnRaises -> Int -> IO [Finding]
+    drawnAt s doubted raises n = drawModule s "main" n >>= \r -> case r of
       -- A batch raises as a whole, where only some of the draws may have to.
-      Left why | n > 1 && drawsOwn why && raising /= RaiseFails -> concat <$> replicateM n (drawnAt s doubted 1)
-               | otherwise -> return [noDraw why]
+      Left why | n > 1 && drawsOwn why -> concat <$> replicateM n (drawnAt s doubted raises 1)
+               | otherwise -> (: []) <$> noDraw raises why
       Right draws -> do
+        modifyIORef' raises (\o -> o { orDraws = orDraws o + length (filter isRight draws) })
         let values = [ v | Right v <- draws ]
         answers <- if null values then return [] else askAll s point Unpruned values
         found <- sequence (zipWith (ownDensity doubted) values answers)
-        return ([ noDraw why | Left why <- draws ] ++ found)
+        none <- sequence [ noDraw raises why | Left why <- draws ]
+        return (none ++ found)
 
-    noDraw why
-      | "unexpected answer: ?function" `isPrefixOf` why = Declined "the module draws a function, which has no form here"
-      | "NotImplementedError: batched generate: " `isPrefixOf` why = Declined said
-      | drawsOwn why && raising /= RaiseFails = Raises said
-      -- Check 6 has judged the program for that.
-      | drawsOwn why && sawIn drawsRaised = Declined said
-      | otherwise = Compared (Just said)
+    -- A raise of the program's own kind is excused at a picked argument, and where the
+    -- interpreter's sampler raised in check 1. If it never did, they are counted, for
+    -- 'raiseProblem'.
+    noDraw raises why
+      | "unexpected answer: ?function" `isPrefixOf` why = return (Declined "the module draws a function, which has no form here")
+      | "NotImplementedError: batched generate: " `isPrefixOf` why = return (Declined said)
+      | not (drawsOwn why) = return (Compared (Just said))
+      | otherwise = do
+          if (picked && excusedAtPicked why) || sawIn drawsRaised then return () else evaluate (length said) >>
+            modifyIORef' raises (\o -> o { orDraws = orDraws o + 1, orRaised = orRaised o + 1, orFirst = orFirst o <|> Just said })
+          -- Without '--mayFail', check 6 judges the program for it.
+          return ((if raising == RaiseFails then Declined else Raises) said)
       where said = "the module's generate raises " ++ why
 
+    blamed problem outcome = case outcome of
+      Failed _ -> outcome
+      _ -> maybe outcome (Failed . (: [])) problem
+
+    -- A read past the end of a theta tree is an IndexError of a plain list, and nothing
+    -- else in a scalar module is.
+    drawsOwn why = excusedAtPicked why || (readsThetas && "IndexError: list index out of range" `isInfixOf` why)
+
     -- A batched module has no other word for an @error@ of the program's that is reached.
-    drawsOwn why = raisesOwn why
+    excusedAtPicked why = raisesOwn why
                 || (mode == Batched && not (null (errorMessages prog)) && "generate: result is an unmasked poison()" `isInfixOf` why)
 
     ownDensity doubted v answer = case answer of
@@ -1115,6 +1136,7 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
     drawnValue v m = "the module draws " ++ brief (show v) ++ ", and " ++ m
 
     sawIn count = either (const False) ((> 0) . count) drawn
+    readsThetas = or [ case e of { ThetaI _ _ -> True; Subtree _ _ -> True; _ -> False } | e <- expressions prog ]
 
     -- A density of 0, infinity or NaN at a draw is right only where linear space cannot
     -- hold it, which the interpreter's log-space compile tells, as in check 5.
@@ -1141,6 +1163,22 @@ moduleAgrees opts prog raising exact drawn mode conf reference args src
                              | logSpace conf -> fault ("in log space, where the interpreter has " ++ show q)
                              | otherwise -> fault (linearFault p q)
         other -> fault ("and in log space there is no answer: " ++ either id show other)
+
+-- | The draws of an emitted module, those that raised as the program itself may, and the
+-- first such raise.
+data OwnRaises = OwnRaises { orDraws :: !Int, orRaised :: !Int, orFirst :: !(Maybe String) }
+
+-- | Are these raises the module's fault, given the number of the interpreter's draws, none
+-- of which raised? A program may raise so rarely that the interpreter just did not meet it.
+-- Had both the same chance to raise, each of the module's raises would be among the module's
+-- draws, and not the interpreter's, with their share of all draws. The module is blamed if
+-- that explains them with a probability below 0.001.
+raiseProblem :: Int -> OwnRaises -> Maybe String
+raiseProblem interpreted (OwnRaises made raised first) = case first of
+  Just why | share ^ raised < (0.001 :: Double) ->
+    Just (printf "%d of %d draws, e.g. %s; the interpreter's sampler raised in none of %d" raised made why interpreted)
+  _ -> Nothing
+  where share = fromIntegral made / fromIntegral (max 1 (made + interpreted))
 
 -- ---------------------------------------------------------------------------
 -- What is reported and never fails the command
@@ -1426,6 +1464,48 @@ validLogits plan xs = fst (go plan xs)
 -- 'Left' for a type with no value to draw, such as a function.
 mainArguments :: Program -> StdGen -> Either CompilerError [IRValue]
 mainArguments = argumentsOf "main"
+
+-- | The arguments that the user gave, if they fit @main@'s parameters. One that doesn't
+-- makes the interpreter crash, or leaves a function where a value was due, and every check
+-- would blame the compiler for it.
+givenArguments :: Program -> [IRValue] -> Either CompilerError [IRValue]
+givenArguments prog as = case rtypedProgram prog of
+  -- There is no compile either, and that is reported.
+  Left _ -> Right as
+  Right typed
+    | Just body <- lookup "main" (functions typed), not (fits (parameters (functionType body))) ->
+        Left (printf "-p gives %d value%s that do%s not fit main's parameters: main has %s" (length as) (if one then "" else "s" :: String) (if one then "es" else "" :: String)
+                     (described (parameters (functionType body))))
+    | otherwise -> Right as
+  where
+    one = length as == 1
+    -- main may return a function that it does not spell as a lambda.
+    parameters (ts, r) = ts ++ arrows r
+    arrows t = case t of { TArrow a b -> a : arrows b; _ -> [] }
+    fits ts = length ts == length as && and (zipWith (hasType (adts prog)) ts as)
+    described [] = "none"
+    described ts = intercalate ", " (map prettyRType ts)
+
+-- | Is this a value of the type? Where the type leaves it open, or a mock network decides
+-- what it reads (a @Symbol@), it is.
+hasType :: [ADTDecl] -> RType -> IRValue -> Bool
+hasType decls = go
+  where
+    go t v = case (t, v) of
+      (TFloat, _) -> case v of { VFloat _ -> True; _ -> False }
+      (TInt, _) -> case v of { VInt _ -> True; _ -> False }
+      (TBool, _) -> case v of { VBool _ -> True; _ -> False }
+      (TUnit, _) -> case v of { VUnit -> True; _ -> False }
+      (Tuple a b, _) -> case v of { VTuple x y -> go a x && go b y; _ -> False }
+      (TEither a b, _) -> case v of { VEither (Left x) -> go a x; VEither (Right y) -> go b y; _ -> False }
+      (ListOf a, _) -> case v of { VList xs -> all (go a) xs; _ -> False }
+      (TTensor sh a, _) -> case v of { VTensor sh' xs -> sh == sh' && all (go a) xs; _ -> False }
+      (TThetaTree, _) -> case v of { VThetaTree _ -> True; _ -> False }
+      (TADT name, _) -> case v of
+        VADT c xs -> or [ length xs == length fs && and (zipWith (go . snd) fs xs)
+                        | d <- decls, dataName d == name, (c', fs) <- constructors d, c' == c ]
+        _ -> False
+      _ -> True
 
 -- | The types of a typed function's parameters, and of its result.
 functionType :: Expr -> ([RType], RType)
