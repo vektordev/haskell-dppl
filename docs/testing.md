@@ -233,7 +233,8 @@ It checks any program (`SPLL.SanityCheck`). The program's own samples are the qu
   failure.
 - `--seed N` (0): of the draws and of the picked parameters.
 - The options for all commands go before `sanity-check`. `-I` leaves the cumulative variant
-  out, which an ADT-valued program needs to pass check 10 ("Known over-promises" below);
+  out. Many programs whose answer, or a helper's, is an ADT or a tuple need it to pass check
+  10 ("Known over-promises" below);
   `-k` and `-c` add the checks of those features.
 
 | exit code | |
@@ -440,8 +441,9 @@ fails there.
   it (at least 1 s, check 3 at least 10 s) or 1000 samples, check 8 after 20000 draws or
   1000 distinct values.
   Check 10 gives each evaluation a 25th of it (at least 1 s).
-- **Known over-promises fail check 10** (an ADT-valued program has no cumulative
-  variant yet): they are bugs, `docs/modality-and-admission.md`. `-I` leaves the
+- **Known over-promises fail check 10** (the compiler admits a cumulative variant and then
+  refuses to build it, for an ADT, or for a tuple whose fields share a draw, as in
+  `draw x = Normal in (x, x + Normal)`): they are bugs, `docs/modality-and-admission.md`. `-I` leaves the
   cumulative variant out, and with it the finding.
 - **Memory does not grow with the time.** Draws are counted and dropped. Checks keep
   counts and the first failure, check 5 up to 200 generators (`maxOutOfRange`), check 8 the
