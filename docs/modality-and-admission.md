@@ -285,10 +285,13 @@ variable (`recipOf`). Point inversion transports a CDF bound through `recip`
 as if it were decreasing on the whole line, but `recip` changes sign at its
 pole, so `P(1/x <= s)` is not `P(x >= 1/s)`; the InjF rule splits the event
 there (`Inference.recipAcrossPole`: `P(x >= 1/s) + P(x < 0)` for `s > 0`,
-`P(x >= 1/s) - P(x >= 0)` for `s < 0`, `P(x < 0)` at `s = 0`). Where in place
-does not apply (a named callee, two reads), point inversion refuses a
-cumulative query through `recip` rather than answer the one-sided event (task
-`recip-comparison-ignores-sign-change`; corpus `arithmetic/recipAcrossPole*`).
+`P(x >= 1/s) - P(x >= 0)` for `s < 0`, `P(x < 0)` at `s = 0`). `recipOf` is
+syntactic, so `recip` reached through a named helper or a lambda bound to a
+name is not compiled in place; instead point inversion refuses any cumulative
+chain that steps through `recip`'s inverse (`chainStepsThroughRecip`, read off
+the chain's change-of-variables factor), as it does where in place does not
+apply (task `recip-comparison-ignores-sign-change`; corpus
+`arithmetic/recipAcrossPole*`, `TestRejection`'s `SetWitnessTransport`).
 
 **Why this order** (acceptance 6 of `dispatch-on-law-certificates`, measured at
 `1a09132` plus the in-place engine, in the order before the size-only flips

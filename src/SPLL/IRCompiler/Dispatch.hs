@@ -277,10 +277,13 @@ applyBinding meta cumulative rt binding sample = do
    -- inverse chain transports the bound as if @recip@ were decreasing on the
    -- whole line, but it changes sign at its pole, so the chain measured
    -- @v >= 1/s@ for @1/v <= s@ (task recip-comparison-ignores-sign-change).
-   -- The node rule ('recipAcrossPole') splits the event at the pole, so such
-   -- a binding is compiled in place too; where in place does not apply (a
-   -- named callee, a read twice), the point-inversion engine refuses rather
-   -- than answer the one-sided event.
+   -- The node rule ('recipAcrossPole') splits the event at the pole, so a
+   -- body applying recip to the variable syntactically is compiled in place
+   -- too. Every other cumulative chain stepping through recip's inverse --
+   -- recip in a named helper or a lambda bound to a name, which 'recipOf'
+   -- does not look into, or where in place does not apply -- is refused by
+   -- the point-inversion engine ('chainStepsThroughRecip') rather than
+   -- answering the one-sided event.
    let recipCdf = cumulative && recipOf (bindVar binding) (bindBody binding)
    let inPlaceOnly = (infiniteProductOf (bindVar binding) (bindBody binding) || recipCdf)
          && isJust (inPlaceApplicable meta rt binding)
@@ -731,7 +734,7 @@ applyBinding meta cumulative rt binding sample = do
          PlanEngine -> planApplicable meta rt binding <&> \_ _ ->
               planWitnessApply meta cumulative rt binding sample
          PointInversionEngine -> pointInversion <&> \chain diag -> do
-              when recipCdf $ refuse lChainName ("cannot compute a cumulative distribution through binding '"
+              when (cumulative && chainStepsThroughRecip (invCoV chain)) $ refuse lChainName ("cannot compute a cumulative distribution through binding '"
                 ++ (case l of Expr _ (Lambda n _) -> n; _ -> toInvCN)
                 ++ "': it is read through recip, whose sign change at its pole the point inverse"
                 ++ " does not split (task recip-comparison-ignores-sign-change)")

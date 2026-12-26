@@ -1705,13 +1705,19 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
             assertBool ("expected 2 phi(1) = 0.48394145, got " ++ show p) (abs (p - 0.48394145) < 1e-6)
           Left ex -> assertFailure ("crashed: " ++ show ex)
           Right r -> assertFailure ("unexpected answer: " ++ show r)
-  , testCase "a CDF through recip in a named callee is refused, not measured one-sided" $
-      -- Task recip-comparison-ignores-sign-change: point inversion transports
-      -- the bound as if recip were decreasing on the whole line, so it
-      -- answered P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Inline and
-      -- draw-bound, the node rule splits at the pole; a callee is not compiled
-      -- in place, so point inversion refuses.
-      withParsed "f x = recip x\nmain = f Normal" $ \prog -> do
+  , recipCdfRefused "a named callee" "f x = recip x\nmain = f Normal"
+  , recipCdfRefused "a draw-bound variable passed to a named helper" "g y = recip y\nmain = draw x = Normal in g x"
+  , recipCdfRefused "a helper dividing by its parameter" "g y = 2.0 / y\nmain = draw x = Normal in g x"
+  , recipCdfRefused "a lambda bound to a name" "main = draw x = Normal in draw g = (\\y -> recip y) in g x"
+  ]
+  where
+    -- Task recip-comparison-ignores-sign-change: point inversion transports a
+    -- CDF bound as if recip were decreasing on the whole line, so it answered
+    -- P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Inline and draw-bound,
+    -- the node rule splits at the pole; a chain stepping through recip's
+    -- inverse anywhere else is refused.
+    recipCdfRefused what src = testCase ("a CDF through recip in " ++ what ++ " is refused, not measured one-sided") $
+      withParsed src $ \prog -> do
         let res = runInteg defaultCompilerConfig prog [] (VFloat 0.5)
         outcome <- try (evaluate (length (show res)))
         case fmap (const res) outcome of
@@ -1719,8 +1725,6 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
                               ("read through recip" `isInfixOf` e)
           Left ex -> assertFailure ("crashed instead of refusing: " ++ show (ex :: SomeException))
           Right (Right v) -> assertFailure ("was accepted and answered " ++ show v)
-  ]
-  where
     refused what src = testCase (what ++ " is refused, not silently measured") $
       withParsed src $ \prog -> forcedProb prog (VFloat 1.0) >>= assertNoEngine what
 
