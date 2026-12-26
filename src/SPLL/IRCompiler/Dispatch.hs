@@ -132,6 +132,18 @@ infiniteProductOf x0 = go (Set.singleton x0)
     readsAny xs y = not (Set.null (Set.intersection xs (freeVarsExpr y)))
     scales xs f o = mayBeInfiniteFloat f && not (readsAny xs f) && readsAny xs o
 
+-- | Whether @e@ applies @recip@ to a value reading @x@, a read through a
+-- nested binding included (as 'infiniteProductOf').
+recipOf :: String -> Expr -> Bool
+recipOf x0 = go (Set.singleton x0)
+  where
+    go xs e = case e of
+      Expr _ (InjF (Named "recip") [a]) | readsAny xs a -> True
+      Expr _ (Apply (Expr _ (Lambda y b)) arg)
+        | readsAny xs arg -> go (Set.insert y xs) b || go xs arg
+      _ -> any (go xs) (getSubExprs e)
+    readsAny xs y = not (Set.null (Set.intersection xs (freeVarsExpr y)))
+
 -- | The set-witness engine's applicability to a binding: the shape walk of
 -- 'SPLL.Typing.ForwardChaining.worldsShape' over its body, as the modality
 -- engine's let rule asks it.
@@ -260,7 +272,17 @@ applyBinding meta cumulative rt binding sample = do
    -- zero-divisor-probability-disagrees-with-generate; the draw-intro rewrite
    -- of its corpus programs found the gap). Where in place does not apply
    -- (the variable read twice), the engines answer as before.
-   let inPlaceOnly = infiniteProductOf (bindVar binding) (bindBody binding)
+   --
+   -- Nor, for a cumulative query, through a @recip@ of the variable: its
+   -- inverse chain transports the bound as if @recip@ were decreasing on the
+   -- whole line, but it changes sign at its pole, so the chain measured
+   -- @v >= 1/s@ for @1/v <= s@ (task recip-comparison-ignores-sign-change).
+   -- The node rule ('recipAcrossPole') splits the event at the pole, so such
+   -- a binding is compiled in place too; where in place does not apply (a
+   -- named callee, a read twice), the point-inversion engine refuses rather
+   -- than answer the one-sided event.
+   let recipCdf = cumulative && recipOf (bindVar binding) (bindBody binding)
+   let inPlaceOnly = (infiniteProductOf (bindVar binding) (bindBody binding) || recipCdf)
          && isJust (inPlaceApplicable meta rt binding)
    let pointInversion = if fieldWitnessUnfolded || inPlaceOnly then Nothing
                         else toInvExprMaybeWith condKnown condKnown clauses localAdts lChainName
@@ -709,6 +731,10 @@ applyBinding meta cumulative rt binding sample = do
          PlanEngine -> planApplicable meta rt binding <&> \_ _ ->
               planWitnessApply meta cumulative rt binding sample
          PointInversionEngine -> pointInversion <&> \chain diag -> do
+              when recipCdf $ refuse lChainName ("cannot compute a cumulative distribution through binding '"
+                ++ (case l of Expr _ (Lambda n _) -> n; _ -> toInvCN)
+                ++ "': it is read through recip, whose sign change at its pole the point inverse"
+                ++ " does not split (task recip-comparison-ignores-sign-change)")
               bound <- bindIfConditions meta binding chain
               case bound of
                 Just chain' -> Right <$> pointInvert chain'

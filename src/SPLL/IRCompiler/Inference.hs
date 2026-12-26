@@ -198,6 +198,45 @@ toIRInferenceSave meta cumulative expr sample = do
 -- on the wildcard field @rhs v2@ that inverting a sibling constructor
 -- (@Opt99 False v3@) left. Builtin constructors (lists, tuples, @left@ /
 -- @right@) keep their own wildcard handling.
+-- | The CDF of @recip v@ at @s@, given the operand's flipped CDF at the
+-- inverted bound, @P(v >= 1/s)@ (what 'pointInverseCoV' answers).
+--
+-- @recip@ is decreasing on each half-line but not on the whole line: it has a
+-- pole at 0 and changes sign there. The point-inverse path alone treats it as
+-- decreasing everywhere, so it answered @P(v >= 1/s)@ for @P(1/v <= s)@ --
+-- right only for an operand that is positive everywhere and a positive bound
+-- (task recip-comparison-ignores-sign-change: @recip Normal > 0.5@ measured
+-- @v < 2@ instead of @0 < v < 2@). The event @1/v <= s@ is, by the sign of
+-- @s@ (@v = 0@ samples to @1/0 = inf@ and so lies in none of them):
+--
+-- * @s > 0@: @v < 0@ or @v >= 1/s@, so @P(v >= 1/s) + (1 - P(v >= 0))@;
+-- * @s < 0@: @1/s <= v < 0@, so @P(v >= 1/s) - P(v >= 0)@;
+-- * @s = 0@: @v < 0@, so @1 - P(v >= 0)@.
+--
+-- @P(v >= 0)@ is the same flip at the fixed bound 0, the operand's mass at 0
+-- included through the same atom rule. The caller's @meta@ is
+-- 'covOperandMeta''s, so both CDFs are compiled unpruned, as the complement
+-- and the difference require. A sum or difference is impossible only where
+-- both parts are.
+recipAcrossPole :: CompilerMetadata -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
+                -> CompilerMonad PResult
+recipAcrossPole meta operandAt sample flipped = do
+  let sr = semiringOf meta
+  let zero = IRConst (VFloat 0)
+  cdf0 <- guardedSubInference meta [] (operandAt True zero)
+  geZero <- pointInverseCoV meta True (IRConst (VFloat (-1))) cdf0
+              (guardedSubInference meta [] (operandAt False zero))
+  let pFlip = unP (rProb flipped)
+      pGe0  = unP (rProb geZero)
+      nonZero = IRIf (IROp OpGreaterThan sample const0)
+                  (srPlus sr pFlip (srComplement sr pGe0))
+                  (measureDiffSR sr pFlip pGe0)
+      across = mkPResult (sealP nonZero) (rDim flipped)
+                 (IROp OpPlus (rBranches flipped) (rBranches geZero))
+                 (andIR (rImposs flipped) (rImposs geZero))
+      atZero = onProb (srComplement sr) geZero
+  return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
+
 anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
 anyAtUserConstructor meta name sample act
   | name `elem` concatMap (map fst . constructors) (adtDecls meta) = do
@@ -1547,7 +1586,9 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
     -- bound joins a decreasing CDF flip), then test whether the inversion is
     -- applicable.
     scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
-    return (guardP (semiringOf meta) [appTest] scaled)
+    if cumulative && resolvedName == "recip"
+      then recipAcrossPole metaOp (\c at -> probF metaOp c (params !! probIdx) at) sample scaled
+      else return (guardP (semiringOf meta) [appTest] scaled)
 -- Enumerate-both discrete path for forward-only binary InjFs (and/or). No point
 -- inverse exists, so loop the |L|x|R| grid and keep cells where forward(l,r) == sample,
 -- accumulating pLeft(l) * pRight(r). Mirrors the cumulative double-enum path below.
