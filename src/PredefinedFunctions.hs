@@ -5,6 +5,7 @@ resolveInjF,
 soleOutputVar,
 inversionFor,
 roundedQuotientInverse,
+chainStepsThroughRecip,
 FPair(..),
 FDecl(..),
 FEnv,
@@ -189,7 +190,25 @@ recipFwd = FDecl (Forall [] [] (TArrow TFloat TFloat)) ["a"] ["b"] (IROp OpDiv (
 recipInv :: FDecl
 -- 1/a is never 0, so a zero observation is impossible rather than a division
 -- by zero producing NaN/Inf in the reported density.
-recipInv = FDecl (Forall [] [] (TArrow TFloat TFloat)) ["b"] ["a"] (IROp OpDiv (IRConst (VFloat 1)) (IRVar "b")) (IRUnaryOp OpNot (IROp OpEq (IRVar "b") (IRConst $ VFloat 0))) False [("b", IRUnaryOp OpNeg (IROp OpDiv (IRConst (VFloat 1)) (IROp OpMult (IRVar "b") (IRVar "b"))))]
+recipInv = FDecl (Forall [] [] (TArrow TFloat TFloat)) ["b"] ["a"] (IROp OpDiv (IRConst (VFloat 1)) (IRVar "b")) (IRUnaryOp OpNot (IROp OpEq (IRVar "b") (IRConst $ VFloat 0))) False [("b", recipInverseDerivative (IRVar "b"))]
+
+-- | @d/db (1/b) = -1/(b*b)@, the derivative of 'recipInv'.
+recipInverseDerivative :: IRExpr -> IRExpr
+recipInverseDerivative b = IRUnaryOp OpNeg (IROp OpDiv (IRConst (VFloat 1)) (IROp OpMult b b))
+
+-- | Whether an inverse chain's change-of-variables factor steps through
+-- 'recipInv': some subterm is 'recipInverseDerivative' of an operand. A
+-- point inverse composes its steps' derivatives without simplifying them, so
+-- this names a chain that inverts through @recip@ however the program reached
+-- it (inline, a named helper, a lambda bound to a name). Consumed by
+-- 'IRCompiler.Dispatch': a cumulative bound transported through @recip@ is
+-- not monotone across its pole (task recip-comparison-ignores-sign-change).
+-- No other declaration's derivative has this shape, and a false positive
+-- would only refuse.
+chainStepsThroughRecip :: IRExpr -> Bool
+chainStepsThroughRecip e = case e of
+  IRUnaryOp OpNeg (IROp OpDiv (IRConst (VFloat 1)) (IROp OpMult a b)) | a == b -> True
+  _ -> any chainStepsThroughRecip (getIRSubExprs e)
 
 -- sqrt via exp(0.5*log x) (no dedicated OpSqrt); defined on the positive reals.
 -- Forward derivative d/da sqrt(a) = 0.5 / sqrt(a). Inverse is squaring.

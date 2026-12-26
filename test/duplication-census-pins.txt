@@ -220,6 +220,8 @@ planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
+recipAcrossPoleAtoms main.integ=4 main.prob=4
+recipPositiveSupportCdf main.integ=5 main.prob=4
 recordSharedFieldGroups main__c1m010.prob=4 main__c2m10.prob=3
 recordSharedFieldGroupsNoisy main__c1m001.prob=3 main__c1m011.prob=3 main__c1m101.prob=3 main__c1m110.prob=3 main__c2m001.prob=3
 rewriteProbeHelperIfGate f.prob=3

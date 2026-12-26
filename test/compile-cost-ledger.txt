@@ -705,7 +705,12 @@ productSceneDiscreteCount O2=9.6K/290M b0=7.5K/190M eval-O2=3.1G eval-O0=21G
 projectionDiscardsTransformedDraw O2=88/2.0M b0=88/2.0M eval-O2=7.7K eval-O0=8.0K
 randomLeadingArgumentIntoMutualRecursion O2=1.1K/140M b0=280/72M eval-O2=150K eval-O0=290K
 readme O2=900/33M b0=900/33M eval-O2=76K eval-O0=170K
+recipAcrossPoleAtoms O2=330/48M b0=330/48M eval-O2=74K eval-O0=640K
+recipAcrossPoleCdf O2=150/6.7M b0=150/6.7M eval-O2=63K eval-O0=77K
+recipAcrossPoleCdfDrawBound O2=200/8.1M b0=200/8.1M eval-O2=35K eval-O0=43K
+recipAcrossPoleComparison O2=50/4.9M b0=50/4.9M eval-O2=25K eval-O0=34K
 recipLogNormal O2=100/2.0M b0=100/2.0M eval-O2=62K eval-O0=64K
+recipPositiveSupportCdf O2=250/14M b0=250/14M eval-O2=34K eval-O0=87K
 recordSharedFieldGroups O2=3.8K/160M b0=8.4K/510M eval-O2=4.5M eval-O0=8.0M
 recordSharedFieldGroupsNoisy O2=7.2K/340M b0=540/31M eval-O2=6.0M eval-O0=14M
 recursionDepthFromSample O2=740/26M b0=740/26M eval-O2=240K eval-O0=370K

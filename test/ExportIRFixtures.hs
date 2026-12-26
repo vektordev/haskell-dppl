@@ -185,7 +185,7 @@ knownIssuesPins = do
     pinNames =
       [ "appendOntoRecursiveRandomListNoProbability"
       , "observeContinuousEqualsChainDim"
-      , "perValueVetoComplementCancelsConfidentNetwork", "recipComparisonIgnoresSignChange"
+      , "perValueVetoComplementCancelsConfidentNetwork"
       , "sqInverseDropsNonpositivePreimages" ]
 
 -- | The programs @nest-ir-test@'s runtime tests ("TestPythonPrelude") run,

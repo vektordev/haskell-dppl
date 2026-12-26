@@ -1,0 +1,2 @@
+g y = y + 1.0
+main = draw x = Normal in draw h = g in h x

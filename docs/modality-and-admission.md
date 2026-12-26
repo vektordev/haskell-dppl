@@ -277,6 +277,22 @@ Corpus `let-bindings/drawSingleReadInPlace*`,
 `set-witness/setWitness*InPlace`, `higher-order/aliasedFunctionParameterBetweenLambdas`. Two reads (`draw x = Normal in x + x`) are
 never in place; the affine engine owns that.
 
+Two body shapes are compiled in place *ahead* of the other engines
+(`inPlaceOnly` in `Dispatch.applyBinding`), because the node rule answers them
+and point inversion does not: a product with a factor that may be infinite
+(`z / 0.0`, `infiniteProductOf`), and, in cumulative mode, a `recip` of the
+variable (`recipOf`). Point inversion transports a CDF bound through `recip`
+as if it were decreasing on the whole line, but `recip` changes sign at its
+pole, so `P(1/x <= s)` is not `P(x >= 1/s)`; the InjF rule splits the event
+there (`Inference.recipAcrossPole`: `P(x >= 1/s) + P(x < 0)` for `s > 0`,
+`P(x >= 1/s) - P(x >= 0)` for `s < 0`, `P(x < 0)` at `s = 0`). `recipOf` is
+syntactic, so `recip` reached through a named helper or a lambda bound to a
+name is not compiled in place; instead point inversion refuses any cumulative
+chain that steps through `recip`'s inverse (`chainStepsThroughRecip`, read off
+the chain's change-of-variables factor), as it does where in place does not
+apply (task `recip-comparison-ignores-sign-change`; corpus
+`arithmetic/recipAcrossPole*`, `TestRejection`'s `SetWitnessTransport`).
+
 **Why this order** (acceptance 6 of `dispatch-on-law-certificates`, measured at
 `1a09132` plus the in-place engine, in the order before the size-only flips
 below: point inversion, affine, joint affine). For each pair of engines whose
