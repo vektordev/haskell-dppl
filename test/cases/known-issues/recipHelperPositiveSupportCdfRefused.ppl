@@ -1,0 +1,2 @@
+g y = recip y
+main = draw x = Uniform in g x
