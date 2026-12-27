@@ -1,0 +1,1 @@
+main = draw (a, b) = (Uniform, Uniform) in a + b

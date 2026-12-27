@@ -1,0 +1,1 @@
+main = draw z = (Normal, Normal) in (fst z + Normal, snd z)
