@@ -538,8 +538,8 @@ globalFenv' = [("double", FPair doubleFwd [doubleInv]),
               ("right", FPair rightFwd [fromRightFwd]),
               ("fromLeft", FPair fromLeftMaybeFwd [fromLeftMaybeInv]),
               ("fromRight", FPair fromRightMaybeFwd [fromRightMaybeInv]),
-              -- Partial extractors backing the `let left a = ...`/`let right b = ...`
-              -- letIn-destructuring sugar only -- see sfromLeftPartial/sfromRightPartial.
+              -- Partial extractors: the field reads of a `case` arm on Left/Right, behind
+              -- its test ("SPLL.Pattern"). Source cannot name them ('reservedIdentifierReason').
               ("fromLeftPartial", FPair fromLeftFwd [leftFwd]),
               ("fromRightPartial", FPair fromRightFwd [rightFwd]),
               ("isLeft", FPair isLeftFwd [isLeftInv]),

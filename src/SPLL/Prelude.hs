@@ -345,10 +345,9 @@ sfromLeft x = injF "fromLeft" [x]
 sfromRight :: Expr -> Expr
 sfromRight x = injF "fromRight" [x]
 
--- Partial (crash-on-mismatch) extractors, used only by the `let left a = ...`/
--- `let right b = ...` letIn-destructuring sugar (Parser.letInDestructor), which
--- is always guarded by construction (the pattern dictates which side is taken)
--- and is a distinct feature from the total, Maybe-returning `fromLeft`/`fromRight`.
+-- The partial reads of an Either's payload, for a place already known to hold
+-- that constructor: behind the test a `case` makes ("SPLL.Pattern"). Not to be
+-- confused with the total, Maybe-returning fromLeft/fromRight the surface has.
 sfromLeftPartial :: Expr -> Expr
 sfromLeftPartial x = injF "fromLeftPartial" [x]
 

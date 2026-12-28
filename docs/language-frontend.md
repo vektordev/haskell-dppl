@@ -1,6 +1,6 @@
 # Surface language and front end
 
-Binding forms, `observe`, type signatures, reserved names, type-error reporting and monomorphization.
+Binding forms, `case`, `observe`, type signatures, reserved names, type-error reporting and monomorphization.
 
 ## Binding forms: `draw` and `define`
 
@@ -29,10 +29,13 @@ they give different distributions, so the author has to pick:
   substitution would not evaluate it, so either keeps the substitution, as
   does a bare alias.
 
-Both accept the destructuring patterns (`(a, b)`, `h : t`, `Left x`, `[]`), and a
-destructuring `define` is lazy per name. A destructuring `draw` is one sample:
-the tuple and cons patterns bind the RHS to a generated `p_d<n>` and project
-every name from it (`test/cases/let-bindings/drawDestructured*`). `let` stays reserved and is refused
+Both accept a destructuring pattern that matches every value: a tuple, or the
+constructor of a type that has just one, nested (`draw (Vec x _, b) = e in ..`).
+A pattern that can fail (`h : t`, `Left x`, `[]`, a constructor among several) is
+a parse error pointing to `case`, below. A destructuring `define` is lazy per
+name. A destructuring `draw` is one sample: the RHS is bound to a generated
+`p_d<n>` and every name is projected from it
+(`test/cases/let-bindings/drawDestructured*`). `let` stays reserved and is refused
 with a diagnostic naming both forms. Prose elsewhere in this file (and in
 `docs/`) says "`let`" for the eager binding; read it as `draw`.
 
@@ -60,6 +63,48 @@ reference the top-level declaration at each use (independent draws) or
 write two `draw`s. (A `draw` that binds a randomly selected function crashes
 ForwardChaining today, even at one type: docs-repo task
 `forward-chaining-named-function-returns-selected-lambda`.)
+
+## `case`
+
+```
+recolor o = case o of { Obj Red x -> Obj Green x; other -> other }
+count xs  = case xs of { [] -> 0; h : t -> (if h then 1 else 0) + count t }
+```
+
+The first arm whose pattern matches answers. Braces and semicolons delimit the
+arms, so nothing depends on layout; a trailing `;` is allowed. The patterns are
+names, `_`, `()`, `(p, q)`, `[p, ..]`, `p : q`, `True`, `False`, `Left p`,
+`Right p` and the constructors of `data` types. A constructor's fields are atoms,
+as in an application: `Left (Obj c x)`. Numbers are not patterns.
+
+Two mistakes are parse errors, found from the patterns and the `data`
+declarations alone (`SPLL.Pattern.uncovered`, `unreachableRows`): a value no arm
+matches, reported with an example (`` no arm matches `Obj Blue _` ``), and an arm
+no value reaches, which is mostly a misspelled constructor read as a name.
+
+**A `case` is its guarded spelling.** `SPLL.Pattern.caseTree` eliminates it in the
+parser, into the constructor tests and field reads one would write by hand:
+`count` above parses to the same AST as `if isNull xs then 0 else (if head xs ..)
++ count (tail xs)`. So a `case` has that spelling's inference in every mode, and no
+later pass knows about it. In particular:
+
+- The scrutinee is tested in place if it is a local variable, and otherwise drawn
+  once (`resolveDefines` decides, once the binders are known).
+- A pattern's name is replaced by the read of its place, and a `define` or a
+  nested `case` on such a name is treated as on a parameter.
+- Every arm's body is emitted once, so the program stays linear in the arms. If an
+  arm needs several tests and a later arm is indifferent to them, the tests become
+  one condition: `case p of { (Left a, Left b) -> x; _ -> y }` is
+  `if (if isLeft (fst p) then isLeft (snd p) else False) then x else y`.
+
+The field reads of a type with several constructors are partial, and a `case` is
+where the surface reaches them, behind the constructor's test. Those of `Either`,
+`fromLeftPartial` and `fromRightPartial`, are reserved names that source can't
+write. A new constructor, or a name for an existing pattern, is an entry in
+`SPLL.Pattern.lookupConstructor`.
+
+Tests: `test/TestPattern.hs` (the guarded spellings, a random check against a
+reference matcher, the refusals); corpus `test/cases/pattern-matching/`.
 
 ## `observe` (Maybe-valued conditioning)
 
@@ -186,10 +231,10 @@ types in the vocabulary the *user* writes, and a context chain naming what they
 wrote:
 
 ```
-prog.spll:1:12:
-    Couldn't match type '[s]' with '(u, v)'
-      In the function 'tail'
-      In the pattern: h : t
+prog.spll:1:29:
+    Couldn't match type '[n]' with '(q, r)'
+      In the function 'isNull'
+      In the patterns: h : t; []
 ```
 
 `RInfer`'s `Constraint` carries a `Maybe Provenance` (the originating
@@ -221,13 +266,18 @@ Three things keep positions available, and each is load-bearing:
   all until that was fixed.
 - Nodes that are *built* rather than parsed inherit a span through
   `fillMissingSpans`, which only fills where `srcPos` is `Nothing`:
-  `stampSynthesized` gives `letInDestructor`'s generated `head`/`tail`
-  scaffolding the span of the pattern it came from (plus
-  `spanDesugaredFrom`, the `In the pattern: h : t` line), and `keepSpanOf`
+  `stampSynthesized` gives the constructor tests and field reads a pattern
+  turns into the span of the pattern it came from (plus
+  `spanDesugaredFrom`, the `In the patterns: h : t; []` line), and `keepSpanOf`
   gives `normalizeExpr`'s rebuilt `ReadNN`/`InjF`/projector nodes the span of
   the application they replaced. Without these a message could point at, or
   print, the generated `p_d0` binder -- pinned against by
   `TestRejection.TypeErrorDiagnostic`.
+
+A pattern also states a type for the value it meets
+(`TypeInfo.ascription`, set by `Parser.ascribePatterns`), which `RInfer.infer`
+adds as a constraint and then clears. The tests and reads imply most of it, but
+`case 3.0 of { () -> 1.0 }` has neither and would otherwise pass.
 
 `Eq` on `TypeInfo`/`Expr`/`Program` stays **derived and structural**: two values
 from different source positions really are different. The position-blind
@@ -240,8 +290,8 @@ both halves, so the switch neither weakened those tests nor made them vacuous.
 **Both sides of a failure.** A failure has two sides, and the failing
 constraint names only the side written in it. The other side often arrived
 through a type variable an earlier constraint bound: in the CLEVR repro
-(`draw h : t = extractCLEVR symbol` with `Scene` an ADT) the pattern's `tail`
-constraint binds the variable to `[Object]` without failing, and the
+(`case extractCLEVR s of { h : t -> ..; [] -> .. }` with `Scene` an ADT) the
+pattern's constraints bind the variable to `[Object]` without failing, and the
 contradiction surfaces later at the `readNN` constraint. So `solver` keeps
 each constraint as emitted beside its substituted form, and records which
 constraint bound each variable (`BindingOrigins`). On failure,
@@ -250,12 +300,12 @@ for a variable it follows variable-to-variable bindings to the constraint that
 gave the type its shape and renders that as a second site:
 
 ```
-prog.spll:5:28:
+prog.spll:5:15:
     Couldn't match type 'Scene' with '[Object]'
       In the neural network read 'readNN extractCLEVR'
-    The type '[Object]' arises from prog.spll:5:20:
-      In the function 'tail'
-      In the pattern: h : t
+    The type '[Object]' arises from prog.spll:5:35:
+      In the function 'isNull'
+      In the patterns: h : t; []
 ```
 
 This is provenance on bindings, not on types: a side that was never a

@@ -208,7 +208,7 @@ isFrontendBinder name = case numberedReason parserBinderPrefixes name of
 -- refuses them, and the AST-level one ('internalNameReason') does not.
 parserBinderPrefixes :: [(String, String)]
 parserBinderPrefixes =
-  [ (destructBinderPrefix, "names 'p_d<number>' are the binders the parser generates for destructuring patterns")
+  [ (destructBinderPrefix, "names 'p_d<number>' are the binders the parser generates for destructuring patterns and for what a case takes apart")
   , (observeBinderPrefix,  "names 'p_ob<number>' are the binders the parser generates for observe")
   , (etaBinderPrefix,      "names 'p_eta<number>' are the parameters the compiler generates when eta-expanding a point-free alias")
   ]
