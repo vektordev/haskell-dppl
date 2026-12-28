@@ -1,0 +1,4 @@
+-- Neither v2 nor the coin is read, so the program answers [[False]] whatever
+-- they are. Docs task unread-mixture-before-discarded-draw-doubles-probability-at-o2.
+neural nn :: (Symbol -> Int) of [0, 1]
+main s = (\v1 -> (\v2 -> fst ([[False]], (if Uniform < 0.5 then 2 else 1))) (if False then [Uniform < 0.68] else [True])) (nn s)
