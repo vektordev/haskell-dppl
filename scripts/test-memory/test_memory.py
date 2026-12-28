@@ -152,8 +152,10 @@ def cgroup_pids(cg):
         return []
 
 
-def split_by_process(cg):
-    """Private resident memory of the cgroup's processes, by kind."""
+def split_by_process(cg, binary):
+    """Private resident memory of the cgroup's processes, by kind. ``binary``
+    is the test binary run, which ``--binary`` may have renamed."""
+    own = os.path.basename(binary)[:15]     # the kernel's comm is cut there
     split = dict.fromkeys(KINDS, 0)
     for pid in cgroup_pids(cg):
         try:
@@ -163,7 +165,7 @@ def split_by_process(cg):
                 fields = f.read().split()
         except OSError:
             continue        # gone since the listing
-        kind = ("haskell" if comm.startswith(("haskell-dppl", "nest-ir")) else
+        kind = ("haskell" if comm == own or comm.startswith(("haskell-dppl", "nest-ir")) else
                 "python" if comm.startswith("python") else
                 "julia" if comm.startswith("julia") else "other")
         split[kind] += (int(fields[1]) - int(fields[2])) * os.sysconf("SC_PAGE_SIZE")
@@ -185,6 +187,7 @@ class Run:
     def __init__(self, a, args, tag, env=None, drain_stdout=True):
         self.unit = "nest-test-memory-%s-%s" % (tag, uuid.uuid4().hex[:8])
         self.rts = os.path.join(a.out, "%s.rts" % self.unit)
+        self.binary = a.binary
         self.anon_peak = None
         self.split_at_peak = None
         cmd = [a.binary] + args + ["+RTS", "-t" + self.rts, "--machine-readable"] + a.rts.split() + ["-RTS"]
@@ -221,7 +224,7 @@ class Run:
         except (OSError, ValueError):
             return None
         anon = stat_field(os.path.join(cg, "memory.stat"), self.anon_key)
-        split = split_by_process(cg)
+        split = split_by_process(cg, self.binary)
         if anon is not None and (self.anon_peak is None or anon > self.anon_peak):
             self.anon_peak, self.split_at_peak = anon, split
         return current, anon, split
