@@ -342,7 +342,7 @@ tupleLeafPaths _ = [[]]
 -- computing read of the whole projection, which is the conservative answer:
 -- an extra read only costs the sum, it never makes it wrong.
 varFieldReads :: Program -> [ADTDecl] -> String -> Expr -> [(Bool, [FieldStep])]
-varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
+varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) adtDs x
   where
     tupleStep n = case n of { "fst" -> Just FieldFst; "snd" -> Just FieldSnd; _ -> Nothing }
     flatten r = case r of
@@ -361,9 +361,13 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
 -- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
 readsAFieldTwice prog adtDs x e =
-  snd (go False (fieldReads anyStep prog adtDs x e)) || snd (go True (fieldReads anyStep live adtDs x (dropDeadDraws e)))
+  snd (go False (fieldReads anyStep (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads anyStep live boundHere adtDs x (dropDeadDraws e)))
   where
-    live = prog { functions = [ (n, dropDeadDraws b) | (n, b) <- functions prog ] }
+    live = [ (n, dropDeadDraws b) | (n, b) <- functions prog ]
+    -- A function bound by a @draw@ is called like a top-level one.
+    boundHere (y, v) fns = case v of
+      Expr _ (Lambda _ _) -> (y, v) : fns
+      _ -> filter ((/= y) . fst) fns
     dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
       Apply (Expr _ (Lambda y b)) _ | y `Set.notMember` freeVarsExpr b -> b
       nd' -> Expr ti nd'
@@ -385,30 +389,32 @@ readsAFieldTwice prog adtDs x e =
 data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads s]
                   | Through (FieldReads s) (FieldReads s)
 
--- | The reads of a variable, given which InjFs are projections to a field.
-fieldReads :: (String -> Maybe s) -> Program -> [ADTDecl] -> String -> Expr -> FieldReads s
-fieldReads stepOf prog adtDs x0 = readsOf (4 :: Int) x0 True
+-- | The reads of a variable, given which InjFs are projections to a field,
+-- the functions to follow calls into, and what a local binding does to those.
+fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> [ADTDecl] -> String -> Expr -> FieldReads s
+fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
   where
     -- the reads of @x@ in @e@, where @e@'s value is an output iff @out@
-    readsOf fuel x = go
+    readsOf fuel fns x = go
       where
         go out e | Just (n, p) <- projectionOf e = if n == x then Read out p else Together []
         go _ (Expr _ (Lambda n b)) = if n == x then Together [] else go False b
         go out (Expr _ (Apply (Expr _ (Lambda y b)) arg))
           | Just (n, p) <- projectionOf arg, n == x =
-              Together (aliased p (readsOf fuel y out b) : [ go out b | y /= x ])
+              Together (aliased p (readsOf fuel fns' y out b) : [ readsOf fuel fns' x out b | y /= x ])
           | y == x = go False arg
-          | otherwise = Together [Through (go False arg) (readsOf fuel y out b), go out b]
+          | otherwise = Together [Through (go False arg) (readsOf fuel fns' y out b), readsOf fuel fns' x out b]
+          where fns' = bind (y, arg) fns
         go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
         go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
         go out e
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e
           , f /= x
-          , Just (params, fBody) <- lookup f (functions prog) >>= paramsN (length args) =
+          , Just (params, fBody) <- lookup f fns >>= paramsN (length args) =
               Together [ case projectionOf a of
-                           Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) prm out fBody)
-                           _ -> Through (go False a) (readsOf (fuel - 1) prm out fBody)
+                           Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) fns prm out fBody)
+                           _ -> Through (go False a) (readsOf (fuel - 1) fns prm out fBody)
                        | (a, prm) <- zip args params ]
         go _ e = Together (map (go False) (getSubExprs e))
     aliased p r = case r of
