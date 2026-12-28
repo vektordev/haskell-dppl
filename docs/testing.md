@@ -1592,11 +1592,21 @@ A test run that is killed for low memory (an OOM kill, `SIGKILL`/`-9`, or a
 memory-pressure reaper) with no assertion failure is a fault of the suite.
 `scripts/test-memory/test_memory.py` finds what drives it (docs-repo
 investigation `slow-tier-run-killed-for-low-memory`). It runs the already
-built test binary (`stack build --test --no-run-tests` first) in a transient
-systemd unit under a hard cap (`MemoryMax`, no swap), so a runaway is killed
-alone rather than taking the machine and other work with it, and reads the
-unit's memory peak (the binary *and* its python/julia/nest children) and
-GHC's own `+RTS -t` figures (maximum residency, heap in use, allocation).
+built test binary (`stack build --test --no-run-tests` first) in a cgroup of
+its own under a hard cap (`--cap`, no swap), so a runaway is killed alone
+rather than taking the machine and other work with it, and reads the cgroup's
+memory peak (the binary *and* its python/julia/nest children), the sampled
+anonymous peak with its split over the Haskell, Python and Julia processes,
+and GHC's own `+RTS -t` figures (maximum residency, heap in use, allocation).
+
+The cgroup is a transient `systemd-run --user` unit where `systemctl --user`
+answers. Otherwise, where `/sys/fs/cgroup/memory` (cgroup v1) is writable, as
+on the claude.ai cloud VMs, the tool makes the cgroup there, puts the binary
+in it before it starts, ends the whole run at the first OOM kill and removes
+the cgroup afterwards, also on an interrupt (a `SIGKILL` of the tool leaves it
+behind). Modes and output are the same in both. The peak is the kernel's
+(`max_usage_in_bytes` under v1) and includes page cache; compare anonymous
+peaks, which are sampled and can miss a short spike.
 
 ```bash
 # one capped process per group (Tests.<group>; Slow split one level deeper)
@@ -1614,12 +1624,12 @@ haskell-dppl-test-corpus` the corpus binary. `trace` builds the tree once,
 runs the selection at `-j1`, samples the cgroup's anonymous memory and
 charges each sample to the test tasty is running (it prints a test's name
 when the test starts). It lists the tests by the rise they caused, and names
-the test running when the unit was OOM-killed (`KILLED`). Set
+the test running when the run was OOM-killed (`KILLED`). Set
 `NEST_FULL_TESTS=1`, or impact analysis skips most of the work being
 measured. All modes pass `NEST_*`/`TASTY_*` through, and `groups` runs one
 unit at a time by default so the figures are not shared.
 
-`timeline` runs the selection in one capped unit at tasty's usual
+`timeline` runs the selection in one capped cgroup at tasty's usual
 parallelism and sets `NEST_TEST_TIMELINE=<file>`, under which either binary
 logs every test's start and end (`CorpusSweep.timelineWholeRun`; off, the
 tree is unchanged). Tasty's console output is in tree order, so under `-j` it
