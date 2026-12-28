@@ -176,6 +176,12 @@ calls); the argument's own factor is then dropped, in both modes. A parameter th
 callee computes with, reads twice or reads under an `if` keeps the refusal, also
 where the inline spelling answers (`g x = (x + 1.0, Uniform)`; task
 `tuple-cdf-named-callee-unobserved-witness-crashes-at-runtime`).
+Two parameters that are handed on unchanged are refused all the same: one with
+an argument after it in the call (`g x s = (x, s * Normal)` as `g Uniform 2.0`,
+compiled at `g Uniform`, whose body still starts with `\s ->`), and one in a
+constructor of a single field (`g x = (left x, Uniform)`), which
+`isFieldConstructor` does not count (task
+`marginal-of-param-handed-on-refused-in-two-spellings`).
 
 ### The Gaussian catch-all reads the codegen law
 

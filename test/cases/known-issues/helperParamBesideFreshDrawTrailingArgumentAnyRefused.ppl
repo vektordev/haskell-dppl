@@ -1,0 +1,2 @@
+g x s = (x, s * Normal)
+main = g Uniform 2.0

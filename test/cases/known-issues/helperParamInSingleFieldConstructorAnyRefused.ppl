@@ -1,0 +1,2 @@
+g x = (left x, Uniform)
+main = g Uniform
