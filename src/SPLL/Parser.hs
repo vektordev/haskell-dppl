@@ -321,8 +321,8 @@ destructBinder = (destructBinderPrefix ++) . show <$> demandUniqueNumber
 -- type) would otherwise match a value of any type.
 ascribePatterns :: SourceSpan -> [Pattern] -> Expr -> Expr
 ascribePatterns sp pats e = case patternsType pats of
-  Right ty | ty /= NotSetYet -> Expr (ann e) { ascription = Just (Ascription ty (desugaredSpan (patternsPhrase pats) sp)) } (node e)
-  _ -> e
+  Right ty -> ascribeType (desugaredSpan (patternsPhrase pats) sp) ty e
+  Left _ -> e
 
 -- | Refuse patterns for one value that have no type in common.
 checkPatternTypes :: MonadParser m => Int -> [Pattern] -> m ()
@@ -391,16 +391,7 @@ pCase adts_ = do
       refuse_ off ("this 'case' does not cover every constructor: no arm matches `" ++ patternPhrase p ++ "`")
       -- Stand-in only: the registered error fails the parse as a whole.
       return scrutinee
-    Nothing -> do
-      (value, parts) <- splitScrutinee (caseScrutineeName <$> destructBinder) pats scrutinee
-      let tree = caseTree parkRead value [ (p, body) | (_, p, body) <- arms ]
-          bindPart (n, e, ps) (taken, build) =
-            let e' = renameBinders taken e
-            in (Set.union taken (allNamesExpr e'), letIn n (ascribePatterns sp ps e') . build)
-          -- A part nothing reads is bound outside the others: between two reads
-          -- it hides the outer one from the set-valued witness engine.
-          (readParts, unreadParts) = partition (\(n, _, _) -> n `Set.member` freeVarsExpr tree) parts
-      return $ stampSynthesized sp pats (snd (foldr bindPart (Set.empty, id) (unreadParts ++ readParts)) tree)
+    Nothing -> eliminateCase sp (patternsPhrase pats) scrutinee [ (p, body) | (_, p, body) <- arms ]
   where
     pArm = do
       armOff <- getOffset
@@ -409,6 +400,83 @@ pCase adts_ = do
       _ <- closer "'->'" "pattern" armOpen_ (symbol "->")
       body <- pExpr adts_
       return (armOff, p, body)
+
+-- | A @case@ whose arms are exhaustive, as its tests and field reads. @phrase@
+-- names what the user wrote, for diagnostics about the generated nodes.
+eliminateCase :: MonadState Int m => SourceSpan -> String -> Expr -> [(Pattern, Expr)] -> m Expr
+eliminateCase sp phrase scrutinee arms = do
+  (value, parts) <- splitScrutinee (caseScrutineeName <$> destructBinder) (map fst arms) scrutinee
+  let tree = caseTree parkRead value arms
+      bindPart (n, e, ps) (taken, build) =
+        let e' = renameBinders taken e
+        in (Set.union taken (allNamesExpr e'), letIn n (ascribe ps e') . build)
+      ascribe ps e = either (const e) (\ty -> ascribeType (desugaredSpan phrase sp) ty e) (patternsType ps)
+      -- A part nothing reads is bound outside the others: between two reads
+      -- it hides the outer one from the set-valued witness engine.
+      (readParts, unreadParts) = partition (\(n, _, _) -> n `Set.member` freeVarsExpr tree) parts
+  return $ fillMissingSpans (Just (desugaredSpan phrase sp)) (snd (foldr bindPart (Set.empty, id) (unreadParts ++ readParts)) tree)
+
+-- | State on an expression a type it has to have, for RInfer to hold it to.
+ascribeType :: SourceSpan -> RType -> Expr -> Expr
+ascribeType sp ty e
+  | ty == NotSetYet = e
+  | otherwise = Expr (ann e) { ascription = Just (Ascription ty sp) } (node e)
+
+-- ---------------------------------------------------------------------------
+-- Maybe (task no-partial-functions-maybe-helpers). @Maybe a@ is @Either () a@.
+
+-- | The names of the @Maybe@ vocabulary, all keywords.
+pMaybeName :: MonadParser m => m String
+pMaybeName = choice [ name <$ keyword name | name <- ["Nothing", "Just", "isNothing", "isJust", "fromMaybe"] ]
+
+-- | One of 'pMaybeName''s names applied to the arguments given, possibly none.
+-- Each is sugar for the @Either@ spelling:
+--
+-- * @Nothing@ and @Just e@ are @left ()@ and @right e@.
+-- * @isNothing m@ and @isJust m@ are @isLeft m@ and @isRight m@, with @m@ held
+--   to be a @Maybe@.
+-- * @fromMaybe d m@ is @case m of { Nothing -> d; Just x -> x }@, so @d@ is
+--   evaluated only where @m@ is @Nothing@.
+--
+-- Given fewer arguments than it takes, the result is a function of the rest.
+-- A default given that way is drawn once, as the argument of any function is.
+maybeBuiltin :: MonadParser m => Int -> SourceSpan -> String -> [Expr] -> m Expr
+maybeBuiltin off sp name args = case name of
+  "Nothing" -> saturating 0 (const (left unitLiteral))
+  "Just" -> unary right
+  "isNothing" -> unary (\m -> sisLeft (isMaybe m))
+  "isJust" -> unary (\m -> sisRight (isMaybe m))
+  _ -> fromMaybeOf args
+  where
+    unitLiteral = Expr makeTypeInfo (Constant VUnit)
+    saturating arity build = knownHead off (var name) name arity True args build
+    unary f = saturating 1 (construct1 (stamp . f))
+    stamp = fillMissingSpans (Just (desugaredSpan phrase sp))
+    phrase = "'" ++ name ++ "'"
+    isMaybe = ascribeType (desugaredSpan phrase sp) (TEither TUnit NotSetYet)
+
+    fromMaybeOf (d : m : rest) = do
+      e <- eliminate d m
+      return (foldl apply e rest)
+    fromMaybeOf [d@(Expr _ (Constant _))] = lambdaOver (eliminate d)
+    fromMaybeOf [d] = do
+      -- Bound outside the lambda: one draw per partial application.
+      x <- destructBinder
+      rest <- lambdaOver (eliminate (var x))
+      return (letIn x d rest)
+    fromMaybeOf [] = lambdaOver (\d -> lambdaOver (eliminate d))
+
+    lambdaOver f = do
+      x <- ("p_m" ++) . show <$> demandUniqueNumber
+      (x #->#) <$> f (var x)
+
+    eliminate d m = do
+      x <- destructBinder
+      let just = maybe (error "SPLL.Parser: no constructor 'Just'") (\(_, build) -> build [PVar x]) (lookupConstructor [] "Just")
+          nothing = maybe (error "SPLL.Parser: no constructor 'Nothing'") (\(_, build) -> build []) (lookupConstructor [] "Nothing")
+      -- The default and the scrutinee stand side by side in the source, so
+      -- their binders must not meet once one is bound around the other.
+      eliminateCase sp phrase m [(nothing, renameBinders (allNamesExpr m) d), (just, var x)]
 
 -- | What 'pPattern' reads a pattern it refuses as: the refusal is registered,
 -- so this only has to let the parse carry on.
@@ -427,8 +495,9 @@ brokenName = "<refused>"
 -- > application ::= constructor atom* | atom
 -- > atom ::= name | '_' | constructor | '()' | '(' pattern [',' pattern] ')' | '[' pattern,* ']'
 --
--- A constructor is one of a @data@ declaration, @Left@, @Right@, @True@ or
--- @False@ ('lookupConstructor'). The two of @Either@ are capitalised, as in a
+-- A constructor is one of a @data@ declaration, @Left@, @Right@, @Nothing@,
+-- @Just@, @True@ or @False@ ('lookupConstructor'). Those of @Either@ are
+-- capitalised, as in a
 -- value; @left@ and @right@ are the functions that build one.
 pPattern :: MonadParser m => [ADTDecl] -> m Pattern
 pPattern adts_ = do
@@ -468,7 +537,7 @@ pPattern adts_ = do
           case first of
             Nothing -> return unitPattern
             Just p -> maybe p (tuplePattern p) <$> optional (symbol "," *> pattern_))
-      , Left <$> (keyword "Left" <|> keyword "Right")
+      , Left <$> (keyword "Left" <|> keyword "Right" <|> keyword "Nothing" <|> keyword "Just")
       , literal
       , Left <$> pIdentifier
       ]
@@ -653,7 +722,7 @@ unaryFs = [
   ]
 
 pValue :: MonadParser m => m Value
-pValue = choice [pBool, try pFloat, pIntVal, try (pParenVal False), pEither, pAny, pTensorVal, pList <&> constructVList, pThetaTree <&> VThetaTree, pADTVal]
+pValue = choice [pBool, try pFloat, pIntVal, try (pParenVal False), pEither, pMaybeVal, pAny, pTensorVal, pList <&> constructVList, pThetaTree <&> VThetaTree, pADTVal]
 
 -- | An ADT value: a constructor name applied to its field values, written by
 -- juxtaposition as in the expression syntax -- @Leaf@, @Node Leaf Leaf@,
@@ -686,6 +755,7 @@ pValueAtom :: MonadParser m => m Value
 pValueAtom = choice
   [ pBool, try pFloat, pIntVal
   , pParenVal True
+  , nothingValue <$ keyword "Nothing"
   , pAny
   , pTensorVal
   , pList <&> constructVList
@@ -766,6 +836,16 @@ pEither = do
     "Left" -> return $ VEither (Left v)
     "Right" -> return $ VEither (Right v)
     s -> fail $ "Unrecognized Either constructor: " ++ s
+
+-- | @Nothing@ and @Just v@ in a query value: the @Left ()@ and @Right v@ they
+-- abbreviate.
+pMaybeVal :: MonadParser m => m Value
+pMaybeVal = choice
+  [ nothingValue <$ keyword "Nothing"
+  , VEither . Right <$> (keyword "Just" *> pValue) ]
+
+nothingValue :: Value
+nothingValue = VEither (Left VUnit)
 
 pAny :: MonadParser m => m Value
 pAny = do
@@ -1089,9 +1169,18 @@ pADT = dbg "ADT" $ do
 
 pADTConstructor :: MonadParser m => m ADTConstructorDecl
 pADTConstructor = dbg "ADT Constr" $ do
-  name <- pIdentifier
+  name <- builtinName <|> pIdentifier
   fields <- pADTField `sepBy` symbol ","
   return (name, fields)
+
+  where
+    -- The likely first try at a @Maybe@ of one's own.
+    builtinName = do
+      off <- getOffset
+      name <- pMaybeName
+      registerParseError $ FancyError off $ Set.singleton $ ErrorFail $
+        "'" ++ name ++ "' is built in (Maybe a is Either () a) and cannot be declared. Use the built-in, or rename."
+      return name
 
 pADTField :: MonadParser m => m (String, RType)
 pADTField = do
@@ -1195,8 +1284,16 @@ atom adts_ = choice [
     pUniform,     -- Built-in distributions
     pNormal,
     try pConst,   -- Constants (numbers); a literal is small and self-contained
+    pBareMaybeName, -- "Nothing", or "Just" and friends as function values
     var <$> pIdentifier  -- Variables last
   ] <* sc
+  where
+    pBareMaybeName = do
+      off <- getOffset
+      start <- getSourcePos
+      name <- pMaybeName
+      end <- getSourcePos
+      maybeBuiltin off (SourceSpan start end Nothing) name []
 
 -- | Parse expressions that start with keywords
 keywordExpr :: MonadParser m => [ADTDecl] -> m Expr
@@ -1230,6 +1327,16 @@ application adts_ = dbg "application" $ do
     -- would otherwise reach the solver with no position of its own, and a type
     -- error blamed on an argument would have nowhere to point.
     headOff <- getOffset
+    start <- getSourcePos
+    builtin <- optional pMaybeName
+    case builtin of
+      Just name -> do
+        args <- many (withSpan (atom adts_))
+        end <- getSourcePos
+        maybeBuiltin headOff (SourceSpan start end Nothing) name args
+      Nothing -> namedApplication headOff
+  where
+  namedApplication headOff = do
     func <- withSpan (atom adts_)
     -- atom already covers "(expr)"/"(expr, expr)" via pTuple; a separate
     -- parens(expr) fallback here would re-parse the same paren contents a

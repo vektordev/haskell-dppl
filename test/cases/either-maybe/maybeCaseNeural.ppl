@@ -1,0 +1,4 @@
+-- `case` over a network's Either output, answering a Maybe: Nothing for the
+-- Left side.
+neural classify :: (Symbol -> Either Bool Int) of ([True, False] | [0, 1, 2])
+main s = case classify s of { Left _ -> Nothing; Right x -> Just (x + 10) }

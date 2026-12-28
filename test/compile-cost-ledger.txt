@@ -512,10 +512,15 @@ maskSwappedWrapper O2=790/42M b0=790/42M eval-O2=110K eval-O0=240K
 maxConstantOperands O2=60/1.5M b0=60/1.5M eval-O2=27K eval-O0=29K
 maxEnumerateBoth O2=300/14M b0=300/14M eval-O2=110K eval-O0=200K
 maxEnumerateDet O2=200/7.0M b0=200/7.0M eval-O2=68K eval-O0=110K
+maybeCaseNeural O2=250/6.0M b0=340/9.8M eval-O2=85K eval-O0=120K
+maybeChained O2=1.0K/110M b0=850/130M eval-O2=190K eval-O0=1.3M
 maybeFromLeftMismatch O2=160/4.9M b0=160/4.9M eval-O2=21K eval-O0=29K
 maybeFromLeftNested O2=800/53M b0=800/53M eval-O2=24K eval-O0=36K
 maybeFromLeftNormalization O2=380/33M b0=380/33M eval-O2=53K eval-O0=170K
+maybeFromMaybeContinuous O2=700/43M b0=700/43M eval-O2=71K eval-O0=170K
 maybeFromRightNormalization O2=380/33M b0=380/33M eval-O2=53K eval-O0=170K
+maybeIsJustDiscrete O2=740/33M b0=590/22M eval-O2=190K eval-O0=330K
+maybeSugarNested O2=700/34M b0=700/34M eval-O2=86K eval-O0=250K
 minusIntOperator O2=270/15M b0=270/15M eval-O2=190K eval-O0=1.0M
 minusPolyInt O2=270/15M b0=270/15M eval-O2=190K eval-O0=1.0M
 mixtureFiniteNegTimesNormal O2=400/18M b0=400/18M eval-O2=160K eval-O0=220K

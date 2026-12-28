@@ -105,7 +105,8 @@ import qualified Data.Set as Set
 languageKeywords :: [String]
 languageKeywords =
   [ "data", "if", "then", "else", "let", "draw", "define", "in", "theta"
-  , "case", "of", "subtree", "error", "observe", "ThetaTree", "Left", "Right", "Real" ]
+  , "case", "of", "subtree", "error", "observe", "ThetaTree", "Left", "Right", "Real"
+  , "Nothing", "Just", "isNothing", "isJust", "fromMaybe" ]
   ++ distributionPrimitiveNames
 
 -- ---------------------------------------------------------------------------
