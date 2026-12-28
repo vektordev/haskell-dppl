@@ -23,6 +23,8 @@ module SPLL.IRCompiler.Binding (
   tupleLeafPaths,
   varFieldReads,
   readsAFieldTwice,
+  passedToOneSlot,
+  wildcardOf,
   fieldDomainOf,
   reinferRecovered,
   usesThroughBinders,
@@ -361,19 +363,12 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (co
 -- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
 readsAFieldTwice prog adtDs x e =
-  snd (go False (fieldReads anyStep (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads anyStep live boundHere adtDs x (dropDeadDraws e)))
+  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere adtDs x (dropDeadDraws e)))
   where
     live = [ (n, dropDeadDraws b) | (n, b) <- functions prog ]
-    -- A function bound by a @draw@ is called like a top-level one.
-    boundHere (y, v) fns = case v of
-      Expr _ (Lambda _ _) -> (y, v) : fns
-      _ -> filter ((/= y) . fst) fns
     dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
       Apply (Expr _ (Lambda y b)) _ | y `Set.notMember` freeVarsExpr b -> b
       nd' -> Expr ti nd'
-    anyStep n = case lookup n (globalFEnv adtDs) of
-      Just (FPair fwd [_]) | deconstructing fwd -> Just n
-      _ -> Nothing
     go through r = case r of
       Read _ p -> ([p], False)
       OneOf rs -> let gs = map (go through) rs in (concatMap fst gs, any snd gs)
@@ -382,6 +377,42 @@ readsAFieldTwice prog adtDs x e =
     -- The overlap test first: where it fails, the variable goes on into one
     -- binder at most, so following binders ('Through') stays a single chain.
     both (ps, a) (qs, b) = (ps ++ qs, or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ] || a || b)
+
+-- | Whether @e@ reads variable @x@ exactly once and there only hands its value
+-- (or a field of it) on, unchanged, to one slot of the result: through field
+-- constructors, @draw@ aliases and calls, which are followed. Then no other
+-- slot of @e@ depends on @x@, and with that slot unobserved @x@ integrates out
+-- to 1 whatever else @e@ draws. A read under an @if@ is not one: whether it
+-- happens is another part of the result.
+--
+-- The field may lie in tuples only, so that 'wildcardOf' the variable's type
+-- can stand in for an unobserved @x@.
+passedToOneSlot :: Program -> [ADTDecl] -> String -> Expr -> Bool
+passedToOneSlot prog adtDs x e =
+  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e) == Just [True]
+  where
+    outs r = case r of
+      Read out p -> Just [out && all (`elem` ["fst", "snd"]) p]
+      Together rs -> concat <$> mapM outs rs
+      OneOf rs -> if all ((== Just []) . outs) rs then Just [] else Nothing
+      Through r' _ -> outs r'
+
+-- | An unobserved value of a type: a wildcard per field of a (nested) tuple.
+wildcardOf :: RType -> IRExpr
+wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
+wildcardOf _ = IRConst VAny
+
+-- | The deconstructing InjFs, as the steps of a field path.
+deconstructionStep :: [ADTDecl] -> String -> Maybe String
+deconstructionStep adtDs n = case lookup n (globalFEnv adtDs) of
+  Just (FPair fwd [_]) | deconstructing fwd -> Just n
+  _ -> Nothing
+
+-- | A function bound by a @draw@ is called like a top-level one ('fieldReads').
+boundHere :: (String, Expr) -> [FnDecl] -> [FnDecl]
+boundHere (y, v) fns = case v of
+  Expr _ (Lambda _ _) -> (y, v) : fns
+  _ -> filter ((/= y) . fst) fns
 
 -- | The reads 'varFieldReads' lists, as they occur: all of an expression's
 -- parts, or one arm of an @if@. @Through r onward@: the reads @r@ of an
