@@ -1074,7 +1074,7 @@ sanityBackendTests = testGroup "the emitted Python, run"
       failsWith "the Python process ended" (method "__import__('os')._exit(3)")
       failsWith "loading the module raises" ("1 / 0\n" ++)
       failsWith "the module VUnit" (method "None")
-      (r, os) <- outcome (method "(lambda f: f(f))(lambda f: [None for _ in iter(int, 1)])")
+      (r, os) <- outcome (method "(lambda f: f(f))(lambda f: [None for _ in iter(int, 1) if _])")
       assertBool (renderSanityReport r) (sanityStatus r == Incomplete && or [ True | (Densities, NotChecked OutOfTime _) <- os ])
       -- A module that prints is not misread.
       (printing, _) <- outcome ("print('ok f1.0')\n" ++)
