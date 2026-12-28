@@ -618,6 +618,8 @@ knownOverPromises =
     -- more than once. Seed 209408 reaches it once the optimizer crash of
     -- ir-type-error-int-float-in-optimized-prob-variant no longer stops it.
   , ("it is read more than once, so the slots it reaches are correlated", "ptype-density-integral-split-per-variant-admission")
+    -- The same class, a call with several random arguments.
+  , ("binding more than one random argument: the slots they reach are correlated", "ptype-density-integral-split-per-variant-admission")
   ]
 
 

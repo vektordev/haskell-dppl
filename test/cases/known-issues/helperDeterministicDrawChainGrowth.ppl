@@ -1,0 +1,2 @@
+f x0 = {{for i in 1..N}}draw x{{i}} = x{{i-1}} * 0.5 + 1.0 in {{end}}(x{{N}}, 1.0)
+main = draw x = Normal in f x

@@ -731,14 +731,23 @@ facts the engines decide on instead of the head's syntax:
 
 The modality engine asks the witness question of the same resolved lambda for
 every head (`ModalityInfer.letBoundLaw`), so a helper's parameter is `IWit`
-like a `draw`'s. Each engine's applicability is a predicate both sides read
+like a `draw`'s. A value computed from witnessed variables alone
+(`witnessImage`) is witnessed as well, without asking forward chaining: a
+helper's body is chained once with its parameters unknown, so `u1` in `f a x1
+x2 = draw u1 = x1 + x2 in (u1 + x2, a * u1)` has no inverse there, although
+each call recovers `x1` and `x2` in its own copy (corpus
+`distributions/helperParamScaledSideOperand`). Each engine's applicability is a predicate both sides read
 (`modality-and-admission.md`, "Engine applicability"), and `applyBinding`
 tries them as a declared list. The engines:
 
 - **point inversion** folds the body inline where `bindInline`, else uses
   `namedCall` where the variable reaches a field, else the single witness. The
   field test follows `draw` binders (`occursUnderFieldCtor`). A cumulative query
-  through a binding read more than once is refused for every head.
+  through a binding read more than once is refused for every head, the reads
+  followed into callees and through the draws computed from it
+  (`readsAFieldTwice`), also at a
+  call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
+  a structure; so is one there with another random argument already bound.
 - **set-valued witnesses** invert through a call the way they invert through a
   nested `draw` (`callBindingAt`, `invertThroughBinding`): a saturated
   non-recursive top-level call binds whichever parameter x reaches, the others

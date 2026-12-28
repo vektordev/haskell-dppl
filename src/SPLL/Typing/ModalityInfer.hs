@@ -980,7 +980,7 @@ inferE ctx env expr = case expr of
          -- as in 'letBinding'.
          _ ->
            let (fLaw, f', fa) = inferE ctx env f
-               bound = letBoundLaw ctx (cnOf f) argLaw
+               bound = letBoundLaw ctx env (cnOf f) arg argLaw
                certs0 = calleeBindingCerts ctx env ti f arg' argLaw
                -- The callee's closure binds its parameter to the argument's
                -- law, not just its modality (task
@@ -1234,11 +1234,21 @@ lawValue _ = Nothing
 -- chaining certifies it recoverable from the observation (see the 'Apply' rule
 -- of 'inferE'). The justification is the argument's. A head forward chaining
 -- never saw -- a node 'reinferGiven' synthesized -- is not asked.
-letBoundLaw :: ICtx -> ChainName -> Law -> Law
-letBoundLaw ctx headCN argLaw@(Law argMod j)
+--
+-- An argument that is a function of witnessed variables alone is witnessed
+-- too ('witnessImage'), whether or not forward chaining recovers the
+-- parameter itself. In a callee's body it often cannot: the body is chained
+-- once, for every call, with the parameters unknown, so @u1@ in @f a x1 x2 =
+-- draw u1 = x1 + x2 in (u1 + x2, a * u1)@ has no inverse through @a * u1@.
+-- The call recovers @x1@ and @x2@ in its own copy of the body, where @a@ is
+-- known, and @u1@ is their sum. Unwitnessed, @u1@ was a fresh Gaussian that
+-- two slots share, and the call was sample-only (task
+-- helper-param-scaled-side-operand-no-probability).
+letBoundLaw :: ICtx -> Env -> ChainName -> Expr -> Law -> Law
+letBoundLaw ctx env headCN arg argLaw@(Law argMod j)
   | gCap (outerI argMod) /= Exact
   , isJust (Map.lookup headCN (chainNameInfo (icFC ctx)))
-  , icWitnessed ctx headCN = Law (iwit argMod) j
+  , icWitnessed ctx headCN || witnessImage ctx env arg = Law (iwit argMod) j
   | otherwise = argLaw
 
 -- | The one binder-environment extension of an application: the parameter
@@ -1255,7 +1265,7 @@ letBoundLaw ctx headCN argLaw@(Law argMod j)
 -- ('acFactors'). Any other argument that projects from a plan read binds at
 -- 'JPlan' ('planRoots').
 bindParam :: ICtx -> ChainName -> String -> Expr -> Law -> Env -> Env
-bindParam ctx headCN x arg argLaw env = Map.insert x (affineBound (letBoundLaw ctx headCN argLaw)) env
+bindParam ctx headCN x arg argLaw env = Map.insert x (affineBound (letBoundLaw ctx env headCN arg argLaw)) env
   where
     argCN = cnOf arg
     affineBound l@(Law m _) = case affineOf argCN argLaw of
@@ -1520,6 +1530,21 @@ determinedByWitnesses env arg = not (hasRandomLeaf arg) && all pinned (Set.toLis
   where pinned v = case Map.lookup v env of
           Just (Law m _) -> inputIsPoint m
           Nothing -> True
+
+-- | Is a value a deterministic image of witnessed variables:
+-- 'determinedByWitnesses', where every function it calls draws nothing
+-- either -- a top-level declaration that is draw-free ('icDrawFree'), and no
+-- function-valued local, whose draws are not known here.
+witnessImage :: ICtx -> Env -> Expr -> Bool
+witnessImage ctx env arg = determinedByWitnesses env arg && all drawFree (Set.toList (freeVarsExpr arg))
+  where
+    drawFree v
+      | isJust (lookup v (functions (icProg ctx))) = v `Set.member` icDrawFree ctx
+      | otherwise = maybe True (not . isFunction . lawMod) (Map.lookup v env)
+    isFunction m = case m of
+      IArr _ _ -> True
+      IWit m'  -> isFunction m'
+      _        -> False
 
 -- | Is a value a point once every witnessed variable it reads is fixed at
 -- its recovered value? 'IWit' marks only a deterministic image of /one/
