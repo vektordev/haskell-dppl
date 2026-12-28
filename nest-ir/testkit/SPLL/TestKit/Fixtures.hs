@@ -89,7 +89,7 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, probAgrees, probTolerance)
-import SPLL.TestKit.Runner (runtimeDir, findJulia, juliaTestFlags, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, findJulia, juliaTestFlags, noJulia, noTorch, runBounded, forcedSource,
                            stubTorch, qualifyConstructors, batchedRefusalReason, runModuleBatch, runOnTorchWorker)
 
 -- ---------------------------------------------------------------------------
@@ -735,7 +735,7 @@ fixtureFromIR name fx = Fixture name (hexDigest (SHA256.hashlazy (BLC.pack (show
 -- process per backend, with the handover IR put through the backend passes
 -- at the given optimizer configuration. Answers the failures, each with the
 -- path of its fixture (a disagreement, a fixture that does not check; a
--- missing torch fails every fixture of the backend), and a summary line per
+-- missing toolchain fails every fixture of the backend), and a summary line per
 -- backend.
 runFixtures :: FixtureRun -> OptimizerConfig -> [(Fixture, [String])] -> IO ([(FilePath, String)], String)
 runFixtures fr conf items = do
@@ -754,13 +754,13 @@ runFixtures fr conf items = do
   let rs = [ r | Just r <- results ]
   return (concatMap fst rs, intercalate "; " (map snd rs))
 
--- | Find a backend's toolchain. A missing julia is skipped with a note; a
--- missing torch fails unless @NEST_SKIP_TORCH=1@ ('noTorch').
+-- | Find a backend's toolchain. A missing julia or torch fails unless
+-- @NEST_SKIP_JULIA=1@ ('noJulia') or @NEST_SKIP_TORCH=1@ ('noTorch') skips it.
 toolchain :: String -> IO Toolchain
 toolchain backend = case backend of
   "python" -> fp "python3" ["--version"] ["pythonLib.py"]
   "julia" -> findJulia >>= \r -> case r of
-    Nothing -> hPutStrLn stderr "Fixtures.julia: skipped -- no julia on the PATH." >> return (Left Nothing)
+    Nothing -> Left <$> noJulia "Fixtures.julia"
     Just exe -> fp exe ["--version"] ["juliaLib.jl"]
   -- Torch is found by its installed version, not by importing it (1.5 s,
   -- twice, on a run where every fixture is unchanged); a python that has

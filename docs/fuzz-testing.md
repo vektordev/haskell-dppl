@@ -890,9 +890,9 @@ disagreement.
 
 On failure the batch is first cut to single programs (one of them fails), and
 only a single program is shrunk with `shrinkTypedProgram`. Without `julia` on
-the PATH the Julia arm is skipped with a one-line stderr note, and the run's
-`julia arm` table says so: on a machine without Julia the property checks
-interpreter vs Python only.
+the PATH the property fails, unless `NEST_SKIP_JULIA=1` skips the arm (noted
+on stderr and in the `julia arm` table), and then it checks interpreter vs
+Python only.
 
 **The batched arm** (task `backend-agreement-batched-arm`). Every compared
 program also goes to the batched Python backend (`--batched`,
@@ -1055,6 +1055,7 @@ emits, this property draws `IREnv`s directly, within the IR type contract
   `IRTypeCheck.inferExpr`). The arm runs in one long-lived torch process per
   test process, so torch is imported once. No torch fails the property
   unless `NEST_SKIP_TORCH=1`.
+  No `julia` fails it too, unless `NEST_SKIP_JULIA=1`.
 - **Oracle.** The interpreter answers each query with a value, a program
   raise (a partial destructor outside its domain, an `IRError`), or a
   refusal (anything else). A backend must answer the value (floats by

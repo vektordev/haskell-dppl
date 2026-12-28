@@ -82,7 +82,6 @@ import Data.List (intercalate, isPrefixOf, isInfixOf, isSuffixOf, nub, sort)
 import Data.Maybe (isJust)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
-import System.Directory (findExecutable)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -108,7 +107,7 @@ import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.IRSelectPass (selectPassEnv)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, oneLine, probAgrees)
-import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, qualifyConstructors, findJulia, noJulia, withJulia, findTorchPython, noTorch, runBounded, forcedSource,
                            stubTorch, batchedRefusalReason, answerLookup, runModuleBatch, runOnTorchWorker)
 import SPLL.TestKit.Census (irConstructs, irEnvConstructs, inferenceBodies)
 import Data.Either (rights, isLeft)
@@ -2542,15 +2541,19 @@ fixedPlans c = unGen (vectorOf 300 drawPlan) (mkQCGen (20261013 + fromEnum c)) 3
 fixedSample :: [IRCase]
 fixedSample = unGen (vectorOf 600 genIRCase) (mkQCGen 20261013) 30
 
--- | Regression cases run against the interpreter, scalar Python and (when on
--- the PATH) Julia: no disagreement on either backend.
+-- | The cases' disagreements on Julia. A missing julia fails, unless
+-- @NEST_SKIP_JULIA=1@ skips the arm ('withJulia').
+juliaDisagreements :: [(IRCase, [([IRValue], InterpOutcome)])] -> IO [IRDisagreement]
+juliaDisagreements cases = withJulia "IR fuzz generator julia arm" [] (\j -> snd <$> runIRCasesJulia j cases)
+
+-- | Regression cases run against the interpreter, scalar Python and Julia: no
+-- disagreement on either backend.
 textBackendsAgree :: [IRCase] -> IO ()
 textBackendsAgree cs = do
-  julia <- findExecutable "julia"
   cases <- mapM (\c -> (\o -> (c, [(head (icArgs c), o)])) <$> interpretIRCase c (head (icArgs c))) cs
   (_, pyD) <- runIRCasesPython cases
   assertEqual "python disagreements" [] (map idWhy pyD)
-  jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+  jlD <- juliaDisagreements cases
   assertEqual "julia disagreements" [] (map idWhy jlD)
 
 irFuzzGeneratorTests :: TestTree
@@ -2604,8 +2607,10 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       let prepared c = (\o -> (c, [(head (icArgs c), o)])) <$> interpretIRCase c (head (icArgs c))
       cases <- mapM (prepared . kfRepro) knownDisagreements
       (_, pyD) <- runIRCasesPython cases
-      julia <- findExecutable "julia"
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      julia <- findJulia
+      jlD <- case julia of
+        Just j -> snd <$> runIRCasesJulia j cases
+        Nothing -> noJulia "IR fuzz generator julia pins" >>= maybe (return []) assertFailure
       -- The batched arm needs torch: missing it fails, unless
       -- NEST_SKIP_TORCH=1 skips the arm.
       torch <- findTorchPython
@@ -2631,19 +2636,18 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
                  assertEqual (kfTicket kf ++ ": the repro disagrees on " ++ b ++ ", which the entry does not list, and not as another filed family")
                              [] [ idWhy d | (d, t) <- zip ds others, maybe True (== kfTicket kf) t ]
         | kf <- knownDisagreements, b <- backends ]
-      return (maybe "no julia on the PATH: the Julia arm was skipped" (const "") julia)
+      return (maybe "NEST_SKIP_JULIA=1: the Julia arm was skipped" (const "") julia)
   -- backends-agree-python-walrus-in-comprehension-iterable (and
   -- python-let-in-a-comprehension-iterable-fails-to-parse, formerly a
   -- knownDisagreements family): a let lowers to a walrus, which CPython
   -- refuses anywhere in a comprehension's iterable, so a let in a mapped,
   -- zipped or list-checked operand made the module unloadable.
   , testCase "a let in a comprehension's operand loads and agrees on scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       cases <- mapM (\c -> (\o -> (c, [(head (icArgs c), o)])) <$> interpretIRCase c (head (icArgs c)))
                     letInComprehensionIterableCases
       (_, pyD) <- runIRCasesPython cases
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      jlD <- juliaDisagreements cases
       assertEqual "julia disagreements" [] (map idWhy jlD)
   , testCase "batched: a let in a comprehension's operand loads and agrees" $ do
       torch <- findTorchPython
@@ -2679,23 +2683,21 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
   , testCase "listProd agrees on the interpreter, scalar Python and Julia" $
       textBackendsAgree listProdCases
   , testCase "a type-tag check of a number literal loads and agrees on scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       cases <- mapM (\c -> (\o -> (c, [(head (icArgs c), o)])) <$> interpretIRCase c (head (icArgs c)))
                     conformsLiteralCases
       (_, pyD) <- runIRCasesPython cases
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      jlD <- juliaDisagreements cases
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- ir-conformsto-lowering-gaps-in-text-backends (unit, theta-tree and ADT
   -- slots) and text-backends-conformsto-reevaluates-its-operand (a drawn
   -- operand), both formerly knownDisagreements families.
   , testCase "a type-tag check of a unit, theta-tree or ADT slot, or of a drawn operand, agrees on scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       cases <- mapM (\c -> (\o -> (c, [(head (icArgs c), o)])) <$> interpretIRCase c (head (icArgs c)))
                     (conformsSlotCases ++ conformsDrawnOperandCases)
       (_, pyD) <- runIRCasesPython cases
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      jlD <- juliaDisagreements cases
       assertEqual "julia disagreements" [] (map idWhy jlD)
   , testCase "batched: a type-tag check of a number literal loads and agrees" $ do
       torch <- findTorchPython
@@ -2741,8 +2743,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       assertEqual "interpreter answers" (map show [Interpreted (VBool True), Interpreted (VBool False)]) [ show o | (_, [(_, o)]) <- cases ]
       (_, pyD) <- runIRCasesPython cases
       assertEqual "python disagreements" [] (map idWhy pyD)
-      julia <- findExecutable "julia"
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      jlD <- juliaDisagreements cases
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- python-empty-list-head-and-tail-answer-none (formerly a knownDisagreements
   -- family): InferenceList.__len__ counted the EmptyInferenceList terminator
@@ -2756,8 +2757,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
         [ show o | (_, [(_, o)]) <- cases ]
       (_, pyD) <- runIRCasesPython cases
       assertEqual "python disagreements" [] (map idWhy pyD)
-      julia <- findExecutable "julia"
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j cases) julia
+      jlD <- juliaDisagreements cases
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- python-max-of-empty-tensor-in-recursive-helper: max over a zero-extent
   -- tensor is the identity -inf on every engine (Python raised ValueError).
@@ -2766,8 +2766,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       o <- interpretIRCase c []
       (_, pyD) <- runIRCasesPython [(c, [([], o)])]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      julia <- findExecutable "julia"
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, [([], o)])]) julia
+      jlD <- juliaDisagreements [(c, [([], o)])]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- python-empty-sum-answers-an-int (formerly a knownDisagreements family):
   -- Python's sum of an empty list was the int 0, which has no negative zero,
@@ -2779,15 +2778,13 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       assertEqual "interpreter answer" (show (Interpreted (VFloat (-0.0)))) (show o)
       (_, pyD) <- runIRCasesPython [(c, [([], o)])]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      julia <- findExecutable "julia"
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, [([], o)])]) julia
+      jlD <- juliaDisagreements [(c, [([], o)])]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- python-uniform-density-and-cdf-answer-ints (formerly a knownDisagreements
   -- family): Python's uniform density and CDF answered the ints 1/0 (so
   -- @IRConformsTo TFloat@ was False), and its CDF was 1 at a NaN (so the log
   -- CDF was 0.0) where the interpreter and Julia answer a NaN.
   , testCase "the uniform density and CDF answer floats on scalar Python and Julia, and NaN at a NaN" $ do
-      julia <- findExecutable "julia"
       let a0 = IRVar "a0"
           body = IRConstruct TgTuple
             [ IRConformsTo ITFloat (IRDensity IRUniform Linear a0)
@@ -2802,14 +2799,13 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
       outs <- mapM (\as -> (\o -> (as, o)) <$> interpretIRCase c as) argss
       (_, pyD) <- runIRCasesPython [(c, outs)]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
+      jlD <- juliaDisagreements [(c, outs)]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- python-normal-density-overflows-past-1e154 (formerly a knownDisagreements
   -- family): Python's normal density squared its argument with @**@, which
   -- raises OverflowError past ~1.3e154; the interpreter and Julia answer 0.0
   -- (minus infinity in log space).
   , testCase "the normal density past 1e154 answers 0 (log: -inf) on scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       let a0 = IRVar "a0"
           c = (repro [("a0", ITFloat)] (ITTuple ITFloat ITFloat)
                  (IRConstruct TgTuple [IRDensity IRNormal Linear a0, IRDensity IRNormal Log a0]) [VFloat 1e300])
@@ -2819,7 +2815,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
         (show (Interpreted (VTuple (VFloat 0) (VFloat (-1 / 0))))) (show (snd (head outs)))
       (_, pyD) <- runIRCasesPython [(c, outs)]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
+      jlD <- juliaDisagreements [(c, outs)]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- log-cumulative-normal-underflows-in-interpreter-deep-lower-tail: the log
   -- normal CDF was log (Phi x), which underflows to -Infinity near x = -38
@@ -2827,7 +2823,6 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
   -- interpreter, scalar Python and Julia now take the asymptotic series below
   -- -30 ('SPLL.IR.Numerics.logNormalCDF'); batched's log_ndtr always did.
   , testCase "the log normal CDF stays finite deep in the lower tail on the interpreter, scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       let c = (repro [("a0", ITFloat)] ITFloat (IRCumulative IRNormal Log (IRVar "a0")) [VFloat (-800)])
                 { icArgs = [ [VFloat a] | a <- logNormalCdfTailPoints ] }
       outs <- mapM (\as -> (\o -> (as, o)) <$> interpretIRCase c as) (icArgs c)
@@ -2837,7 +2832,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
         o -> assertFailure ("interpreter log Phi(-800): " ++ show o)
       (_, pyD) <- runIRCasesPython [(c, outs)]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
+      jlD <- juliaDisagreements [(c, outs)]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- batched-max-log-semiring-finite-where-interpreter-minus-infinity: the
   -- same underflow, found as batched's finite answer against the
@@ -2863,7 +2858,6 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
   -- divisor, where the interpreter and Julia answer IEEE: a signed infinity,
   -- or NaN for 0/0 and NaN/0.
   , testCase "float division by a zero answers IEEE on scalar Python and Julia, as in the interpreter" $ do
-      julia <- findExecutable "julia"
       let argss = [ [VFloat a, VFloat b] | a <- [1, -2.5, 0, -0.0, 0 / 0, 1 / 0], b <- [0, -0.0] ]
           c = (repro [("a0", ITFloat), ("a1", ITFloat)] ITFloat (IROp OpDiv (IRVar "a0") (IRVar "a1")) [VFloat 1, VFloat 0])
                 { icArgs = argss }
@@ -2872,13 +2866,12 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
         (map (show . Interpreted . VFloat) [1 / 0, -1 / 0]) [ show o | (_, o) <- take 2 outs ]
       (_, pyD) <- runIRCasesPython [(c, outs)]
       assertEqual "python disagreements" [] (map idWhy pyD)
-      jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, outs)]) julia
+      jlD <- juliaDisagreements [(c, outs)]
       assertEqual "julia disagreements" [] (map idWhy jlD)
   -- julia-logspace-enumerated-sum-off-by-log2-with-nan: a NaN term in a
   -- log-sum-exp reduction makes the whole reduction NaN on every engine,
   -- whatever the other terms are (finite, equal, -inf, NaN too).
   , testCase "a NaN term makes a log-sum-exp reduction NaN on the interpreter, scalar Python and Julia" $ do
-      julia <- findExecutable "julia"
       let nan = IRVar "a0"
           lit x = IRConst (VFloat x)
           lse ts = IRBuiltin (BReduce ROpLogSumExp 0) [IRBuiltin (BTensor [EFixed (length ts)]) ts]
@@ -2889,7 +2882,7 @@ irFuzzGeneratorTests = testGroup "IR fuzz generator"
         o <- interpretIRCase c [VFloat (0 / 0)]
         (_, pyD) <- runIRCasesPython [(c, [([VFloat (0 / 0)], o)])]
         assertEqual ("python disagreements on " ++ show ts) [] (map idWhy pyD)
-        jlD <- maybe (return []) (\j -> snd <$> runIRCasesJulia j [(c, [([VFloat (0 / 0)], o)])]) julia
+        jlD <- juliaDisagreements [(c, [([VFloat (0 / 0)], o)])]
         assertEqual ("julia disagreements on " ++ show ts) [] (map idWhy jlD)) terms
   -- Formerly a knownDisagreements family: a select whose arms evaluate to
   -- tuples without being tuple literals reached torch.where as a whole T.

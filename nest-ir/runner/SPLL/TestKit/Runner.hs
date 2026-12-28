@@ -3,8 +3,8 @@
 -- batched torch process per batch of cases, each case's module in its own
 -- namespace, and every query's answer read back through
 -- "SPLL.TestKit.Answer"'s protocol. Also where the toolchains are found
--- ('findJulia', 'findTorchPython') and how a missing torch is reported
--- ('noTorch').
+-- ('findJulia', 'findTorchPython') and how a missing one is reported
+-- ('noJulia', 'noTorch').
 --
 -- Part of @nest-ir:runner@, which @nest-ir:testkit@ re-exports (design
 -- @ir-self-contained-test-suite@, S2). The
@@ -20,6 +20,8 @@ module SPLL.TestKit.Runner
   ( -- * Toolchains
     runtimeDir
   , findJulia
+  , noJulia
+  , withJulia
   , juliaTestFlags
   , findTorchPython
   , torchPythonCandidates
@@ -77,10 +79,32 @@ runtimeDir = do
   where
     filterM' p = fmap concat . mapM (\x -> (\b -> [x | b]) <$> p x)
 
--- | 'Nothing' when no @julia@ is on the PATH; the caller then skips the arm
--- with a note, as the batched groups do for a missing torch.
+-- | 'Nothing' when no @julia@ is on the PATH; the caller then asks 'noJulia'
+-- what to do about it.
 findJulia :: IO (Maybe FilePath)
 findJulia = findExecutable "julia"
+
+-- | What a Julia check does when 'findJulia' found nothing: @Nothing@ means
+-- skip (only when @NEST_SKIP_JULIA=1@ asks for it, noted on stderr),
+-- @Just msg@ is the failure to report. As 'noTorch': a run that could not run
+-- Julia must not look like one that did.
+noJulia :: String -> IO (Maybe String)
+noJulia what = do
+  skip <- lookupEnv "NEST_SKIP_JULIA"
+  if skip == Just "1"
+    then do
+      hPutStrLn stderr (what ++ ": skipped -- NEST_SKIP_JULIA=1.")
+      return Nothing
+    else return $ Just $ what ++ ": no julia found on the PATH. Install julia, "
+      ++ "or set NEST_SKIP_JULIA=1 to skip Julia checks deliberately."
+
+-- | A check's Julia arm: run it with the julia on the PATH. Without one,
+-- raise 'noJulia''s message (which fails a test case or a property), or
+-- answer @skipped@ under @NEST_SKIP_JULIA=1@.
+withJulia :: String -> a -> (FilePath -> IO a) -> IO a
+withJulia what skipped k = findJulia >>= \r -> case r of
+  Just julia -> k julia
+  Nothing -> noJulia what >>= maybe (return skipped) (ioError . userError)
 
 -- | Flags for every julia process the tests start. Each emitted module is run
 -- on a handful of points, so JIT-compiling it through LLVM costs far more than

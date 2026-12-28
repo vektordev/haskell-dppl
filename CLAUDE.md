@@ -98,6 +98,8 @@ scripts/export-ir-fixtures.sh                             # add IR fixtures for 
   the fixture sweep, PythonPrelude, `Slow.BatchedPython`) **fail** when no
   torch-enabled python is found (`NEST_TORCH_PYTHON`); `NEST_SKIP_TORCH=1`
   skips them deliberately, and a run with it set is not a green run.
+  Likewise every check that runs Julia **fails** with no `julia` on the PATH;
+  `NEST_SKIP_JULIA=1` skips them, and that is not a green run either.
   Details: `docs/testing.md`.
 - **Static refusals use `Semiring.refuse`, not `error`.** A shape an engine
   can't handle becomes an absent variant with a recorded reason. `error` is
@@ -246,7 +248,7 @@ stdlib), `Utils`.
 emitted module takes, without a test framework: the frontend's library depends
 on it for `sanity-check`. `SPLL.TestKit.Answer` (driver output protocol,
 `probAgrees`), `SPLL.TestKit.Runner` (one backend process per batch, the torch
-worker, `findTorchPython`/`noTorch`, `findJulia`, `runtimeDir`),
+worker, `findTorchPython`/`noTorch`, `findJulia`/`noJulia`/`withJulia`, `runtimeDir`),
 `SPLL.TestKit.PythonSession` (one module in a process of its own, asked over a
 pipe; the other side is `nest-ir/python_session.py`), `SPLL.TestKit.PythonLimits`
 (CPython's static limits) and `SPLL.TestKit.RuntimeFiles` (the runtimes built

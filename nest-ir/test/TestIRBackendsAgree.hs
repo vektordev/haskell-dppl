@@ -18,12 +18,12 @@ import Test.Tasty.QuickCheck (testProperty)
 
 import SPLL.IRTypeCheck (checkedEnv)
 import SPLL.TestKit.Census (irEnvConstructs, inferenceBodies)
-import SPLL.TestKit.FuzzBudget (fuzzCases, withinBudgetScaled, cachedTorchPython, noteOnce)
+import SPLL.TestKit.FuzzBudget (fuzzCases, withinBudgetScaled, cachedTorchPython)
 import SPLL.TestKit.IRFuzz (IRCase(..), InterpOutcome(..), genIRCase, shrinkIRCase, irCaseWellTyped, renderIRCase,
                interpretIRCase, refusalKey, knownRefusal, knownDisagreement, renderIRDisagreement, IRDisagreement(..),
                runIRCasesPython, runIRCasesJulia, checkedIRConstructs,
                BatchedIRCase(..), prepareBatchedIRCase, runIRCasesBatched)
-import SPLL.TestKit.Runner (findJulia, noTorch)
+import SPLL.TestKit.Runner (findJulia, noJulia, noTorch)
 
 -- | The @Slow@ group: empty unless @NEST_SLOW_TESTS@ is set, as in the
 -- frontend's suite. The test keeps its old name, so
@@ -61,11 +61,12 @@ prop_Fuzz_IRBackendsAgree = withMaxSuccess (fuzzCases irFuzzBatches) $
           prepared <- mapM (\c -> (,) c <$> mapM (\a -> (,) a <$> interpretIRCase c a) (icArgs c)) batch
           (pyL, pyD) <- runIRCasesPython prepared
           julia <- findJulia
-          (jlL, jlD) <- case julia of
-            Just j -> runIRCasesJulia j prepared
+          -- No julia is a failure unless NEST_SKIP_JULIA=1 skips the arm.
+          (noJuliaFailure, (jlL, jlD)) <- case julia of
+            Just j -> (,) Nothing <$> runIRCasesJulia j prepared
             Nothing -> do
-              noteOnce "prop_Fuzz_IRBackendsAgree: no julia on the PATH; the Julia arm is skipped (interpreter vs Python only)."
-              return ([], [])
+              why <- noJulia "prop_Fuzz_IRBackendsAgree julia arm"
+              return (why, ([], []))
           -- The batched arm (M4): PResult bodies through the select pass and
           -- the batched backend, all in one torch process. No torch is a
           -- failure unless NEST_SKIP_TORCH=1 skips it, as for every other
@@ -90,7 +91,7 @@ prop_Fuzz_IRBackendsAgree = withMaxSuccess (fuzzCases irFuzzBatches) $
                                                     , not (isJust (knownRefusal (refusalKey r))) ])
             Nothing -> return ()
           return
-            $ tabulate "julia arm" [maybe "skipped (no julia)" (const "ran") julia]
+            $ tabulate "julia arm" [maybe (maybe "skipped (NEST_SKIP_JULIA=1)" (const "no julia") noJuliaFailure) (const "ran") julia]
             $ tabulate "interpreter refusal (reason)" refusals
             $ tabulate "known disagreement family (query; not a failure)" knownD
             $ tabulate "python query" pyL
@@ -100,6 +101,7 @@ prop_Fuzz_IRBackendsAgree = withMaxSuccess (fuzzCases irFuzzBatches) $
             $ tabulate "batched point" bL
             $ tabulate "IR construct in a batched-compared body" (concat [ irEnvConstructs inferenceBodies (checkedEnv (bicEnv b)) | b <- bcases ])
             $ maybe id (\msg -> const (counterexample msg False)) noTorchFailure
+            $ maybe id (\msg -> const (counterexample msg False)) noJuliaFailure
             $ tabulate "IR construct in a drawn body" (concatMap checkedIRConstructs batch)
             $ counterexample (show (length newD) ++ " disagreement(s), " ++ show (length unknown)
                               ++ " unfiled interpreter refusal reason(s) " ++ show unknown

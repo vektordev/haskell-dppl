@@ -75,12 +75,12 @@ import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interp
                          runBatchedPythonBatch, batchedComparedBodies,
                          Disagreement(..))
 import SPLL.TestKit.Answer (Answer(..))
-import SPLL.TestKit.Runner (findJulia, noTorch)
+import SPLL.TestKit.Runner (findJulia, noJulia, noTorch)
 import SPLL.TestKit.FuzzBudget (discardVacuous, defaultFuzzSize, defaultPerCaseBudgetMicros, scaleFuzz, maxFuzzScale,
                                 parseFuzzScale, fuzzScale, fuzzCases, fuzzScaleLabel, perCaseBudgetMicros, fuzzSize,
                                 defaultPropertyBudgetMicros, propertyBudgetMicros, budgetStep, claimBudget, noteExhaustion,
                                 timeoutRetrying, perCaseTimeout, hangMessage,
-                                withinBudget, withinBudgetScaled, cachedTorchPython, noteOnce)
+                                withinBudget, withinBudgetScaled, cachedTorchPython)
 import SPLL.TestKit.Census (irConstructs)
 import Control.Monad.Random (Rand, getRandom, getRandomR)
 import System.Random (StdGen)
@@ -1863,11 +1863,12 @@ prop_Fuzz_BackendsAgree = withMaxSuccess (fuzzCases agreementBatches) $
       if null cases then return discardVacuous else do
         (pyD, pyGen) <- runPythonBatchWith cases
         julia <- findJulia
-        (jlD, jlGen) <- case julia of
-          Just j -> runJuliaBatchWith j cases
+        -- No julia is a failure unless NEST_SKIP_JULIA=1 skips the arm.
+        (noJuliaFailure, (jlD, jlGen)) <- case julia of
+          Just j -> (,) Nothing <$> runJuliaBatchWith j cases
           Nothing -> do
-            noteOnce "prop_Fuzz_BackendsAgree: no julia on the PATH; the Julia arm is skipped (interpreter vs Python only)."
-            return ([], [])
+            why <- noJulia "prop_Fuzz_BackendsAgree julia arm"
+            return (why, ([], []))
         -- The batched arm (task backend-agreement-batched-arm): the cases
         -- batched mode takes, all in one torch process. No torch is a
         -- failure unless NEST_SKIP_TORCH=1 skips it, as for every other
@@ -1888,13 +1889,14 @@ prop_Fuzz_BackendsAgree = withMaxSuccess (fuzzCases agreementBatches) $
             nQueries = sum (map (length . acQueries) cases)
             nBatched = sum [ length (bgQueries g) | b <- bcases, g <- bcGroups b ]
         return
-          $ tabulate "julia arm" [maybe "skipped (no julia)" (const "ran") julia]
+          $ tabulate "julia arm" [maybe (maybe "skipped (NEST_SKIP_JULIA=1)" (const "no julia") noJuliaFailure) (const "ran") julia]
           $ tabulate "batched arm" [batchedArm]
           $ tabulate "known batched family (query; not a failure)" [ fromMaybe "" (knownBatchedFamily d) | d <- knownB ]
           $ tabulate "batched eligibility of a compared program" [ either id (const "eligible") r | r <- batchedPrep ]
           $ tabulate "batched query kind" [ kind q | b <- bcases, g <- bcGroups b, (q, _, _) <- bgQueries g ]
           $ tabulate "IR construct in a batched-compared body" (concatMap (sort . nub . concatMap irConstructs . batchedComparedBodies) bcases)
           $ maybe id (\msg -> const (counterexample msg False)) noTorchFailure
+          $ maybe id (\msg -> const (counterexample msg False)) noJuliaFailure
           $ tabulate "drawn program" [ either id (const "compared") r | r <- prepared ]
           $ tabulate "off-support argument neighbour" [ maybe "none (nullary, neural, or no well-typed neighbour)" (either id (const "compared")) r | r <- neighbours ]
           $ tabulate "query kind" [ kind q | c <- cases, (q, _) <- acQueries c ]

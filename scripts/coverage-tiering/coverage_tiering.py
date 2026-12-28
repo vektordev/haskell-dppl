@@ -460,7 +460,7 @@ def safe_name(n):
 
 def base_env(a, cov, slow):
     env = dict(os.environ)
-    for v in TIER_ENV + ("NEST_SKIP_TORCH", "NEST_COV_PER_TEST", "NEST_COV_ONLY"):
+    for v in TIER_ENV + ("NEST_SKIP_TORCH", "NEST_SKIP_JULIA", "NEST_COV_PER_TEST", "NEST_COV_ONLY"):
         env.pop(v, None)
     if slow:
         env["NEST_SLOW_TESTS"] = "1"

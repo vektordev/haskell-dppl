@@ -4,7 +4,6 @@
 module End2EndTesting where
 
 import TestSupport (mustCheck)
-import System.Directory (findExecutable)
 import System.IO.Temp (withSystemTempFile)
 import System.IO (hPutStr, hClose, hPutStrLn, stderr)
 import System.Process (createProcess, proc, readProcessWithExitCode, waitForProcess)
@@ -57,7 +56,7 @@ import ImpactManifest
 import CorpusSweep
 import TestDuplicationCensus (duplicationCensusSweep)
 import TestPythonLimits (pythonLimitsSweep)
-import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, runtimeDir)
+import SPLL.TestKit.Runner (juliaTestFlags, qualifyConstructors, findTorchPython, noTorch, withJulia, runtimeDir)
 import qualified Data.Map as Map
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import SPLL.IR.Type (IRType(..))
@@ -2560,13 +2559,8 @@ normalTailPrecisionTests = testGroup "normal upper-tail precision (cumulative-no
         -- Both spaces: the log-space variants reach pythonLibBatched's
         -- log_cumulative_normal (task batched-log-space-density-and-cdf-leaves).
         Just py -> backendCheck "batched" (Just py) (const True) batchedScript
-  , testProperty "Julia" $ once $ ioProperty $ do
-      mj <- findExecutable "julia"
-      case mj of
-        Nothing -> do
-          hPutStrLn stderr "normal tail precision: Julia case skipped -- no julia on the PATH."
-          return (property True)
-        Just _ -> backendCheck "julia" Nothing (const True) juliaScript
+  , testProperty "Julia" $ once $ ioProperty $ withJulia "normal tail precision" (property True) $ \_ ->
+      backendCheck "julia" Nothing (const True) juliaScript
   ]
   where
     logLabel ls = if ls then " (logSpace)" else ""
@@ -2710,7 +2704,8 @@ resultDimIsIntTests = testGroup "result dim is an Int (presult-dim-as-int)"
                 ExitSuccess -> counterexample "(call, dim dtype, flag dtype)"
                                  (lines out === [ c ++ "\ttorch.int64\ttorch.bool" | c <- calls ])
                 ExitFailure _ -> counterexample ("reassembly script failed:\n" ++ out ++ err) False
-  , testProperty "Julia" $ once $ ioProperty $ runDims "julia" Nothing "jl" juliaScript
+  , testProperty "Julia" $ once $ ioProperty $ withJulia "result dim is an Int" (property True) $ \_ ->
+      runDims "julia" Nothing "jl" juliaScript
   , testProperty "Normalization takes the exact branch on a discrete program, and only there" $ once $ ioProperty $ do
       let branchOf name = do
             prog <- corpusPplPath name >>= parseProgram
@@ -4130,7 +4125,7 @@ branchCountPython name env rows = ioProperty $ do
         pyCall _ = error "not a query case"
 
 branchCountJulia :: [BranchCountCase] -> Property
-branchCountJulia loaded = ioProperty $ do
+branchCountJulia loaded = ioProperty $ withJulia "branch counts: Julia" (property True) $ \_ -> do
   projectDir <- runtimeDir
   let prelude = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\n\
                 \using .JuliaSPPLLib\n\
@@ -4614,7 +4609,8 @@ topKRuntimeCutoffTests = testGroup "topK runtime cutoff"
         Just py -> do
           cwd <- runtimeDir
           conjoin <$> mapM (pythonFixture py cwd) fixtures
-  , testProperty "emitted Julia takes the cutoff at call time" $ once $ ioProperty $ do
+  , testProperty "emitted Julia takes the cutoff at call time" $ once $ ioProperty $
+    withJulia "topK runtime cutoff (Julia)" (property True) $ \_ -> do
       projectDir <- runtimeDir
       conjoin <$> mapM (juliaFixture projectDir) fixtures
   ]
@@ -4712,7 +4708,8 @@ topKWriteLogitsTests = testGroup "topK writeLogits"
               script = "import sys\nsys.path.insert(0, " ++ show cwd ++ ")\n" ++ code
                 ++ "\nprint(' '.join(str(float(x)) for x in main.writeLogits()))\n"
           runScript "python" py [] "topk_writelogits.py" script
-  , testProperty "emitted Julia calls prob with the topK arguments" $ once $ ioProperty $ do
+  , testProperty "emitted Julia calls prob with the topK arguments" $ once $ ioProperty $
+    withJulia "topK writeLogits (Julia)" (property True) $ \_ -> do
       projectDir <- runtimeDir
       let code = intercalate "\n" (SPLL.CodeGenJulia.generateFunctions (env False))
           script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n"

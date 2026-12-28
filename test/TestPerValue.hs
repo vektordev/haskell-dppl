@@ -25,7 +25,7 @@ import qualified SPLL.CodeGenPyTorch
 import qualified SPLL.CodeGenJulia
 import qualified SPLL.CodeGenPyTorchBatched
 import End2EndTesting (pyMockDef, juliaMockDefs, networkMocks)
-import SPLL.TestKit.Runner (qualifyConstructors, juliaTestFlags, findTorchPython, noTorch, runtimeDir)
+import SPLL.TestKit.Runner (qualifyConstructors, juliaTestFlags, findTorchPython, noTorch, withJulia, runtimeDir)
 import TestCaseParser (corpusPplPath)
 import TestSupport (bcConf, topKConf)
 
@@ -659,7 +659,7 @@ python p env f point path args qs = do
 
 -- | The Julia twin of 'python', every program in one julia process.
 julia :: [(Program, CheckedIR, String, String, [SigStep], [IRValue], [IRValue])] -> Assertion
-julia programs = do
+julia programs = withJulia "PerValue Julia" () $ \jl -> do
   projectDir <- runtimeDir
   let body = concat
         [ "module " ++ m ++ "\nusing ..JuliaSPPLLib\n" ++ juliaMockDefs (networkMocks p)
@@ -667,7 +667,7 @@ julia programs = do
           ++ concatMap (check m f point path args) qs
         | (i, (p, env, f, point, path, args, qs)) <- zip [0 :: Int ..] programs, let m = "PV" ++ show i ]
       script = "include(\"" ++ projectDir ++ "/juliaLib.jl\")\nusing .JuliaSPPLLib\n" ++ setDef ++ body
-  runScript "julia" juliaTestFlags ".jl" script
+  runScript jl juliaTestFlags ".jl" script
   where
     jv m = SPLL.CodeGenJulia.juliaVal . qualifyConstructors m
     check m f point path args q =
