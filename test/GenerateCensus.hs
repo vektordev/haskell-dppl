@@ -25,8 +25,9 @@
 -- task document, not here.
 module GenerateCensus (generateCensusTests, samplingConstructs, generateOnlyConstructs) where
 
+import SPLL.TrySync (trySync)
 import SPLL.IRTypeCheck (checkedEnv)
-import Control.Exception (SomeException, try, evaluate)
+import Control.Exception (SomeException, evaluate)
 import Control.Monad (forM)
 import Data.List (sort, nub, (\\), intercalate)
 import System.IO (hPutStrLn, stderr)
@@ -64,7 +65,7 @@ generateCensusTests corpusIn = corpusSweepAll corpusIn SweepSpec
       progs <- fmap concat $ forM es $ \e -> do
         let compiled = compile defaultCompilerConfig (ceProgram e)
             census which = either (const []) (irEnvConstructs which . checkedEnv) compiled
-        r <- timeout (30 * 1000 * 1000) $ try (evaluate (forced (census genBodies, census inferenceBodies)))
+        r <- timeout (30 * 1000 * 1000) $ trySync (evaluate (forced (census genBodies, census inferenceBodies)))
         return $ case r of
           Just (Right cs) -> [(ceName e, cs)]
           Just (Left (_ :: SomeException)) -> []

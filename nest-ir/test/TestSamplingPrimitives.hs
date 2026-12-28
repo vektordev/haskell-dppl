@@ -19,13 +19,12 @@
 --   below its 0.1% critical value.
 --
 -- One subprocess per backend, shared by that backend's checks; each check
--- names its primitive. The Julia checks are skipped, with a note, when no
--- @julia@ is on the PATH.
+-- names its primitive. Without a @julia@ on the PATH the Julia checks fail,
+-- unless @NEST_SKIP_JULIA=1@ skips them.
 module TestSamplingPrimitives (samplingPrimitiveTests) where
 
 import Data.List (intercalate)
-import System.Directory (findExecutable)
-import SPLL.TestKit.Runner (runtimeDir)
+import SPLL.TestKit.Runner (runtimeDir, findJulia, noJulia)
 import System.Exit (ExitCode(..))
 import System.IO (hPutStr, hClose)
 import System.IO.Temp (withSystemTempFile)
@@ -120,7 +119,8 @@ getitemScript cwd = unlines
 type RunResult = Either String [(String, [String])]
 
 -- | One subprocess per backend, shared through 'withResource'. @Nothing@ for
--- the interpreter means \"julia from the PATH, skipped when absent\".
+-- the interpreter means \"julia from the PATH\"; without one the group fails,
+-- or answers @Nothing@ (skipped) under @NEST_SKIP_JULIA=1@ ('noJulia').
 backendGroup :: String -> Maybe FilePath -> (FilePath -> String) -> [String] -> TestTree
 backendGroup name interp script containers =
   withResource (runBackend name interp script) (const (return ())) $ \getRun ->
@@ -135,15 +135,15 @@ backendGroup name interp script containers =
 withRun :: IO (Maybe RunResult) -> ([(String, [String])] -> IO String) -> IO String
 withRun getRun k = getRun >>= go
   where
-    go Nothing = return "skipped: no julia on the PATH"
+    go Nothing = return "skipped: NEST_SKIP_JULIA=1"
     go (Just (Left err)) = assertFailure err >> return ""
     go (Just (Right out)) = k out
 
 runBackend :: String -> Maybe FilePath -> (FilePath -> String) -> IO (Maybe RunResult)
 runBackend name interp script = do
-  exe <- maybe (findExecutable "julia") (return . Just) interp
+  exe <- maybe findJulia (return . Just) interp
   case exe of
-    Nothing -> return Nothing
+    Nothing -> fmap Left <$> noJulia ("SamplingPrimitives." ++ name)
     Just e -> do
       cwd <- runtimeDir
       (code, out, err) <- withSystemTempFile "sampling_primitives" $ \path h -> do

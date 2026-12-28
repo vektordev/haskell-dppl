@@ -62,9 +62,10 @@ permanently.
   same projection as each text backend's mock (`NetMock`: `pyMockDef`,
   `juliaMockDefs`, `batchedMockExpr`), so `neural/tensorInput*` runs the
   `autoNeuralProb*` rows unchanged through a real 784-element tensor. Text
-  backends render only rank-1 tensor values (`pyVal`/`juliaVal`); a rank-2
-  input program is interpreter-only in the corpus
-  (`neural/tensorInputRank2Discrete`).
+  backends render only rank-1 tensor values (`pyVal`/`juliaVal`). The fixture
+  harness, which the backends run a rank-2 input through
+  (`neural/tensorInputRank2Discrete`), writes such a value as nested lists
+  itself.
 
 **A network's output may be a Float tensor: a diagonal Gaussian head** (task
 `tensor-gaussian-heads-rd-diffusion`, slice S2 of `tensors-in-core-language`).

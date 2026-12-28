@@ -49,12 +49,15 @@ module TestFuzz (fuzzTests, samplingCheckTests, prepareAgreementCase, prepareAgr
                  neuralGeneratorTests, arrowGeneratorTests, paramMainGeneratorTests, fuzzScalingTests,
                  injFCatalogTests, adtRecursionGeneratorTests, admissionOracleTests) where
 
+-- Every handler here runs inside a per-case 'timeout', which a plain 'try'
+-- would swallow.
+import SPLL.TrySync (trySync)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, pattern CheckedEnv)
 import Test.QuickCheck hiding (sample)
 import Test.Tasty (TestTree, testGroup, localOption)
 import Test.Tasty.QuickCheck (testProperties, testProperty, QuickCheckMaxRatio(..))
 import Test.Tasty.HUnit (testCase, assertEqual, assertBool, assertFailure)
-import Control.Exception (try, evaluate, throwIO, fromException, SomeException, SomeAsyncException(..))
+import Control.Exception (evaluate, SomeException)
 import Control.Monad (replicateM, unless, void, forM_)
 import Control.Monad.Random (evalRandIO)
 import System.Timeout (timeout)
@@ -72,12 +75,12 @@ import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interp
                          runBatchedPythonBatch, batchedComparedBodies,
                          Disagreement(..))
 import SPLL.TestKit.Answer (Answer(..))
-import SPLL.TestKit.Runner (findJulia, noTorch)
+import SPLL.TestKit.Runner (findJulia, noJulia, noTorch)
 import SPLL.TestKit.FuzzBudget (discardVacuous, defaultFuzzSize, defaultPerCaseBudgetMicros, scaleFuzz, maxFuzzScale,
                                 parseFuzzScale, fuzzScale, fuzzCases, fuzzScaleLabel, perCaseBudgetMicros, fuzzSize,
                                 defaultPropertyBudgetMicros, propertyBudgetMicros, budgetStep, claimBudget, noteExhaustion,
                                 timeoutRetrying, perCaseTimeout, hangMessage,
-                                withinBudget, withinBudgetScaled, cachedTorchPython, noteOnce)
+                                withinBudget, withinBudgetScaled, cachedTorchPython)
 import SPLL.TestKit.Census (irConstructs)
 import Control.Monad.Random (Rand, getRandom, getRandomR)
 import System.Random (StdGen)
@@ -124,26 +127,6 @@ import ArbitrarySPLL (genRawFuzzProgram, genTypedProgram, genExtremeProgram, gen
 -- (partial functions/undefined) that a bare WHNF `seq` would miss.
 forceShow :: Show a => a -> a
 forceShow x = length (show x) `seq` x
-
--- | Catch only *synchronous* exceptions, re-throwing anything asynchronous
--- (in particular the internal exception 'System.Timeout.timeout' uses to
--- cancel an action it's wrapping). Every use of 'try'/'catch' below runs
--- inside 'withinBudget'/'withinSuperSlowBudget', so a bare
--- 'try :: IO (Either SomeException a)' here would silently swallow the
--- timeout's own cancellation signal -- the action would treat "I was just
--- cancelled" as "the compiler crashed", report 'Nothing', and *keep running
--- the rest of the do-block* instead of actually aborting, defeating the
--- per-case time budget for exactly the slow cases it exists to bound (this
--- was empirically the cause of a single property run taking 529s instead of
--- its ~161-case*1s budget: a handful of topK-configured and/or-heavy
--- programs are genuinely slow to compile, each one running to completion
--- instead of being cut off at 1s).
-trySync :: IO a -> IO (Either SomeException a)
-trySync act = do
-  r <- try act
-  case r of
-    Left e | Just (SomeAsyncException _) <- fromException e -> throwIO e
-    _ -> return r
 
 -- | Compile, catching any synchronous exception rather than letting it
 -- propagate as a test failure -- used by the invariant properties below,
@@ -1880,11 +1863,12 @@ prop_Fuzz_BackendsAgree = withMaxSuccess (fuzzCases agreementBatches) $
       if null cases then return discardVacuous else do
         (pyD, pyGen) <- runPythonBatchWith cases
         julia <- findJulia
-        (jlD, jlGen) <- case julia of
-          Just j -> runJuliaBatchWith j cases
+        -- No julia is a failure unless NEST_SKIP_JULIA=1 skips the arm.
+        (noJuliaFailure, (jlD, jlGen)) <- case julia of
+          Just j -> (,) Nothing <$> runJuliaBatchWith j cases
           Nothing -> do
-            noteOnce "prop_Fuzz_BackendsAgree: no julia on the PATH; the Julia arm is skipped (interpreter vs Python only)."
-            return ([], [])
+            why <- noJulia "prop_Fuzz_BackendsAgree julia arm"
+            return (why, ([], []))
         -- The batched arm (task backend-agreement-batched-arm): the cases
         -- batched mode takes, all in one torch process. No torch is a
         -- failure unless NEST_SKIP_TORCH=1 skips it, as for every other
@@ -1905,13 +1889,14 @@ prop_Fuzz_BackendsAgree = withMaxSuccess (fuzzCases agreementBatches) $
             nQueries = sum (map (length . acQueries) cases)
             nBatched = sum [ length (bgQueries g) | b <- bcases, g <- bcGroups b ]
         return
-          $ tabulate "julia arm" [maybe "skipped (no julia)" (const "ran") julia]
+          $ tabulate "julia arm" [maybe (maybe "skipped (NEST_SKIP_JULIA=1)" (const "no julia") noJuliaFailure) (const "ran") julia]
           $ tabulate "batched arm" [batchedArm]
           $ tabulate "known batched family (query; not a failure)" [ fromMaybe "" (knownBatchedFamily d) | d <- knownB ]
           $ tabulate "batched eligibility of a compared program" [ either id (const "eligible") r | r <- batchedPrep ]
           $ tabulate "batched query kind" [ kind q | b <- bcases, g <- bcGroups b, (q, _, _) <- bgQueries g ]
           $ tabulate "IR construct in a batched-compared body" (concatMap (sort . nub . concatMap irConstructs . batchedComparedBodies) bcases)
           $ maybe id (\msg -> const (counterexample msg False)) noTorchFailure
+          $ maybe id (\msg -> const (counterexample msg False)) noJuliaFailure
           $ tabulate "drawn program" [ either id (const "compared") r | r <- prepared ]
           $ tabulate "off-support argument neighbour" [ maybe "none (nullary, neural, or no well-typed neighbour)" (either id (const "compared")) r | r <- neighbours ]
           $ tabulate "query kind" [ kind q | c <- cases, (q, _) <- acQueries c ]

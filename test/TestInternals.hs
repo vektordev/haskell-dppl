@@ -76,7 +76,7 @@ import SPLL.Validator (validateProgram)
 import SPLL.ReservedNames (queryParamName, distributionPrimitiveNames, languageKeywords, reservedIdentifierReason, internalNameReason, pythonReservedIdentifiers, juliaReservedIdentifiers)
 import System.Process (readProcessWithExitCode)
 import System.Exit (ExitCode(..))
-import SPLL.TestKit.Runner (findJulia, findTorchPython, noTorch)
+import SPLL.TestKit.Runner (withJulia, findTorchPython, noTorch)
 import SPLL.TestKit.Answer (Answer(..), answersAgree)
 import BackendAgreement (AgreementCase(..), Query(..), interpreterAnswer, interpreterBodyAnswer, runPythonBatch, runJuliaBatch, renderDisagreement,
                          runPythonBatchWith, runJuliaBatchWith, Disagreement(..), interpreterGenerateFails,
@@ -859,12 +859,9 @@ test_tinyConditionArmScaledOnEveryBackend = testCase "tinyConditionArmScaledOnEv
     return (AgreementCase prog env args [] qs)
   pyD <- runPythonBatch acs
   assertBool (concatMap renderDisagreement pyD) (null pyD)
-  julia <- findJulia
-  case julia of
-    Nothing -> return ()
-    Just jl -> do
-      jlD <- runJuliaBatch jl acs
-      assertBool (concatMap renderDisagreement jlD) (null jlD)
+  withJulia "Internals julia arm" () $ \jl -> do
+    jlD <- runJuliaBatch jl acs
+    assertBool (concatMap renderDisagreement jlD) (null jlD)
 
 -- Task enumerated-sum-over-density-body: an enumerated sum whose terms are
 -- densities of different dims reports the lowest dim among the possible terms
@@ -5113,12 +5110,9 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
         return (AgreementCase prog env [] [] [(QProb s, want) | (s, want) <- qs])
       pyD <- runPythonBatch acs
       assertBool (concatMap renderDisagreement pyD) (null pyD)
-      julia <- findJulia
-      case julia of
-        Nothing -> return ()
-        Just jl -> do
-          jlD <- runJuliaBatch jl acs
-          assertBool (concatMap renderDisagreement jlD) (null jlD)
+      withJulia "Internals julia arm" () $ \jl -> do
+        jlD <- runJuliaBatch jl acs
+        assertBool (concatMap renderDisagreement jlD) (null jlD)
   , testCase "normal and writeLogits body queries round-trip through every scalar backend, and a wrong vector disagrees" $ do
       -- Task backend-agreement-writelogits-and-normal-functions: the body
       -- queries' "V" output lines are parsed and compared slot by slot. The
@@ -5144,8 +5138,7 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
             dsWrong <- run wrong
             assertEqual "a wrong (mu, sigma) is one disagreement" 1 (length dsWrong)
       check runPythonBatch
-      julia <- findJulia
-      maybe (return ()) (check . runJuliaBatch) julia
+      withJulia "Internals julia arm" () (check . runJuliaBatch)
   , testCase "a batch holding the same program twice loads each copy as its own module on every scalar backend" $ do
       -- Task fuzz-backends-agree-julia-module-fails-to-load (Slow
       -- prop_Fuzz_BackendsAgree, seed 457137): a fuzz batch drew
@@ -5164,8 +5157,7 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
             ds <- run acs
             assertBool (concatMap renderDisagreement ds) (null ds)
       check runPythonBatch
-      julia <- findJulia
-      maybe (return ()) (check . runJuliaBatch) julia
+      withJulia "Internals julia arm" () (check . runJuliaBatch)
   , testCase "generate samples round-trip through every scalar backend and land in the interpreter's support, and an off-support or mistyped sample disagrees" $ do
       -- Task backend-agreement-generate-support. Each row's samples are
       -- decoded as its return type and judged by the interpreter's
@@ -5215,8 +5207,7 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
           undecodable (BadSample why) = "undecodable sample" `isPrefixOf` why
           undecodable _ = False
       check runPythonBatchWith
-      julia <- findJulia
-      maybe (return ()) (check . runJuliaBatchWith) julia
+      withJulia "Internals julia arm" () (check . runJuliaBatchWith)
   , testCase "a backend raising at a generate query is no disagreement where the interpreter's generate also fails on some path" $ do
       -- Task slow-fuzz-seed-findings-2026-10-06, BackendsAgree seed 194375:
       -- @head@ of an empty list on a 5% arm slipped past the interpreter's
@@ -5238,8 +5229,7 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
             assertBool (concatMap renderDisagreement ds) (null ds)
             assertEqual "every failure is excused" (replicate 4 "backend failed where the interpreter's generate also fails") outcomes
       check runPythonBatchWith
-      julia <- findJulia
-      maybe (return ()) (check . runJuliaBatchWith) julia
+      withJulia "Internals julia arm" () (check . runJuliaBatchWith)
   , testCase "the batched arm round-trips structure-of-arrays and bucketed batches, and a wrong answer disagrees" $ do
       -- Task backend-agreement-batched-arm. The prob points include ANY, so
       -- they go through the bucketing wrapper; the integrate points are one

@@ -38,6 +38,7 @@ import TestShowcase (showcaseTests)
 import End2EndTesting (memoRecursionSweepTests, costClaimTests, end2endTests, slowEnd2EndTests, evalCoverage, selectPassDifferentialTests, planEngineDifferentialTests, budgetZeroDifferentialTests, planEngineLogSpaceTests, neuralLogSpaceTests, batchedPythonTests, batchedLogSpaceTests, slowBatchedPythonTests, slowPlanEngineDifferentialTests, juliaFreeNamesTests, batchedRefusalTests, batchedAdtCdfNaNGuardTests, wideNeuralDomainTests, deepExpressionSpillTests, deepIndentationHoistTests, pythonLimitsTests, comprehensionIterableLetTests, batchedNestedSelectTests, normalTailPrecisionTests, resultDimIsIntTests, batchedEnumBucketingTests, batchedPerElementEvaluatorTests, branchCountBackendTests, topKRuntimeCutoffTests, topKWriteLogitsTests)
 import TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests)
 import ScalingCheck (scalingCheckTests)
+import TestHarnessCaps (harnessCapTests)
 import TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests)
 import TestCLI (cliTests)
 import TestSanityCheck (sanityCheckTests)
@@ -729,6 +730,7 @@ main = do
         , cliTests
         , sanityCheckTests
         , memoRecursionTests
+        , harnessCapTests
         , batchedEnumBucketingTests
         , batchedPerElementEvaluatorTests
         , branchCountBackends

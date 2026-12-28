@@ -73,7 +73,7 @@ import nothing from the frontend and know nothing of SPLL programs. In `runner`:
 `_ser` serializers, `probAgrees` and `probTolerance`), `SPLL.TestKit.Runner`
 (`runModuleBatch`: one Python or Julia process per batch, each case's module in
 its own namespace; the shared torch worker; `findTorchPython`/`noTorch`,
-`findJulia`, `juliaTestFlags`, `qualifyConstructors`), `SPLL.TestKit.PythonSession`
+`findJulia`/`noJulia`/`withJulia`, `juliaTestFlags`, `qualifyConstructors`), `SPLL.TestKit.PythonSession`
 (one module in a process of its own, asked over a pipe),
 `SPLL.TestKit.PythonLimits` (CPython's static limits) and `SPLL.TestKit.RuntimeFiles`
 (the Python files, built into the binary). In `testkit`:
@@ -177,8 +177,7 @@ IRUniform`), `randn` (`IRSample IRNormal`) and `categorical_index`
 | `randn` | same | same | same (`Base.randn`) | same |
 | `categorical_index` | exact CDF-boundary tests (`Internals.categorical index`) | `SamplingPrimitives.Python`: list, `InferenceList` and the `cumsum` path (numpy array) | `SamplingPrimitives.Julia`: `Array` and `InferenceList` | one-hot (`wide neural domain`, `Slow.Backends`) plus the generate density check |
 
-`SamplingPrimitives` runs one subprocess per backend (`python3`, and `julia`
-when it is on the PATH; the Julia checks are skipped with a note otherwise).
+`SamplingPrimitives` runs one subprocess per backend (`python3` and `julia`).
 `categorical_index` is compared exactly with the interpreter on the
 `Internals.categorical index` fixture, which is where an offset or a `<`/`<=`
 slip shows. `rand` and `randn` are checked on 10^5 draws at a fixed seed:
@@ -1346,6 +1345,15 @@ features there (`NEST_COMBINATION_PROBE_ALL=1` takes the `slow` programs too).
 Findings: docs-repo investigation
 `ir-fuzz-certification-covers-real-construct-combinations`).
 
+**Missing toolchains.** Every check that runs Julia or torch **fails** when it
+finds none, naming what is missing. `NEST_SKIP_JULIA=1` and `NEST_SKIP_TORCH=1`
+skip those checks deliberately, noted on stderr; a run with either set is not a
+green run. Both act only where the toolchain is missing. A new Julia check goes
+through `withJulia` or `noJulia` (`SPLL.TestKit.Runner`), never a bare
+`findJulia` that passes on `Nothing`. A pass recorded without a backend is
+keyed as such (`fixtureRunPresence`) or not recorded for that backend (the
+fixture manifest), so the program runs again once the toolchain is back.
+
 **Live agreement sweep** (`test/LiveAgreement.hs`; design
 `ir-self-contained-test-suite`, S6). For each corpus program it builds, in
 memory, the fixture the export would write (`ExportIRFixtures.programFixture`:
@@ -1360,8 +1368,7 @@ fixture through the `-O0` passes: a placeholder of the wrong type reaching a
 backend is a typing fact the optimized IR can hide. A disagreement fails the
 program, unless `ExportIRFixtures.knownFixtureFailures` lists it (the fixture
 mechanism: a listed query that starts to agree fails as "may be fixed"). A
-missing `julia` skips the Julia arm, as in the fixture sweep; a missing torch
-fails the batched one (`NEST_SKIP_TORCH=1` skips it).
+missing toolchain fails the run ("Missing toolchains" above).
 
 - **Default tier, `LiveAgreement`** (four shards): the non-`slow` programs,
   keyed on their IR only (the key row above). It costs nothing when no IR
@@ -1381,9 +1388,9 @@ five names of `SPLL.TestKit.Fixtures` (`FixtureRun`, `openFixtureRun`,
 `fixtureRunFingerprint` and `fixtureRunPresence` for the key). What it does not
 cover: a fixture with networks is refused on the batched backend ("fixture
 networks have no batched table"), so neural programs' batched values go
-unchecked there, and a program with rank-2 tensor inputs is refused on Python
-and Julia (tickets `batched-fixture-sweep-runs-fixtures-with-networks` and
-`fixture-harness-has-no-rank2-tensor-literal`).
+unchecked there (ticket `batched-fixture-sweep-runs-fixtures-with-networks`).
+A tensor of rank 2 or more in a query argument or a table entry is written by
+the harness as nested lists (`nestTensors`).
 
 **Batched reference compliance.** `BatchedPython.batched-eligible` (default
 tier, and its `slow` twin) asserts batched admission and needs no torch. The

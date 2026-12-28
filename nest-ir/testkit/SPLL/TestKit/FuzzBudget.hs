@@ -13,7 +13,7 @@ module SPLL.TestKit.FuzzBudget
   , defaultPropertyBudgetMicros, propertyBudgetMicros, budgetStep, claimBudget, noteExhaustion
   , hangCeilingFactor, timeoutRetrying, perCaseTimeout, hangMessage
   , withinBudget, withinBudgetScaled
-  , cachedTorchPython, noteOnce
+  , cachedTorchPython
   ) where
 
 import Control.Concurrent (ThreadId, myThreadId)
@@ -410,15 +410,3 @@ cachedTorchPython = modifyMVar torchPythonCache $ \cached -> case cached of
   Nothing -> do
     r <- findTorchPython
     return (Just r, r)
-
--- | Printed once per process: the Julia arm skips, visibly, where there is no
--- @julia@ -- the same convention 'BatchedPython' follows for a missing torch.
-{-# NOINLINE notesAnnounced #-}
-notesAnnounced :: MVar [String]
-notesAnnounced = unsafePerformIO (newMVar [])
-
-noteOnce :: String -> IO ()
-noteOnce msg = do
-  fresh <- modifyMVar notesAnnounced $ \seen ->
-    if msg `elem` seen then return (seen, False) else evaluate (length msg) >> return (msg : seen, True)
-  if fresh then hPutStrLn stderr msg else return ()

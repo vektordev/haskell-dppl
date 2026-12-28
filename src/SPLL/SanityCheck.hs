@@ -106,6 +106,7 @@ import SPLL.SanityCheck.Backends
 import SPLL.SanityCheck.Contract
 import SPLL.SanityCheck.Invariants
 import SPLL.SanityCheck.SampleDensity
+import SPLL.TrySync (trySync)
 import SPLL.TestKit.PythonLimits
 import SPLL.TestKit.PythonSession
 import SPLL.TestKit.Runner (stubTorchText, torchPythonCandidates)

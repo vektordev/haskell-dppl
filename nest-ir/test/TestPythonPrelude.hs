@@ -24,7 +24,6 @@
 module TestPythonPrelude (pythonPreludeTests) where
 
 import Data.List (intercalate)
-import System.Directory (findExecutable)
 import System.FilePath ((</>))
 import System.Exit (ExitCode(..))
 import System.IO (hPutStr, hClose)
@@ -36,7 +35,7 @@ import Test.Tasty.HUnit (testCase, testCaseInfo, assertFailure)
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.CodeGenPyTorch (generateFunctions)
 import qualified SPLL.CodeGenJulia as Julia
-import SPLL.TestKit.Runner (findTorchPython, noTorch, runtimeDir)
+import SPLL.TestKit.Runner (findTorchPython, noTorch, withJulia, runtimeDir)
 import SPLL.TestKit.Fixtures (Fixture(..), loadFixture, fixtureChecked, scalarIR, batchedIR)
 import SPLL.IRTypeCheck (CheckedIR)
 
@@ -207,12 +206,10 @@ batchedTorchExport py = do
 -- @isclose@ took only @Float64@, and the query guard tested
 -- @isa AbstractFloat@, so no AD number (ForwardDiff's @Dual@ is a @Real@, not
 -- an @AbstractFloat@) passed. @nest-ir/test/julia_ad_probe.jl@ carries a minimal dual
--- number, since no Julia AD package is a dependency. Skipped with a note when
--- @julia@ is not on the PATH, as the SamplingPrimitives group is.
+-- number, since no Julia AD package is a dependency. A missing @julia@ fails,
+-- unless @NEST_SKIP_JULIA=1@ skips it ('withJulia').
 juliaDualProbe :: IO String
-juliaDualProbe = findExecutable "julia" >>= \case
-  Nothing -> return "skipped: no julia on the PATH"
-  Just jl -> do
+juliaDualProbe = withJulia "PythonPrelude: julia dual probe" "skipped: NEST_SKIP_JULIA=1" $ \jl -> do
     srcLines <- emitted Scalar (Right . Julia.generateFunctions) "affineNormal"
     cwd <- runtimeDir
     (code, out, err) <- withSystemTempFile "julia_ad_probe_main.jl" $ \path h -> do

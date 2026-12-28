@@ -98,6 +98,8 @@ scripts/export-ir-fixtures.sh                             # add IR fixtures for 
   the fixture sweep, PythonPrelude, `Slow.BatchedPython`) **fail** when no
   torch-enabled python is found (`NEST_TORCH_PYTHON`); `NEST_SKIP_TORCH=1`
   skips them deliberately, and a run with it set is not a green run.
+  Likewise every check that runs Julia **fails** with no `julia` on the PATH;
+  `NEST_SKIP_JULIA=1` skips them, and that is not a green run either.
   Details: `docs/testing.md`.
 - **Static refusals use `Semiring.refuse`, not `error`.** A shape an engine
   can't handle becomes an absent variant with a recorded reason. `error` is
@@ -221,6 +223,7 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 `nest-ir/src/SPLL/`:
 
 - `IntermediateRepresentation` — `IRExpr` and `IRFunGroup`.
+- `TrySync` — `trySync`, the `try` for a handler that turns a failure into a value: a timeout or cap gets through. Don't write a plain `try` on `SomeException` around bounded work.
 - `IRTypeCheck` — the IR's type contract: `IRType`, an inference checker over an `IREnv`, and `CheckedIR` (an environment the checker accepted; `checkIR` is the only way in, `passOver` lifts a pass).
 - `IRSelectPass` — `IRIf` → `IRSelect` for batched mode.
 - `IRGatherPass` — batched only: a one-hot sum reading a logit tensor over a contiguous key range → one guarded `nn_gather`.
@@ -245,7 +248,7 @@ stdlib), `Utils`.
 emitted module takes, without a test framework: the frontend's library depends
 on it for `sanity-check`. `SPLL.TestKit.Answer` (driver output protocol,
 `probAgrees`), `SPLL.TestKit.Runner` (one backend process per batch, the torch
-worker, `findTorchPython`/`noTorch`, `findJulia`, `runtimeDir`),
+worker, `findTorchPython`/`noTorch`, `findJulia`/`noJulia`/`withJulia`, `runtimeDir`),
 `SPLL.TestKit.PythonSession` (one module in a process of its own, asked over a
 pipe; the other side is `nest-ir/python_session.py`), `SPLL.TestKit.PythonLimits`
 (CPython's static limits) and `SPLL.TestKit.RuntimeFiles` (the runtimes built

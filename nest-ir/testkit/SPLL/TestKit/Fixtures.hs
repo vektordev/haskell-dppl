@@ -14,7 +14,9 @@
 --
 -- * A network is its fixture's table ('TabulatedNeural'): each backend
 --   defines it as a lookup of the inputs the interpreter's queries reached,
---   matched structurally with 'probTolerance' on floats.
+--   matched structurally with 'probTolerance' on floats. The harness writes a
+--   tensor of rank 2 or more in a query argument or table entry as nested
+--   lists ('nestTensors'); the backends have no literal of their own for it.
 -- * A generate or writeLogits query replays its recorded draw streams
 --   through the backend's @rand@/@randn@, as the IR fuzz generator's generate
 --   bodies do, and is compared with the draw count.
@@ -89,7 +91,7 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, probAgrees, probTolerance)
-import SPLL.TestKit.Runner (runtimeDir, findJulia, juliaTestFlags, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, findJulia, juliaTestFlags, noJulia, noTorch, runBounded, forcedSource,
                            stubTorch, qualifyConstructors, batchedRefusalReason, runModuleBatch, runOnTorchWorker)
 
 -- ---------------------------------------------------------------------------
@@ -213,9 +215,36 @@ prepare conf f = do
   let nets = fixtureNetworks fx
   return (fx, scalarPasses conf nets checked, batchedPasses conf nets checked)
 
+-- | A value as the harness writes it in a literal: each tensor of rank 2 or
+-- more as a rank-1 tensor of its rows, which the backends' renderers spell as
+-- nested lists. Harness data only: how a backend itself represents such a
+-- tensor is undecided (docs-repo task
+-- tensor-values-beyond-rank1-in-text-backends), and an emitted module only
+-- hands a network input on to its table. A tensor whose element count does not
+-- match its shape is left as it is, for the renderer to refuse.
+nestTensors :: IRValue -> IRValue
+nestTensors v = case v of
+  VTensor sh@(outer : inner@(_ : _)) xs | length xs == shapeNumel sh ->
+    let n = shapeNumel inner
+    in VTensor [outer] [ nestTensors (VTensor inner (take n (drop (i * n) xs))) | i <- [0 .. extentSize outer - 1] ]
+  VTensor sh xs -> VTensor sh (map nestTensors xs)
+  VTuple a b -> VTuple (nestTensors a) (nestTensors b)
+  VEither (Left a) -> VEither (Left (nestTensors a))
+  VEither (Right b) -> VEither (Right (nestTensors b))
+  VADT c fs -> VADT c (map nestTensors fs)
+  VList l -> VList (nestList l)
+  _ -> v
+  where
+    nestList (ListCont x r) = ListCont (nestTensors x) (nestList r)
+    nestList l = l
+
+pyLiteral, juliaLiteral :: IRValue -> String
+pyLiteral = Py.pyVal . nestTensors
+juliaLiteral = Jl.juliaVal . nestTensors
+
 -- | The query's call on a scalar backend.
 pyCall :: FixtureQuery -> String
-pyCall q = Py.pyMangle (fqGroup q) ++ "." ++ method (fqKind q) ++ "(" ++ intercalate ", " (map Py.pyVal (fqArgs q)) ++ ")"
+pyCall q = Py.pyMangle (fqGroup q) ++ "." ++ method (fqKind q) ++ "(" ++ intercalate ", " (map pyLiteral (fqArgs q)) ++ ")"
   where method k = case k of
           QProbability -> "forward"
           QIntegrate -> "integrate"
@@ -289,7 +318,7 @@ pythonDriver fixtures projectDir entries = unlines $
         [ "_ns = {}"
         , "try:"
         ] ++ [ "    _ns[" ++ show (Py.pyMangle (tnName tn)) ++ "] = _nest_table(" ++ show (tnName tn) ++ ", ["
-               ++ intercalate ", " [ "(" ++ Py.pyVal k ++ ", " ++ Py.pyVal v ++ ")" | (k, v) <- tnTable tn ] ++ "])"
+               ++ intercalate ", " [ "(" ++ pyLiteral k ++ ", " ++ pyLiteral v ++ ")" | (k, v) <- tnTable tn ] ++ "])"
              | tn <- fxNeurals fx ] ++
         [ "    exec(compile(open(" ++ show path ++ ").read(), " ++ show path ++ ", 'exec'), _ns)"
         , "    _ns['rand'] = _rand; _ns['randn'] = _randn"
@@ -363,7 +392,7 @@ juliaDriver fixtures projectDir entries = unlines $
          , "  empty!(_DU); append!(_DU, Float64" ++ streamLiteral (fst (fqDraws q)) ++ ")"
          , "  empty!(_DN); append!(_DN, Float64" ++ streamLiteral (snd (fqDraws q)) ++ ")"
          , "  _DI .= 0"
-         , "  r = Base.invokelatest(" ++ intercalate ", " ((modName ++ "." ++ jlFunction q) : map (Jl.juliaVal . qualifyConstructors modName) (fqArgs q)) ++ ")"
+         , "  r = Base.invokelatest(" ++ intercalate ", " ((modName ++ "." ++ jlFunction q) : map (juliaLiteral . qualifyConstructors modName) (fqArgs q)) ++ ")"
          , "  println(\"S " ++ show i ++ " " ++ show j ++ " \", " ++ (if replayed q then "\"t i\", _DI[3], \" \", " else "") ++ "join(_ser(r, String[]), \" \")); flush(stdout)"
          , "catch e"
          , "  println(\"E " ++ show i ++ " " ++ show j ++ " \", _msg(e)); flush(stdout)"
@@ -380,7 +409,7 @@ juliaModule i fx src = unlines $
   , "randn() = Main._jrandn()"
   , src
   ] ++ [ Jl.juliaMangle (tnName tn) ++ "(x) = Main._nest_lookup(" ++ show (tnName tn) ++ ", ["
-         ++ intercalate ", " [ "(" ++ Jl.juliaVal k ++ ", " ++ Jl.juliaVal v ++ ")" | (k, v) <- tnTable tn ] ++ "], x)"
+         ++ intercalate ", " [ "(" ++ juliaLiteral k ++ ", " ++ juliaLiteral v ++ ")" | (k, v) <- tnTable tn ] ++ "], x)"
        | tn <- fxNeurals fx ] ++
   [ "end" ]
 
@@ -735,7 +764,7 @@ fixtureFromIR name fx = Fixture name (hexDigest (SHA256.hashlazy (BLC.pack (show
 -- process per backend, with the handover IR put through the backend passes
 -- at the given optimizer configuration. Answers the failures, each with the
 -- path of its fixture (a disagreement, a fixture that does not check; a
--- missing torch fails every fixture of the backend), and a summary line per
+-- missing toolchain fails every fixture of the backend), and a summary line per
 -- backend.
 runFixtures :: FixtureRun -> OptimizerConfig -> [(Fixture, [String])] -> IO ([(FilePath, String)], String)
 runFixtures fr conf items = do
@@ -754,13 +783,13 @@ runFixtures fr conf items = do
   let rs = [ r | Just r <- results ]
   return (concatMap fst rs, intercalate "; " (map snd rs))
 
--- | Find a backend's toolchain. A missing julia is skipped with a note; a
--- missing torch fails unless @NEST_SKIP_TORCH=1@ ('noTorch').
+-- | Find a backend's toolchain. A missing julia or torch fails unless
+-- @NEST_SKIP_JULIA=1@ ('noJulia') or @NEST_SKIP_TORCH=1@ ('noTorch') skips it.
 toolchain :: String -> IO Toolchain
 toolchain backend = case backend of
   "python" -> fp "python3" ["--version"] ["pythonLib.py"]
   "julia" -> findJulia >>= \r -> case r of
-    Nothing -> hPutStrLn stderr "Fixtures.julia: skipped -- no julia on the PATH." >> return (Left Nothing)
+    Nothing -> Left <$> noJulia "Fixtures.julia"
     Just exe -> fp exe ["--version"] ["juliaLib.jl"]
   -- Torch is found by its installed version, not by importing it (1.5 s,
   -- twice, on a run where every fixture is unchanged); a python that has
@@ -868,9 +897,9 @@ forceVerdict v = case v of
 -- | The backend's module for a fixture, or the verdict without running it.
 emit :: String -> IRFixture -> CheckedIR -> CheckedIR -> IO (Either Verdict String)
 emit backend fx scalar batchedEnv = case backend of
-  "python" -> literalsOr Py.pyVal $ fmap (either (Left . Broken . ("python codegen threw: " ++)) (Right . stubTorch))
+  "python" -> literalsOr pyLiteral $ fmap (either (Left . Broken . ("python codegen threw: " ++)) (Right . stubTorch))
                 (forcedSource (return (Py.generateFunctions True scalar)))
-  "julia" -> literalsOr Jl.juliaVal $ fmap (either (Left . Broken . ("julia codegen threw: " ++)) Right)
+  "julia" -> literalsOr juliaLiteral $ fmap (either (Left . Broken . ("julia codegen threw: " ++)) Right)
                (forcedSource (return (Jl.generateFunctions scalar)))
   _ | not (null (fxNeurals fx)) -> return (Left (Refused "fixture networks have no batched table"))
     | null (batchedCalls fx) -> return (Left (Refused "no probability or integrate query of main"))
@@ -883,8 +912,8 @@ emit backend fx scalar batchedEnv = case backend of
   where
     forceEither x = length (show x) `seq` x
     -- The harness writes every query argument and network table entry as a
-    -- literal; a value the backend has no literal for (a tensor of rank 2 or
-    -- more) refuses the fixture rather than failing the whole shard.
+    -- literal; a value there is no literal for refuses the fixture rather than
+    -- failing the whole shard.
     literalsOr :: (IRValue -> String) -> IO (Either Verdict String) -> IO (Either Verdict String)
     literalsOr lit k = do
       r <- try (evaluate (length (concatMap lit (fixtureLiterals fx))))
