@@ -548,6 +548,7 @@ namedHofForwardsRandomArg O2=190/5.8M b0=190/5.7M eval-O2=43K eval-O0=54K
 namedHofRandomFunctionArg O2=320/14M b0=320/14M eval-O2=86K eval-O0=130K
 namedHofTwice O2=200/8.0M b0=200/8.0M eval-O2=43K eval-O0=70K
 nanConstantMixture O2=180/14M b0=180/13M eval-O2=18K eval-O0=79K
+nanEnumeratedOperandSum O2=300/18M b0=300/18M eval-O2=26K eval-O0=48K
 nanOperandComparisonThroughCdf O2=140/3.5M b0=140/3.5M eval-O2=16K eval-O0=19K
 negDiscreteAtomCdf O2=210/22M b0=210/22M eval-O2=48K eval-O0=300K
 negatedLogNormal O2=98/1.9M b0=98/1.8M eval-O2=28K eval-O0=32K

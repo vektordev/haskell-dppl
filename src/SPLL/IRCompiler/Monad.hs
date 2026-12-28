@@ -529,9 +529,8 @@ withBindingLaw meta b var = meta { lawEnv = Map.insert var (boundAt varLaw) (law
 -- point mass of statically known value and not itself a literal (whose own
 -- equations measure it), nor a function. A NaN point (@Infinity -
 -- Infinity@) is left to the node's own equations: like the optimizer's
--- folds ('IROptimizer.isNaNResult'), the compiler never embeds a NaN
--- literal, which the optimizer's fixpoint test would compare unequal to
--- itself forever.
+-- folds ('IROptimizer.isNaNResult'), this embeds no NaN literal, which
+-- no equality in a later pass would recognise as itself.
 lawPoint :: CompilerMetadata -> Expr -> Maybe Value
 lawPoint meta e@(Expr ti nd)
   | Constant _ <- nd = Nothing
