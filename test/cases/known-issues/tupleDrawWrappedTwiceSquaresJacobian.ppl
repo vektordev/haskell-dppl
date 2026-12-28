@@ -1,0 +1,1 @@
+main = draw e = (Normal, Uniform) in draw p = (e, e) in (snd (fst p), fst (snd p) * 2.0)

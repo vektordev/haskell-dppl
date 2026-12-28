@@ -1,0 +1,11 @@
+-- Two `case`s over the slots of a scene read by a network, one on a field and
+-- one inside a helper. The nested pattern needs two tests, constructor then
+-- colour, and hands every other object through unchanged. Answers are plan-
+-- enumeration/planCtorFieldPartialAny's: slot 1 ends Green with mass 0.7,
+-- slot 2 with 0.4.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene o1::Object, o2::Object
+neural readScene :: (Symbol -> Scene)
+recolor o = case o of { Obj Red x -> Obj Green x; other -> other }
+main sym = draw sc = readScene sym in Scene (case o1 sc of { Nil -> Nil; Obj Red x -> Obj Green x; Obj Green x -> Obj Green x }) (recolor (o2 sc))

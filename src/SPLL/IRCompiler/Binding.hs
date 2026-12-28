@@ -23,6 +23,8 @@ module SPLL.IRCompiler.Binding (
   tupleLeafPaths,
   varFieldReads,
   readsAFieldTwice,
+  passedToOneSlot,
+  wildcardOf,
   fieldDomainOf,
   reinferRecovered,
   usesThroughBinders,
@@ -342,7 +344,7 @@ tupleLeafPaths _ = [[]]
 -- computing read of the whole projection, which is the conservative answer:
 -- an extra read only costs the sum, it never makes it wrong.
 varFieldReads :: Program -> [ADTDecl] -> String -> Expr -> [(Bool, [FieldStep])]
-varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
+varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) adtDs x
   where
     tupleStep n = case n of { "fst" -> Just FieldFst; "snd" -> Just FieldSnd; _ -> Nothing }
     flatten r = case r of
@@ -361,15 +363,12 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
 -- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
 readsAFieldTwice prog adtDs x e =
-  snd (go False (fieldReads anyStep prog adtDs x e)) || snd (go True (fieldReads anyStep live adtDs x (dropDeadDraws e)))
+  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere adtDs x (dropDeadDraws e)))
   where
-    live = prog { functions = [ (n, dropDeadDraws b) | (n, b) <- functions prog ] }
+    live = [ (n, dropDeadDraws b) | (n, b) <- functions prog ]
     dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
       Apply (Expr _ (Lambda y b)) _ | y `Set.notMember` freeVarsExpr b -> b
       nd' -> Expr ti nd'
-    anyStep n = case lookup n (globalFEnv adtDs) of
-      Just (FPair fwd [_]) | deconstructing fwd -> Just n
-      _ -> Nothing
     go through r = case r of
       Read _ p -> ([p], False)
       OneOf rs -> let gs = map (go through) rs in (concatMap fst gs, any snd gs)
@@ -379,36 +378,74 @@ readsAFieldTwice prog adtDs x e =
     -- binder at most, so following binders ('Through') stays a single chain.
     both (ps, a) (qs, b) = (ps ++ qs, or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ] || a || b)
 
+-- | Whether @e@ reads variable @x@ exactly once and there only hands its value
+-- (or a field of it) on, unchanged, to one slot of the result: through field
+-- constructors, @draw@ aliases and calls, which are followed. Then no other
+-- slot of @e@ depends on @x@, and with that slot unobserved @x@ integrates out
+-- to 1 whatever else @e@ draws. A read under an @if@ is not one: whether it
+-- happens is another part of the result.
+--
+-- The field may lie in tuples only, so that 'wildcardOf' the variable's type
+-- can stand in for an unobserved @x@.
+passedToOneSlot :: Program -> [ADTDecl] -> String -> Expr -> Bool
+passedToOneSlot prog adtDs x e =
+  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e) == Just [True]
+  where
+    outs r = case r of
+      Read out p -> Just [out && all (`elem` ["fst", "snd"]) p]
+      Together rs -> concat <$> mapM outs rs
+      OneOf rs -> if all ((== Just []) . outs) rs then Just [] else Nothing
+      Through r' _ -> outs r'
+
+-- | An unobserved value of a type: a wildcard per field of a (nested) tuple.
+wildcardOf :: RType -> IRExpr
+wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
+wildcardOf _ = IRConst VAny
+
+-- | The deconstructing InjFs, as the steps of a field path.
+deconstructionStep :: [ADTDecl] -> String -> Maybe String
+deconstructionStep adtDs n = case lookup n (globalFEnv adtDs) of
+  Just (FPair fwd [_]) | deconstructing fwd -> Just n
+  _ -> Nothing
+
+-- | A function bound by a @draw@ is called like a top-level one ('fieldReads').
+boundHere :: (String, Expr) -> [FnDecl] -> [FnDecl]
+boundHere (y, v) fns = case v of
+  Expr _ (Lambda _ _) -> (y, v) : fns
+  _ -> filter ((/= y) . fst) fns
+
 -- | The reads 'varFieldReads' lists, as they occur: all of an expression's
 -- parts, or one arm of an @if@. @Through r onward@: the reads @r@ of an
 -- expression whose value is bound to a variable, and the reads of that one.
 data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads s]
                   | Through (FieldReads s) (FieldReads s)
 
--- | The reads of a variable, given which InjFs are projections to a field.
-fieldReads :: (String -> Maybe s) -> Program -> [ADTDecl] -> String -> Expr -> FieldReads s
-fieldReads stepOf prog adtDs x0 = readsOf (4 :: Int) x0 True
+-- | The reads of a variable, given which InjFs are projections to a field,
+-- the functions to follow calls into, and what a local binding does to those.
+fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> [ADTDecl] -> String -> Expr -> FieldReads s
+fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
   where
     -- the reads of @x@ in @e@, where @e@'s value is an output iff @out@
-    readsOf fuel x = go
+    readsOf fuel fns x = go
       where
         go out e | Just (n, p) <- projectionOf e = if n == x then Read out p else Together []
         go _ (Expr _ (Lambda n b)) = if n == x then Together [] else go False b
         go out (Expr _ (Apply (Expr _ (Lambda y b)) arg))
           | Just (n, p) <- projectionOf arg, n == x =
-              Together (aliased p (readsOf fuel y out b) : [ go out b | y /= x ])
+              Together (aliased p (readsOf fuel fns' y out b) : [ readsOf fuel fns' x out b | y /= x ])
           | y == x = go False arg
-          | otherwise = Together [Through (go False arg) (readsOf fuel y out b), go out b]
+          | otherwise = Together [Through (go False arg) (readsOf fuel fns' y out b), readsOf fuel fns' x out b]
+          where fns' = bind (y, arg) fns
         go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
         go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
         go out e
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e
           , f /= x
-          , Just (params, fBody) <- lookup f (functions prog) >>= paramsN (length args) =
+          , Just (params, fBody) <- lookup f fns >>= paramsN (length args) =
               Together [ case projectionOf a of
-                           Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) prm out fBody)
-                           _ -> Through (go False a) (readsOf (fuel - 1) prm out fBody)
+                           Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) fns prm out fBody)
+                           _ -> Through (go False a) (readsOf (fuel - 1) fns prm out fBody)
                        | (a, prm) <- zip args params ]
         go _ e = Together (map (go False) (getSubExprs e))
     aliased p r = case r of

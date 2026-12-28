@@ -1,0 +1,6 @@
+-- The list twin of caseTupleUnreadComponent. The literal is not empty, so the
+-- first arm has mass 0.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+obj = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal
+main = case [obj, obj] of { [] -> 0.0; Obj _ u : _ -> u; Nil : _ -> 5.0 }

@@ -1,0 +1,2 @@
+f a e = draw u = fst e + snd e in (u + snd e, a * u)
+main = f 2.0 (Normal, Normal)

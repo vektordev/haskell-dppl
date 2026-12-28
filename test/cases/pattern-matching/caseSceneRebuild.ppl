@@ -1,0 +1,9 @@
+-- A scene slot rebuilt by a `case`, the Gaussian field handed over by the
+-- pattern's name: the written vector keeps the read's own (mu, sigma), as with
+-- the `if isObj (ob1 sc)` spelling (neural/writeLogits_read_passthrough's
+-- guarded endpoint).
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main sym = draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Green x; Nil -> Nil }) (ob2 sc)

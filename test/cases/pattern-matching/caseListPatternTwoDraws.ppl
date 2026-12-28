@@ -1,0 +1,5 @@
+-- A pattern of fixed length over a list literal of draws. The elements are matched
+-- side by side, not read back from one drawn list: `draw [a, b] = [Uniform,
+-- Normal] in a`, before `draw` refused patterns that can fail, had no density
+-- (task list-pattern-draw-has-no-density).
+main = case [Uniform, Normal] of { [a, b] -> a; _ -> 5.0 }

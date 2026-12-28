@@ -1,0 +1,1 @@
+main = draw r = (Uniform < 0.35) in (0.5, not r)

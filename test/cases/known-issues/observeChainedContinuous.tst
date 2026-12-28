@@ -3,7 +3,8 @@
 -- is right (either-maybe/observeChainedDiscreteInline), and so does the same
 -- truncation to (0, 1) written against the Normal directly
 -- (either-maybe/observeTwoSidedInterval). Here the set-witness fallback cannot
--- propagate the observation onto m through `fromRightPartial m`: the inner
+-- propagate the observation onto m through the field read `fromRightPartial m`
+-- the Right arm makes of `v`: the inner
 -- `w < 1.0` leaves an interval on w, and fromRightPartial has no interval
 -- transport. Since task admitted-binding-refused-by-engine-construction the
 -- set-witness predicate says so too, so m has no engine and main types Bottom

@@ -12,6 +12,7 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybeWith
   , toInvExprMaybeVia
   , toInvExprMaybeKnowing
+  , recoversReads
   , PointInverses
   , pointInverseTable
   , lookupPointInverse
@@ -52,7 +53,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
-import Data.List (intercalate, partition)
+import Data.List (inits, intercalate, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -95,6 +96,10 @@ data FCData = FCData
   -- variable read only through an alias is recovered from those, merged as
   -- its own occurrences would be ('witnessOccurrences').
   , fcAliasOccurrences :: Map.Map ChainName [ChainName]
+  -- | Every occurrence of a lambda's variable, with all of that variable's.
+  , fcSiblingReads :: Map.Map ChainName [ChainName]
+  -- | Where the value of a node is read again ('valueReads').
+  , fcValueReads :: ValueReads
   -- | Every if-then-else node, by its chain name: what the point inverse
   -- needs to split the observation over the two arms ('toInvExprMaybeWith').
   , fcIfConds :: Map.Map ChainName IfCond
@@ -559,7 +564,8 @@ data InvChain = InvChain
     -- ^ See 'readsAnyChain': True exactly when a step would read a marginal
     -- wildcard, in which case 'invValue' must not be evaluated at all either.
   , invCumValue :: IRExpr
-    -- ^ The bound a CUMULATIVE query transports to the witnessed variable:
+    -- ^ The bound a CUMULATIVE query transports to the witnessed variable, or
+    -- an 'IRError' saying why there is none ('solveReads'):
     -- 'invValue' with every exact integer-quotient step rounded in the
     -- direction its bound points ('cumulativeStep'). Identical to 'invValue'
     -- on a chain with no such step.
@@ -788,17 +794,18 @@ informative chains = case filter (not . certainHole . invValue) chains of
 -- with no such binder solves nothing extra.
 -- Where no reader recovers anything, the occurrence's own chain stands.
 --
--- The occurrences asked about are themselves reads of one value (the inverted
--- variable's, or an alias's, 'witnessOccurrences'). Where a chain comes out
--- with a hole, the reads are solved together, field by field, if that
--- recovers every field they read ('solveReads'); otherwise the chains stand.
+-- These chains stand wherever, merged, they know every field the program
+-- reads of the value. Where one is left a hole, the fields are solved for
+-- instead, if that recovers them all ('solveReads').
 occurrenceValueExprs :: FCData -> [HornClause] -> [ADTDecl] -> [ChainName] -> [InvChain]
 occurrenceValueExprs fcData seeds adtsDecls
   | anyBranching = \occs ->
       let found = chains Set.empty (hornClauses fcData) occs
-      in if any (holdsHole . invValue) found
-           then maybe found (: []) (solveReads (hornClauses fcData) seeds adtsDecls occs)
-           else found
+          merged = mergeExpr "" "" occs found
+          nodes = fieldNodes fcData occs
+      in if null found || hasAnyExceptExpr (invValue merged) || knowsReads adtsDecls nodes (chainKnowledge adtsDecls merged)
+           then found
+           else maybe found (: []) (solveReads fcData seeds adtsDecls nodes)
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
     -- The value the occurrences themselves are read from is not expanded:
@@ -830,7 +837,6 @@ occurrenceValueExprs fcData seeds adtsDecls
       in case informative (chains seen cut rs) of
            [] -> Nothing
            ves -> Just (mergeExpr "" n rs ves)
-    holdsHole e = isHoleConst e || any holdsHole (getIRSubExprs e)
     -- The occurrences of the binder a node is the value of.
     readers n = [ p | EquivalenceHornClause [p] _ (VariableEquivalence _) 0
                         <- Map.findWithDefault [] n (fcEquivByConclusion fcData) ]
@@ -847,78 +853,223 @@ occurrenceValueExprs fcData seeds adtsDecls
       EquivalenceHornClause [_] _ (VariableEquivalence _) 0 -> True
       _ -> False
 
--- | The value the occurrences @occs@ are reads of, recovered field by field
--- in one solve, where that yields every field the program reads of it.
+-- | What a chain's value says about the variable it recovers.
+data Knowledge
+  = KnowsNothing IRExpr
+    -- ^ A hole: this path does not constrain the (sub)value.
+  | KnowsSome IRExpr
+    -- ^ Holds a wildcard, but not as a field of a construction (an @if@ with a
+    -- wildcard arm).
+  | KnowsAll IRExpr
+  | KnowsFields ([IRExpr] -> IRExpr) String [Knowledge]
+    -- ^ A construction, by its tag or constructor name, field by field.
+
+knowledgeExpr :: Knowledge -> IRExpr
+knowledgeExpr k = case k of
+  KnowsNothing e -> e
+  KnowsSome e -> e
+  KnowsAll e -> e
+  KnowsFields build _ fs -> build (map knowledgeExpr fs)
+
+-- | The knowledge in a value under the let prefix that binds its variables.
+knowledgeOf :: [ADTDecl] -> [(String, IRExpr)] -> IRExpr -> Knowledge
+knowledgeOf adtsDecls prefix = go (reverse prefix)
+  where
+    go env e = case e of
+      _ | isHoleConst e -> KnowsNothing e
+      IRConstruct t fs -> KnowsFields (IRConstruct t) (show t) (map (go env) fs)
+      -- A name may be bound again further in: it is what the last binding
+      -- before its use says.
+      IRVar n | (_, d) : earlier <- dropWhile ((/= n) . fst) env
+              , k <- go earlier d, not (knowsAll k), structured k -> k
+      _ | Just (step, x) <- projected e
+        , KnowsFields _ c ks <- go env x
+        , Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> ks !! i
+      _ | Just (c, fs) <- ctorSpine e [] -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
+        | holdsHole e -> KnowsSome e
+        | otherwise -> KnowsAll e
+    projected e = case e of
+      IRDestruct AcFst x -> Just ("fst", x)
+      IRDestruct AcSnd x -> Just ("snd", x)
+      IRDestruct AcHead x -> Just ("head", x)
+      IRDestruct AcTail x -> Just ("tail", x)
+      IRApply (IRVar f) x | f `elem` fieldNames -> Just (f, x)
+      _ -> Nothing
+    fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
+    structured k = case k of { KnowsSome _ -> False; _ -> True }
+    ctorSpine (IRApply f x) acc = ctorSpine f (x : acc)
+    ctorSpine (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
+    ctorSpine _ _ = Nothing
+
+-- | Whether a hole, or the "any value but this one" of a failed constructor
+-- test or equality, occurs in an expression, also inside a constant.
+holdsHole :: IRExpr -> Bool
+holdsHole e = isWildcard e || any holdsHole (getIRSubExprs e)
+  where
+    isWildcard (IRConst v) = inValue v
+    isWildcard _ = False
+    inValue v = case v of
+      VAny -> True
+      VAnyExcept _ -> True
+      VList AnyList -> True
+      VList (ListCont x xs) -> inValue x || inValue (VList xs)
+      VTuple x y -> inValue x || inValue y
+      VEither (Left x) -> inValue x
+      VEither (Right y) -> inValue y
+      VADT _ fs -> any inValue fs
+      _ -> False
+
+knowsAll :: Knowledge -> Bool
+knowsAll k = case k of
+  KnowsAll _ -> True
+  KnowsFields _ _ fs -> all knowsAll fs
+  _ -> False
+
+-- | The two values put together field by field, where they constrain disjoint
+-- parts of one construction, at any depth.
+joinDisjoint :: Knowledge -> Knowledge -> Maybe Knowledge
+joinDisjoint a b = case (a, b) of
+  (KnowsNothing _, _) -> Just b
+  (_, KnowsNothing _) -> Just a
+  (KnowsFields build c fs, KnowsFields _ d gs) | c == d, length fs == length gs ->
+    KnowsFields build c <$> sequence (zipWith joinDisjoint fs gs)
+  _ -> Nothing
+
+-- | The chain's let prefix and the value under it.
+splitPrefix :: IRExpr -> ([(String, IRExpr)], IRExpr)
+splitPrefix (IRLetIn n v b) = let (ls, e) = splitPrefix b in ((n, v) : ls, e)
+splitPrefix e = ([], e)
+
+chainKnowledge :: [ADTDecl] -> InvChain -> Knowledge
+chainKnowledge adtsDecls = uncurry (knowledgeOf adtsDecls) . splitPrefix . invValue
+
+-- | Whether a value is known in every field the program reads of it
+-- ('fieldNodes').
+knowsReads :: [ADTDecl] -> FieldNodes -> Knowledge -> Bool
+knowsReads adtsDecls nodes k0 = all (known k0) (Map.elems (fnReads nodes))
+  where
+    known k p = knowsAll k || case (k, p) of
+      (KnowsFields _ c ks, step : rest) | Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> known (ks !! i) rest
+      _ -> False
+
+-- | Whether the point inverse of the variable a lambda binds leaves no hole
+-- where the program reads a field.
+recoversReads :: FCData -> [ADTDecl] -> ChainName -> InvChain -> Bool
+recoversReads fcData adtsDecls lambdaCN chain = case inversionSetup fcData lambdaCN of
+  Just (_, occs, _) -> knowsReads adtsDecls (fieldNodes fcData occs) (chainKnowledge adtsDecls chain)
+  Nothing -> True
+
+-- | The nodes whose value is the value of a variable's occurrences or a field
+-- of it, each with the projections that lead there.
+data FieldNodes = FieldNodes
+  { fnNodes :: Map.Map ChainName [String]
+  , fnReads :: Map.Map ChainName [String]
+    -- ^ Those the program reads as they are: not only to project a field, bind
+    -- another variable or wrap in a constructor that is projected in place.
+  , fnComplete :: Bool
+    -- ^ Whether the clauses hold every read. A per-invocation copy of a
+    -- function leaves out what it does not chain through.
+  }
+
+-- | The value an occurrence reads, followed through projections, through the
+-- reads of a binder whose value is such a node (an alias's, a called
+-- function's parameter), and through a projection of a constructor the
+-- program wraps one in (@fst (t, 0.0)@).
+fieldNodes :: FCData -> [ChainName] -> FieldNodes
+fieldNodes fcData occs = FieldNodes nodes (Map.filterWithKey (\n _ -> n `Set.notMember` passedOn) nodes) (all visible (Map.keys nodes))
+  where
+    ValueReads{vrOnward = next, vrWrapped = wrapped} = fcValueReads fcData
+    nodes = go Map.empty [ (o, []) | o <- occs ++ aliased occs ]
+    go seen [] = seen
+    go seen ((n, p) : todo)
+      | n `Map.member` seen = go seen todo
+      | otherwise = go (Map.insert n p seen) ([ (m, p ++ steps) | (m, steps) <- Map.findWithDefault [] n next ] ++ todo)
+    -- The reads 'witnessOccurrences' replaced by an alias's.
+    aliased os = case [ v ++ t | (v, rs) <- Map.toList (fcAliasOccurrences fcData)
+                               , t <- take 1 [ getTag o | o <- os, untag o `elem` rs ] ] of
+      [] -> []
+      vs -> vs ++ aliased vs
+    passedOn = Map.keysSet (Map.filterWithKey (\n _ -> Map.findWithDefault (n `Map.member` next) n wrapped) nodes)
+    visible n = all ((`Map.member` nodes) . (++ getTag n)) (Map.findWithDefault [] (untag n) (fcSiblingReads fcData))
+
+-- | A value recovered field by field in one solve, where that yields every
+-- field the program reads of it.
 --
 -- Forward chaining's clauses hold a value as one node, so a tuple known in one
 -- field is a node with a hole, and whichever read is solved first decides
--- which. Here each node that is a projection of the value, through any
--- aliases and calls ('fieldNodes'), is a variable of its own: the nodes of one
--- field are made equal to each other, and the clauses that would fill a value
--- in from one field, or carry it between the reads as a whole, are left out.
--- Nothing in the solution then holds a hole. @snd e@ in @(fst e, fst e +
--- snd e)@ is the second slot less the first.
+-- which. Here a field is one variable, whatever nodes read it: they are all
+-- given one name, and no clause fills a value in from a part or carries it
+-- between the reads as a whole. A solve concludes each name once and fires
+-- each clause group once, so a field is recovered from exactly one slot, from
+-- fields recovered before it, and never through another read of itself.
 --
--- One solve fires each clause group at most once, so a slot of the
--- observation recovers one node, which is what makes the product of the
--- fields' Jacobians the Jacobian of the whole: the fields' spines
--- ('jacobianClauses') part at a constructor of the observation and never
--- meet again, and what else a step reads is a field recovered here, or
--- known without the observation. Both are checked rather than argued: where a
--- step reads another draw recovered from the observation, or a field stays
--- unknown, the answer is 'Nothing' and the caller keeps its chains.
-solveReads :: [[HornClause]] -> [HornClause] -> [ADTDecl] -> [ChainName] -> Maybe InvChain
-solveReads clauses seeds adtsDecls occs = do
+-- Only an observation that determines what it is made of takes part
+-- ('determines'): a comparison, an @==@, a constructor test or a square is no
+-- recovery, and neither is anything under an @if@, which has no clauses.
+--
+-- The product of the fields' Jacobians is the Jacobian of the whole when the
+-- slots turn into the fields one coordinate at a time, which is checked: the
+-- fields' spines ('spineFrom') part at a constructor of the observation and
+-- never meet again, and what else a step reads is a function of the other
+-- coordinates as they then are ('oneAtATime'). So a step that reads another
+-- draw, which takes a slot of its own that this cannot see, is out. Where that
+-- fails, or a field stays unknown, the answer is 'Nothing' and the caller
+-- keeps its chains.
+--
+-- No cumulative form: the slots are not one product of per-slot bounds.
+solveReads :: FCData -> [HornClause] -> [ADTDecl] -> FieldNodes -> Maybe InvChain
+solveReads fcData seeds adtsDecls FieldNodes{fnNodes = nodes, fnReads = fieldReads, fnComplete = complete} = do
   seed <- conclusion <$> listToMaybe seeds
-  guard' (not (null chosen) && all covered (Map.toList nodes) && not (any madeUp path))
-  spines <- mapM (\(_, n) -> spineFrom fieldClauses path [seed] n) chosen
-  let sides = [ p | c <- concat spines, p <- premises c, Just p /= spineParent fieldClauses c ]
-  guard' (all (fromSeed seed) spines && pairwise apartAfterFork (map reverse spines) && all (independent seed) sides)
+  require (complete && not (null chosen) && all covered (Map.elems fieldReads) && not (any anchored seeds) && not (any (any anchored) clauses))
+  spines <- mapM (spineFrom fieldClauses path [seed] . snd) chosen
+  let sides c = [ p | p <- premises c, Just p /= spineParent fieldClauses c ]
+  require (all (fromSeed seed) spines && pairwise apartAfterFork (map reverse spines) && oneAtATime sides (map reverse spines))
   known <- join' [ foldr unproject (KnowsAll (IRVar n)) p | (p, n) <- chosen ]
   let derivs = [ derivativeOfPath adtsDecls (filter (`elem` spine) path) | spine <- spines ]
       block = wrapInLetInBlockWith (const id) fieldClauses adtsDecls path
-  Just (pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs))
-                   (guardChain [] fieldClauses adtsDecls path) (readsAnyChain fieldClauses adtsDecls (path ++ fillIns)))
+      -- A step whose domain turns on a side operand (a product's other factor
+      -- being zero) recovers nothing outside it, which is no impossibility.
+      undetermined = foldr (\c rest -> IRIf (clauseApplicability adtsDecls c) rest (IRConst (VBool True)))
+                           (IRConst (VBool False)) [ c | c <- concat spines, not (null (sides c)) ]
+      readsHole = readsAnyChain fieldClauses adtsDecls (path ++ fillIns)
+      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) (guardChain [] fieldClauses adtsDecls path)
+                         (IRIf readsHole (IRConst (VBool True)) (blockUnder undetermined))
+      blockUnder e = if any (not . null . sides) (concat spines) then block e else IRConst (VBool False)
+  Just point{ invCumValue = noCumulative }
   where
-    guard' b = if b then Just () else Nothing
-    nodes = fieldNodes clauses adtsDecls occs
+    clauses = hornClauses fcData
+    noCumulative = IRError "cannot compute a cumulative distribution through a structured value whose fields are recovered from several slots"
+    require b = if b then Just () else Nothing
     isNode = (`Map.member` nodes)
+    anchored c = case c of { ParameterHornClause n -> isNode n; _ -> False }
     -- The clause set over the fields.
-    fieldClauses = filter (not . null) (map restrict clauses) ++ concatMap equalities (Map.elems byField)
-                   ++ concat [ equalities [a, b] | (a, b) <- wrapped, not (isNode a) ]
-    -- A projection of a constructor in place is the field put there.
-    wrapped = [ (a, b) | g <- clauses, c <- g, (a, b) <- throughWrapper adtsDecls projections c ]
-    wrappers = Set.fromList [ w | g <- clauses, ExprHornClause [w] _ (InjFInfo name) i <- g, i > 0, isFieldConstructor adtsDecls name ]
-    restrict g
-      | any betweenReads g = []
-      | otherwise = filter (\c -> not (madeUp c && (isNode (conclusion c) || conclusion c `Set.member` wrappers))) g
-    betweenReads c = case c of
-      EquivalenceHornClause [a] b (VariableEquivalence _) _ -> (isNode a && isNode b) || a `elem` occs || b `elem` occs
-      _ -> False
-    -- An inverse that knows only part of what it concludes: a projection's,
-    -- a constructor test's, an equality's at False.
-    madeUp c = case c of
-      ExprHornClause _ _ (InjFInfo name) i | i > 0 ->
-        let FPair _ invs = lookupFPair adtsDecls name in holdsWildcard (body (invs !! (i - 1)))
-      _ -> False
-    byField = Map.fromListWith (flip (++)) [ (p, [n]) | (n, p) <- Map.toList nodes ]
-    equalities ns = [ [EquivalenceHornClause [a] b (VariableEquivalence "") 0, EquivalenceHornClause [b] a (VariableEquivalence "") 1]
-                    | (a, b) <- zip ns (drop 1 ns) ]
+    fieldName = Map.fromListWith (\_later earlier -> earlier) [ (p, n) | (n, p) <- Map.toList nodes ]
+    field n = maybe n (fieldName Map.!) (Map.lookup n nodes)
+    fieldClauses = filter (not . null) (map (mapMaybe overFields) clauses)
+                   ++ [ [EquivalenceHornClause [a] b (VariableEquivalence "") 0, EquivalenceHornClause [b] a (VariableEquivalence "") 1]
+                      | (a0, b0) <- vrThrough (fcValueReads fcData), let (a, b) = (field a0, field b0), a /= b ]
+    overFields c = case c of
+      EquivalenceHornClause [a] b (VariableEquivalence _) _ | isNode a || isNode b -> Nothing
+      EquivalenceHornClause [a] b AppliedEquivalence _ | isNode a, isNode b -> Nothing
+      EquivalenceHornClause ps n t i -> Just (EquivalenceHornClause (map field ps) (field n) t i)
+      ExprHornClause ps n info i
+        | i > 0, InjFInfo name <- info, not (determines name i) -> Nothing
+        | otherwise -> Just (ExprHornClause (map field ps) (field n) info i)
+      _ -> Just c
+    -- Whether an inverse recovers its operand from the result (and the other
+    -- operands) wherever it applies.
+    determines name i =
+      let FPair _ invs = lookupFPair adtsDecls name
+          inv = invs !! (i - 1)
+      in (deconstructing inv && not (holdsHole (body inv))) || name `elem` ["plus", "plusI", "neg", "negI", "mult", "exp", "log", "recip", "not"]
     -- The fields recovered, the outermost where one lies in another.
     solved = topSortDAGKeyed conclusion premises (solveHCSet (map (: []) seeds ++ fieldClauses))
     concluding = Map.fromListWith (\_later earlier -> earlier) [ (conclusion c, c) | c <- solved ]
-    knownFields = Map.mapMaybe (listToMaybe . (\ns -> [ n | n <- ns, n `Map.member` concluding ])) byField
-    chosen = [ (p, n) | (p, n) <- Map.toList knownFields, not (any (`Map.member` knownFields) (properPrefixes p)) ]
-    properPrefixes p = [ take k p | k <- [0 .. length p - 1] ]
-    -- A node the program reads as it is, and not only a field of it, must be known.
-    covered (n, p) = n `Set.member` passedOn || any (`Map.member` knownFields) (p : properPrefixes p)
-    passedOn = Set.fromList (concatMap (concatMap passes) clauses)
-    passes c = case c of
-      ExprHornClause [a] b (InjFInfo name) 0 | isNode a, isNode b, isJust (projectionField adtsDecls name) -> [a]
-      EquivalenceHornClause [a] b (VariableEquivalence _) 1 | isNode a, isNode b -> [a]
-      ExprHornClause [w] a (InjFInfo name) i | i > 0, isNode a, w `Map.member` projections, isFieldConstructor adtsDecls name -> [a]
-      _ -> []
-    projections = projectionsOf clauses adtsDecls
+    recovered = Map.filter (`Map.member` concluding) fieldName
+    chosen = [ (p, n) | (p, n) <- Map.toList recovered, p `elem` map outermost (Map.elems fieldReads) ]
+    outermost p = fromMaybe p (find (`Map.member` recovered) (prefixesOf p))
+    covered p = any (`Map.member` recovered) (prefixesOf p)
+    prefixesOf p = [ take k p | k <- [0 .. length p] ]
     -- What the chosen fields need, in order.
     path = filter ((`Set.member` needed) . conclusion) solved
     needed = foldr (\c acc -> if conclusion c `Set.member` acc then foldr Set.insert acc (premises c) else acc)
@@ -929,7 +1080,7 @@ solveReads clauses seeds adtsDecls occs = do
     fillIns = [ ExprHornClause [n] (n ++ "_field") (InjFInfo (last p)) 1 | (p@(_ : _), n) <- chosen ]
     fromSeed seed spine = case reverse spine of
       c : _ -> spineParent fieldClauses c == Just seed
-      [] -> True
+      [] -> null chosen || length chosen == 1
     pairwise ok xs = and [ ok a b | (i, a) <- zip [0 :: Int ..] xs, b <- drop (i + 1) xs ]
     apartAfterFork (a : as) (b : bs)
       | a == b = apartAfterFork as bs
@@ -938,12 +1089,24 @@ solveReads clauses seeds adtsDecls occs = do
     fromField c = case c of
       ExprHornClause [_] _ (InjFInfo name) i -> i > 0 && isFieldConstructor adtsDecls name
       _ -> False
-    independent seed n
-      | isNode n = True
-      | n == seed = False
-      | otherwise = case Map.lookup n concluding of
-          Nothing -> False
-          Just c -> null (premises c) || ((isEquivalenceHornClause c || inversion c == 0) && all (independent seed) (premises c))
+    -- The spines' steps in the order of the path, each replacing its spine's
+    -- coordinate by the value it concludes. What it reads besides must not
+    -- depend on that coordinate, given the others. A value a later step has
+    -- since replaced depends on the new coordinate and on what that step read.
+    oneAtATime sides spines = and [ maybe False (j `Set.notMember`) (dependsOn before Set.empty n)
+                                  | (before, (j, c)) <- zip (inits steps) steps, n <- sides c ]
+      where
+        steps = [ (j, c) | c <- path, (j, spine) <- zip [0 :: Int ..] spines, c `elem` spine ]
+        spineOf = Map.fromListWith (++) [ (conclusion c, [j]) | (j, c) <- steps ]
+        dependsOn before visited n
+          | n `Set.member` visited = Nothing
+          | otherwise = case (Map.lookup n spineOf, Map.lookup n concluding) of
+              (Just [j], _) -> Set.insert j <$> through (concat [ sides c | (j', c) <- drop 1 (dropWhile ((/= n) . conclusion . snd) (filter ((== j) . fst) before)), j' == j ])
+              (Just _, _) -> Nothing
+              (_, Just c) | null (premises c), Just c /= listToMaybe seeds -> Just Set.empty
+                          | not (null (premises c)), isEquivalenceHornClause c || inversion c == 0 -> through (premises c)
+              _ -> Nothing
+          where through = fmap Set.unions . mapM (dependsOn before (Set.insert n visited))
     unproject step k = case projectionField adtsDecls step of
       Just (build, c, i, holes) -> KnowsFields build c [ if j == i then k else KnowsNothing h | (j, h) <- zip [0 ..] holes ]
       Nothing -> k
@@ -951,39 +1114,46 @@ solveReads clauses seeds adtsDecls occs = do
       [] -> Nothing
       k : rest -> foldl' (\acc k' -> acc >>= (`joinDisjoint` k')) (Just k) rest
 
--- | The nodes whose value is a field of the value of @occs@ (or all of it),
--- each with the projections that lead there: followed from the occurrences
--- through projections, through the reads of a binder whose value is such a
--- node (an alias's, a called function's parameter), and through a projection
--- of a constructor the program wraps one in (@fst (t, 0.0)@).
-fieldNodes :: [[HornClause]] -> [ADTDecl] -> [ChainName] -> Map.Map ChainName [String]
-fieldNodes clauses adtsDecls occs = go Map.empty [ (o, []) | o <- occs ]
+-- | Where the clauses read a node's value again.
+data ValueReads = ValueReads
+  { vrOnward :: Map.Map ChainName [(ChainName, [String])]
+    -- ^ The nodes that are a node's value or a projection of it, one step on,
+    -- with the projection.
+  , vrThrough :: [(ChainName, ChainName)]
+    -- ^ A field of a constructor in place, with each projection of the
+    -- constructor to that field: the two are one value.
+  , vrWrapped :: Map.Map ChainName Bool
+    -- ^ For a field of a constructor in place: whether the constructor has no
+    -- use but to be projected. The projections are then all that reads the
+    -- field, and one none of them asks for is not read.
+  }
+
+valueReads :: [ADTDecl] -> [[HornClause]] -> ValueReads
+valueReads adtsDecls clauses = ValueReads
+  { vrOnward = Map.fromListWith (flip (++)) $
+      [ (a, [(b, [name])]) | (a, ps) <- Map.toList projections, (b, name) <- ps ]
+      ++ [ (a, [ (b, []) | b <- bs ]) | (a, bs) <- Map.toList bound ]
+      ++ [ (a, [(b, [])]) | (a, b) <- through ]
+  , vrThrough = through
+  , vrWrapped = Map.fromListWith (&&) [ (a, all (`Map.member` projections) (uses w)) | (w, a, _) <- wrappers ]
+  }
   where
-    go seen [] = seen
-    go seen ((n, p) : todo)
-      | n `Map.member` seen = go seen todo
-      | otherwise = go (Map.insert n p seen) ([ (m, p ++ steps) | (m, steps) <- Map.findWithDefault [] n next ] ++ todo)
-    next = Map.fromListWith (flip (++)) (concatMap (concatMap onward) clauses)
-    onward c = case c of
-      ExprHornClause [a] b (InjFInfo name) 0 | isJust (projectionField adtsDecls name) -> [ (a, [(b, [name])]) ]
-      EquivalenceHornClause [a] b (VariableEquivalence _) 1 -> [ (a, [(b, [])]) ]
-      _ | through@((a, _) : _) <- throughWrapper adtsDecls projections c -> [ (a, [ (b, []) | (_, b) <- through ]) ]
-      _ -> []
-    projections = projectionsOf clauses adtsDecls
-
--- | For the clause giving a field @a@ of a constructor @w@ in place: @a@ with
--- each projection of @w@ to that field.
-throughWrapper :: [ADTDecl] -> Map.Map ChainName [(ChainName, String)] -> HornClause -> [(ChainName, ChainName)]
-throughWrapper adtsDecls projections c = case c of
-  ExprHornClause [w] a (InjFInfo name) i | i > 0, isFieldConstructor adtsDecls name ->
-    [ (a, b) | (b, step) <- Map.findWithDefault [] w projections
-             , Just (_, _, j, _) <- [projectionField adtsDecls step], j == i - 1 ]
-  _ -> []
-
--- | The nodes that are projections of each node, with the projection.
-projectionsOf :: [[HornClause]] -> [ADTDecl] -> Map.Map ChainName [(ChainName, String)]
-projectionsOf clauses adtsDecls = Map.fromListWith (flip (++))
-  [ (a, [(b, name)]) | g <- clauses, ExprHornClause [a] b (InjFInfo name) 0 <- g, isJust (projectionField adtsDecls name) ]
+    flat = concat clauses
+    projections = Map.fromListWith (flip (++))
+      [ (a, [(b, name)]) | ExprHornClause [a] b (InjFInfo name) 0 <- flat, isJust (projectionField adtsDecls name) ]
+    bound = Map.fromListWith (flip (++)) [ (a, [b]) | EquivalenceHornClause [a] b _ 1 <- flat ]
+    wrappers = [ (w, a, i - 1) | ExprHornClause [w] a (InjFInfo name) i <- flat, i > 0, isFieldConstructor adtsDecls name ]
+    through = [ (a, b) | (w, a, i) <- wrappers, n <- uses w, (b, step) <- Map.findWithDefault [] n projections
+                       , Just (_, _, j, _) <- [projectionField adtsDecls step], j == i ]
+    -- The nodes a node's value arrives at, through what is bound to it: an
+    -- alias, a function's parameter, a call's result.
+    uses = go [] . (: [])
+    go _ [] = []
+    go seen (n : todo)
+      | n `elem` seen = go seen todo
+      | otherwise = case Map.lookup n bound of
+          Just bs -> go (n : seen) (bs ++ todo)
+          Nothing -> n : go (n : seen) todo
 
 -- | For an InjF that reads one field of a construction (@fst@, @tail@, a user
 -- ADT's accessor): how to build the construction, its tag, the field's
@@ -992,7 +1162,7 @@ projectionsOf clauses adtsDecls = Map.fromListWith (flip (++))
 projectionField :: [ADTDecl] -> String -> Maybe ([IRExpr] -> IRExpr, String, Int, [IRExpr])
 projectionField adtsDecls name = case lookupFPair adtsDecls name of
   FPair fwd [inv] | deconstructing fwd, IRConst (VBool True) <- applicability inv
-                  , KnowsFields build c fs <- knowledgeOf [] (body inv)
+                  , KnowsFields build c fs <- knowledgeOf adtsDecls [] (body inv)
                   , [(i, KnowsAll (IRVar v))] <- [ (i, k) | (i, k) <- zip [0 ..] fs, not (isHole k) ]
                   , [v] == inputVars inv ->
     Just (build, c, i, [ if isHole k then knowledgeExpr k else IRConst VAny | k <- fs ])
@@ -1734,14 +1904,16 @@ unwrapLambdas fcData cn = case Map.lookup cn (chainNameInfo fcData) of
   Just _ -> (cn, [])
   Nothing -> error ("unwrapLambdas: no chain name '" ++ cn ++ "' in FCData")
 
--- | Merge the chains of one variable's reads into one that knows what any of
--- them does ('mergeExpr2'). Chains that know the same part are assumed
--- semantically equal, so one of them is redundant.
--- The Jacobian factors are multiplied only where the chains know disjoint
--- parts. Those are independent coordinates, so the Jacobian is block-diagonal
--- and its determinant IS that product — the correct Gramian for this shape. Any
--- other merge takes one path's Jacobian, never a product. Proven sound by
--- investigation forward-chaining-math-correctness.
+-- This takes a list of value expressions and merges then such that in tuple constructions a existing value overwrites an ANY.
+-- If two paths provide information for the same part of the tuple, we discard the second, because the should be semantically equal and therefor redundant
+-- We also assume that the different paths do not have conflicting LetIns
+-- The covariance factors are multiplied only in the two disjoint-tuple-slot
+-- merges below (each path fills one component, the other ANY). Disjoint
+-- components are independent coordinates, so the Jacobian is block-diagonal and
+-- its determinant IS that product — the correct Gramian for this shape. Any other
+-- merge takes the first path's covariance (semantically-equal values, one
+-- Jacobian), never a product. Proven sound by investigation
+-- forward-chaining-math-correctness.
 -- The first three arguments are purely diagnostic context for the failure case below:
 -- the name of the variable being witnessed, the chain name of the lambda being inverted,
 -- and the candidate occurrences (chain names) that were attempted and yielded no path.
@@ -1756,107 +1928,9 @@ mergeExpr varName lambdaCN candidateCNs [] = error $ unlines
   , "IRCompiler). See docs/forward-chaining-recursion-constraint.md for the failure analysis."
   ]
 mergeExpr _ _ _ [x] = x
-mergeExpr _ _ _ xs =
-  let m = foldr1 mergeExpr2 (mostInformative (map exposeConstruct xs))
-  in pointChain (pruneDeadLetIns (invValue m)) (invCoV m) (invGuard m) (invReadsAny m)
-
--- | What a chain's value says about the variable it recovers.
-data Knowledge
-  = KnowsNothing IRExpr
-    -- ^ A hole: this path does not constrain the (sub)value.
-  | KnowsSome IRExpr
-    -- ^ Holds a wildcard, but not as a field of a construction (a constructor
-    -- test's @VAnyExcept@, an @if@ with a wildcard arm).
-  | KnowsAll IRExpr
-  | KnowsFields ([IRExpr] -> IRExpr) String [Knowledge]
-    -- ^ A construction, by its tag or constructor name, field by field.
-
-knowledgeExpr :: Knowledge -> IRExpr
-knowledgeExpr k = case k of
-  KnowsNothing e -> e
-  KnowsSome e -> e
-  KnowsAll e -> e
-  KnowsFields build _ fs -> build (map knowledgeExpr fs)
-
--- | The knowledge in a value under the let prefix that binds its variables.
-knowledgeOf :: [(String, IRExpr)] -> IRExpr -> Knowledge
-knowledgeOf prefix = go (Map.fromList prefix)
-  where
-    go env e = case e of
-      _ | isHoleConst e -> KnowsNothing e
-      IRConstruct t fs -> KnowsFields (IRConstruct t) (show t) (map (go env) fs)
-      IRVar n | Just d <- Map.lookup n env
-              , k <- go (Map.delete n env) d, not (knowsAll k), structured k -> k
-      _ | Just (c, fs) <- ctorSpine e [] -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
-        | holdsWildcard e -> KnowsSome e
-        | otherwise -> KnowsAll e
-    structured k = case k of { KnowsSome _ -> False; _ -> True }
-    ctorSpine (IRApply f x) acc = ctorSpine f (x : acc)
-    ctorSpine (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-    ctorSpine _ _ = Nothing
-
--- | Whether a hole, or the "any value but this one" of a failed constructor
--- test or equality, occurs in an expression, also inside a constant.
-holdsWildcard :: IRExpr -> Bool
-holdsWildcard e = isWildcard e || any holdsWildcard (getIRSubExprs e)
-  where
-    isWildcard (IRConst v) = inValue v
-    isWildcard _ = False
-    inValue v = case v of
-      VAny -> True
-      VAnyExcept _ -> True
-      VList AnyList -> True
-      VList (ListCont x xs) -> inValue x || inValue (VList xs)
-      VTuple x y -> inValue x || inValue y
-      VEither (Left x) -> inValue x
-      VEither (Right y) -> inValue y
-      VADT _ fs -> any inValue fs
-      _ -> False
-
-knowsAll :: Knowledge -> Bool
-knowsAll k = case k of
-  KnowsAll _ -> True
-  KnowsFields _ _ fs -> all knowsAll fs
-  _ -> False
-
--- | @a `covers` b@: @a@ constrains everything @b@ does. Two values that know
--- the same part are assumed semantically equal, so each covers the other.
-covers :: Knowledge -> Knowledge -> Bool
-covers a b = case (a, b) of
-  (_, KnowsNothing _) -> True
-  _ | knowsAll a -> True
-  (KnowsSome _, KnowsSome _) -> True
-  (KnowsFields _ c fs, KnowsFields _ d gs) | c == d, length fs == length gs -> and (zipWith covers fs gs)
-  _ -> False
-
--- | The two values put together field by field, where they constrain disjoint
--- parts of one construction, at any depth.
-joinDisjoint :: Knowledge -> Knowledge -> Maybe Knowledge
-joinDisjoint a b = case (a, b) of
-  (KnowsNothing _, _) -> Just b
-  (_, KnowsNothing _) -> Just a
-  (KnowsFields build c fs, KnowsFields _ d gs) | c == d, length fs == length gs ->
-    KnowsFields build c <$> sequence (zipWith joinDisjoint fs gs)
-  _ -> Nothing
-
--- | The chain's let prefix and the value under it.
-splitPrefix :: IRExpr -> ([(String, IRExpr)], IRExpr)
-splitPrefix (IRLetIn n v b) = let (ls, e) = splitPrefix b in ((n, v) : ls, e)
-splitPrefix e = ([], e)
-
-chainKnowledge :: InvChain -> Knowledge
-chainKnowledge = uncurry knowledgeOf . splitPrefix . invValue
-
--- | The chains without those another one says strictly more than about the
--- same part: @fst e@'s @((a, b), ANY)@ makes @fst (fst e)@'s @((a, ANY),
--- ANY)@ redundant. What is left of the reads of one variable is pairwise
--- disjoint or equal, a read being one path into it. (A disjoint chain stays:
--- a constructor test's @C ANY ANY@ adds its guard.)
-mostInformative :: [InvChain] -> [InvChain]
-mostInformative cs = [ c | (c, k) <- ks, not (any (redundantTo k . snd) ks) ]
-  where
-    ks = [ (c, chainKnowledge c) | c <- cs ]
-    redundantTo k k' = k' `covers` k && not (k `covers` k') && isNothing (joinDisjoint k k')
+mergeExpr varName lambdaCN candidateCNs (x:xs) =
+  let m = mergeExpr2 id (exposeConstruct x) (exposeConstruct (mergeExpr varName lambdaCN candidateCNs xs))
+  in pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m)
 
 -- | Make a chain's value syntactically the construction it is, so 'mergeExpr2' can
 -- merge it field by field. An occurrence read through a wrapper the chain
@@ -1901,70 +1975,61 @@ exposeConstructIR = go Map.empty
           Just (IRConstruct tag' fs) | tag' == tag -> Just (fs !! i)
           _ -> Nothing
 
--- | Merge two chains of one variable.
---
--- Where they know disjoint parts of one construction (a tuple, a list cell, a
--- user ADT constructor), at any depth, the parts are put together. Fields a
--- path leaves ANY carry no coordinate, so the Jacobian is the product. Taking
--- the first chain instead dropped the field: a constructor test beside a
--- field read answered as P(constructor) (fuzz-admission-oracle-bugs item 9),
--- and a nested tuple read leaf by leaf measured one leaf (task
--- alias-inside-whole-tuple-helper-marginal-drops-density). The wildcard test
--- merges by disjunction where the guards merge by conjunction: the value is
--- built out of both paths, so either one reading a wildcard makes it
--- unevaluable.
---
--- Otherwise the one that covers the other is taken, the first of two equals:
--- they are assumed semantically equal where they know the same part. In
--- @(isFace h, h)@ the constructor test came first and knows no field; taking
--- it left every field unconstrained (task
--- tuple-ctor-test-of-shared-draw-wrong-result). Taking the fuller one loses
--- nothing: the consistency of every slot with the witness is checked for the
--- query as a whole.
---
--- Two constructions that overlap in part have no Jacobian to give (the shared
--- part would count twice), and either one alone drops a field, so the value
--- is marked unevaluable and the query refused.
---
--- The path not taken goes with its let prefix ('mergeExpr' prunes what is
--- left of it): a constructor test's binds its
--- 'VAnyExcept' sentinel, and 'toInvExprMaybeWith' declines every chain whose
--- value holds one. With the prefix kept, @(isFace h, fst (h, h))@ lost its
--- point inverse to an engine that answered 1.0 at every True first slot where
--- @(isFace h, h)@ answers the fields' product.
-mergeExpr2 :: InvChain -> InvChain -> InvChain
-mergeExpr2 c1 c2
-  | k1 `covers` k2 = c1
-  | Just k <- joinDisjoint k1 k2 =
-      pointChain (foldr (uncurry IRLetIn) (knowledgeExpr k) (prefix1 ++ prefix2))
-                 (IROp OpMult (invCoV c1) (invCoV c2)) (IROp OpAnd (invGuard c1) (invGuard c2))
-                 (IROp OpOr (invReadsAny c1) (invReadsAny c2))
-  | k2 `covers` k1 = c2
-  | overlapping k1 k2 = c1{invReadsAny = IRConst (VBool True)}
-  | otherwise = c1
+-- The wildcard test merges by disjunction wherever the guards merge by
+-- conjunction: a merged value is built out of both paths, so either path
+-- reading a wildcard makes the merged value unevaluable.
+mergeExpr2 :: (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
+mergeExpr2 bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
+mergeExpr2 bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
+mergeExpr2 bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+-- The same, field by field, for a user-ADT constructor: one path knows the
+-- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
+-- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
+-- dropped the field: the observation was answered as P(DCons), with the
+-- digit never constrained (a silent wrong result once that inverse compiled,
+-- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
+-- coordinate, so the Jacobian is the product as for the tuple slots.
+mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
+  | Just (c1, fs1) <- ctorSpine e1, Just (c2, fs2) <- ctorSpine e2
+  , c1 == c2, length fs1 == length fs2
+  , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
+  , any (not . isAnyConst) fs2
+  = pointChain (bindings $ foldl IRApply (IRVar c1) (zipWith (\a b -> if isAnyConst a then b else a) fs1 fs2))
+             (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
   where
-    (prefix1, value1) = splitPrefix (invValue c1)
-    (prefix2, value2) = apart Map.empty (splitPrefix (invValue c2))
-    k1 = knowledgeOf prefix1 value1
-    k2 = knowledgeOf (prefix1 ++ prefix2) value2
-    overlapping a b = case (a, b) of
-      (KnowsFields _ c fs, KnowsFields _ d gs) -> c == d && length fs == length gs
-      _ -> False
-    -- The second prefix without the bindings it shares with the first, and with
-    -- every name the first binds to something else renamed: chains solved over different clause sets may recover one node
-    -- from different reads.
-    bound1 = Map.fromList prefix1
-    apart ren ([], e) = ([], rename ren e)
-    apart ren ((n, v) : ls, e)
-      | Map.lookup n bound1 == Just v' = apart (Map.delete n ren) (ls, e)
-      | Just v1 <- Map.lookup n bound1, v1 /= v' =
-          let n' = head [ m | i <- [1 :: Int ..], let m = n ++ "_alt" ++ show i, m `notElem` taken ]
-              (ls', e') = apart (Map.insert n n' ren) (ls, e)
-          in ((n', v') : ls', e')
-      | otherwise = let (ls', e') = apart (Map.delete n ren) (ls, e) in ((n, v') : ls', e')
-      where v' = rename ren v
-    taken = map fst prefix1 ++ map fst (fst (splitPrefix (invValue c2)))
-    rename ren = irMap (\e -> case e of { IRVar n | Just n' <- Map.lookup n ren -> IRVar n'; _ -> e })
+    isAnyConst (IRConst VAny) = True
+    isAnyConst _ = False
+    ctorSpine e = go e []
+      where go (IRApply f x) acc = go f (x : acc)
+            go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
+            go _ _ = Nothing
+-- Expressions are not compatible. Assume they are semantically equal. Then just
+-- take the first -- unless only the second is a whole value. A constructor
+-- test's inverse knows the constructor and nothing else (@Face ANY ANY@, or
+-- the @VAnyExcept@ "anything but" on False); in @(isFace h, h)@ it came first,
+-- the slot holding @h@ itself was dropped, and every field went unconstrained:
+-- 1.0 at every point (task tuple-ctor-test-of-shared-draw-wrong-result), with
+-- @isFace@ of the sentinel crashing at a False first slot. Taking the whole
+-- value loses nothing: the consistency of every slot with the witness is
+-- checked for the query as a whole.
+--
+-- The path not taken leaves its let prefix in @bindings@, dead, so it is
+-- pruned: a constructor test's prefix binds its 'VAnyExcept' sentinel, and
+-- 'toInvExprMaybeWith' declines every chain whose value holds one. With the
+-- prefix kept, @(isFace h, fst (h, h))@ lost its point inverse to an engine
+-- that answered 1.0 at every True first slot where @(isFace h, h)@ answers
+-- the fields' product.
+mergeExpr2 bindings c1 c2
+  | holdsWildcard (invValue c1), not (holdsWildcard (invValue c2)) = c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
+  | otherwise = c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
+  where
+    holdsWildcard e = any isWildcard (universeIR e)
+    isWildcard (IRConst VAny) = True
+    isWildcard (IRConst (VAnyExcept _)) = True
+    isWildcard _ = False
+    universeIR e = e : concatMap universeIR (getIRSubExprs e)
+
 
 -- Takes a list of Horn clauses and converts them to nested letIn expressions.
 -- We do this by declaring a new variable named after the conclusion of the clause
@@ -2060,6 +2125,8 @@ progToFCData anchors prog =
          , fcAnchors = anchorInstances
          , lambdaVarOccurrences = firstWins (progToLambdaVarOccurrences prog)
          , fcAliasOccurrences = firstWins (progToAliasOccurrences prog)
+         , fcSiblingReads = Map.fromList [ (o, os) | (_, os) <- progToLambdaVarOccurrences prog, o <- os ]
+         , fcValueReads = valueReads (adts prog) baseClauses
          , fcIfConds = Map.unions [ ifConds e | (_, e) <- functions prog ]
          , fcLetSteps = Map.unions [ letSteps e | (_, e) <- functions prog ]
          , fcEquivByConclusion = Map.fromListWith (flip (++))

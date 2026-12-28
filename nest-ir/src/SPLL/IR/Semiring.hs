@@ -52,7 +52,7 @@ module SPLL.IR.Semiring (
   outsideUnitInterval, anyGuardedDim,
   -- * PResult combinators
   density, mass, detP, impossibleP, prunedP, prunedIfP, prunedDim, isPrunedDim, prunedOrImpossibleP, weightP, massPrunedWhenZero, indicatorP, impossibleWhen,
-  prodP, onProb, onDim, onBranches, underLambdas, substResult, errorWhen, constantResult, guardP, zipResult, zip3Result,
+  prodP, onProb, onDim, onBranches, underLambdas, substResult, errorWhen, constantResult, guardP, zipResult, zip3Result, zip3Refusing,
   scaleCoV, scaleCoVAtom, anySafe, anySafeShared, enumSumP, enumMixP, enumMinDimP, enumSumNode, tensorDomainSR, opaqueMass, opaqueMassPruned, emptyUnlessPruned, closeResult, closeResults, closeResultWith, closeResultsWith, guardedResult, shareUnlessLeaf,
   packResult, unpackResult, packedProb, packMany, projMany, mixP, mixSubP, mixWith, complementPair,
   -- * Compiler monad plumbing (generic; not Semiring-specific, but shared by
@@ -810,15 +810,28 @@ underLambdas vars = eachField (\e -> foldr IRLambda e vars)
 substResult :: (IRExpr -> IRExpr) -> PResult -> PResult
 substResult = eachField
 
--- | Every field raises @err@ when @cond@ holds (a runtime refusal); a
--- statically constant flag is left as it is.
+-- | The probability raises @err@ when @cond@ holds (a runtime refusal, see
+-- 'zip3Refusing').
 errorWhen :: IRExpr -> IRExpr -> PResult -> PResult
-errorWhen cond err = eachField (IRIf cond err)
+errorWhen cond err r = (eachField (IRIf cond err) r)
+  { rDim = IRIf cond (IRConst (VInt 0)) (rDim r)
+  , rImposs = if rImposs r `elem` [constFalseIR, constTrueIR] then rImposs r else IRIf cond constFalseIR (rImposs r) }
 
--- | A result whose every numeric field is @e@ (an 'IRError' standing for the
--- whole result), flagged possible.
+-- | A result that is the refusal @e@ (an 'IRError'), flagged possible.
 constantResult :: IRExpr -> PResult
-constantResult e = PResult (P e) e e constFalseIR
+constantResult e = PResult (P e) (IRConst (VInt 0)) e constFalseIR
+
+-- | 'zip3Result' by a function that may answer a refusal, its first argument.
+-- The dim and the flag answer 0 and possible in its place, so the probability
+-- is read, which raises. A refusal among them would do the same, except under
+-- a condition on the observation's values in the batched backend: there it is
+-- a NaN a select picks, and turns an integer dim and a boolean flag into
+-- floats.
+zip3Refusing :: IRExpr -> (IRExpr -> IRExpr -> IRExpr -> IRExpr -> IRExpr) -> PResult -> PResult -> PResult -> PResult
+zip3Refusing err f a b c = (zip3Result (f err) a b c)
+  { rDim = f (IRConst (VInt 0)) (rDim a) (rDim b) (rDim c)
+  , rImposs = if rImposs a == rImposs b && rImposs b == rImposs c then rImposs a
+              else f constFalseIR (rImposs a) (rImposs b) (rImposs c) }
 
 -- | The shared body of the per-field transforms above. Not exported. A
 -- statically constant flag is skipped, as it always was.

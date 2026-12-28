@@ -176,6 +176,17 @@ knownDivergences =
   , Known "aliasedParameterOfRandomTupleArgument" HelperExtract "" helperReread
   , Known "aliasedParameterOfNestedTupleArgument" HelperExtract "" helperReread
   , Known "recordReadThroughParameterAndAlias" HelperExtract "" helperReread
+  , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
+  , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
+  , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
+  , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
+  , Known "constructorTestBesideFieldOfPairedRecord" TupleLaw "pair-fst (snd r)" helperReread
+  -- A field compared beside reads of the others.
+  , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
+  , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
+  -- The draw makes the slot @snd e + snd e@ part of a call's result, and the
+  -- factor 1/2 of @snd e * 2.0@ is lost.
+  , Known "tupleDrawFieldReadInItsOwnSum" DrawIntro "draw-intro (fst e)" "field-read-twice-in-a-nested-draw-loses-the-jacobian"
   -- The M3 families (task transformation-differential-testing-m3-catalog-expansion).
   -- The if-flip's `not` is swapped back into the arms, but a negation behind
   -- a binding, a helper or a projection still reaches the IfThenElse
@@ -215,11 +226,18 @@ knownDivergences =
   -- Refused until `||` of two untagged operands took the if rule; pinned by
   -- known-issues/strictComparisonMeetsItsAtom.
   [ Known "closedBoundFloatAtomDisjunction" CompareFlip "compare-negate (lt v 1.0)" nullSetBoundary
-  ]
+  ] ++
+  -- The field read of an Obj arm behind the test of its constructor, moved into
+  -- a helper or through a pair wrapper (shape 2, "a guarded field read through a
+  -- helper"; pinned by known-issues/guardedFieldReadThroughHelperDropsDensity).
+  [ Known prog fam site helperReread
+  | prog <- [ "caseTupleOfDraws", "caseTupleUnreadComponent", "caseListOfDraws" ]
+  , (fam, site) <- [ (HelperExtract, "main: extract (px p_d0)"), (TupleLaw, "main: pair-fst p_d0") ] ]
   where
     nullSetBoundary = "set-witness-null-set-boundary-conventions"
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
+    equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
@@ -248,6 +266,7 @@ knownSequenceDivergences =
   -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
   -- draw.
   , KnownSeq "aliasedParameterOfNestedTupleArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  , KnownSeq "tupleDrawBesideItsAliasInArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "fstOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   ]
 

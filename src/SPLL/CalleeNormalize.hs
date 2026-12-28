@@ -66,7 +66,7 @@ module SPLL.CalleeNormalize
   , etaExpandArrowResults
   ) where
 
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import qualified Data.Set as Set
 
 import SPLL.Lang.Lang
@@ -269,6 +269,9 @@ rewriteApply decls env ti l v = case node l of
          -- it. Left as it was, the occurrence of the name in the argument made
          -- IRCompiler's Bottom-argument arm refuse a callee that never reads it
          -- (task admitted-callee-ignores-bottom-argument).
+         -- A name or a literal a pattern gave a type stays until RInfer has
+         -- checked it: @case 3.0 of { () -> 1.0 }@ is ill-typed.
+         _ | isJust (ascription (ann v')) -> Expr ti (Apply (Expr (ann l) (Lambda x body')) v')
          Var _ | not (x `Set.member` freeVarsExpr body') -> body'
          -- A literal likewise: it draws nothing, so dropping it changes no
          -- distribution. Left as it was, @snd ((\\h -> (a, Normal)) False)@

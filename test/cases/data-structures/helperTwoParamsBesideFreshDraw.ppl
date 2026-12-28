@@ -1,0 +1,2 @@
+g x y = (x, (y, Uniform))
+main = g Normal Uniform

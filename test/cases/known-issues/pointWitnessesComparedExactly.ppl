@@ -1,0 +1,4 @@
+k0 z = (Uniform, z + 1.0)
+k1 z = (Uniform, z)
+g q = (k1 q, k0 q)
+main = g Normal

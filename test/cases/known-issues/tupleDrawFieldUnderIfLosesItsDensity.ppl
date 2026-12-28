@@ -1,0 +1,1 @@
+main = draw e = (Uniform, Normal) in (fst e, if fst e < 0.7 then snd e else 2.0 * snd e)

@@ -747,9 +747,11 @@ prettyRType (TTensor sh e) = "Tensor" ++ prettyShape sh ++ " " ++ prettyRType e
 -- An ADT is named by its `data` declaration, so the name is the whole story.
 prettyRType (TADT name) = name
 prettyRType NullList = "[]"
+-- A part of a pattern's type the pattern says nothing about.
+prettyRType NotSetYet = "_"
 -- The remainder are solver-internal and have no surface spelling: an
--- unconstrained tuple, a least-upper-bound obligation, and the pre-inference
--- placeholder. Showing the constructor is the honest rendering.
+-- unconstrained tuple and a least-upper-bound obligation. Showing the
+-- constructor is the honest rendering.
 prettyRType other = show other
 
 prettyPrint :: Expr -> [String]

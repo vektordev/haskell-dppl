@@ -199,7 +199,8 @@ genLeafName :: Gen String
 genLeafName = oneof [genValidIdentifier, elements ["Uniform", "Normal"]]
 
 genInjFName :: Gen String
-genInjFName = elements (map fst (globalFEnv []))
+genInjFName = elements [ n | (n, _) <- globalFEnv [], isNothing (reservedIdentifierReason n) ]
+  -- A reserved one (@fromLeftPartial@) has no source spelling to round-trip.
 
 -- Named-call arity in the concrete syntax is positional (space-separated,
 -- like Haskell application) and must match 'parameterCount' exactly, or the
