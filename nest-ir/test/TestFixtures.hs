@@ -47,9 +47,14 @@ rankTwoInputTests = testCase "a rank-2 network input runs on python and julia, a
     (wrongAnswer, _) <- check fx { fxQueries = onLast bumpAnswer rows ++ rest }
     assertEqual "a wrong expected value" expected (failingBackends wrongAnswer)
     assertBool (show wrongAnswer) (all ((lastQuery `isInfixOf`) . snd) wrongAnswer)
-    (wrongKey, _) <- check fx { fxNeurals = [ tn { tnTable = onFirst bumpKey (tnTable tn) } | tn <- fxNeurals fx ] }
+    -- Without the generate queries: they are replayed on the interpreter,
+    -- which would miss the altered key itself and fail the fixture before any
+    -- backend's lookup is judged.
+    (wrongKey, _) <- check fx { fxQueries = rows
+                              , fxNeurals = [ tn { tnTable = onFirst bumpKey (tnTable tn) } | tn <- fxNeurals fx ] }
     assertEqual "a wrong table key" expected (failingBackends wrongKey)
-    assertBool (show wrongKey) (all (("no table entry" `isInfixOf`) . snd) wrongKey)
+    assertBool (show wrongKey)
+      (and [ all (`isInfixOf` why) ["the backend raises", "no table entry"] | (_, why) <- wrongKey ])
   where
     startsWith xs prefix = take (length prefix) xs == prefix
     onFirst f (x : xs) = f x : xs
