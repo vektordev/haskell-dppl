@@ -1,0 +1,7 @@
+-- caseTupleSceneSlots comparing the slots' Gaussian fields:
+-- 0.28 * P(N(0, 1) < N(1, 2)) = 0.28 * Phi(1 / sqrt 5).
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main sym = draw sc = readScene sym in case (ob1 sc, ob2 sc) of { (Obj _ a, Obj _ b) -> a < b; _ -> False }

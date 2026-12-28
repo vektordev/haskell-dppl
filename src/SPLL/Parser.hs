@@ -23,7 +23,7 @@ import qualified Data.Set as Set
 
 import Control.Monad.Combinators.Expr
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List (intercalate, stripPrefix)
+import Data.List (intercalate, partition, stripPrefix)
 
 import SPLL.Lang.Types
 import SPLL.Lang.Lang
@@ -308,8 +308,8 @@ pBinding adts_ = do
   scope <- pExpr adts_
   let sp = SourceSpan lhsStart lhsEnd Nothing
   destr <- bindPattern destructBinder (bindWith kind) lhs
-  ascribed_ <- ascribePatterns lhsOff sp [lhs] definition
-  return $ stampSynthesized sp [lhs] (destr ascribed_ scope)
+  checkPatternTypes lhsOff [lhs]
+  return $ stampSynthesized sp [lhs] (destr (ascribePatterns sp [lhs] definition) scope)
 
 -- | A fresh binder for a destructured value.
 destructBinder :: MonadState Int m => m String
@@ -319,14 +319,34 @@ destructBinder = (destructBinderPrefix ++) . show <$> demandUniqueNumber
 -- hold it to. The tests and field reads the patterns turn into imply most of
 -- it, but a pattern that needs neither (@()@, or @Box _@ of a one-constructor
 -- type) would otherwise match a value of any type.
-ascribePatterns :: MonadParser m => Int -> SourceSpan -> [Pattern] -> Expr -> m Expr
-ascribePatterns off sp pats e = case mapM patternType pats >>= foldM mergeTypes NotSetYet of
-  Right NotSetYet -> return e
-  Right ty -> return (Expr (ann e) { ascription = Just (Ascription ty (desugaredSpan (patternsPhrase pats) sp)) } (node e))
-  Left (a, b) -> do
-    registerParseError $ FancyError off $ Set.singleton $ ErrorFail $
-      "Couldn't match type '" ++ prettyRType a ++ "' with '" ++ prettyRType b ++ "' in " ++ patternsPhrase pats
-    return e
+ascribePatterns :: SourceSpan -> [Pattern] -> Expr -> Expr
+ascribePatterns sp pats e = case patternsType pats of
+  Right ty | ty /= NotSetYet -> Expr (ann e) { ascription = Just (Ascription ty (desugaredSpan (patternsPhrase pats) sp)) } (node e)
+  _ -> e
+
+-- | Refuse patterns for one value that have no type in common.
+checkPatternTypes :: MonadParser m => Int -> [Pattern] -> m ()
+checkPatternTypes off pats = case patternsType pats of
+  Right _ -> return ()
+  Left (a, b) -> registerParseError $ FancyError off $ Set.singleton $ ErrorFail $
+    "Couldn't match type '" ++ prettyRType a ++ "' with '" ++ prettyRType b ++ "' in " ++ patternsPhrase pats
+
+patternsType :: [Pattern] -> Either (RType, RType) RType
+patternsType pats = mapM patternType pats >>= foldM mergeTypes NotSetYet
+
+-- | Rename the binders of an expression that are taken already. The validator
+-- refuses a name bound both in a binding's value and under it, which is where
+-- the parts of a tuple a @case@ takes apart end up although the source has
+-- them side by side: @case (observe a (\\v -> ..), observe b (\\v -> ..)) of ..@.
+renameBinders :: Set.Set String -> Expr -> Expr
+renameBinders taken = go
+  where
+    go (Expr t (Lambda x b))
+      | x `Set.member` taken =
+          let avoid = Set.union taken (allNamesExpr b)
+              x' = head [ n | i <- [0 :: Int ..], let n = x ++ "_c" ++ show i, not (n `Set.member` avoid) ]
+          in Expr t (Lambda x' (go (renameFreeVar x x' b)))
+    go (Expr t f) = Expr t (fmap go f)
 
 -- | @case e of { p1 -> e1; ...; pn -> en }@ (task
 -- no-partial-functions-case-expression). The first arm whose pattern matches
@@ -360,7 +380,7 @@ pCase adts_ = do
   let pats = [ p | (_, p, _) <- arms ]
       sp = SourceSpan armsStart armsEnd Nothing
       refuse_ at msg = registerParseError $ FancyError at $ Set.singleton $ ErrorFail msg
-  ascribed_ <- ascribePatterns armsOff sp pats scrutinee
+  checkPatternTypes armsOff pats
   -- A pattern already refused stands for anything here, so the coverage of
   -- the others would be reported wrongly.
   unless (any isBroken pats) $ forM_ (unreachableRows pats) $ \i -> let (armOff, p, _) = arms !! i in
@@ -372,9 +392,15 @@ pCase adts_ = do
       -- Stand-in only: the registered error fails the parse as a whole.
       return scrutinee
     Nothing -> do
-      binder <- caseScrutineeName <$> destructBinder
-      let tree = caseTree parkRead (var binder) [ (p, body) | (_, p, body) <- arms ]
-      return $ stampSynthesized sp pats (letIn binder ascribed_ tree)
+      (value, parts) <- splitScrutinee (caseScrutineeName <$> destructBinder) pats scrutinee
+      let tree = caseTree parkRead value [ (p, body) | (_, p, body) <- arms ]
+          bindPart (n, e, ps) (taken, build) =
+            let e' = renameBinders taken e
+            in (Set.union taken (allNamesExpr e'), letIn n (ascribePatterns sp ps e') . build)
+          -- A part nothing reads is bound outside the others: between two reads
+          -- it hides the outer one from the set-valued witness engine.
+          (readParts, unreadParts) = partition (\(n, _, _) -> n `Set.member` freeVarsExpr tree) parts
+      return $ stampSynthesized sp pats (snd (foldr bindPart (Set.empty, id) (unreadParts ++ readParts)) tree)
   where
     pArm = do
       armOff <- getOffset

@@ -1,0 +1,8 @@
+-- A tuple written as the scrutinee: its components are drawn one by one and tested
+-- as such, as in `draw a = obj in draw b = .. in if isObj a then (if b ..)`.
+-- One drawn pair, tested through `fst`, lost the Normal's density.
+-- p(u) = 0.7 * 0.5 * phi(u), p(5.0) = 1 - 0.7 * 0.5.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+obj = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal
+main = case (obj, Uniform < 0.5) of { (Obj _ u, True) -> u; _ -> 5.0 }

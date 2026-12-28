@@ -90,6 +90,12 @@ later pass knows about it. In particular:
 
 - The scrutinee is tested in place if it is a local variable, and otherwise drawn
   once (`resolveDefines` decides, once the binders are known).
+- A scrutinee written as a constructor application is matched field by field
+  (`SPLL.Pattern.splitScrutinee`): `case (a, b) of { (Obj _ x, True) -> .. }` tests
+  `a` and `b`, each under the rule above, not projections of one drawn pair. The
+  same goes for a list literal, `left`/`right` and `data` constructors. An arm the
+  written constructor rules out stays under a constant condition, so it is still
+  type-checked.
 - A pattern's name is replaced by the read of its place, and a `define` or a
   nested `case` on such a name is treated as on a parameter.
 - Every arm's body is emitted once, so the program stays linear in the arms. If an

@@ -1,1 +1,0 @@
-main = case [Uniform, Normal] of { [a, b] -> a; _ -> 0.0 }

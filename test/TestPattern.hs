@@ -85,6 +85,12 @@ guardedSpellings =
   , ( "a define over a pattern's name is bound like one over a parameter"
     , "f p = case p of { (a, b) -> define s = a + b in if s > 1.0 then s else 0.0 }\nmain = f (1.0, 2.0)"
     , "f p = draw s = fst p + snd p in if s > 1.0 then s else 0.0\nmain = f (1.0, 2.0)" )
+  , ( "a tuple of local variables"
+    , objects ++ "main s = draw a = see s in draw b = Uniform < 0.5 in case (a, b) of { (Obj _ x, True) -> x; _ -> 5.0 }"
+    , objects ++ "main s = draw a = see s in draw b = Uniform < 0.5 in if (if isObj a then b else False) then px a else 5.0" )
+  , ( "a nested tuple, handed through whole"
+    , "f a b c = case (a, (b, c)) of { (True, (x, _)) -> (a, (x, 1)); other -> other }\nmain = f True 2 3"
+    , "f a b c = if a then (a, (b, 1)) else (a, (b, c))\nmain = f True 2 3" )
   ]
   where objects = "data Color = Red | Blue\ndata Object = Nil | Obj color::Color, px::Float\nneural see :: (Symbol -> Object)\n"
 
@@ -167,10 +173,12 @@ firstMatchingArm :: Property
 firstMatchingArm =
   forAll (choose (1, 5) >>= \n -> (++) <$> vectorOf n (genPattern 3 scrutineeTy) <*> elements [[], [Wild]]) $ \arms ->
   forAll (elements values) $ \value ->
+  forAll (elements [False, True]) $ \written ->
     let src = unlines
           [ "data T = A | B b::Bool | C p::Bool, q::Either Bool Bool"
-          , "f v = case v of { " ++ intercalate "; " [ renderP p ++ " -> " ++ show i | (i, p) <- zip [0 :: Int ..] arms ] ++ " }"
-          , "main = f " ++ renderV value ]
+          -- The value itself as the scrutinee, or a parameter standing for it.
+          , (if written then "main = case " ++ renderV value else "f v = case v") ++ " of { " ++ intercalate "; " [ renderP p ++ " -> " ++ show i | (i, p) <- zip [0 :: Int ..] arms ] ++ " }"
+          , if written then "" else "main = f " ++ renderV value ]
         firstMatch v = fst <$> find ((`matches` v) . snd) (zip [0 :: Int ..] arms)
         firsts = map firstMatch values
         wellFormed = Nothing `notElem` firsts && all ((`elem` firsts) . Just) [0 .. length arms - 1]
@@ -232,6 +240,8 @@ typeRefusals =
   , ("the same through a parameter", "f x = case x of { Box _ -> 1 }\nmain = f 3.0", ["'Box'", "'Float'"])
   , ("the same in a draw", "main = draw Box _ = 3.0 in 1", ["'Box'", "'Float'"])
   , ("unit inside a tested constructor", "main = case left 3.0 of { Left () -> 1; Right _ -> 2 }", ["'()'", "'Float'"])
+  , ("an arm a written-out scrutinee rules out", "main = case left 1.0 of { Left a -> a; Right _ -> True }", ["'Float'", "'Bool'"])
+  , ("unit inside a tuple written out", "main = case (3.0, 1) of { ((), a) -> a }", ["'()'", "'Float'"])
   , ("a list pattern against a tuple", "main = case (1.0, 2.0) of { h : _ -> h; [] -> 0.0 }", ["h : _"])
   ]
 
@@ -243,5 +253,6 @@ acceptedPrograms =
   , ("a case as an operand", "f x = 1 ++ case x of { Nil -> 1; _ -> 2 } ++ 3\nmain = f Nil")
   , ("a sole constructor in a draw", "main = draw Box x = Box 1.0 in x")
   , ("nested irrefutable patterns in a define", "main = define (Box x, (_, b)) = (Box Uniform, (1, 2.0)) in x + b")
+  , ("one binder name in two components", "main = case (observe Normal (\\v -> v > 0.0), observe Normal (\\v -> v > 1.0)) of { (Right a, _) -> a; _ -> 0.0 }")
   , ("a pattern name that shadows a definition", "h = 1.0\nmain = case [2.0] of { h : _ -> h; [] -> 0.0 }")
   ]

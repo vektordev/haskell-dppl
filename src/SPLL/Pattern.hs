@@ -28,14 +28,16 @@ module SPLL.Pattern
   , mergeTypes
   , uncovered
   , unreachableRows
+  , splitScrutinee
   , caseTree
   , bindPattern
   ) where
 
 import Data.List (find)
 import qualified Data.Map as Map
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 
+import SPLL.Lang.Lang (setSubExprs)
 import SPLL.Lang.Types
 import SPLL.Prelude
 import SPLL.Typing.RType
@@ -50,6 +52,8 @@ data Constructor = Constructor
   { conName :: String
   , conTest :: Test
   , conFields :: [Expr -> Expr]    -- ^ reads each field; only defined on a value of this constructor
+  , conLiteral :: Expr -> Maybe [Expr]
+    -- ^ the fields as written, if the expression applies this constructor
   , conType :: [RType] -> Either (RType, RType) RType
     -- ^ the type of the value, given its fields' as far as their patterns say
     -- ('patternType')
@@ -76,14 +80,14 @@ lookupConstructor decls name = case name of
 
 tuplePattern :: Pattern -> Pattern -> Pattern
 tuplePattern a b = PCon con [a, b]
-  where con = Constructor "(,)" Only [tfst, tsnd] tupleType [con]
+  where con = Constructor "(,)" Only [tfst, tsnd] (applied "TCons") tupleType [con]
         tupleType ts = case ts of
           [x, y] -> Right (Tuple x y)
           _ -> arityError "(,)"
 
 unitPattern :: Pattern
 unitPattern = PCon con []
-  where con = Constructor "()" Only [] (const (Right TUnit)) [con]
+  where con = Constructor "()" Only [] (const Nothing) (const (Right TUnit)) [con]
 
 -- | @p : ps@
 consPattern :: Pattern -> Pattern -> Pattern
@@ -94,26 +98,43 @@ listPattern :: [Pattern] -> Pattern
 listPattern = foldr consPattern (PCon listNil [])
 
 listNil, listCons, eitherLeft, eitherRight, boolTrue, boolFalse :: Constructor
-listNil  = Constructor "[]" (Is isNull) [] (const (Right (ListOf NotSetYet))) [listNil, listCons]
-listCons = Constructor ":" (IsNot isNull) [lhead, ltail] consType [listNil, listCons]
+listNil  = Constructor "[]" (Is isNull) [] emptyList (const (Right (ListOf NotSetYet))) [listNil, listCons]
+  where emptyList e = case node e of
+          Constant (VList EmptyList) -> Just []
+          _ -> Nothing
+listCons = Constructor ":" (IsNot isNull) [lhead, ltail] (applied "Cons") consType [listNil, listCons]
   where consType ts = case ts of
           [x, xs] -> mergeTypes (ListOf x) xs
           _ -> arityError ":"
-eitherLeft  = Constructor "Left" (Is sisLeft) [sfromLeftPartial] (\ts -> Right (TEither (head ts) NotSetYet)) [eitherLeft, eitherRight]
-eitherRight = Constructor "Right" (Is sisRight) [sfromRightPartial] (\ts -> Right (TEither NotSetYet (head ts))) [eitherLeft, eitherRight]
-boolTrue  = Constructor "True" (Is id) [] (const (Right TBool)) [boolTrue, boolFalse]
-boolFalse = Constructor "False" (IsNot id) [] (const (Right TBool)) [boolTrue, boolFalse]
+eitherLeft  = Constructor "Left" (Is sisLeft) [sfromLeftPartial] (applied "left") (\ts -> Right (TEither (head ts) NotSetYet)) [eitherLeft, eitherRight]
+eitherRight = Constructor "Right" (Is sisRight) [sfromRightPartial] (applied "right") (\ts -> Right (TEither NotSetYet (head ts))) [eitherLeft, eitherRight]
+boolTrue  = Constructor "True" (Is id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
+boolFalse = Constructor "False" (IsNot id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
 
 adtFamily :: ADTDecl -> [Constructor]
 adtFamily decl = family
   where
-    family = [ Constructor c (test c) [ injF f . (: []) | (f, _) <- fields ] (adtType (map snd fields)) family
+    family = [ Constructor c (test c) [ injF f . (: []) | (f, _) <- fields ] (applied c) (adtType (map snd fields)) family
              | (c, fields) <- constructors decl ]
     test c | length (constructors decl) == 1 = Only
            | otherwise = Is (injF ("is" ++ c) . (: []))
     -- A field's type is declared, so a pattern of another type is a mismatch
     -- here and the ADT's own type is just its name.
     adtType declared ts = TADT (dataName decl) <$ sequence (zipWith mergeTypes declared ts)
+
+-- | The arguments of an application of the constructor function named.
+applied :: String -> Expr -> Maybe [Expr]
+applied name e = case node e of
+  InjF (Named n) args | n == name -> Just args
+  _ -> Nothing
+
+-- | The constructor among these an expression applies, and its arguments.
+literalOf :: [Constructor] -> Expr -> Maybe (Constructor, [Expr])
+literalOf family e = listToMaybe [ (c, args) | c <- family, Just args <- [conLiteral c e] ]
+
+-- | The fields of a value of this constructor.
+readFields :: Constructor -> Expr -> [Expr]
+readFields c v = fromMaybe (map ($ v) (conFields c)) (conLiteral c v)
 
 arityError :: String -> a
 arityError c = error ("SPLL.Pattern: wrong number of fields for " ++ c)
@@ -235,8 +256,25 @@ data Place = Place { placePath :: [(String, Int)], placeRead :: Expr }
 -- constructors, outermost first) and the names already bound.
 data Arm = Arm { armOpen :: [(Place, Constructor, [Pattern])], armBinds :: [(String, Expr)], armBody :: Expr }
 
--- | @caseTree bind v arms@: the @case@ of the variable @v@ as nested
--- conditionals. The arms must be exhaustive ('uncovered'). @bind@ attaches a
+-- | Bind what a @case@ takes apart: the scrutinee over names, and the value of
+-- each name with the patterns it meets.
+--
+-- A scrutinee written as a constructor application that some pattern looks
+-- into is not a value of its own but its fields side by side, each with its own
+-- name: @case (a, b) of { (Obj _ x, True) -> .. }@ tests @a@ and @b@, not
+-- projections of a drawn pair. Anything else is one value under one name.
+splitScrutinee :: Monad m => m String -> [Pattern] -> Expr -> m (Expr, [(String, Expr, [Pattern])])
+splitScrutinee fresh ps e = case [ c | PCon c _ <- ps ] of
+  (c : _) | Just (k, args) <- literalOf (conFamily c) e -> do
+    parts <- sequence [ splitScrutinee fresh [ qs !! i | PCon c' qs <- ps, conName c' == conName k ] arg
+                      | (i, arg) <- zip [0 ..] args ]
+    return (setSubExprs e (map fst parts), concatMap snd parts)
+  _ -> do
+    n <- fresh
+    return (var n, [(n, e, ps)])
+
+-- | @caseTree bind v arms@: the @case@ of @v@, names or constructors applied to
+-- them ('splitScrutinee'), as nested conditionals. The arms must be exhaustive ('uncovered'). @bind@ attaches a
 -- name of a pattern to the read of its place, in the arm's body.
 --
 -- Every body and every test is emitted once, so the result is linear in the
@@ -283,9 +321,9 @@ caseTree bind scrutinee arms = go Map.empty [ open (Place [] scrutinee) p (Arm [
 
     -- The arm, its constructor at the place taken as given.
     enter place c ps arm =
-      foldr (\(i, readField, p) -> open (Place (placePath place ++ [(conName c, i)]) (readField (placeRead place))) p)
+      foldr (\(i, field, p) -> open (Place (placePath place ++ [(conName c, i)]) field) p)
             arm { armOpen = [ t | t@(at, _, _) <- armOpen arm, placePath at /= placePath place ] }
-            (zip3 [0 ..] (conFields c) ps)
+            (zip3 [0 ..] (readFields c (placeRead place)) ps)
 
     -- The arm with one more pattern to match at the place, before the others.
     open place p arm = case p of
@@ -302,10 +340,15 @@ caseTree bind scrutinee arms = go Map.empty [ open (Place [] scrutinee) p (Arm [
     condition arm = case armOpen arm of
       [] -> constB True
       ((place, c, ps) : _)
+        | Just (k, _) <- literalOf (conFamily c) (placeRead place) ->
+            if conName k == conName c then condition arm' else constB False
         | null (armOpen arm') -> asCondition c (placeRead place)
         | otherwise -> branch c (placeRead place) (condition arm') (constB False)
         where arm' = enter place c ps arm
 
+    -- A constructor that is written out needs no test. The arms it rules out
+    -- stay, under a constant, for type inference to check.
+    branch c v yes no | Just (k, _) <- literalOf (conFamily c) v = ifThenElse (constB (conName k == conName c)) yes no
     branch c v yes no = case conTest c of
       Only -> yes
       Is t -> ifThenElse (t v) yes no
