@@ -831,7 +831,7 @@ pInt = do
 pEither :: MonadParser m => m Value
 pEither = do
   side <- choice[keyword "Left", keyword "Right"]
-  v <- pValue
+  v <- pPayload
   case side of
     "Left" -> return $ VEither (Left v)
     "Right" -> return $ VEither (Right v)
@@ -842,7 +842,12 @@ pEither = do
 pMaybeVal :: MonadParser m => m Value
 pMaybeVal = choice
   [ nothingValue <$ keyword "Nothing"
-  , VEither . Right <$> (keyword "Just" *> pValue) ]
+  , VEither . Right <$> (keyword "Just" *> pPayload) ]
+
+-- | What follows @Left@, @Right@ or @Just@: a value, which may be parenthesised
+-- as in program source (@Just (-1)@, @Right (Obj 1 0.5)@).
+pPayload :: MonadParser m => m Value
+pPayload = pParenVal True <|> pValue
 
 nothingValue :: Value
 nothingValue = VEither (Left VUnit)

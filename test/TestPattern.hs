@@ -32,7 +32,10 @@ patternTests = testGroup "Patterns"
   , testGroup "accepted" (map accepted acceptedPrograms)
   , testCase "a query value may be written with Nothing and Just" $
       forM_ [ ("Nothing", "Left ()"), ("Just 1.0", "Right 1.0"), ("Just ANY", "Right ANY")
-            , ("Just Just Nothing", "Right Right Left ()"), ("(Nothing, [Just 2])", "(Left (), [Right 2])") ] $ \(m, e) -> do
+            , ("Just Just Nothing", "Right Right Left ()"), ("(Nothing, [Just 2])", "(Left (), [Right 2])")
+            , ("Just (Obj 1 0.5)", "Right Obj 1 0.5"), ("Just (-1)", "Right -1"), ("Just (Just 1)", "Right Right 1")
+            , ("Right (Right 1)", "Right Right 1"), ("Left (Just (1, 2))", "Left Right (1, 2)")
+            , ("Just ((1, 2))", "Right (1, 2)"), ("Just (())", "Right ()"), ("Node (Just (Left (-1))) Leaf", "Node (Right Left -1) Leaf") ] $ \(m, e) -> do
         a <- queryValue m
         b <- queryValue e
         assertEqual m b a
