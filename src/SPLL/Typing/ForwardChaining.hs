@@ -797,25 +797,63 @@ informative chains = case filter (not . certainHole . invValue) chains of
 -- r)@ both reads came out as @(s0, ANY)@, and @h (Normal, Uniform)@ never
 -- measured the Uniform (task
 -- alias-inside-whole-tuple-helper-marginal-drops-density). So where a chain
--- holds a hole, the reads are solved again on their own paths.
+-- holds a hole, the reads are solved again on their own paths; one with no
+-- such path keeps the chain it has.
 occurrenceValueExprs :: FCData -> [HornClause] -> [ADTDecl] -> [ChainName] -> [InvChain]
 occurrenceValueExprs fcData seeds adtsDecls
   | anyBranching = \occs ->
       let uncut = chains Set.empty (hornClauses fcData) occs
       in case occs of
-           _ : _ : _ | any (holdsHole . invValue) uncut
-                     , ves@(_ : _) <- informative (chains Set.empty (cutReads occs (hornClauses fcData)) occs) -> ves
+           _ : _ : _ | any (holdsHole . invValue) uncut ->
+             let (own, left) = ownPathChains Set.empty (hornClauses fcData) occs
+             in own ++ mapMaybe (chainAt Set.empty (hornClauses fcData) occs) left
            _ -> uncut
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
     -- The value the occurrences themselves are read from is not expanded:
     -- its readers are these occurrences, already merged by the caller (a
     -- sibling's path runs through it, @y@ in @(x + y, (x, y))@).
-    chains seen0 clauses occs =
+    chains seen clauses occs = mapMaybe (chainAt seen clauses occs) occs
+    chainAt seen0 clauses occs =
       let pathTo = toValuePath clauses seeds
           direct = toValueExpr clauses seeds adtsDecls
           seen = foldr Set.insert seen0 (concatMap boundTo occs)
-      in mapMaybe (occChain seen clauses pathTo direct) occs
+      in occChain seen clauses pathTo direct
+    -- The reads of one value, each on its own path, and the reads that have
+    -- none. First the reads that recover something without the equivalences
+    -- from the value to any of them (one solve for all). Then, one at a time,
+    -- those whose step also needs a sibling's field (@snd e@ in @(fst e, fst
+    -- e + snd e)@), solved with the value known as far as it is recovered,
+    -- until no more is found; the chains are then merged into one, which
+    -- tests each step's domain and wildcards once. A chain that certainly
+    -- computes with a hole is none.
+    ownPathChains seen clauses rs = case found of
+      [] -> ([], rs)
+      _ -> extend (map snd found) (mergeExpr "" "" rs (map snd found)) [] missing
+      where
+        (found, missing) = ([ (r, c) | (r, Just c) <- tried ], [ r | (r, Nothing) <- tried ])
+        tried = [ (r, allCut r >>= evaluable) | r <- rs ]
+        allCut = chainAt seen (cutReads rs clauses) rs
+        evaluable c = if invReadsAny c == IRConst (VBool True) then Nothing else Just c
+        values = nubOrd (concatMap boundTo rs)
+        extend cs _ left [] = (cs, reverse left)
+        extend cs sofar left (r : todo)
+          | null values || knowsAll known = (cs, reverse left ++ r : todo)
+          | Just c <- given >>= evaluable, isJust (joinDisjoint known (chainKnowledge c)), not (known `covers` chainKnowledge c) =
+              let m = (mergeExpr2 sofar c){invGuard = invGuard c, invReadsAny = invReadsAny c}
+                  joined = pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m)
+              in extend [joined] joined [] (reverse left ++ todo)
+          | otherwise = extend cs sofar (r : left) todo
+          where
+            known = chainKnowledge sofar
+            given = withValue <$> toValueExprGiven [ (v, knowledgeExpr known) | v <- values ]
+                                                   (cutReads [r] clauses) seeds adtsDecls r
+            -- The value's own Jacobian is the merged chain's already.
+            withValue c = pointChain (pruneDeadLetIns (at (invValue c))) (pruneDeadLetIns (at (invCoV c)))
+              (IRIf (invGuard sofar) (pruneDeadLetIns (at (invGuard c))) (IRConst (VBool False)))
+              (IRIf (invReadsAny sofar) (IRConst (VBool True)) (pruneDeadLetIns (at (invReadsAny c))))
+            at e = let (ls, x) = splitPrefix (invValue sofar)
+                   in foldr (uncurry IRLetIn) e (ls ++ [ (v, x) | v <- values ])
     occChain seen clauses pathTo direct o = (<|> direct o) $ do
       path <- pathTo o
       -- The value must determine the occurrence on its own (a wrapper around
@@ -830,7 +868,7 @@ occurrenceValueExprs fcData seeds adtsDecls
       Just (maybe merged (composeChain n merged) rest)
     expandAt seen clauses n =
       let rs = readers n
-      in case informative (chains seen (cutReads rs clauses) rs) of
+      in case informative (fst (ownPathChains seen clauses rs)) of
            [] -> Nothing
            ves -> Just (mergeExpr "" n rs ves)
     holdsHole e = isHoleConst e || any holdsHole (getIRSubExprs e)
@@ -894,7 +932,12 @@ toSeededInvExpr fcData adtsDecls seedCN occCN =
 toValueExpr :: [[HornClause]] -> [HornClause] -> [ADTDecl] -> ChainName -> Maybe InvChain
 -- Partially applied up to the ADTs, it solves the clause set once and is
 -- shared by every start it is then asked about ('toValuePath').
-toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses paramClauses in \startCN -> do
+toValueExpr = toValueExprGiven []
+
+-- | 'toValueExpr' with further nodes known, each to the extent of the given
+-- expression, which may hold holes. The chain has them as free variables.
+toValueExprGiven :: [(ChainName, IRExpr)] -> [[HornClause]] -> [HornClause] -> [ADTDecl] -> ChainName -> Maybe InvChain
+toValueExprGiven given clauses seeds adtsDecls = let pathTo = toValuePath clauses paramClauses in \startCN -> do
   relevantSortedClauses <- pathTo startCN
   -- The change of variables is the derivative along the spine alone: a
   -- side computation recovering another latent (the divisor of a @mult@
@@ -905,7 +948,7 @@ toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses pa
   let cumStep = cumulativeStep adtsDecls relevantSortedClauses jac
   -- A wildcard a step of the chain itself introduces is passed on, not read
   -- ('injectedWildcards').
-  let wild = injectedWildcards adtsDecls relevantSortedClauses
+  let wild = injectedWildcards adtsDecls given relevantSortedClauses
   let passWild = passInjectedWildcard adtsDecls wild
   -- Generate code
   Just InvChain
@@ -928,6 +971,8 @@ toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses pa
     , invCumValue = toLetInBlockWith (\c e -> passWild c (maybe e fst (cumStep c))) clauses adtsDecls relevantSortedClauses
     , invCumGuard = guardChainWith cumStep wild clauses adtsDecls relevantSortedClauses
     }
+  where
+    paramClauses = seeds ++ map (ParameterHornClause . fst) given
 
 -- | The chain names of a path whose runtime value may BE a wildcard that the
 -- chain itself introduced, with whether it certainly is one.
@@ -954,8 +999,11 @@ toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses pa
 -- @VAnyExcept@ arm of an @==@ handed a certain wildcard is never emitted, at
 -- any optimisation level. Chains that introduce no hole are left exactly as
 -- they were.
-injectedWildcards :: [ADTDecl] -> [HornClause] -> [(ChainName, Bool)]
-injectedWildcards adtsDecls = mapMaybe bare . foldl' step []
+--
+-- A node known beforehand ('toValueExprGiven') starts out with the holes its
+-- expression holds.
+injectedWildcards :: [ADTDecl] -> [(ChainName, IRExpr)] -> [HornClause] -> [(ChainName, Bool)]
+injectedWildcards adtsDecls given = mapMaybe bare . foldl' step [ (n, WildHolds e) | (n, e) <- given, holdsWildcardConst e ]
   where
     bare (n, WildBare certain) = Just (n, certain)
     bare _ = Nothing
@@ -1592,16 +1640,14 @@ unwrapLambdas fcData cn = case Map.lookup cn (chainNameInfo fcData) of
   Just _ -> (cn, [])
   Nothing -> error ("unwrapLambdas: no chain name '" ++ cn ++ "' in FCData")
 
--- This takes a list of value expressions and merges then such that in tuple constructions a existing value overwrites an ANY.
--- If two paths provide information for the same part of the tuple, we discard the second, because the should be semantically equal and therefor redundant
--- We also assume that the different paths do not have conflicting LetIns
--- The covariance factors are multiplied only in the two disjoint-tuple-slot
--- merges below (each path fills one component, the other ANY). Disjoint
--- components are independent coordinates, so the Jacobian is block-diagonal and
--- its determinant IS that product — the correct Gramian for this shape. Any other
--- merge takes the first path's covariance (semantically-equal values, one
--- Jacobian), never a product. Proven sound by investigation
--- forward-chaining-math-correctness.
+-- | Merge the chains of one variable's reads into one that knows what any of
+-- them does ('mergeExpr2'). Chains that know the same part are assumed
+-- semantically equal, so one of them is redundant.
+-- The Jacobian factors are multiplied only where the chains know disjoint
+-- parts. Those are independent coordinates, so the Jacobian is block-diagonal
+-- and its determinant IS that product — the correct Gramian for this shape. Any
+-- other merge takes one path's Jacobian, never a product. Proven sound by
+-- investigation forward-chaining-math-correctness.
 -- The first three arguments are purely diagnostic context for the failure case below:
 -- the name of the variable being witnessed, the chain name of the lambda being inverted,
 -- and the candidate occurrences (chain names) that were attempted and yielded no path.
@@ -1616,9 +1662,92 @@ mergeExpr varName lambdaCN candidateCNs [] = error $ unlines
   , "IRCompiler). See docs/forward-chaining-recursion-constraint.md for the failure analysis."
   ]
 mergeExpr _ _ _ [x] = x
-mergeExpr varName lambdaCN candidateCNs (x:xs) =
-  let m = mergeExpr2 id (exposeConstruct x) (exposeConstruct (mergeExpr varName lambdaCN candidateCNs xs))
-  in pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m)
+mergeExpr _ _ _ xs =
+  let m = foldr1 mergeExpr2 (mostInformative (map exposeConstruct xs))
+  in pointChain (pruneDeadLetIns (invValue m)) (invCoV m) (invGuard m) (invReadsAny m)
+
+-- | What a chain's value says about the variable it recovers.
+data Knowledge
+  = KnowsNothing IRExpr
+    -- ^ A hole: this path does not constrain the (sub)value.
+  | KnowsSome IRExpr
+    -- ^ Holds a wildcard, but not as a field of a construction (a constructor
+    -- test's @VAnyExcept@, an @if@ with a wildcard arm).
+  | KnowsAll IRExpr
+  | KnowsFields ([IRExpr] -> IRExpr) String [Knowledge]
+    -- ^ A construction, by its tag or constructor name, field by field.
+
+knowledgeExpr :: Knowledge -> IRExpr
+knowledgeExpr k = case k of
+  KnowsNothing e -> e
+  KnowsSome e -> e
+  KnowsAll e -> e
+  KnowsFields build _ fs -> build (map knowledgeExpr fs)
+
+-- | The knowledge in a value under the let prefix that binds its variables.
+knowledgeOf :: [(String, IRExpr)] -> IRExpr -> Knowledge
+knowledgeOf prefix = go (Map.fromList prefix)
+  where
+    go env e = case e of
+      _ | isHoleConst e -> KnowsNothing e
+      IRConstruct t fs -> KnowsFields (IRConstruct t) (show t) (map (go env) fs)
+      IRVar n | Just d <- Map.lookup n env
+              , k <- go (Map.delete n env) d, not (knowsAll k), structured k -> k
+      _ | Just (c, fs) <- ctorSpine e [] -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
+        | holdsWildcard e -> KnowsSome e
+        | otherwise -> KnowsAll e
+    structured k = case k of { KnowsSome _ -> False; _ -> True }
+    ctorSpine (IRApply f x) acc = ctorSpine f (x : acc)
+    ctorSpine (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
+    ctorSpine _ _ = Nothing
+    holdsWildcard e = isWildcard e || any holdsWildcard (getIRSubExprs e)
+    isWildcard (IRConst (VAnyExcept _)) = True
+    isWildcard e = isHoleConst e
+
+knowsAll :: Knowledge -> Bool
+knowsAll k = case k of
+  KnowsAll _ -> True
+  KnowsFields _ _ fs -> all knowsAll fs
+  _ -> False
+
+-- | @a `covers` b@: @a@ constrains everything @b@ does. Two values that know
+-- the same part are assumed semantically equal, so each covers the other.
+covers :: Knowledge -> Knowledge -> Bool
+covers a b = case (a, b) of
+  (_, KnowsNothing _) -> True
+  _ | knowsAll a -> True
+  (KnowsSome _, KnowsSome _) -> True
+  (KnowsFields _ c fs, KnowsFields _ d gs) | c == d, length fs == length gs -> and (zipWith covers fs gs)
+  _ -> False
+
+-- | The two values put together field by field, where they constrain disjoint
+-- parts of one construction, at any depth.
+joinDisjoint :: Knowledge -> Knowledge -> Maybe Knowledge
+joinDisjoint a b = case (a, b) of
+  (KnowsNothing _, _) -> Just b
+  (_, KnowsNothing _) -> Just a
+  (KnowsFields build c fs, KnowsFields _ d gs) | c == d, length fs == length gs ->
+    KnowsFields build c <$> sequence (zipWith joinDisjoint fs gs)
+  _ -> Nothing
+
+-- | The chain's let prefix and the value under it.
+splitPrefix :: IRExpr -> ([(String, IRExpr)], IRExpr)
+splitPrefix (IRLetIn n v b) = let (ls, e) = splitPrefix b in ((n, v) : ls, e)
+splitPrefix e = ([], e)
+
+chainKnowledge :: InvChain -> Knowledge
+chainKnowledge = uncurry knowledgeOf . splitPrefix . invValue
+
+-- | The chains without those another one says strictly more than about the
+-- same part: @fst e@'s @((a, b), ANY)@ makes @fst (fst e)@'s @((a, ANY),
+-- ANY)@ redundant. What is left of the reads of one variable is pairwise
+-- disjoint or equal, a read being one path into it. (A disjoint chain stays:
+-- a constructor test's @C ANY ANY@ adds its guard.)
+mostInformative :: [InvChain] -> [InvChain]
+mostInformative cs = [ c | (c, k) <- ks, not (any (redundantTo k . snd) ks) ]
+  where
+    ks = [ (c, chainKnowledge c) | c <- cs ]
+    redundantTo k k' = k' `covers` k && not (k `covers` k') && isNothing (joinDisjoint k k')
 
 -- | Make a chain's value syntactically the construction it is, so 'mergeExpr2' can
 -- merge it field by field. An occurrence read through a wrapper the chain
@@ -1663,61 +1792,70 @@ exposeConstructIR = go Map.empty
           Just (IRConstruct tag' fs) | tag' == tag -> Just (fs !! i)
           _ -> Nothing
 
--- The wildcard test merges by disjunction wherever the guards merge by
--- conjunction: a merged value is built out of both paths, so either path
--- reading a wildcard makes the merged value unevaluable.
-mergeExpr2 :: (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
-mergeExpr2 bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
-mergeExpr2 bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
--- The same, field by field, for a user-ADT constructor: one path knows the
--- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
--- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
--- dropped the field: the observation was answered as P(DCons), with the
--- digit never constrained (a silent wrong result once that inverse compiled,
--- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
--- coordinate, so the Jacobian is the product as for the tuple slots.
-mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
-  | Just (c1, fs1) <- ctorSpine e1, Just (c2, fs2) <- ctorSpine e2
-  , c1 == c2, length fs1 == length fs2
-  , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
-  , any (not . isAnyConst) fs2
-  = pointChain (bindings $ foldl IRApply (IRVar c1) (zipWith (\a b -> if isAnyConst a then b else a) fs1 fs2))
-             (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-  where
-    isAnyConst (IRConst VAny) = True
-    isAnyConst _ = False
-    ctorSpine e = go e []
-      where go (IRApply f x) acc = go f (x : acc)
-            go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-            go _ _ = Nothing
--- Expressions are not compatible. Assume they are semantically equal. Then just
--- take the first -- unless only the second is a whole value. A constructor
--- test's inverse knows the constructor and nothing else (@Face ANY ANY@, or
--- the @VAnyExcept@ "anything but" on False); in @(isFace h, h)@ it came first,
--- the slot holding @h@ itself was dropped, and every field went unconstrained:
--- 1.0 at every point (task tuple-ctor-test-of-shared-draw-wrong-result), with
--- @isFace@ of the sentinel crashing at a False first slot. Taking the whole
--- value loses nothing: the consistency of every slot with the witness is
--- checked for the query as a whole.
+-- | Merge two chains of one variable.
 --
--- The path not taken leaves its let prefix in @bindings@, dead, so it is
--- pruned: a constructor test's prefix binds its 'VAnyExcept' sentinel, and
--- 'toInvExprMaybeWith' declines every chain whose value holds one. With the
--- prefix kept, @(isFace h, fst (h, h))@ lost its point inverse to an engine
--- that answered 1.0 at every True first slot where @(isFace h, h)@ answers
--- the fields' product.
-mergeExpr2 bindings c1 c2
-  | holdsWildcard (invValue c1), not (holdsWildcard (invValue c2)) = c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
-  | otherwise = c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
+-- Where they know disjoint parts of one construction (a tuple, a list cell, a
+-- user ADT constructor), at any depth, the parts are put together. Fields a
+-- path leaves ANY carry no coordinate, so the Jacobian is the product. Taking
+-- the first chain instead dropped the field: a constructor test beside a
+-- field read answered as P(constructor) (fuzz-admission-oracle-bugs item 9),
+-- and a nested tuple read leaf by leaf measured one leaf (task
+-- alias-inside-whole-tuple-helper-marginal-drops-density). The wildcard test
+-- merges by disjunction where the guards merge by conjunction: the value is
+-- built out of both paths, so either one reading a wildcard makes it
+-- unevaluable.
+--
+-- Otherwise the one that covers the other is taken, the first of two equals:
+-- they are assumed semantically equal where they know the same part. In
+-- @(isFace h, h)@ the constructor test came first and knows no field; taking
+-- it left every field unconstrained (task
+-- tuple-ctor-test-of-shared-draw-wrong-result). Taking the fuller one loses
+-- nothing: the consistency of every slot with the witness is checked for the
+-- query as a whole.
+--
+-- Two constructions that overlap in part have no Jacobian to give (the shared
+-- part would count twice), and either one alone drops a field, so the value
+-- is marked unevaluable and the query refused.
+--
+-- The path not taken goes with its let prefix ('mergeExpr' prunes what is
+-- left of it): a constructor test's binds its
+-- 'VAnyExcept' sentinel, and 'toInvExprMaybeWith' declines every chain whose
+-- value holds one. With the prefix kept, @(isFace h, fst (h, h))@ lost its
+-- point inverse to an engine that answered 1.0 at every True first slot where
+-- @(isFace h, h)@ answers the fields' product.
+mergeExpr2 :: InvChain -> InvChain -> InvChain
+mergeExpr2 c1 c2
+  | k1 `covers` k2 = c1
+  | Just k <- joinDisjoint k1 k2 =
+      pointChain (foldr (uncurry IRLetIn) (knowledgeExpr k) (prefix1 ++ prefix2))
+                 (IROp OpMult (invCoV c1) (invCoV c2)) (IROp OpAnd (invGuard c1) (invGuard c2))
+                 (IROp OpOr (invReadsAny c1) (invReadsAny c2))
+  | k2 `covers` k1 = c2
+  | overlapping k1 k2 = c1{invReadsAny = IRConst (VBool True)}
+  | otherwise = c1
   where
-    holdsWildcard e = any isWildcard (universeIR e)
-    isWildcard (IRConst VAny) = True
-    isWildcard (IRConst (VAnyExcept _)) = True
-    isWildcard _ = False
-    universeIR e = e : concatMap universeIR (getIRSubExprs e)
-
+    (prefix1, value1) = splitPrefix (invValue c1)
+    (prefix2, value2) = apart Map.empty (splitPrefix (invValue c2))
+    k1 = knowledgeOf prefix1 value1
+    k2 = knowledgeOf (prefix1 ++ prefix2) value2
+    overlapping a b = case (a, b) of
+      (KnowsFields _ c fs, KnowsFields _ d gs) -> c == d && length fs == length gs
+      _ -> False
+    -- The second prefix without the bindings it shares with the first, and with
+    -- every name the first binds to something else renamed: chains solved over different clause sets may recover one node
+    -- from different reads.
+    bound1 = Map.fromList prefix1
+    apart ren ([], e) = ([], rename ren e)
+    apart ren ((n, v) : ls, e)
+      | Map.lookup n bound1 == Just v' = apart (Map.delete n ren) (ls, e)
+      | Just v1 <- Map.lookup n bound1, v1 /= v' =
+          let n' = head [ m | i <- [1 :: Int ..], let m = n ++ "_alt" ++ show i, m `notElem` taken ]
+              (ls', e') = apart (Map.insert n n' ren) (ls, e)
+          in ((n', v') : ls', e')
+      | otherwise = let (ls', e') = apart (Map.delete n ren) (ls, e) in ((n, v') : ls', e')
+      where v' = rename ren v
+    taken = map fst prefix1 ++ map fst (fst (splitPrefix (invValue c2)))
+    rename ren = irMap (\e -> case e of { IRVar n | Just n' <- Map.lookup n ren -> IRVar n'; _ -> e })
 
 -- Takes a list of Horn clauses and converts them to nested letIn expressions.
 -- We do this by declaring a new variable named after the conclusion of the clause

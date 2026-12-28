@@ -173,6 +173,8 @@ knownDivergences =
   , Known "structuredDrawHelperReadsWholeTuple" HelperExtract "" helperReread
   , Known "aliasInsideWholeTupleHelper" HelperExtract "" helperReread
   , Known "aliasedParameterOfRandomTupleArgument" HelperExtract "" helperReread
+  , Known "aliasedParameterOfNestedTupleArgument" HelperExtract "" helperReread
+  , Known "recordReadThroughParameterAndAlias" HelperExtract "" helperReread
   , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
   , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
   , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
@@ -244,6 +246,11 @@ knownSequenceDivergences =
   -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
   , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "sndOfPairWrapperStructuredDraw" [AliasIntro, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  -- The same shape, reached by seeds 20261015 and 20261017 once the programs
+  -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
+  -- draw.
+  , KnownSeq "aliasedParameterOfNestedTupleArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  , KnownSeq "fstOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known

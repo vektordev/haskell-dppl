@@ -983,10 +983,23 @@ a tuple known in one field only then loses the other: in the per-invocation
 copy of `h q = draw r = q in (fst r, snd r)` both reads gave `(s0, ANY)`, and
 `h (Normal, Uniform)` never measured the Uniform (task
 `alias-inside-whole-tuple-helper-marginal-drops-density`). So where a chain
-holds a hole, the occurrences are solved again without the equivalences to
-them, each on its own path. Corpus:
+holds a hole, each read is recovered on its own path (`ownPathChains`): first
+the reads that need no sibling, then, with the value known as far as those
+recover it, the ones whose step does (`snd e` in `(fst e, fst e + snd e)`),
+until no more is found. Fields that only a system of equations determines
+(`(b - a, a * b)`), or that fresh noise hides (task
+`tuple-draw-projection-plus-noise-crashes-on-any`), stay unknown: the query is
+refused, or crashes on the `ANY` where the body computes with it.
+
+`mergeExpr` compares what the chains know (`Knowledge`) at every depth:
+disjoint parts of a construction are put together with the product of their
+Jacobians, and a chain another one covers is left out. Two constructions that
+overlap in part have no Jacobian to give, and refuse. Corpus:
 `data-structures/aliasedParameterOfRandomTupleArgument`,
-`aliasInsideWholeTupleHelper`.
+`aliasedParameterOfNestedTupleArgument`, `aliasInsideWholeTupleHelper`,
+`nestedTupleDrawReadLeafByLeaf`, `tupleDrawFieldBesideSumOfFields`,
+`tupleDrawTriangularReads`, `recordReadThroughParameterAndAlias`,
+`listDrawReadAtTwoPositions`.
 
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 

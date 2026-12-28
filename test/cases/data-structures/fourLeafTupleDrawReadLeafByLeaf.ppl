@@ -1,0 +1,1 @@
+main = draw q = (Normal, (Normal, (Normal, Uniform))) in (fst q, (fst (snd q), (fst (snd (snd q)), snd (snd (snd q)))))

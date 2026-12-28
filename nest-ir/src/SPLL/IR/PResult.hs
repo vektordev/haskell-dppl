@@ -36,7 +36,7 @@ module SPLL.IR.PResult (
   -- * Reading an evaluated result
   pattern VProbDim, pattern VProbDimBC, resultImpossible, valueLayout,
   -- * Dropping the branch count
-  stripBranchCount
+  stripBranchCount, readsAsPackedResult, hidePackedShape
 ) where
 
 import SPLL.IntermediateRepresentation
@@ -100,6 +100,24 @@ literalFields layout e = zip (layoutFields layout) <$> go (length (layoutFields 
     go 1 x = Just [x]
     go n (IRConstruct TgTuple [a, rest]) = (a :) <$> go (n - 1) rest
     go _ _ = Nothing
+
+-- | Whether a function body returning this expression would be taken for a
+-- packed result by 'stripBranchCount', which knows one by its shape alone.
+readsAsPackedResult :: IRExpr -> Bool
+readsAsPackedResult e = case e of
+  IRLetIn _ _ b -> readsAsPackedResult b
+  IRIf _ t f -> readsAsPackedResult t || readsAsPackedResult f
+  _ -> isJust (literalFields WithBranchCount e)
+
+-- | The same value with that shape hidden behind a binding of the given fresh
+-- name, for a tuple of four or more leaves that is a value and not a result:
+-- the body of a lambda computing one lost its third leaf.
+hidePackedShape :: Varname -> IRExpr -> IRExpr
+hidePackedShape fresh e = case e of
+  IRLetIn n v b -> IRLetIn n v (hidePackedShape fresh b)
+  IRIf c t f -> IRIf c (hidePackedShape fresh t) (hidePackedShape fresh f)
+  IRConstruct TgTuple [a, rest] | readsAsPackedResult e -> IRConstruct TgTuple [a, IRLetIn fresh rest (IRVar fresh)]
+  _ -> e
 
 -- | The dim a @topK@-pruned zero reports: far above the real leaf count of
 -- any program, and far below an overflow of the dims added to it (products

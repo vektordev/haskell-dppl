@@ -1,0 +1,3 @@
+data D = D f0::Float, f1::Float, f2::Float
+h q = draw r = q in ((f2 q, f1 r), f0 q)
+main = draw e = D Uniform Normal Normal in h e

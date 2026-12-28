@@ -7,6 +7,7 @@ module SPLL.IRCompiler.Dispatch (
 
 import SPLL.IntermediateRepresentation
 import SPLL.IRUtil
+import SPLL.IR.PResult (readsAsPackedResult, hidePackedShape)
 import SPLL.CompilerConfig
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
@@ -299,6 +300,10 @@ applyBinding meta cumulative rt binding sample = do
           form <- affineFormOf meta v
           let bodyMeta = marginaliseAs x form (withBindingLaw (extendMetaForLambda meta (getTypeInfo l) x) binding x)
           toIRInference bodyMeta cumulative lamBody sample
+   -- The body of a lambda computing a witness, a tuple of any width
+   -- ('hidePackedShape').
+   let asValue e | readsAsPackedResult e = (`hidePackedShape` e) <$> mkVariable "leaves"
+                 | otherwise = return e
    -- Point inversion: the witness recovered by the inverse chain, the
    -- change of variables, and the body factor at the witness.
    let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invReadsAny = invExprReadsAny0} = do
@@ -329,7 +334,7 @@ applyBinding meta cumulative rt binding sample = do
             ++ (case l of Expr _ (Lambda n _) -> n; _ -> toInvCN)
             ++ "': it is recovered through an == or constructor test, which transports no bound"
             ++ " (task fuzz-unconsumed-vanyexcept-reaches-codegen)")
-        invExprP        <- pruneDeadLetIns <$> materializeAnchors meta invExprP0
+        invExprP        <- asValue . pruneDeadLetIns =<< materializeAnchors meta invExprP0
         invExprCoV      <- pruneDeadLetIns <$> materializeAnchors meta invExprCoV0
         invExprGuard    <- pruneDeadLetIns <$> materializeAnchors meta invExprGuard0
         invExprReadsAny <- pruneDeadLetIns <$> materializeAnchors meta invExprReadsAny0
@@ -682,7 +687,7 @@ applyBinding meta cumulative rt binding sample = do
          | cumulative || isArrowRT || not (null lambdaVars) || null enumLeaves = pointInvertWith id chain
          | otherwise = do
             let sr = semiringOf meta
-            invExprP <- pruneDeadLetIns <$> materializeAnchors meta (invValue chain)
+            invExprP <- asValue . pruneDeadLetIns =<< materializeAnchors meta (invValue chain)
             invExprGuard <- pruneDeadLetIns <$> materializeAnchors meta (invGuard chain)
             invExprReadsAny <- pruneDeadLetIns <$> materializeAnchors meta (invReadsAny chain)
             let lInv = IRLambda (boundVar ++ tag) invExprP
@@ -698,8 +703,8 @@ applyBinding meta cumulative rt binding sample = do
             -- The result at the witness 'fixLeaves' makes of the inverse's.
             let callAt fixLeaves = do
                   r <- mkVariable "at_w"
-                  setVariables [(r, IRApply (IRVar atWitness)
-                                   (IRLambda argVar (fixLeaves (IRApply lInv (IRVar argVar)))))]
+                  fixed <- asValue (fixLeaves (IRApply lInv (IRVar argVar)))
+                  setVariables [(r, IRApply (IRVar atWitness) (IRLambda argVar fixed))]
                   return (unpackResult r)
             let leafIsAny w [] = IRUnaryOp OpIsAny w
                 leafIsAny w (st : rest) = IRIf (IRUnaryOp OpIsAny w) constFalseIR (leafIsAny (fieldStepIR st w) rest)

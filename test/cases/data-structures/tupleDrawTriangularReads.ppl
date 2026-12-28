@@ -1,0 +1,2 @@
+h q = (fst q, (fst q * fst (snd q), fst (snd q) - snd (snd q)))
+main = h (Normal, (Uniform, Normal))
