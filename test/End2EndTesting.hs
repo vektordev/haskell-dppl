@@ -2553,9 +2553,7 @@ normalTailPrecisionTests = testGroup "normal upper-tail precision (cumulative-no
   , testProperty "BatchedPython" $ once $ ioProperty $ do
       mpy <- findTorchPython
       case mpy of
-        Nothing -> do
-          hPutStrLn stderr "normal tail precision: batched case skipped -- no torch-enabled python found (set NEST_TORCH_PYTHON)."
-          return (property True)
+        Nothing -> noTorchProperty "normal tail precision: BatchedPython"
         -- Both spaces: the log-space variants reach pythonLibBatched's
         -- log_cumulative_normal (task batched-log-space-density-and-cdf-leaves).
         Just py -> backendCheck "batched" (Just py) (const True) batchedScript

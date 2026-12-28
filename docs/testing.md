@@ -1368,7 +1368,7 @@ fixture through the `-O0` passes: a placeholder of the wrong type reaching a
 backend is a typing fact the optimized IR can hide. A disagreement fails the
 program, unless `ExportIRFixtures.knownFixtureFailures` lists it (the fixture
 mechanism: a listed query that starts to agree fails as "may be fixed"). A
-missing toolchain fails the run ("Missing toolchains" below).
+missing toolchain fails the run ("Missing toolchains" above).
 
 - **Default tier, `LiveAgreement`** (four shards): the non-`slow` programs,
   keyed on their IR only (the key row above). It costs nothing when no IR
