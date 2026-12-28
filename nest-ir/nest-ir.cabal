@@ -149,6 +149,7 @@ test-suite nest-ir-test
       TestGeneratorCensus
       TestIRBackendsAgree
       TestIRTypeCheck
+      TestOptimizerCapture
       TestOptimizerFold
       TestPResult
       TestPythonPrelude

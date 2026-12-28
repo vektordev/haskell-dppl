@@ -64,8 +64,7 @@ import SPLL.ReservedNames (perValuePointSuffix, perValuePriorSuffix, perValueGiv
                            perValueHelperSuffixes, queryParamName, accProbParamName, topKCutoffParamName, probSuffix)
 import SPLL.Semiring (Semiring(..), mkSemiring, orIR)
 import SPLL.Analysis (annotateEnumsProg)
-import SPLL.IROptimizer (allNamesIR)
-import SPLL.IRUtil (renameVar)
+import SPLL.IRUtil (allNamesIR, renameVar)
 
 import Data.List (intercalate, nub)
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
