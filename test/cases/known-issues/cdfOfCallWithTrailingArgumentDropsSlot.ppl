@@ -1,0 +1,2 @@
+pair x a = (x, a)
+main = pair Uniform 2.0

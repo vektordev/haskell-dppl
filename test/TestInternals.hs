@@ -4013,7 +4013,7 @@ expectOrthantRefusal src = do
 -- probability variant keeps working. The independent (read-once) shapes are
 -- answered, pinned by @let-bindings/tupleCdfThrough*@ in the corpus.
 tupleCdfCorrelatedRefusedTests :: TestTree
-tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more than once is refused"
+tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more than once is refused" $
   [ testCase src $ do
       let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
       let compiled = compile defaultCompilerConfig prog
@@ -4028,7 +4028,19 @@ tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more t
            -- The same through a named callee (task
            -- tuple-cdf-through-named-callee-measures-only-witnessed-slot): the
            -- refusal precedes the callee's integrate-function fold.
-           , "f x = (x, x + 1.0)\nmain = f Uniform" ]
+           , "f x = (x, x + 1.0)\nmain = f Uniform"
+           -- With a deterministic argument after the random one, the call at
+           -- the random argument still awaits it, and its CDF was the witnessed
+           -- slot's alone (task helper-param-scaled-side-operand-no-probability).
+           , "f x a = (x, a * x)\nmain = f Uniform 0.7"
+           , "f a x b = draw u = x in (a * u, b * u)\nmain = f 0.7 Normal 2.0" ]
+  ] ++
+  [ testCase src $ do
+      let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
+      expectVariantRefused "main" "integ" "binding more than one random argument" (compile defaultCompilerConfig prog)
+  -- The last random argument is read once, the slots of the others were dropped.
+  | src <- [ "f x y a = (a * x, x + y)\nmain = f Normal Normal 0.7"
+           , "f x y z a = draw u = x + y in ((u + y, a * u), z)\nmain = f Normal Normal Normal 0.7" ]
   ]
 
 -- | Count occurrences of @IRVar name@ in an expression.

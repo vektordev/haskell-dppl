@@ -1,0 +1,2 @@
+plu u11 u12 u13 u22 u23 u33 l21 l31 l32 x1 x2 x3 = draw w1 = u11 * x1 + u12 * x2 + u13 * x3 in draw w2 = u22 * x2 + u23 * x3 in draw w3 = u33 * x3 in (l31 * w1 + l32 * w2 + w3, (w1, l21 * w1 + w2))
+main = draw x1 = Normal in draw x2 = Normal in draw x3 = Normal in plu 2.0 0.5 (-1.0) 1.5 0.3 (-0.8) 0.7 (-0.4) 0.6 x1 x2 x3

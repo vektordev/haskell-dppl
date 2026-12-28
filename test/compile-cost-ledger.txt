@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=630K/37G b0=610K/39G
+# total O2=640K/38G b0=610K/40G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -375,6 +375,7 @@ helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
 helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
 helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
+helperParamScaledSideOperand O2=1.4K/210M b0=1.4K/210M eval-O2=65K eval-O0=300K
 helperParamShadowsEnumeratedDraw O2=330/16M b0=400/18M eval-O2=44K eval-O0=51K
 helperParamZeroExpNormal O2=250/4.4M b0=250/4.4M eval-O2=56K eval-O0=59K
 helperParamZeroScaleNormalsGreater O2=250/4.8M b0=250/4.7M eval-O2=29K eval-O0=31K
@@ -388,6 +389,7 @@ helperParamZeroTimesUniformShifted O2=330/13M b0=330/13M eval-O2=55K eval-O0=80K
 helperParameterNeuralRead O2=520/15M b0=520/15M eval-O2=53K eval-O0=69K
 helperParameterPointMassLaw O2=120/3.5M b0=120/3.5M eval-O2=27K eval-O0=29K
 helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O0=22K
+helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K
