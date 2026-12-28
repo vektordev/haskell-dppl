@@ -4,8 +4,8 @@
 -- p((0.5, 2.5)) answered 1.0 at dim 1. Docs task
 -- alias-of-tuple-component-before-helper-call-plus-vany-type-error.
 p((0.5, 1.5))=(1.0, 2.0)
-p((0.5, 2.5))=(0.0, 2.0)
-p((0.5, 0.5))=(0.0, 2.0)
-p((1.5, 1.5))=(0.0, 2.0)
+p((0.5, 2.5)) is impossible
+p((0.5, 0.5)) is impossible
+p((1.5, 1.5)) is impossible
 p((0.5, ANY))=(1.0, 1.0)
-p((ANY, 2.5))=(0.0, 1.0)
+p((ANY, 2.5)) is impossible

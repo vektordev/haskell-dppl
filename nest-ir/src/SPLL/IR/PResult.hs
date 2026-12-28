@@ -13,7 +13,8 @@
 --   was compiled in (linear or log space). A 'Double'.
 -- * @dim@: how many continuous dimensions the value is a density over; 0 is a
 --   discrete mass. An 'Int' ('VInt'), never a float: it counts (task
---   presult-dim-as-int). A @topK@-pruned zero reports 'prunedDim' or more.
+--   presult-dim-as-int). A @topK@-pruned zero reports 'prunedDim' or more. An
+--   impossible result reports 0 ('zeroImpossibleDim').
 -- * @branchCount@: how many enumerated branches were traversed. A 'Double'.
 --   Present only while branches are counted; 'stripBranchCount' removes it.
 -- * @impossible@: a 'Bool', set when the result is a structurally impossible
@@ -32,7 +33,7 @@ module SPLL.IR.PResult (
   -- * Building and reading the IR encoding
   packFields, fieldOf, projectedFrom, literalFields,
   -- * Field encodings
-  prunedDim, isPrunedDim,
+  prunedDim, isPrunedDim, zeroImpossibleDim,
   -- * Reading an evaluated result
   pattern VProbDim, pattern VProbDimBC, resultImpossible, valueLayout,
   -- * Dropping the branch count
@@ -41,6 +42,7 @@ module SPLL.IR.PResult (
 
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Value
+import Data.List (isSuffixOf)
 import Data.Maybe (isJust, fromMaybe)
 import qualified Data.Set as Set
 import SPLL.ReservedNames (genSuffix, probSuffix, integSuffix)
@@ -130,6 +132,91 @@ prunedDim = 2 ^ (30 :: Int)
 isPrunedDim :: IRExpr -> IRExpr
 isPrunedDim (IRConst (VInt d)) = IRConst (VBool (d >= prunedDim))
 isPrunedDim d = IROp OpGreaterThan d (IRConst (VInt (prunedDim - 1)))
+
+-- | A function body returning a packed result, made to return dim 0 wherever
+-- the result is impossible: the rule for the dim of an impossible result, put
+-- where a result leaves its function (task
+-- impossible-branch-dimension-semantics; "SPLL.IR.Semiring", "The dim of an
+-- impossible result", states it). The flag decides, never the
+-- probability: a density that underflows to 0.0 keeps its dim.
+--
+-- Follows the body to each result it returns, through lets, both arms of an
+-- 'IRIf', parameter lambdas and a let whose variable is returned field by
+-- field. A result that obeys the rule already is left as it is ('obeys': its
+-- dim is a constant 0, its flag a constant 'False', or it is what an inference
+-- function returned), so a wrapper around a call costs nothing. Any other
+-- tail is a result computed elsewhere, bound to be read; @closure@ says that
+-- the function returns a function, whose own results such a tail does not
+-- hold, and leaves it alone. @fresh@ is a name the body does not use.
+zeroImpossibleDim :: ResultLayout -> Bool -> Varname -> IRExpr -> IRExpr
+zeroImpossibleDim layout closure fresh = go Set.empty
+  where
+    -- @known@: the variables bound to a result that obeys the rule.
+    go known e = case e of
+      IRLambda n b  -> IRLambda n (go (Set.delete n known) b)
+      IRLetIn n v b
+        | returnsFieldsOf n b -> IRLetIn n (go known v) b
+        | otherwise           -> IRLetIn n v (go (bind known n v) b)
+      IRIf c t f    -> IRIf c (go known t) (go known f)
+      _ | Just fields <- literalFields layout e -> literal known e fields
+        | closure || obeys known e -> e
+        | otherwise -> bound known e
+    -- The flag is copied into the dim only where the copy is small; otherwise
+    -- the whole result is bound, so that nothing in it is computed twice.
+    literal known e fields = case (lookup FieldDim fields, lookup FieldImpossible fields) of
+      (Just dim, Just flag)
+        | Just dim' <- guardDim known flag dim ->
+            packFields layout (\f -> if f == FieldDim then dim' else fromMaybe dim (lookup f fields))
+      _ -> bound known e
+    bound known e = IRLetIn fresh e (literal known (IRVar fresh) [(f, fieldOf layout f (IRVar fresh)) | f <- layoutFields layout])
+
+    -- @if flag then 0 else dim@, with the test pushed into the arms and the
+    -- let-block the two share (an @ANY@ test guards every field, and a leaf
+    -- block is copied into each), where it often folds away and never hides
+    -- that the fields are computed alike.
+    guardDim known flag dim = case (flag, dim) of
+      _ | pairObeys known flag dim -> Just dim
+      (IRConst (VBool True), _) -> Just zero
+      (IRIf c i j, IRIf c' a b) | c == c' -> IRIf c <$> guardDim known i a <*> guardDim known j b
+      (IRLetIn n v i, IRLetIn n' v' a) | n == n', v == v' -> IRLetIn n v <$> guardDim (bind known n v) i a
+      _ | small flag -> Just (IRIf flag zero dim)
+      _ -> Nothing
+    -- A test the optimizer merges with the flag field's own copy, or that costs
+    -- a few comparisons where it cannot: no call and no loop.
+    small e = let ns = nodes e in null (drop 40 ns) && not (any costly ns)
+    nodes e = e : concatMap nodes (getIRSubExprs e)
+    costly e = case e of
+      IRApply{}   -> True
+      IRBuiltin{} -> True
+      _           -> False
+
+    obeys known e = case e of
+      IRError _     -> True
+      IRVar n       -> n `Set.member` known
+      IRLetIn n v b -> obeys (bind known n v) b
+      IRIf _ t f    -> obeys known t && obeys known f
+      IRApply f _   -> inferenceCallee f
+      _ | Just fields <- literalFields layout e
+        , Just dim <- lookup FieldDim fields
+        , Just flag <- lookup FieldImpossible fields -> pairObeys known flag dim
+      _ -> False
+    pairObeys known flag dim =
+      dim == zero || flag == IRConst (VBool False)
+      || case (projectedFrom layout FieldImpossible flag, projectedFrom layout FieldDim dim) of
+           (Just (IRVar r), Just (IRVar r')) -> r == r' && r `Set.member` known
+           _ -> False
+    bind known n v | obeys known v = Set.insert n known
+                   | otherwise     = Set.delete n known
+    -- A program function's inference function, or a network's: every one
+    -- returns a result that obeys the rule.
+    inferenceCallee e = case e of
+      IRApply f _ -> inferenceCallee f
+      IRVar n     -> any (`isSuffixOf` n) [probSuffix, integSuffix]
+      _           -> False
+    returnsFieldsOf n e = case literalFields layout e of
+      Just fields -> and [x == fieldOf layout f (IRVar n) | (f, x) <- fields]
+      Nothing     -> False
+    zero = IRConst (VInt 0)
 
 -- | The layout of an evaluated result, read off its shape: a third nested
 -- pair means the branch count is there (the flag that ends either layout is

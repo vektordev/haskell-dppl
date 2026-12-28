@@ -643,6 +643,29 @@ scaledNormalDensity sr z scaleFactors
 --
 -- The combinators below are the whole algebra; cases name one instead of
 -- re-deriving all three fields inline.
+--
+-- == The dim of an impossible result
+--
+-- An impossible result has dim 0 (task impossible-branch-dimension-semantics,
+-- decided 2026-12-28). A dim says what a non-zero answer would be a density
+-- over, and an event that cannot occur has no such answer. The rule is one for
+-- all: a product with an impossible factor ('prodP'), a mixture of impossible
+-- alternatives ('mixWith') and a failed guard ('guardP') all report 0. The
+-- flag decides, never the probability: a tail density that underflows to 0.0
+-- is possible, and keeps its dim. A pruned zero ('prunedP') is possible too,
+-- and keeps 'prunedDim'.
+--
+-- What a function returns obeys the rule: 'SPLL.IR.PResult.zeroImpossibleDim'
+-- puts the 0 there, for every probability and integrate function. Within a
+-- function body the dim of an impossible 'PResult' is unspecified instead, and
+-- nothing may depend on it: a consumer of a dim tests the flag first
+-- ('mixWith', 'termPossible') or uses the dim only to scale a probability that
+-- is zero anyway ('scaleCoV'). So 'prodP' may add dims without a branch on the
+-- flag, which every product would otherwise copy into its dim, and a factor
+-- another one has ruled out need not be evaluated for its dim. The pruned test
+-- ('isPrunedDim') is the one read that does not consult the flag; where a
+-- pruned factor meets an impossible one it answers "pruned", which claims less
+-- than "impossible" and is sound.
 
 -- | A continuous density leaf observed at @sample@: dim 1 (ANY-guarded), one branch.
 -- Never impossible: a density may be arbitrarily small (and may underflow to a
@@ -752,7 +775,8 @@ impossibleWhen cond r
   | otherwise                 = r { rImposs = IRIf cond constTrueIR (rImposs r) }
 
 -- | Independent conjunction: probabilities multiply, dims add, branch counts
--- add, and the conjunction is impossible if either factor is.
+-- add, and the conjunction is impossible if either factor is. The sum of the
+-- dims means nothing then; see "The dim of an impossible result" above.
 prodP :: Semiring -> PResult -> PResult -> PResult
 prodP sr (PResult aP aDim aBC aImp) (PResult bP bDim bBC bImp) =
   PResult (P (srTimes sr (unP aP) (unP bP))) (IROp OpPlus aDim bDim) (IROp OpPlus aBC bBC) (orIR aImp bImp)

@@ -49,6 +49,27 @@ presultTests = testGroup "PResult layout"
   , testCase "a float dim matches neither pattern" $ do
       v <- evalClosed (packFields WithoutBranchCount (\f -> if f == FieldDim then IRConst (VFloat 2) else fieldExpr f))
       assertBool (show v) (case v of VProbDim {} -> False; _ -> True)
+  , testCase "zeroImpossibleDim zeroes the dim where the flag holds, and only there" $ sequence_
+      [ do v <- evalClosed (zeroImpossibleDim l False "l_t" (shape (packFields l (\f -> if f == FieldImpossible then flag else fieldExpr f))))
+           assertEqual (show l ++ ", " ++ name ++ ", flag " ++ show imposs) (Just imposs, Just (if imposs then 0 else 2))
+             (resultImpossible v, case v of { VProbDim _ d -> Just d; _ -> Nothing })
+      | l <- [minBound .. maxBound]
+      , imposs <- [True, False]
+      , flag <- [IRConst (VBool imposs), IROp OpLessThan (IRConst (VFloat 0)) (IRConst (VFloat (if imposs then 1 else -1)))]
+      , (name, shape) <-
+          [ ("returned as built", id)
+          , ("under a let", IRLetIn "x" (IRConst (VFloat 1)))
+          , ("in both arms", \e -> IRIf (IROp OpLessThan (IRConst (VFloat 0)) (IRConst (VFloat 1))) e e)
+          , ("returned by a call", \e -> IRApply (IRLambda "x" e) (IRConst (VFloat 1))) ] ]
+  , testCase "zeroImpossibleDim leaves a constant 0 dim, a False flag and a closure alone" $ do
+      let with d i = packFields WithBranchCount (\f -> case f of
+            FieldDim -> d
+            FieldImpossible -> i
+            _ -> fieldExpr f)
+          unchanged closure e = assertEqual (show e) e (zeroImpossibleDim WithBranchCount closure "l_t" e)
+      unchanged False (with (IRConst (VInt 0)) (IRVar "i"))
+      unchanged False (with (IRVar "d") (IRConst (VBool False)))
+      unchanged True (IRApply (IRVar "f") (IRVar "x"))
   , testCase "stripBranchCount reads a callee's flag where the uncounted layout puts it" $ do
       let calleeEnv = envOf [ ("f", IRLambda "x" (packFields WithBranchCount fieldExpr))
                             , ("g", IRLambda "x" (IRLetIn "r" (IRApply (IRVar "f_prob") (IRVar "x"))

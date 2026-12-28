@@ -348,8 +348,8 @@ harnessRoutingError backend tc =
 -- is checked unconditionally for a 'Possible' expectation -- there is no more
 -- "skip the dim check because the actual probability happened to be zero"
 -- special case (see docs/testing.md, "`.tst` expectations", task
--- tst-dim-unasserted-at-zero-probability) -- and not checked at all for
--- 'Impossible', which asserts prob=0 and imposs=True instead of a dim.
+-- tst-dim-unasserted-at-zero-probability). 'Impossible' asserts prob=0, dim=0
+-- and imposs=True.
 checkExpectation :: String -> String -> Expectation -> Double -> Int -> IRValue -> Property
 checkExpectation probLabel name (Possible (VFloat expectedProb) expectedDim mImp) outProb outDim res =
   counterexample (probLabel ++ " differs for test case " ++ name ++ ". Expected: " ++ show expectedProb ++ " Got: " ++ show outProb) ((abs (outProb - expectedProb)) < probTolerance) .&&.
@@ -357,8 +357,9 @@ checkExpectation probLabel name (Possible (VFloat expectedProb) expectedDim mImp
     checkImposs name mImp res
 checkExpectation _ name (Possible other _ _) _ _ _ =
   counterexample ("malformed expected result in test case " ++ name ++ ": the probability must be a float, got " ++ show other) False
-checkExpectation probLabel name Impossible outProb _outDim res =
+checkExpectation probLabel name Impossible outProb outDim res =
   counterexample (probLabel ++ " differs for test case " ++ name ++ ". Expected: 0.0 Got: " ++ show outProb) (abs outProb < probTolerance) .&&.
+    counterexample ("Dimensionality of an impossible result is not 0 for test case " ++ name ++ ". Got: " ++ show outDim) (outDim === 0) .&&.
     checkImposs name (Just True) res
 
 testInterpreter :: Program -> Either CompilerError CheckedIR -> TestCase -> Property
@@ -1182,11 +1183,9 @@ juliaBatchTestCode projectDir allCases =
 -- The compiled result is (prob, (dim, impossible)) -- the trailing field is the
 -- internal impossibility flag (design inference-result-side-channels), which is
 -- not stripped from the emitted code, hence the nested dim access below. The
--- dim's value is checked only when the .tst row's 'Expectation' actually
--- states a dim ('Possible') -- unconditionally, not gated on the runtime
--- probability any more -- and not for 'Impossible' rows, which have none to
--- check (see docs/testing.md, "`.tst` expectations"). Its type (an Int) is
--- checked on every row.
+-- dim's value (0 for an 'Impossible' row) and its type (an Int) are checked on
+-- every row, not gated on the runtime probability (see docs/testing.md,
+-- "`.tst` expectations").
 juliaModuleTestCases :: String -> [TestCase] -> String
 juliaModuleTestCases modName tcs =
   modName ++ ".main_gen(" ++ intercalate ", " (map jVal exampleParams) ++ ")\n" ++
@@ -1194,18 +1193,15 @@ juliaModuleTestCases modName tcs =
     let (name, sample, params, expct) = unpackTestCase tc
         call = modName ++ "." ++ mainName tc ++ "(" ++ jVal sample ++ ", " ++ intercalate ", " (map jVal params) ++ ")"
         outProb = VFloat (expectationProb expct)
-        -- The dim is an Int on every row, 'Impossible' ones included: Julia's
-        -- @0 == 0.0@ holds, so a value comparison alone would pass a float dim.
+        -- The type check: Julia's @0 == 0.0@ holds, so a value comparison
+        -- alone would pass a float dim.
         dimCheck =
           "if typeof(tmp[2][1]) != Int\n\
           \  error(\"Dimensionality is not an Int: \" * repr(tmp[2][1]) * \" in test case " ++ name ++ "\")\n\
-          \end\n" ++
-          case expectationDim expct of
-            Nothing -> ""
-            Just d  ->
-              "if tmp[2][1] != " ++ show d ++ "\n\
-              \  error(\"Dimensionality wrong: \" * string(tmp[2][1]) * \"/=" ++ show d ++ " in test case " ++ name ++ "\")\n\
-              \end\n"
+          \end\n\
+          \if tmp[2][1] != " ++ show (expectationDim expct) ++ "\n\
+          \  error(\"Dimensionality wrong: \" * string(tmp[2][1]) * \"/=" ++ show (expectationDim expct) ++ " in test case " ++ name ++ "\")\n\
+          \end\n"
     in "tmp = " ++ call ++ "\n\
        \if abs(tmp[1] - " ++ juliaVal outProb ++ ") > " ++ show probTolerance ++ "\n\
        \  error(\"Probability wrong: \" * string(tmp[1]) * \"/=\" * string(" ++ juliaVal outProb ++ ") * \"in test case " ++ name ++ "\")\n\
@@ -1247,25 +1243,20 @@ pythonTestCode src tcs =
     mainName (ProbTestCase _ _ _ _ _) = "main.forward"
     mainName (CumulTestCase _ _ _ _) = "main.integrate"
     mainName tc = error (harnessRoutingError "Python" tc)
-    -- The dim's value is checked only when the .tst row's 'Expectation'
-    -- states a dim ('Possible') -- unconditionally, not gated on the runtime
-    -- probability any more -- and not for 'Impossible' rows, which have none
-    -- to check (see docs/testing.md, "`.tst` expectations"). Its type is
-    -- checked on every row.
+    -- The dim's value (0 for an 'Impossible' row) and its type are checked on
+    -- every row, not gated on the runtime probability (see docs/testing.md,
+    -- "`.tst` expectations").
     pyCase tc =
       let (name, sample, params, expct) = unpackTestCase tc
           outProb = VFloat (expectationProb expct)
-          -- The dim is an int on every row, 'Impossible' ones included:
-          -- Python's @0 == 0.0@ holds, so a value comparison alone would
-          -- pass a float dim. @type(...) is int@ also refuses a bool.
+          -- The type check: Python's @0 == 0.0@ holds, so a value comparison
+          -- alone would pass a float dim. @type(...) is int@ also refuses a
+          -- bool.
           dimCheck =
             "if type(tmp[1][0]) is not int:\n\
-            \  raise ValueError(\"Dimensionality is not an int: \" + repr(tmp[1][0]) + \" in test case " ++ name ++ "\")\n" ++
-            case expectationDim expct of
-              Nothing -> ""
-              Just d  ->
-                "if tmp[1][0] != " ++ show d ++ ":\n\
-                \  raise ValueError(\"Dimensionality wrong: \" + str(tmp[1][0]) + \"/=" ++ show d ++ " in test case " ++ name ++ "\")\n"
+            \  raise ValueError(\"Dimensionality is not an int: \" + repr(tmp[1][0]) + \" in test case " ++ name ++ "\")\n\
+            \if tmp[1][0] != " ++ show (expectationDim expct) ++ ":\n\
+            \  raise ValueError(\"Dimensionality wrong: \" + str(tmp[1][0]) + \"/=" ++ show (expectationDim expct) ++ " in test case " ++ name ++ "\")\n"
       in
         "tmp = " ++ mainName tc ++ "(" ++  pyVal sample ++ ", " ++ intercalate ", " (map pyVal params) ++ ")\n\
         \if abs(tmp[0] - " ++ pyVal outProb ++ ") > " ++ show probTolerance ++ ":\n\
@@ -3024,8 +3015,8 @@ batchGroups enumOf isNeural tcs = mapM build grouped
                             , bgNoSample = [ns | (_, _, _, _, _, ns) <- g]
                             , bgBatch   = sb }
     build [] = Nothing
-    -- 'Impossible' rows (no stated dim) fall through to the final wildcard and
-    -- are simply not batched, the same treatment 'containsAnyExceptV' above
+    -- 'Impossible' rows fall through to the final wildcard and are not batched
+    -- here (the agreement sweeps ask them of the batched module), the same treatment 'containsAnyExceptV' above
     -- gives a 'VAnyExcept'-carrying query point.
     asQuery (ProbTestCase _ s ps (Possible (VFloat ep) ed _) ns)  = Just (False, ps, s, ep, ed, ns)
     asQuery (CumulTestCase _ s ps (Possible (VFloat ep) ed _)) = Just (True,  ps, s, ep, ed, False)

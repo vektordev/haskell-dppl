@@ -17,7 +17,7 @@ import PredefinedFunctions
 import SPLL.Analysis (isEnumerable, enumerableDomain)
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List ((\\), find)
+import Data.List ((\\))
 import Data.Functor ((<&>))
 import Control.Applicative ((<|>))
 import SPLL.Typing.ForwardChaining
@@ -243,58 +243,6 @@ anyAtUserConstructor meta name sample act
       o <- scoped act
       anySafeShared (semiringOf meta) sample o
   | otherwise = act
-
--- | Does every value of this type necessarily contribute dimension 0 -- i.e.
--- is it discrete through and through?
---
--- This exists to bound the branch pruning in the field-constructor equation
--- (task recursive-list-prob-missed-cse). Pruning a field that an earlier field
--- has already ruled out means not evaluating it, which means its dimension
--- contribution is reported as 0 rather than whatever it would have been. That
--- is only safe when the two are the same number.
---
--- It has to be a TYPE-level test, and it is genuinely not possible to do
--- better by inspecting the compiled field: a recursive call's 'rDim' is a
--- projection off the call's own result ('IRDestruct AcFst (IRDestruct AcSnd
--- (IRVar "l_9_guarded"))'), so reading the true dimension requires performing
--- exactly the recursion the pruning exists to avoid. Dimension and pruning are
--- mutually exclusive for any field that can carry a continuous payload, which
--- is why this predicate is the boundary rather than something cleverer.
---
--- The convention it protects is pinned by 'test/cases/data-structures/
--- tupleRoundtrip.tst': @p((0.5, 2.5))=(0.0, 2.0)@ -- an out-of-support query
--- against a tuple of two continuous fields still reports dimension 2, not 0.
--- Dimensionality there is a property of the branch, not of the query point.
--- ('mixWith' is the opposite case and needs no protection: it discards an
--- impossible side's dimension outright before comparing.)
---
--- Conservative in both directions that matter: an unknown, open or
--- not-yet-resolved type answers 'False' (no pruning, current behaviour), and a
--- recursive ADT terminates via @seen@ rather than being assumed either way.
-dimZeroByType :: [ADTDecl] -> RType -> Bool
-dimZeroByType decls = go []
-  where
-    go seen ty = case ty of
-      TBool        -> True
-      TInt         -> True
-      TSymbol      -> True
-      TUnit        -> True
-      NullList     -> True
-      ListOf t     -> go seen t
-      TTensor _ t  -> go seen t
-      Tuple a b    -> go seen a && go seen b
-      TEither a b  -> go seen a && go seen b
-      -- A recursive ADT is dimension-0 as long as no reachable field is
-      -- continuous; revisiting a name already on the stack adds no new
-      -- field types, so it answers 'True' and lets the other arms decide.
-      TADT n
-        | n `elem` seen -> True
-        | otherwise     -> case find ((== n) . dataName) decls of
-            Nothing -> False
-            Just d  -> all (go (n : seen) . snd) (concatMap snd (constructors d))
-      -- TFloat, TVarR (may be instantiated continuous), TThetaTree, TArrow,
-      -- BottomTuple, GreaterType, NotSetYet.
-      _            -> False
 
 toIRInference :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
 --toIRInference meta cumulative expr sample | trace (show expr) False = undefined
@@ -1189,8 +1137,7 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
   -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
   anyAtUserConstructor meta (resolveInjF rt name) sample $ do
   let resolvedName = resolveInjF rt name
-  let localAdts = adtDecls meta
-  FPair fwd inversions <- instantiate mkVariable localAdts resolvedName
+  FPair fwd inversions <- instantiate mkVariable (adtDecls meta) resolvedName
   let inVars = inputVars fwd
   let outV = soleOutputVar fwd
   -- Inline the sample directly into each inverse body (instead of binding it to
@@ -1220,9 +1167,9 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
   -- are distinct and each emitted once, just not pruned by a sample that has
   -- already ruled one out.
   --
-  -- The guard is threaded through 'guardedSubInference' -- the same mechanism
-  -- the applicability test already uses -- so it is baked INTO the bound value
-  -- by 'closeResult' rather than applied to the returned 'PResult' afterwards.
+  -- The guard joins the applicability test in 'closeResult', so it is baked
+  -- INTO the bound value rather than applied to the returned 'PResult'
+  -- afterwards.
   -- That is what makes it prune rather than merely zero: a shared let-in block
   -- is evaluated where it is bound, so a guard layered on top of the result
   -- would come too late to stop the recursion.
@@ -1233,10 +1180,20 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
   -- An all-constant accumulator adds no guard at all, which is what keeps
   -- cumulative mode untouched: its deterministic fields are 'mass'es with no
   -- impossibility flag, so nothing ever accumulates there.
-  let pruneGuards fieldType accImposs
-        | accImposs == constFalseIR        = []
-        | not (dimZeroByType localAdts fieldType) = []
-        | otherwise                        = [notIR accImposs]
+  --
+  -- A pruned field's dim is lost with the rest of it, and cannot be recovered:
+  -- a recursive call's dim is a projection off the call's own result. That is
+  -- no loss, for the product is impossible, and an impossible result's dim is
+  -- 0 whatever its factors' dims add up to ("SPLL.IR.Semiring", "The dim of an
+  -- impossible result"; task impossible-branch-dimension-semantics). Before
+  -- that rule only a field without a Float in its type was pruned.
+  --
+  -- Only a field that loops or calls ('openIterates') is worth the guard. A
+  -- leaf's few operations cost less than the test, which would also hide its
+  -- constant dim and flag from folding.
+  let pruneGuards accImposs fieldO
+        | accImposs == constFalseIR || not (openIterates fieldO) = []
+        | otherwise = [notIR accImposs]
   (revFieldResults, _) <- foldM
     (\(acc, accImposs) (inV, p) -> do
       let inv = inversionFor resolvedName inV inversions
@@ -1248,10 +1205,9 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
       -- recursive list, e.g. 'main = if Uniform>p then [] else X:main'
       -- compiles its tail field exactly here -- so this field's own
       -- computation is isolated and re-guarded on its own applicability test
-      -- rather than left in the ambient scope (see 'guardedSubInference').
-      fieldRes <- guardedSubInference meta
-                    (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs)
-                    (probF meta cumulative p (inlineSample invBody))
+      -- rather than left in the ambient scope (as 'guardedSubInference' does).
+      fieldO <- scoped (probF meta cumulative p (inlineSample invBody))
+      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards accImposs fieldO) fieldO
       -- Bind the accumulator: an inline field's flag already contains
       -- 'accImposs' (through its prune guard), so the unbound OR would hold
       -- it twice and N fields would copy the first flag 2^N times. Binding
