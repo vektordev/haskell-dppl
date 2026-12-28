@@ -465,16 +465,23 @@ applyBinding meta cumulative rt binding sample = do
           --
           -- Read once here, it may still be read twice in the function it is
           -- passed to (@h a = (a, a + 1.0)@ with @draw e = Uniform in h e@
-          -- answered 0 at (0.5, 1.2) for 0.2), which is the same refusal; a
-          -- tuple whose fields are read once each is not.
+          -- answered 0 at (0.5, 1.2) for 0.2), which is the same refusal. A
+          -- tuple a saturated call takes and whose fields the callee reads once
+          -- each is one occurrence with no field read twice, so it is not
+          -- refused.
           --
           -- A call still awaiting arguments (@f Normal 0.7@ compiled at @f
           -- Normal@) keeps the 'TArrow' arm where its result is a scalar, or
-          -- a structure that reads the variable once; that arm measures the
-          -- witnessed slot alone. With the variable read twice under a field,
-          -- or another random argument already bound, it dropped the other
-          -- slots: @f x a = (x, x + a)@ called as @f Normal 0.7@ answered
-          -- P(x + 0.7 <= s1) at (s0, s1).
+          -- a structure with one occurrence of the parameter; that arm measures
+          -- the witnessed slot alone. With two occurrences under a field, or
+          -- another random argument already bound, it dropped the other slots:
+          -- @f x a = (x, x + a)@ called as @f Normal 0.7@ answered P(x + 0.7
+          -- <= s1) at (s0, s1). The occurrences counted here are the callee's
+          -- own ('singleUse'), so a tuple parameter is refused also where each
+          -- field is read once: @f p a = (fst p + a, snd p)@ on @(Normal,
+          -- Normal) 0.5@ was answered right, but the same path complements
+          -- both fields' factors for a decreasing slot (@(a * fst p, snd p)@
+          -- at a = -2.0).
           _ | cumulative && (not arrowRT || underField) && readTwice ->
                 refuse lChainName ("cannot compute a cumulative distribution through binding '" ++ userVar
                   ++ "': it is read more than once, so the slots it reaches are correlated and"
