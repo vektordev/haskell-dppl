@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=640K/38G b0=610K/40G
+# total O2=650K/39G b0=620K/41G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -159,6 +159,11 @@ bernoulliRateWitnessedFromSibling O2=320/9.8M b0=320/9.7M eval-O2=44K eval-O0=73
 betaBernoulliTwoFlips O2=650/26M b0=650/26M eval-O2=57K eval-O0=100K
 call O2=220/8.2M b0=220/8.1M eval-O2=84K eval-O0=150K
 calleeParameterNamedLikeCallerBinder O2=820/35M b0=400/18M eval-O2=390K eval-O0=1.0M
+caseEitherPair O2=870/27M b0=4.0K/160M eval-O2=1.1M eval-O0=2.2M
+caseListRecursion O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=6.9M
+caseMaybeContinuous O2=240/19M b0=240/19M eval-O2=46K eval-O0=75K
+caseSceneRebuild O2=1.6K/100M b0=1.6K/100M eval-O2=11M eval-O0=47M
+caseSceneRecolor O2=1.8K/190M b0=1.8K/190M eval-O2=1.2M eval-O0=18M
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
 cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
@@ -272,6 +277,7 @@ drawProductReadUnderBinding O2=1.6K/61M b0=2.3K/140M eval-O2=860K eval-O0=1.9M
 drawRedexInsideAffineSum O2=60/2.0M b0=60/1.9M eval-O2=47K eval-O0=51K
 drawSelfEqualityBare O2=120/3.2M b0=7/720K eval-O2=21K eval-O0=27K
 drawSharedDraw O2=440/16M b0=440/16M eval-O2=45K eval-O0=93K
+drawSingleConstructor O2=480/58M b0=480/58M eval-O2=64K eval-O0=680K
 drawSingleReadInPlaceCompare O2=190/5.0M b0=8/1.3M eval-O2=44K eval-O0=49K
 drawSingleReadInPlaceMap O2=810/20M b0=810/20M eval-O2=99K eval-O0=320K
 drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
@@ -945,9 +951,9 @@ zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G
 discreteCdfPmfEnumerationTwin pin=20K/3.4G
 gaussianTrajectoryUnprunedModuleSize pin=3.2K/170M
+helperDeterministicDrawChainGrowth@N=16 pin=1.2K/420M
 helperTestsOneLeafTwiceInFoldGrowth@N=1 pin=1.9K/130M
 intAccumulatorFoldCompileTimeGrowth@N=3 pin=1.8K/280M
-helperDeterministicDrawChainGrowth@N=16 pin=1.2K/420M
 modalityThreadedBoolParamsGrowth@N=1 pin=1.0K/270M
 nestedEqualityChainGrowth@D=2 pin=130/6.6M
 sceneValuedWalkFloatFieldGrowth@N=1 pin=990/95M
