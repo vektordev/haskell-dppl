@@ -72,7 +72,8 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Control.Monad (foldM)
 import Control.Monad.State (State, evalState, get, put)
 import qualified Data.Set as Set
-import SPLL.IROptimizer (deterministicGens, allNamesIR)
+import SPLL.IROptimizer (deterministicGens)
+import SPLL.IRUtil (allNamesIR)
 import SPLL.PythonNesting (tooDeepForPython, spillDeep, adtCallees, renameFree, bindIterable, spillDeepAll, pythonMaxBlocks, valueTooDeep, valuePostfix, valueLeaves, pythonMaxIndent, blockIndent)
 import Utils (Supply, demandUniqueNumber, evalSupply)
 

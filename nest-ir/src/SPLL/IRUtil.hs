@@ -1,6 +1,6 @@
 -- | Pure helpers over 'IRExpr' (free variables, let-chain surgery, renaming,
--- substitution, node counts) that the frontend's IR compiler uses and that
--- read nothing but the IR. Moved out of @SPLL.IRCompiler@ (task
+-- substitution, node counts) that the frontend's IR compiler and the optimizer
+-- use and that read nothing but the IR. Moved out of @SPLL.IRCompiler@ (task
 -- ircompiler-leaf-extractions).
 module SPLL.IRUtil
   ( irNodeCount
@@ -15,8 +15,13 @@ module SPLL.IRUtil
   , renameVar
   , renameVar'
   , substIRVar
+  , freeNamesIR
+  , allNamesIR
   , irSqrt
   ) where
+
+import Data.List (foldl')
+import qualified Data.Set as Set
 
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Value
@@ -156,12 +161,57 @@ renameVar' :: String -> String -> IRExpr -> IRExpr
 renameVar' old new (IRVar n) | n == old = IRVar new
 renameVar' _ _ x = x
 
--- | Substitutes every occurrence of the IR variable @n@ with @val@. Not
--- capture-avoiding -- fine here, where it is only ever used to eliminate the
--- single free variable of a small inverse-witness template built from a
--- globally-unique "astN" chain name, never shadowed by a nested binder.
+-- | @substIRVar n val e@: @e@ with every free occurrence of the variable @n@
+-- replaced by @val@, capture-avoiding. Also the substitution of
+-- the optimizer's inlining. The IR lets a nested binder reuse a name, so
+--
+--   * the scope of a binder of @n@ itself is left alone (its occurrences are
+--     the inner binding's), and
+--   * a binder of a name @val@ reads is renamed when its scope reads @n@
+--     (task ir-optimizer-inlining-captures-shadowed-names).
+--
+-- With unique names neither happens, and the cost over a plain replacement is
+-- one walk of @val@, taken only when the scope holds a binder at all.
 substIRVar :: String -> IRExpr -> IRExpr -> IRExpr
-substIRVar n val = irMap (\e -> case e of { IRVar n' | n' == n -> val; _ -> e })
+substIRVar name val = go
+  where
+    valNames = freeNamesIR val
+    go e = case e of
+      IRVar n | n == name -> val
+      IRLetIn n v b -> let (n', b') = under n b in IRLetIn n' (go v) b'
+      IRLambda n b  -> let (n', b') = under n b in IRLambda n' b'
+      _             -> irDescend go e
+    under n b
+      | n == name = (n, b)
+      | n `Set.member` valNames, name `Set.member` freeNamesIR b =
+          let taken = Set.union valNames (allNamesIR b)
+              n' = head [ c | i <- [0 :: Int ..], let c = "l_rn" ++ show i ++ "_" ++ n, c `Set.notMember` taken ]
+          in (n', go (substIRVar n (IRVar n') b))
+      | otherwise = (n, go b)
+
+-- | The free variables of an expression, as a set. One pass that carries the
+-- names bound so far, so a deep let chain costs no more than its size.
+freeNamesIR :: IRExpr -> Set.Set String
+freeNamesIR = go Set.empty Set.empty
+  where
+    go bound acc e = case e of
+      IRVar n | n `Set.member` bound -> acc
+              | otherwise            -> Set.insert n acc
+      IRLetIn n v b -> go (Set.insert n bound) (go bound acc v) b
+      IRLambda n b  -> go (Set.insert n bound) acc b
+      _             -> foldl' (go bound) acc (getIRSubExprs e)
+
+-- | Every variable name occurring anywhere in the expression, as a variable
+-- occurrence or as a binder, i.e. the union of free and bound variables,
+-- computed scope-blind in one pass.
+allNamesIR :: IRExpr -> Set.Set String
+allNamesIR = go Set.empty
+  where
+    go acc e = case e of
+      IRVar n         -> Set.insert n acc
+      IRLetIn n _ _   -> foldl' go (Set.insert n acc) (getIRSubExprs e)
+      IRLambda n _    -> foldl' go (Set.insert n acc) (getIRSubExprs e)
+      _               -> foldl' go acc (getIRSubExprs e)
 
 irSqrt :: IRExpr -> IRExpr
 irSqrt x = IRUnaryOp OpExp (IROp OpMult (IRConst (VFloat 0.5)) (IRUnaryOp OpLog x))

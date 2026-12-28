@@ -58,7 +58,7 @@ import qualified Data.Set as Set
 
 import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (CheckedIR, passOver)
-import SPLL.IROptimizer (allNamesIR)
+import SPLL.IRUtil (allNamesIR, freeNamesIR)
 import SPLL.IR.Value (GenericValue(..))
 import SPLL.ReservedNames (neuralReadLogitsSuffix)
 
@@ -135,12 +135,14 @@ leafTablePassExpr decoders body
 
     -- Every loop variable in the tree whose loop ranges over a literal
     -- domain of contiguous ascending integers, with that domain. A variable
-    -- bound more than once is dropped: its domain would be ambiguous.
+    -- bound more than once, by a loop or by any other binder, is dropped, and
+    -- so is one also read free: an occurrence would not name one domain.
     innerLoops :: IRExpr -> Map.Map String (Int, Int)
-    innerLoops e = Map.fromList [ (w, d) | (w, Just d) <- all', count w == 1 ]
+    innerLoops e = Map.fromList [ (w, d) | (w, Just d) <- all', count w == 1, w `Set.notMember` free ]
       where
         all' = loopsOf e
-        count w = length (filter ((== w) . fst) all')
+        free = freeNamesIR e
+        count w = length (filter (== w) (binderList e))
         loopsOf x = here x ++ concatMap loopsOf (getIRSubExprs x)
         here (IRBuiltin BMap [IRLambda w _, dom]) = [(w, contiguous dom)]
         here _ = []
@@ -179,8 +181,12 @@ contiguous _ = Nothing
 
 -- | Every name a lambda or let binds anywhere in the tree.
 binders :: IRExpr -> Set.Set String
-binders e = here e `Set.union` Set.unions (map binders (getIRSubExprs e))
+binders = Set.fromList . binderList
+
+-- | 'binders', once per binding.
+binderList :: IRExpr -> [String]
+binderList e = here e ++ concatMap binderList (getIRSubExprs e)
   where
-    here (IRLambda n _)  = Set.singleton n
-    here (IRLetIn n _ _) = Set.singleton n
-    here _               = Set.empty
+    here (IRLambda n _)  = [n]
+    here (IRLetIn n _ _) = [n]
+    here _               = []

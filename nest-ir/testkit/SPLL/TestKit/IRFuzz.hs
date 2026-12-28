@@ -309,8 +309,11 @@ renderIRCase c = unlines $
 -- The generator
 
 -- | A drawn name is fresh: one counter runs over the whole case (helpers
--- included), so every binder is distinct and no case exercises shadowing (a
--- property of the source language, not of the IR the compiler emits). The
+-- included), so every binder is distinct and no case exercises shadowing. The
+-- compiler does emit nested rebindings, in a few corpus programs; the optimizer
+-- is tested on them by TestOptimizerCapture (nest-ir/test), which reuses the
+-- names of a drawn case, and what the backends do with one is docs task
+-- backends-clobber-a-name-rebound-in-an-inner-let. The
 -- state also carries the case's ADT declarations, which types and values are
 -- drawn over.
 --
