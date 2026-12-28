@@ -168,6 +168,15 @@ reads its parameter in an observed slot as well (the use count does not look
 into calls) refuses when it gets there (task
 `alias-inside-whole-tuple-helper-marginal-drops-density`).
 
+A **callee's parameter** (`g x = (x, Uniform)`) has no open body to compile: its
+body factor is a call at the witness. The call is made with the wildcard, and is
+the marginal, only where the callee hands the parameter on unchanged to one slot
+and nothing else reads it (`Binding.passedToOneSlot`, which follows aliases and
+calls); the argument's own factor is then dropped, in both modes. A parameter the
+callee computes with, reads twice or reads under an `if` keeps the refusal, also
+where the inline spelling answers (`g x = (x + 1.0, Uniform)`; task
+`tuple-cdf-named-callee-unobserved-witness-crashes-at-runtime`).
+
 ### The Gaussian catch-all reads the codegen law
 
 `toIRInference`'s `PNormal` catch-all (one Gaussian density from a node's
