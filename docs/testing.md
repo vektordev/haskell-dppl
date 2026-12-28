@@ -1641,11 +1641,15 @@ a location (ghc-prim's cons cell, typically) was allocated inside a library:
 a `String` built by `readFile`, `show`, `lines` or the like.
 
 **The bound.** A full `NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1` run of the
-main binary peaks at 4.1 GB (cgroup, children included; 1.6 GB maximum
-residency, 3.5 GB GHC heap, 2533 s) and of the corpus binary at 1.4 GB
-(527 s), measured on 4 capabilities on 2026-12-12 (docs-repo investigation
-`slow-tier-memory-slimming`; the main binary was 8.09 GB on 2026-11-02 and
-was OOM-killed under 6.5 GB on 2026-12-12 before the slimming). More
+main binary peaks at 4.5 GB of anonymous memory, children included, and 4.8 GB
+with page cache (1.5 GB maximum residency, 4.1 GB GHC heap, 4472 s): one run
+on 2026-12-28, at commit `8ca24692`, on a claude.ai cloud VM (4 cores, 15 GB,
+no swap), in a cgroup v1 limited to 7 GB, `total_rss` sampled every 0.5 s,
+GB = 1000 MiB (docs-repo task
+`sanity-check-endless-module-test-grows-a-list`). Peaks differ between
+machines, so compare only runs from the same one (docs-repo investigation
+`slow-tier-main-binary-exceeds-7g-cap-again`). The corpus binary peaks at
+1.4 GB (527 s; 2026-12-12, investigation `slow-tier-memory-slimming`). More
 capabilities run more tests at once and each takes a 64 MB nursery, so the
 peak grows with `-N`. Run the slow tier under `MemoryMax=7G` with no swap; a
 run that is OOM-killed under that cap is a regression of the suite, to be

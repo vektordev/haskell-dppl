@@ -87,7 +87,7 @@ scripts/export-ir-fixtures.sh                             # add IR fixtures for 
 - **Test tiers.** Default `stack test` must be green after every step.
   `NEST_SLOW_TESTS=1` must be green before a merge or push, run under a
   memory cap: `systemd-run --user --scope -q -p MemoryMax=7G -p
-  MemorySwapMax=0 ...` (the main binary peaks near 4 GB on 4 capabilities;
+  MemorySwapMax=0 ...` (the main binary peaks near 4.5 GB on 4 capabilities;
   `docs/testing.md`, "Test suite memory"). Impact analysis
   stays on for both; `NEST_FULL_TESTS=1` is not required (use it when a change
   touches the manifest keys or the harness that computes them).
