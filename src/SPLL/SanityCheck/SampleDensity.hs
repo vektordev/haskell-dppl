@@ -84,10 +84,9 @@ module SPLL.SanityCheck.SampleDensity
   , pointMatch
   , worstPoint
   , leftOut
-  , trySync
   ) where
 
-import Control.Exception (SomeAsyncException(..), SomeException, evaluate, fromException, throwIO, try)
+import Control.Exception (evaluate)
 import Control.Monad (foldM, forM_, when)
 import Control.Monad.State (State, evalState, state)
 import Data.Functor.Const (Const(..))
@@ -103,6 +102,7 @@ import GHC.Clock (getMonotonicTime)
 import System.Random (StdGen, mkStdGen, randomR, split)
 import System.Timeout (timeout)
 
+import SPLL.TrySync (trySync)
 import SPLL.IntermediateRepresentation (IRValue)
 import SPLL.IR.Value (GenericValue(..))
 
@@ -275,12 +275,6 @@ shapeOf = Shape . T.pack . show . runIdentity . overFloats (const (Identity 0))
 -- | A draw, reduced to what the comparisons read: its shape, floats, support and
 -- density (0 without one).
 data Draw = Raised | Draw !Shape !(U.Vector Double) !Support !Double
-
--- | Catch only synchronous exceptions, so the clock's 'timeout' still gets through.
-trySync :: IO a -> IO (Either SomeException a)
-trySync act = try act >>= \r -> case r of
-  Left e | Just (SomeAsyncException _) <- fromException e -> throwIO e
-  _ -> return r
 
 -- | A subject under check, with the densities seen so far of values without
 -- floats, up to 'maxSeen' of them. A discrete program draws the same few values

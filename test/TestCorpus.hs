@@ -40,6 +40,7 @@ module TestCorpus
   , CorpusProbCase
   ) where
 
+import SPLL.TrySync (trySync)
 import SPLL.IRTypeCheck (CheckedIR)
 import Test.QuickCheck hiding (verbose)
 import Test.Tasty (TestTree, testGroup, localOption)
@@ -576,7 +577,7 @@ checkTopKOperandOrder known origCompiled p rows = do
     thresholds = [0.0, 0.1]
     timed :: Either CompilerError CheckedIR -> IO (Either String CheckedIR)
     timed c = do
-      r <- timeout (20 * 1000000) (try (evaluate c))
+      r <- timeout (20 * 1000000) (trySync (evaluate c))
       return $ case r of
         Nothing -> Left "compile timeout (20s)"
         Just (Left ex) -> Left ("compile crash: " ++ firstLine (show (ex :: SomeException)))
@@ -592,7 +593,7 @@ checkTopKOperandOrder known origCompiled p rows = do
             Left err -> Left ("refused: " ++ firstLine err)
           answers = mapM one rows
           force x = either length (\xs -> length [ () | (a, b) <- xs, a + fromIntegral b == a + fromIntegral b ]) x `seq` x
-      r <- timeout (20 * 1000000) (try (evaluate (force answers)))
+      r <- timeout (20 * 1000000) (trySync (evaluate (force answers)))
       return $ case r of
         Nothing -> Left "timeout (20s)"
         Just (Left ex) -> Left ("crash: " ++ firstLine (show (ex :: SomeException)))

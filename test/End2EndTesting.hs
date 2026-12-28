@@ -16,6 +16,7 @@ import Data.Maybe
 import Data.List (intercalate, nub, isInfixOf, isPrefixOf, stripPrefix, transpose, zip4, zip5)
 import Data.Text (replace, pack, unpack)
 import qualified Data.Text as T
+import SPLL.TrySync (trySync)
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
 import SPLL.Prelude
@@ -369,14 +370,14 @@ testInterpreter p compiledE tc = ioProperty (interpretRow p compiledE tc)
 -- this thread allocates while it runs); the returned property only compares.
 interpretRow :: Program -> Either CompilerError CheckedIR -> TestCase -> IO Property
 interpretRow p compiledE (ProbTestCase name sample params expct _) = do
-  result <- try (let r = compiledE >>= \c -> runProbC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- trySync (let r = compiledE >>= \c -> runProbC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
     Right (Left err) -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
 interpretRow p compiledE (CumulTestCase name sample params expct) = do
-  result <- try (let r = compiledE >>= \c -> runIntegC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- trySync (let r = compiledE >>= \c -> runIntegC p c params sample in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right res@(VProbDim outProb outDim)) -> checkExpectation "Cmulative probability" name expct outProb outDim res
     Right (Right x) -> counterexample ("Output of test case " ++ name ++ " is not a probability tuple: " ++ show x) False
@@ -384,7 +385,7 @@ interpretRow p compiledE (CumulTestCase name sample params expct) = do
     Left err -> counterexample ("Test case " ++ name ++ " raised an exception: " ++ show err) False
 interpretRow p compiledE (WriteLogitsLengthTestCase name target explicitArgs expectedLen) = do
   let args = writeLogitsArgsFor p explicitArgs
-  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- trySync (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       counterexample ("Encode length differs for test case " ++ name ++ " (target " ++ target ++ "). Expected: " ++ show expectedLen ++ " Got: " ++ show (length lst)) (length lst == expectedLen)
@@ -395,7 +396,7 @@ interpretRow p compiledE (WriteLogitsSlotTestCase name target explicitArgs idxOf
   let args = writeLogitsArgsFor p explicitArgs
       plan = endpointPlan p target
       slotIdx = planIndexOf plan idxOf
-  result <- try (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
+  result <- trySync (let r = compiledE >>= \c -> runWriteLogitsC p c target args in evaluate (length (show r)) >> return r) :: IO (Either SomeException (Either CompilerError (GenericValue IRExpr)))
   return $ case result of
     Right (Right (VList lst)) ->
       let items = toList lst
@@ -4383,7 +4384,9 @@ evalCoverage corpus = Map.fromList
 -- answering the p()/cdf()/writeLogits rows, with the program, the rows and
 -- the compile forced first, outside the window. Argmax rows run after the
 -- window: they sample until their mass bound holds, from a fresh random seed.
--- The figure goes to 'checkEvalFigure'; a refused compile has none.
+-- The figure goes to 'checkEvalFigure'; a refused compile has none, and nor
+-- does a program with a failed row: a row that raised ended early, and its
+-- short figure would reach the ledger in update mode.
 interpreterMeasured :: EvalRun -> EvalConfig -> CorpusEntry -> Either CompilerError CheckedIR -> [TestCase] -> Property
 interpreterMeasured run cfg e c tcs
   | not (evalMeasured cfg e) = conjoin (map (testInterpreter p c) tcs)
@@ -4394,12 +4397,14 @@ interpreterMeasured run cfg e c tcs
       ps <- mapM (interpretRow p c) timed
       after <- getAllocationCounter
       qs <- mapM (interpretRow p c) sampled
+      rowsPass <- and <$> mapM holds ps
       verdict <- case c of
-        Right _ -> checkEvalFigure run cfg (ceName e) (cePpl e) (toInteger (before - after))
-        Left _ -> return Nothing
+        Right _ | rowsPass -> checkEvalFigure run cfg (ceName e) (cePpl e) (toInteger (before - after))
+        _ -> return Nothing
       return (conjoin (ps ++ qs) .&&. maybe (property True) (\msg -> counterexample msg False) verdict)
   where
     p = ceProgram e
+    holds row = isSuccess <$> quickCheckWithResult stdArgs { chatty = False, maxSuccess = 1 } row
     isArgmax tc = case tc of { ArgmaxPTestCase {} -> True; _ -> False }
 
 -- | Programs whose -O0 recompilation is disproportionately expensive relative

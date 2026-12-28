@@ -79,7 +79,7 @@ import SPLL.IR.Value (thetaTreeTooSmall)
 import SPLL.CompilerConfig
 import SPLL.Prelude (compile, admissionTyped, runGenNamedC, runProbNamedC, runIntegNamedC)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
-import SPLL.SanityCheck.SampleDensity (trySync)
+import SPLL.TrySync (trySync)
 
 -- | Which compiled variant a check exercised.
 data Mode = ModeCompile | ModeGenerate | ModeProbability | ModeIntegrate

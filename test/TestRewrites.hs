@@ -24,7 +24,8 @@
 -- program's own @.tst@ query points. A fourth, @OfToggleCompilesIdentically@,
 -- toggles neural declarations' @of@ clauses ('ofToggles'; M3 of
 -- transformation-differential-testing) and compares the compiles themselves.
-module TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests) where
+module TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rewriteIntegrationTests, ofToggleCorpusTests,
+                     ofToggleResults, stageReportWithin) where
 
 import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
@@ -575,13 +576,17 @@ sweepCompiled prog p qs orig vs = do
 -- | The stage-diff report ("SPLL.StageDiff") of a pair at the program's query
 -- rows, under a 60 s timeout.
 stageReport :: Program -> Program -> [Query] -> IO (Either String StageReport)
-stageReport a b qs = do
-  t <- timedTry wholeCap (60 * 1000000) $ do
+stageReport = stageReportWithin wholeCap (60 * 1000000)
+
+-- | 'stageReport' under a given allocation cap and timeout.
+stageReportWithin :: Int64 -> Int -> Program -> Program -> [Query] -> IO (Either String StageReport)
+stageReportWithin cap micros a b qs = do
+  t <- timedTry cap micros $ do
     r <- stageDiff (defaultStageDiffOpts defaultCompilerConfig) { sdQueries = qs, sdTolerance = probTolerance } a b
     evaluate (length (renderStageReport r) `seq` r)
   return $ case t of
     Nothing -> Left "stage diff timed out (60s)"
-    Just (Left ex) -> Left ("stage diff crashed: " ++ firstLine (show (ex :: SomeException)))
+    Just (Left ex) -> Left ("stage diff: " ++ crashLine ex)
     Just (Right x) -> Right x
 
 -- | Where the driver places a mismatch: a new one gets the whole report, a
@@ -1397,26 +1402,37 @@ ofToggleCorpusTests corpus = corpusSweep corpus SweepSpec
   , sweepSelect = \e -> not (null (ofToggles (ceProgram e)))
   , sweepNote = "removing or writing out a round-tripping of clause compiles to the same IREnv" } $ \e ->
     testCaseInfo (ceName e) $ do
-      let p = ceProgram e
-      orig <- shownCompile p
-      results <- forM (ofToggles p) $ \(lbl, p') -> do
-        toggled <- shownCompile p'
-        return $ case (orig, toggled) of
-          (Just a, Just b) | a == b -> Right Nothing
-                           | otherwise -> Left (lbl ++ ": the compile changed")
-          _ -> Right (Just (lbl ++ ": timed out (60s), not compared"))
+      results <- ofToggleResults wholeCap (60 * 1000000) (ceProgram e)
       case [m | Left m <- results] of
-        [] -> return (show (length results) ++ " toggles, identical"
+        [] -> return (show (length results) ++ " toggles, "
+                       ++ show (length [() | Right Nothing <- results]) ++ " identical"
                        ++ concatMap ("\n    " ++) [m | Right (Just m) <- results])
         bad -> assertFailure (unlines bad) >> return ""
+
+-- | Each toggle of a program against the program as written, both compiles
+-- under the allocation cap and timeout given: 'Left' a failure, @Right
+-- Nothing@ identical, @Right (Just why)@ not compared (out of time, or both
+-- sides crashed or hit the cap alike).
+ofToggleResults :: Int64 -> Int -> Program -> IO [Either String (Maybe String)]
+ofToggleResults cap micros p = do
+  orig <- shownCompile p
+  forM (ofToggles p) $ \(lbl, p') -> do
+    toggled <- shownCompile p'
+    return $ case (orig, toggled) of
+      (Just a, Just b)
+        | a /= b -> Left (lbl ++ ": the compile changed")
+        -- Alike, but a crash or a hit cap leaves no compile that was compared.
+        | Left why <- a -> Right (Just (lbl ++ ": both sides " ++ why ++ ", not compared"))
+        | otherwise -> Right Nothing
+      _ -> Right (Just (lbl ++ ": timed out (60s), not compared"))
   where
     shownCompile q = do
       -- The digest, not the text: a shown IREnv is megabytes of String.
-      r <- timedTry wholeCap (60 * 1000000) (evaluate (let d = hashKey [show (compile defaultCompilerConfig q)] in length d `seq` d))
+      r <- timedTry cap micros (evaluate (let d = hashKey [show (compile defaultCompilerConfig q)] in length d `seq` d))
       return $ case r of
         Nothing -> Nothing
-        Just (Left ex) -> Just (crashLine ex)
-        Just (Right s) -> Just s
+        Just (Left ex) -> Just (Left (crashLine ex))
+        Just (Right s) -> Just (Right s)
 
 -- ---------------------------------------------------------------------------
 -- The spellings of a mapped function

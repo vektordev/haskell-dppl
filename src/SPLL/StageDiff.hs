@@ -43,11 +43,12 @@ module SPLL.StageDiff
   , isDivergent
   ) where
 
-import Control.Exception (SomeException, evaluate, try)
+import Control.Exception (SomeException, evaluate)
 import Data.List (intercalate, sortOn)
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import qualified Data.Map as Map
 
+import SPLL.TrySync (trySync)
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (getSubExprs)
 import SPLL.Typing.RType (RType(..), TVarR(..))
@@ -127,7 +128,7 @@ stageDiff opts a b = do
     conf0 = conf { optimizerLevel = 0 }
     answersAt c p
       | null (sdQueries opts) = return Nothing
-      | otherwise = Just . either (Left . crash) id <$> try (evaluate (forceAnswers (answers c p)))
+      | otherwise = Just . either (Left . crash) id <$> trySync (evaluate (forceAnswers (answers c p)))
     answers c p = case compile c p of
       Left err -> Left err
       Right env -> mapM (\(s, params) -> runProbC p env params s >>= probDim) (sdQueries opts)
@@ -138,6 +139,9 @@ stageDiff opts a b = do
 crash :: SomeException -> String
 crash ex = "crash: " ++ show ex
 
+-- An asynchronous exception (a caller's timeout or allocation cap) is not a
+-- stage's result, so these handlers are 'trySync's.
+
 -- | Force each snapshot as far as the comparison reads it, in pipeline
 -- order, and the final result. The first that raises ends the list there,
 -- with the exception as the compile's error.
@@ -147,14 +151,14 @@ settle (snaps, res) = go snaps
     -- The list's spine is lazy too: the next cell exists only once the stage
     -- before it has decided it did not refuse, which can raise.
     go l = do
-      cell <- try (evaluate l)
+      cell <- trySync (evaluate l)
       case cell of
         Left ex -> return ([], Left (crash ex))
         Right [] -> do
-          r <- try (evaluate (either (\e -> length e `seq` Left e) (\env -> length (inventory env) `seq` Right ()) res))
+          r <- trySync (evaluate (either (\e -> length e `seq` Left e) (\env -> length (inventory env) `seq` Right ()) res))
           return ([], either (Left . crash) id r)
         Right (x : xs) -> do
-          r <- try (evaluate (forceSnap (snapValue x)))
+          r <- trySync (evaluate (forceSnap (snapValue x)))
           case r of
             Left ex -> return ([], Left (crash ex))
             Right () -> (\(rest, out) -> (x : rest, out)) <$> go xs

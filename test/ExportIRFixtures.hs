@@ -34,6 +34,7 @@ import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCaseInfo)
 
+import SPLL.TrySync (trySync)
 import SPLL.Lang.Types (Program(..))
 import SPLL.IR.Value
 import SPLL.IntermediateRepresentation
@@ -79,7 +80,7 @@ exportIRFixtures corpus = do
           have = Set.fromList (map fst existing)
           candidates = [ e | e <- corpusEntries corpus, notSlowForCompileCost e, ceName e `Set.notMember` have ]
       measured <- fmap catMaybes $ forM candidates $ \e -> do
-        r <- timeout compileMicros (try (evaluate (measure e (compileHandover defaultCompilerConfig (ceProgram e)))))
+        r <- timeout compileMicros (trySync (evaluate (measure e (compileHandover defaultCompilerConfig (ceProgram e)))))
         return $ case r of
           Just (Right (Just (nodes, fs))) -> Just (e, nodes, fs)
           Just (Left (_ :: SomeException)) -> Nothing
@@ -303,7 +304,7 @@ data FixtureQueries = AllQueries | MainQueries
 -- refused outright.
 programFixture :: FixtureQueries -> String -> CompilerConfig -> Program -> [TestCase] -> [ExpectedFailure] -> IO (Either String IRFixture)
 programFixture which name conf p rows expected = do
-  compiled <- timeout compileMicros (try (evaluate (forceE (compileHandover conf p))))
+  compiled <- timeout compileMicros (trySync (evaluate (forceE (compileHandover conf p))))
   case compiled of
     Nothing -> return (Left ("compile exceeded " ++ show (compileMicros `div` 1000000) ++ " s"))
     Just (Left (e :: SomeException)) -> return (Left ("compile crashed: " ++ take 200 (show e)))
@@ -337,7 +338,7 @@ recordPassedReplays :: NeuralOracle -> Set.Set String -> CheckedIR -> [FixtureQu
 recordPassedReplays oracle nets checked qs
   | Set.null nets = return ()
   | otherwise = sequence_
-      [ timeout queryMicros (try (evaluate (length (show (generateReplay oracle env (fqDraws q) (map IRConst (fqArgs q)) body)))))
+      [ timeout queryMicros (trySync (evaluate (length (show (generateReplay oracle env (fqDraws q) (map IRConst (fqArgs q)) body)))))
           >>= \(_ :: Maybe (Either SomeException Int)) -> return ()
       | conf <- [defaultOptimizerConfig, defaultOptimizerConfig{optLevel = 0}]
       , let env = scalarPasses conf nets checked
@@ -419,7 +420,7 @@ replayAnswer (Left e) = VError e
 -- (such a query is left out of the fixture).
 answer :: IRValue -> IO (Maybe IRValue)
 answer v = do
-  r <- timeout queryMicros (try (evaluate (length (show v) `seq` v)))
+  r <- timeout queryMicros (trySync (evaluate (length (show v) `seq` v)))
   return $ case r of
     Just (Right v') | not (hasClosure v') -> Just v'
     Just (Right _) -> Nothing

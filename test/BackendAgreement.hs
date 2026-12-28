@@ -75,6 +75,7 @@ module BackendAgreement
   , maskedConstruct
   ) where
 
+import SPLL.TrySync (trySync)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
 import Control.Exception (SomeException, SomeAsyncException(..), try, evaluate, fromException, throwIO)
 import Data.List (intercalate, isPrefixOf, find)
@@ -622,12 +623,12 @@ data BatchedCase = BatchedCase
 -- exclusion is conservative rather than needed. @interpArgs@ are what the interpreter takes for @main@.
 prepareBatchedCase :: [IRValue] -> AgreementCase -> IO (Either String BatchedCase)
 prepareBatchedCase interpArgs c = do
-  compiled <- try (evaluate (forceEither (compile defaultCompilerConfig{batched = True} (acProgram c))))
+  compiled <- trySync (evaluate (forceEither (compile defaultCompilerConfig{batched = True} (acProgram c))))
   case compiled of
     Left (e :: SomeException) -> return (Left ("batched compile crashed: " ++ batchedRefusalReason (show e)))
     Right (Left msg) -> return (Left ("batched compile failed: " ++ batchedRefusalReason msg))
     Right (Right env) -> do
-      emitted <- try (evaluate (forceEither (generateFunctionsBatched True env)))
+      emitted <- trySync (evaluate (forceEither (generateFunctionsBatched True env)))
       case emitted of
         Left (e :: SomeException) -> return (Left ("batched codegen crashed: " ++ batchedRefusalReason (show e)))
         Right (Left msg) -> return (Left (batchedRefusalReason msg))
@@ -653,7 +654,7 @@ prepareBatchedCase interpArgs c = do
       let v = queryPoint q
           v' = float32Point v
       in if v' == v then return (q, a, Nothing) else do
-           r <- try (evaluate (forceShow (interpreterAnswer (acProgram c) (acEnv c) interpArgs (retarget q v'))))
+           r <- trySync (evaluate (forceShow (interpreterAnswer (acProgram c) (acEnv c) interpArgs (retarget q v'))))
            return (q, a, either (\(_ :: SomeException) -> Nothing) id r)
     withRounded _ (q, a) = return (q, a, Nothing)
     retarget (QInteg _) v = QInteg v

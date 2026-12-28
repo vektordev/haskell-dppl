@@ -191,6 +191,7 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `SanityCheck/Admission` — the admission oracle: every query type modality inference admitted is compiled and answers.
 - `SanityCheck/Contract` — the IR contract on a compile's stages, before and after the optimizer.
 - `CompileCap` — runs a compile under an allocation, time and heap cap.
+- `TrySync` — `trySync`, the `try` for a handler that turns a failure into a value: a timeout or cap gets through. Don't write a plain `try` on `SomeException` around bounded work.
 - `Examples` — hand-built example programs.
 
 `src/`: `PredefinedFunctions` (InjF table: forward, inverse, derivatives),

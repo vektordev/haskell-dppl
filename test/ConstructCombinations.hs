@@ -31,7 +31,7 @@ module ConstructCombinations
   , constructCombinationProbe
   ) where
 
-import Control.Exception (SomeException, try, evaluate)
+import Control.Exception (SomeException, evaluate)
 import Control.Monad (forM)
 import Data.Char (isSpace)
 import Data.Either (rights)
@@ -50,6 +50,7 @@ import Test.QuickCheck.Random (mkQCGen)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase)
 
+import SPLL.TrySync (trySync)
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Type (IRADTDecl(..))
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv)
@@ -290,7 +291,7 @@ envFeatures which env@(IREnv _ adts _) = bodyFeatures adts (which env)
 
 forced :: [String] -> IO (Maybe [String])
 forced xs = do
-  r <- timeout (60 * 1000 * 1000) (try (evaluate (length (concat xs) `seq` xs)))
+  r <- timeout (60 * 1000 * 1000) (trySync (evaluate (length (concat xs) `seq` xs)))
   return $ case r of
     Just (Right ys) -> Just ys
     Just (Left (_ :: SomeException)) -> Nothing

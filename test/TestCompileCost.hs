@@ -38,6 +38,7 @@ module TestCompileCost
   , checkEvalFigure
   , evalStaleTest
   , finishEvalRun
+  , evalMeasuredFigures
   ) where
 
 import Control.Exception (SomeException, evaluate)
@@ -600,6 +601,10 @@ newEvalRun coverage = do
     Right lg -> return lg
   upd <- isJust <$> lookupEnv "NEST_UPDATE_COST_LEDGER"
   EvalRun ledger upd coverage <$> newIORef Map.empty
+
+-- | The query allocations this run has recorded so far.
+evalMeasuredFigures :: EvalRun -> IO (Map.Map (String, EvalConfig) Integer)
+evalMeasuredFigures = readIORef . erMeasured
 
 evalComparable :: EvalRun -> Bool
 evalComparable run = lgToolchain (erLedger run) == toolchain

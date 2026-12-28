@@ -49,12 +49,15 @@ module TestFuzz (fuzzTests, samplingCheckTests, prepareAgreementCase, prepareAgr
                  neuralGeneratorTests, arrowGeneratorTests, paramMainGeneratorTests, fuzzScalingTests,
                  injFCatalogTests, adtRecursionGeneratorTests, admissionOracleTests) where
 
+-- Every handler here runs inside a per-case 'timeout', which a plain 'try'
+-- would swallow.
+import SPLL.TrySync (trySync)
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, pattern CheckedEnv)
 import Test.QuickCheck hiding (sample)
 import Test.Tasty (TestTree, testGroup, localOption)
 import Test.Tasty.QuickCheck (testProperties, testProperty, QuickCheckMaxRatio(..))
 import Test.Tasty.HUnit (testCase, assertEqual, assertBool, assertFailure)
-import Control.Exception (try, evaluate, throwIO, fromException, SomeException, SomeAsyncException(..))
+import Control.Exception (evaluate, SomeException)
 import Control.Monad (replicateM, unless, void, forM_)
 import Control.Monad.Random (evalRandIO)
 import System.Timeout (timeout)
@@ -124,26 +127,6 @@ import ArbitrarySPLL (genRawFuzzProgram, genTypedProgram, genExtremeProgram, gen
 -- (partial functions/undefined) that a bare WHNF `seq` would miss.
 forceShow :: Show a => a -> a
 forceShow x = length (show x) `seq` x
-
--- | Catch only *synchronous* exceptions, re-throwing anything asynchronous
--- (in particular the internal exception 'System.Timeout.timeout' uses to
--- cancel an action it's wrapping). Every use of 'try'/'catch' below runs
--- inside 'withinBudget'/'withinSuperSlowBudget', so a bare
--- 'try :: IO (Either SomeException a)' here would silently swallow the
--- timeout's own cancellation signal -- the action would treat "I was just
--- cancelled" as "the compiler crashed", report 'Nothing', and *keep running
--- the rest of the do-block* instead of actually aborting, defeating the
--- per-case time budget for exactly the slow cases it exists to bound (this
--- was empirically the cause of a single property run taking 529s instead of
--- its ~161-case*1s budget: a handful of topK-configured and/or-heavy
--- programs are genuinely slow to compile, each one running to completion
--- instead of being cut off at 1s).
-trySync :: IO a -> IO (Either SomeException a)
-trySync act = do
-  r <- try act
-  case r of
-    Left e | Just (SomeAsyncException _) <- fromException e -> throwIO e
-    _ -> return r
 
 -- | Compile, catching any synchronous exception rather than letting it
 -- propagate as a test failure -- used by the invariant properties below,
