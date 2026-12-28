@@ -182,8 +182,8 @@ knownDivergences =
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
   , Known "constructorTestBesideFieldOfPairedRecord" TupleLaw "pair-fst (snd r)" helperReread
   -- A field compared beside reads of the others.
-  , Known "discreteFieldComparedBesideReadFields" DrawIntro "" comparedProjection
-  , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" comparedProjection
+  , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
+  , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
   -- The draw makes the slot @snd e + snd e@ part of a call's result, and the
   -- factor 1/2 of @snd e * 2.0@ is lost.
   , Known "tupleDrawFieldReadInItsOwnSum" DrawIntro "draw-intro (fst e)" "field-read-twice-in-a-nested-draw-loses-the-jacobian"
@@ -231,7 +231,7 @@ knownDivergences =
     nullSetBoundary = "set-witness-null-set-boundary-conventions"
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
-    comparedProjection = "tuple-draw-projection-compared-answers-impossible"
+    equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
