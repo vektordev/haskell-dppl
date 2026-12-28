@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=620K/37G b0=590K/38G
+# total O2=620K/37G b0=600K/38G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -65,6 +65,7 @@ aliasInLambdaPassedToNestedLambda O2=100/6.7M b0=100/6.6M eval-O2=32K eval-O0=71
 aliasInOwnDrawSlotsSelfContained O2=4.0K/130M b0=28/5.3M eval-O2=340K eval-O0=480K
 aliasInTupleRoundtrip O2=580/57M b0=580/57M eval-O2=160K eval-O0=580K
 aliasInWitnessedChainAnyMarginal O2=850/45M b0=850/45M eval-O2=64K eval-O0=140K
+aliasInsideWholeTupleHelper O2=490/34M b0=490/33M eval-O2=38K eval-O0=120K
 aliasNormalFreshSum O2=180/8.3M b0=180/8.2M eval-O2=49K eval-O0=55K
 aliasReadTwice O2=370/22M b0=370/22M eval-O2=40K eval-O0=85K
 aliasedChainStepMarginalTail O2=1.7K/120M b0=1.7K/120M eval-O2=59K eval-O0=82K
@@ -73,6 +74,7 @@ aliasedDrawScaledSibling O2=220/6.5M b0=220/6.4M eval-O2=29K eval-O0=32K
 aliasedDrawThroughScalingHelper O2=720/23M b0=720/23M eval-O2=49K eval-O0=85K
 aliasedEnumerableLeadingParameterBetweenLambdas O2=150/6.7M b0=91/5.4M eval-O2=30K eval-O0=40K
 aliasedFunctionParameterBetweenLambdas O2=190/7.2M b0=190/7.2M eval-O2=43K eval-O0=54K
+aliasedParameterOfRandomTupleArgument O2=310/16M b0=310/16M eval-O2=53K eval-O0=170K
 aliasedParameterPlusZeroMarginalDim O2=630/19M b0=630/19M eval-O2=17K eval-O0=35K
 aliasedParameterTwiceMarginalDim O2=620/18M b0=620/18M eval-O2=17K eval-O0=39K
 aliasedRecursiveGeneratorParameterCount O2=1.0K/50M b0=850/49M eval-O2=3.6M eval-O0=7.4M

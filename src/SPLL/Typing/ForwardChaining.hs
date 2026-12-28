@@ -787,9 +787,25 @@ informative chains = case filter (not . certainHole . invValue) chains of
 -- occurrence alone; each expansion solves the clause set again, so a program
 -- with no such binder solves nothing extra.
 -- Where no reader recovers anything, the occurrence's own chain stands.
+--
+-- The occurrences asked about are themselves reads of one value (the inverted
+-- variable's, or an alias's, 'witnessOccurrences'), and solved together a
+-- read may come out of its sibling's path, through that value, instead of its
+-- own: which one depends on the order of the clause groups. For a value
+-- recovered whole that is the same value. A value with a hole is one read's
+-- share only: in the per-invocation copy of @h q = draw r = q in (fst r, snd
+-- r)@ both reads came out as @(s0, ANY)@, and @h (Normal, Uniform)@ never
+-- measured the Uniform (task
+-- alias-inside-whole-tuple-helper-marginal-drops-density). So where a chain
+-- holds a hole, the reads are solved again on their own paths.
 occurrenceValueExprs :: FCData -> [HornClause] -> [ADTDecl] -> [ChainName] -> [InvChain]
 occurrenceValueExprs fcData seeds adtsDecls
-  | anyBranching = chains Set.empty (hornClauses fcData)
+  | anyBranching = \occs ->
+      let uncut = chains Set.empty (hornClauses fcData) occs
+      in case occs of
+           _ : _ : _ | any (holdsHole . invValue) uncut
+                     , ves@(_ : _) <- informative (chains Set.empty (cutReads occs (hornClauses fcData)) occs) -> ves
+           _ -> uncut
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
     -- The value the occurrences themselves are read from is not expanded:
@@ -814,13 +830,18 @@ occurrenceValueExprs fcData seeds adtsDecls
       Just (maybe merged (composeChain n merged) rest)
     expandAt seen clauses n =
       let rs = readers n
-          intoReader c = case c of
-            EquivalenceHornClause [p] r (VariableEquivalence _) 1 -> p == n && r `elem` rs
-            _ -> False
-          cut = filter (not . null) (map (filter (not . intoReader)) clauses)
-      in case informative (chains seen cut rs) of
+      in case informative (chains seen (cutReads rs clauses) rs) of
            [] -> Nothing
            ves -> Just (mergeExpr "" n rs ves)
+    holdsHole e = isHoleConst e || any holdsHole (getIRSubExprs e)
+    -- The clauses without the equivalences from a bound value to these reads
+    -- of it: a read is then recovered on its own path only.
+    cutReads rs = filter (not . null) . map (filter (not . intoRead))
+      where
+        intoRead c = case c of
+          EquivalenceHornClause [_] r (VariableEquivalence _) 1 -> r `Set.member` reads'
+          _ -> False
+        reads' = Set.fromList rs
     -- The occurrences of the binder a node is the value of.
     readers n = [ p | EquivalenceHornClause [p] _ (VariableEquivalence _) 0
                         <- Map.findWithDefault [] n (fcEquivByConclusion fcData) ]

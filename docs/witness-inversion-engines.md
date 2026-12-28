@@ -976,6 +976,18 @@ twice solves nothing extra. Corpus:
 `data-structures/structuredDrawHelperReadsWholeTuple`,
 `ctorTestOfAliasedAdtDraw`.
 
+The occurrences asked about are reads of one value too. Solved together, a
+read may come out of its sibling's path instead of its own, depending on the
+order of the clause groups. That is harmless for a value recovered whole, but
+a tuple known in one field only then loses the other: in the per-invocation
+copy of `h q = draw r = q in (fst r, snd r)` both reads gave `(s0, ANY)`, and
+`h (Normal, Uniform)` never measured the Uniform (task
+`alias-inside-whole-tuple-helper-marginal-drops-density`). So where a chain
+holds a hole, the occurrences are solved again without the equivalences to
+them, each on its own path. Corpus:
+`data-structures/aliasedParameterOfRandomTupleArgument`,
+`aliasInsideWholeTupleHelper`.
+
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 
 - A read behind a second call (`h q = fst q; g x = h x` with `(g e, snd

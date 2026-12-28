@@ -171,6 +171,8 @@ knownDivergences =
   [ Known "setWitnessTupleDisjointFields" HelperExtract "extract (TCons (fst e) (snd e))" helperReread
   , Known "structuredDrawHelperProjectsField" HelperExtract "" helperReread
   , Known "structuredDrawHelperReadsWholeTuple" HelperExtract "" helperReread
+  , Known "aliasInsideWholeTupleHelper" HelperExtract "" helperReread
+  , Known "aliasedParameterOfRandomTupleArgument" HelperExtract "" helperReread
   , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
   , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
   , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread

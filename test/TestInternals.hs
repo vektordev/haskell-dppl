@@ -1641,6 +1641,13 @@ anyRefusalTests = testGroup "witnessed-inference ANY refusal"
         expectMarginalRefusal noVariants
           "main = draw x = Uniform in draw y = x in (y, y + 1.0)"
           (VTuple VAny (VFloat 1.5)) "x"
+    , testCase "ANY in one field of a tuple read through an alias in a helper refuses, naming h" $
+        -- A call at the root has no variants at any budget. Used to answer 1.0
+        -- at dim 0, the Normal's density dropped (task
+        -- alias-inside-whole-tuple-helper-marginal-drops-density).
+        expectMarginalRefusal defaultCompilerConfig
+          "h q = draw r = q in (fst r, snd r)\nmain = draw e = (Normal, Uniform) in h e"
+          (VTuple (VFloat 0.3) VAny) "h"
     ]
   , testGroup "the per-mask dispatcher (default budget)"
     [ testCase "W (ANY, 1.0): a convolution, refused naming the mask and the viable masks" $
