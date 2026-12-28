@@ -23,17 +23,19 @@ import qualified Data.Set as Set
 
 import Control.Monad.Combinators.Expr
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List (intercalate)
+import Data.List (intercalate, stripPrefix)
 
 import SPLL.Lang.Types
 import SPLL.Lang.Lang
 import SPLL.Typing.RType
 import SPLL.ReservedNames (languageKeywords, reservedIdentifierReason, destructBinderPrefix, observeBinderPrefix)
+import SPLL.Pattern
 import PredefinedFunctions (globalFEnv, parameterCount)
 import SPLL.Prelude
 import Data.Functor ((<&>))
 import Control.Monad.State
 import Data.Maybe (fromMaybe, isJust)
+import Data.Char (isUpper, isDigit)
 
 --import Text.Megaparsec.Debug (dbg)
 
@@ -202,6 +204,27 @@ isDeferredDefine n = case splitAt (length marker) n of
   _ -> Nothing
   where marker = deferredDefineName ""
 
+-- | The binder a @case@'s scrutinee carries until 'resolveDefines' decides it,
+-- around the destructuring binder it gets if it stays bound.
+caseScrutineeName :: String -> String
+caseScrutineeName binder = "case:" ++ binder
+
+isCaseScrutinee :: String -> Maybe String
+isCaseScrutinee = stripPrefix (caseScrutineeName "")
+
+-- | The binder a name of a @case@ pattern carries until 'resolveDefines'
+-- replaces it by the read of its place. A read is deterministic, so there is
+-- nothing for a binding to share; until then the name counts as the local
+-- value it is, so a @case@ or a @define@ on it is decided as on a parameter.
+readName :: String -> String
+readName = ("read:" ++)
+
+isRead :: String -> Bool
+isRead = isJust . stripPrefix (readName "")
+
+parkRead :: String -> Expr -> Expr -> Expr
+parkRead x e body = letIn (readName x) e (substituteVar x (var (readName x)) body)
+
 -- | Park @define x = e in body@ as @(\define:x -> body[x := define:x]) e@.
 deferDefine :: String -> Expr -> Expr -> Expr
 deferDefine x e body = letIn x' e (substituteVar x (var x') body)
@@ -226,10 +249,19 @@ deferDefine x e body = letIn x' e (substituteVar x (var x') body)
 -- or a built-in such as @Uniform@, a fresh draw at each read, so it keeps the
 -- substitution; so does a partial operator (a list head), which a shared draw
 -- would evaluate where the substitution may not.
+--
+-- A parked @case@ scrutinee ('caseScrutineeName') is decided here too, for the
+-- same reason: a local variable names one value, so the @case@ tests it in
+-- place, exactly as a hand-written @if isNull xs@ does. Anything else is drawn
+-- once and shared by every test and field read.
 resolveDefines :: Expr -> Expr
 resolveDefines = go Set.empty
   where
     go bound (Expr t (Apply (Expr tl (Lambda b body)) e))
+      | Just binder <- isCaseScrutinee b = case e of
+          Expr _ (Var x) | x `Set.member` bound, occurrences b body > 0 -> go bound (substituteVar b e body)
+          _ -> go bound (Expr t (Apply (Expr tl (Lambda binder (substituteVar b (var binder) body))) e))
+      | isRead b = substituteVar b e (go (Set.insert b bound) body)
       | Just x <- isDeferredDefine b =
           if deterministicOver bound e && occurrences b body > 0
             then go bound (Expr t (Apply (Expr tl (Lambda x (substituteVar b (var x) body))) e))
@@ -261,13 +293,181 @@ pBinding adts_ = do
     , (DefineBinding, "'define'") <$ keyword "define"
     , (\k -> (k, "'let'")) <$> retiredLet
     ]
-  lhs <- pExpr adts_
+  lhsOff <- getOffset
+  lhsStart <- getSourcePos
+  lhs <- pPattern adts_
+  lhsEnd <- getSourcePos
+  unless (irrefutable lhs || isBroken lhs) $ registerParseError $ FancyError lhsOff $ Set.singleton $ ErrorFail $
+    "the pattern `" ++ patternPhrase lhs ++ "` does not match every value, and " ++ spelled
+    ++ " takes only patterns that do (a name, a tuple, or the constructor of a type that has just one).\n"
+    ++ "Say what happens otherwise, with an arm for every constructor:\n"
+    ++ "  case e of { " ++ patternPhrase lhs ++ " -> ...; _ -> ... }"
   _ <- closer "'='" spelled open (symbol "=")
   definition <- pExpr adts_
   _ <- closer "'in'" spelled open (keyword "in")
   scope <- pExpr adts_
-  destr <- letInDestructor (bindWith kind) lhs
-  return $ stampSynthesized lhs (destr definition scope)
+  let sp = SourceSpan lhsStart lhsEnd Nothing
+  destr <- bindPattern destructBinder (bindWith kind) lhs
+  ascribed_ <- ascribePatterns lhsOff sp [lhs] definition
+  return $ stampSynthesized sp [lhs] (destr ascribed_ scope)
+
+-- | A fresh binder for a destructured value.
+destructBinder :: MonadState Int m => m String
+destructBinder = (destructBinderPrefix ++) . show <$> demandUniqueNumber
+
+-- | State on an expression the type its patterns say it has, for RInfer to
+-- hold it to. The tests and field reads the patterns turn into imply most of
+-- it, but a pattern that needs neither (@()@, or @Box _@ of a one-constructor
+-- type) would otherwise match a value of any type.
+ascribePatterns :: MonadParser m => Int -> SourceSpan -> [Pattern] -> Expr -> m Expr
+ascribePatterns off sp pats e = case mapM patternType pats >>= foldM mergeTypes NotSetYet of
+  Right NotSetYet -> return e
+  Right ty -> return (Expr (ann e) { ascription = Just (Ascription ty (desugaredSpan (patternsPhrase pats) sp)) } (node e))
+  Left (a, b) -> do
+    registerParseError $ FancyError off $ Set.singleton $ ErrorFail $
+      "Couldn't match type '" ++ prettyRType a ++ "' with '" ++ prettyRType b ++ "' in " ++ patternsPhrase pats
+    return e
+
+-- | @case e of { p1 -> e1; ...; pn -> en }@ (task
+-- no-partial-functions-case-expression). The first arm whose pattern matches
+-- the value of @e@ answers. Braces and semicolons delimit the arms, so nothing
+-- depends on layout; a trailing semicolon is allowed, and so is a closing brace
+-- in the first column.
+--
+-- Two mistakes are errors here, both found from the patterns and the @data@
+-- declarations alone: a value no arm matches, and an arm no value reaches
+-- (typically a misspelled constructor read as a name, which would otherwise
+-- take every value silently).
+--
+-- 'caseTree' eliminates the patterns, so no later pass sees a @case@.
+pCase :: MonadParser m => [ADTDecl] -> m Expr
+pCase adts_ = do
+  off <- getOffset
+  open <- getSourcePos
+  _ <- keyword "case"
+  scrutinee <- pExpr adts_
+  _ <- closer "'of'" "'case'" open (keyword "of")
+  brace <- getSourcePos
+  _ <- closer "'{'" "'case'" open (symbol "{")
+  armsOff <- getOffset
+  armsStart <- getSourcePos
+  arms <- pArm `sepEndBy1` symbol ";"
+  armsEnd <- getSourcePos
+  -- A '}' in the first column first: reading up to it inside 'closer' would
+  -- report its absence at the next definition.
+  closed <- optional (try (scTop *> symbol "}"))
+  when (null closed) $ void $ closer "';' or '}'" "'{'" brace (symbol "}")
+  let pats = [ p | (_, p, _) <- arms ]
+      sp = SourceSpan armsStart armsEnd Nothing
+      refuse_ at msg = registerParseError $ FancyError at $ Set.singleton $ ErrorFail msg
+  ascribed_ <- ascribePatterns armsOff sp pats scrutinee
+  -- A pattern already refused stands for anything here, so the coverage of
+  -- the others would be reported wrongly.
+  unless (any isBroken pats) $ forM_ (unreachableRows pats) $ \i -> let (armOff, p, _) = arms !! i in
+    refuse_ armOff ("this arm can never be taken: the arms before it match everything `" ++ patternPhrase p ++ "` does")
+  case uncovered pats of
+    Just p | any isBroken pats -> return scrutinee
+           | otherwise -> do
+      refuse_ off ("this 'case' does not cover every constructor: no arm matches `" ++ patternPhrase p ++ "`")
+      -- Stand-in only: the registered error fails the parse as a whole.
+      return scrutinee
+    Nothing -> do
+      binder <- caseScrutineeName <$> destructBinder
+      let tree = caseTree parkRead (var binder) [ (p, body) | (_, p, body) <- arms ]
+      return $ stampSynthesized sp pats (letIn binder ascribed_ tree)
+  where
+    pArm = do
+      armOff <- getOffset
+      armOpen_ <- getSourcePos
+      p <- pPattern adts_
+      _ <- closer "'->'" "pattern" armOpen_ (symbol "->")
+      body <- pExpr adts_
+      return (armOff, p, body)
+
+-- | What 'pPattern' reads a pattern it refuses as: the refusal is registered,
+-- so this only has to let the parse carry on.
+brokenPattern :: Pattern
+brokenPattern = PVar brokenName
+
+isBroken :: Pattern -> Bool
+isBroken = elem brokenName . patternNames
+
+brokenName :: String
+brokenName = "<refused>"
+
+-- | A pattern, in a @case@ arm or on the left of a @draw@\/@define@:
+--
+-- > pattern ::= application [':' pattern]
+-- > application ::= constructor atom* | atom
+-- > atom ::= name | '_' | constructor | '()' | '(' pattern [',' pattern] ')' | '[' pattern,* ']'
+--
+-- A constructor is one of a @data@ declaration, @Left@, @Right@, @True@ or
+-- @False@ ('lookupConstructor'). The two of @Either@ are capitalised, as in a
+-- value; @left@ and @right@ are the functions that build one.
+pPattern :: MonadParser m => [ADTDecl] -> m Pattern
+pPattern adts_ = do
+  off <- getOffset
+  p <- pattern_
+  let names = patternNames p
+      repeated = Set.toList (Set.fromList [ n | n <- names, n /= brokenName, length (filter (== n) names) > 1 ])
+  forM_ repeated $ \n -> refuse_ off ("the name '" ++ n ++ "' is bound twice in the pattern `" ++ patternPhrase p ++ "`")
+  return p
+  where
+    refuse_ at msg = registerParseError (FancyError at (Set.singleton (ErrorFail msg)))
+
+    pattern_ = do
+      p <- application_
+      rest <- optional (symbol ":" *> pattern_)
+      return (maybe p (consPattern p) rest)
+
+    application_ = do
+      off <- getOffset
+      start <- head_
+      case start of
+        Right p -> return p
+        Left n -> many atom_ >>= construct off n
+
+    atom_ = do
+      off <- getOffset
+      start <- head_
+      either (\n -> construct off n []) return start
+
+    -- A name still to be read as a constructor or a variable, or a pattern
+    -- that is complete.
+    head_ = choice
+      [ Right PWild <$ lexeme (try (char '_' <* notFollowedBy (alphaNumChar <|> char '\'' <|> char '_')))
+      , Right . listPattern <$> (symbol "[" *> (pattern_ `sepBy` symbol ",") <* symbol "]")
+      , Right <$> parens (do
+          first <- optional pattern_
+          case first of
+            Nothing -> return unitPattern
+            Just p -> maybe p (tuplePattern p) <$> optional (symbol "," *> pattern_))
+      , Left <$> (keyword "Left" <|> keyword "Right")
+      , literal
+      , Left <$> pIdentifier
+      ]
+
+    literal = do
+      off <- getOffset
+      _ <- lookAhead (satisfy (\c -> isDigit c || c == '-'))
+      parseError $ FancyError off $ Set.singleton $ ErrorFail
+        "a number is not a pattern: patterns are names and constructors. Compare with '==' in an 'if' instead"
+
+    construct off n args = case lookupConstructor adts_ n of
+      Just (arity, build)
+        | length args == arity -> return (build args)
+        | otherwise -> stop off ("the constructor '" ++ n ++ "' has " ++ show arity ++ (if arity == 1 then " field" else " fields")
+                                 ++ ", but this pattern gives it " ++ show (length args)
+                                 ++ (if length args > arity then ". Parenthesise a field that is itself a constructor with fields" else ""))
+      Nothing
+        | n `elem` ["left", "right"] -> stop off ("'" ++ n ++ "' is a function, not a pattern; the constructors are 'Left' and 'Right'")
+        | isUpper (head n) -> stop off ("no 'data' declaration has a constructor '" ++ n ++ "'")
+        | not (null args) -> stop off ("'" ++ n ++ "' is not a constructor, so it takes no arguments in a pattern")
+        | isJust (lookup n (globalFEnv adts_)) -> stop off ("'" ++ n ++ "' is a function, so a pattern cannot bind it as a name")
+        | otherwise -> return (PVar n)
+
+    -- Reported at the end, with every other mistake in the file.
+    stop off msg = refuse_ off msg >> return brokenPattern
 
 -- | @let@ was the single binding form before @draw@\/@define@ split it in two.
 -- It stays reserved so that old source is refused with the choice spelled out.
@@ -289,25 +489,25 @@ retiredLet = do
     ++ "(`draw` is what `let` used to mean)"
   return DrawBinding
 
--- | Give the nodes 'letInDestructor' *synthesized* a span pointing back at the
--- pattern the user actually wrote.
+-- | Give the nodes that eliminating patterns *synthesized* a span pointing back
+-- at the patterns the user actually wrote.
 --
--- @let h : t = e in b@ becomes applications of the built-in @head@\/@tail@
--- InjFs over a generated binder. Those nodes are real and can fail to typecheck
--- -- that is the whole of task @opaque-user-facing-errors@ -- but a diagnostic
--- that printed them would be showing the user code they never wrote. Only nodes
--- with no span of their own are stamped, so @e@ and @b@, which were parsed,
--- keep their own positions.
-stampSynthesized :: Expr -> Expr -> Expr
-stampSynthesized lhs = fillMissingSpans marker
-  where
-    marker = case srcPos (ann lhs) of
-      Nothing -> Nothing
-      Just sp -> Just $ case node lhs of
-        -- A plain @let x = ...@ desugars to a LetIn and nothing else; calling
-        -- that "the pattern: x" would be noise.
-        Var _ -> sp
-        _     -> desugaredSpan ("the pattern: " ++ patternPhrase lhs) sp
+-- @case e of { h : t -> b; ... }@ becomes applications of the built-in
+-- @isNull@\/@head@\/@tail@ InjFs. Those nodes are real and can fail to
+-- typecheck -- that is the whole of task @opaque-user-facing-errors@ -- but a
+-- diagnostic that printed them would be showing the user code they never wrote.
+-- Only nodes with no span of their own are stamped, so @e@ and @b@, which were
+-- parsed, keep their own positions.
+stampSynthesized :: SourceSpan -> [Pattern] -> Expr -> Expr
+stampSynthesized sp pats = fillMissingSpans $ Just $ case pats of
+  -- A plain @draw x = ...@ desugars to a LetIn and nothing else; calling
+  -- that "the pattern: x" would be noise.
+  [PVar _] -> sp
+  _ -> desugaredSpan (patternsPhrase pats) sp
+
+patternsPhrase :: [Pattern] -> String
+patternsPhrase [p] = "the pattern: " ++ patternPhrase p
+patternsPhrase ps = "the patterns: " ++ intercalate "; " (map patternPhrase ps)
 
 -- | Give every node with no span of its own the supplied one.
 --
@@ -321,18 +521,6 @@ fillMissingSpans marker = tMap fill
       Just _  -> ann e
       Nothing -> (ann e) { srcPos = marker }
 
--- | Render a let-binding LHS back to the surface syntax the user wrote, for
--- use in diagnostics. Total by construction: the shapes here are exactly the
--- ones 'letInDestructor' accepts, and anything else is rejected by it anyway.
-patternPhrase :: Expr -> String
-patternPhrase (Expr _ (Var n)) = n
-patternPhrase (Expr _ (InjF (Named "Cons") [x, xs])) = patternPhrase x ++ " : " ++ patternPhrase xs
-patternPhrase (Expr _ (InjF (Named "TCons") [a, b])) = "(" ++ patternPhrase a ++ ", " ++ patternPhrase b ++ ")"
-patternPhrase (Expr _ (InjF (Named "left") [x])) = "Left " ++ patternPhrase x
-patternPhrase (Expr _ (InjF (Named "right") [x])) = "Right " ++ patternPhrase x
-patternPhrase (Expr _ (Constant (VList EmptyList))) = "[]"
-patternPhrase _ = "<pattern>"
-
 -- | Record the source extent of everything a parser consumed on the node it
 -- produced. Applied at the term and expression level in 'expr', which covers
 -- every node the grammar builds directly.
@@ -342,39 +530,6 @@ withSpan p = do
   e <- p
   end <- getSourcePos
   return (Expr (ann e) { srcPos = Just (SourceSpan start end Nothing) } (node e))
-
--- Parses the identifier part of the letIn and constructs a accessors for letIns
--- Return type is a \v, b -> Let n = v in b
---
--- @bind@ attaches a name to a value in a body -- 'bindWith' of the binding's
--- kind -- and is used for the generated binders too, so a destructuring
--- @define@ stays lazy all the way down: @define (a, b) = e in body@ reads each
--- of @a@ and @b@ from its own draw of @e@.
-letInDestructor :: MonadParser m => (String -> Expr -> Expr -> Expr) -> Expr -> m (Expr -> Expr -> Expr)
-letInDestructor bind (Expr _ (Var name)) = return $ bind name
-letInDestructor bind (Expr _ (InjF (Named "TCons") [a, b])) = do
-  a' <- letInDestructor bind a
-  b' <- letInDestructor bind b
-  -- Bind @v@ to a generated name first and project from that, as 'Cons'
-  -- does: projecting from @v@ itself would put @v@ into the tree twice, and
-  -- under @draw@ the two components would then come from different draws.
-  id_ <- demandUniqueNumber
-  let varName = destructBinderPrefix ++ show id_
-  return $ \v body -> bind varName v (a' (tfst (var varName)) (b' (tsnd (var varName)) body))
-letInDestructor bind (Expr _ (InjF (Named "left") [x])) = do
-  x' <- letInDestructor bind x
-  return $ \v -> x' (sfromLeftPartial v)
-letInDestructor bind (Expr _ (InjF (Named "right") [x])) = do
-  x' <- letInDestructor bind x
-  return $ \v -> x' (sfromRightPartial v)
-letInDestructor _ (Expr _ (Constant (VList EmptyList))) = return $ \v b -> ifThenElse (isNull v) b (Expr makeTypeInfo (Constant (VError "RHS of letin is longer than LHS")))
-letInDestructor bind (Expr _ (InjF (Named "Cons") [x, xs])) = do
-  x' <- letInDestructor bind x
-  xs' <- letInDestructor bind xs
-  id_ <- demandUniqueNumber
-  let varName = destructBinderPrefix ++ show id_
-  return $ \v body -> bind varName v (x' (lhead (var varName)) (xs' (ltail (var varName)) body))
-letInDestructor _ _ = fail "the left-hand side of a binding should be an identifier or a pattern of identifiers"
 
 -- | @observe base pred@ -- conditioning as a total, Maybe-returning expression
 -- (design mar-sum-types-observe §2/§5). Both arguments are atoms, as for any
@@ -1022,6 +1177,7 @@ keywordExpr :: MonadParser m => [ADTDecl] -> m Expr
 keywordExpr adts_ = dbg "keywordExpr" $ choice [
     pIfThenElse adts_,
     pBinding adts_,
+    pCase adts_,
     pLambda adts_,
     pTheta adts_,
     pSubtree adts_,
@@ -1323,9 +1479,13 @@ normalizeExpr env@(parametricBuilders, atomicBuilders, benign) expr_ =
 
 -- | A builder rebuilds an application into a @ReadNN@\/@InjF@\/projector node
 -- with a fresh 'makeTypeInfo', which would otherwise throw away the position of
--- the application it is replacing. Hand the replacement the original's span.
+-- the application it is replacing, and the type its patterns gave it. Hand the
+-- replacement both.
 keepSpanOf :: Expr -> Either String Expr -> Either String Expr
-keepSpanOf original = fmap (fillMissingSpans (srcPos (ann original)))
+keepSpanOf original = fmap (keepAscription . fillMissingSpans (srcPos (ann original)))
+  where
+    -- What a pattern says about the application's type holds for its replacement.
+    keepAscription (Expr ti f) = Expr ti { ascription = ascription (ann original) } f
 
 --replaceExpr :: Expr -> Expr -> Expr
 --replaceExpr

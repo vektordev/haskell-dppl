@@ -105,7 +105,7 @@ import qualified Data.Set as Set
 languageKeywords :: [String]
 languageKeywords =
   [ "data", "if", "then", "else", "let", "draw", "define", "in", "theta"
-  , "subtree", "error", "observe", "ThetaTree", "Left", "Right", "Real" ]
+  , "case", "of", "subtree", "error", "observe", "ThetaTree", "Left", "Right", "Real" ]
   ++ distributionPrimitiveNames
 
 -- ---------------------------------------------------------------------------
@@ -163,7 +163,9 @@ reservedExactNames =
   , (topKCutoffName,   "it is the constant holding the default topK pruning threshold")
   , (topKCutoffParamName, "it is the runtime topK cutoff parameter of a topK-pruned probability or integrate function")
   , (accProbInitName,  "it is the constant holding a topK compile's initial accumulated probability")
-  ]
+  ] ++
+  [ (name, "it reads the field of a constructor without testing for it; match with 'case' instead")
+  | name <- ["fromLeftPartial", "fromRightPartial"] ]
 
 -- | Name prefixes, each with the reason it is claimed.
 --

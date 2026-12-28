@@ -12,6 +12,7 @@ module SPLL.Lang.Types
   , TypeInfo(..)
   , makeTypeInfo
   , SourceSpan(..)
+  , Ascription(..)
   , spanPretty
   , desugaredSpan
   , Equiv(..)
@@ -96,7 +97,7 @@ data ExprStub = StubIfThenElse
 -- | Where in the source a construct came from, for diagnostics.
 --
 -- @spanDesugaredFrom@ is what makes this usable for nodes the parser
--- *synthesizes* rather than reads. @letInDestructor@ turns @let h : t = e@ into
+-- *synthesizes* rather than reads. An arm @h : t -> e@ of a @case@ turns into
 -- applications of the built-in @head@\/@tail@ InjFs, and a context chain that
 -- printed those would be showing the user machine-generated code they never
 -- wrote. So a synthesized node carries the span of the construct it was
@@ -127,7 +128,15 @@ data TypeInfo = TypeInfo
   -- | Source provenance. 'Nothing' on every node not built by the parser --
   -- the prelude, "SPLL.Examples", and anything a pass synthesizes after
   -- parsing. Diagnostics degrade gracefully rather than requiring it.
-  , srcPos :: Maybe SourceSpan} deriving (Show, Eq)
+  , srcPos :: Maybe SourceSpan
+  -- | A type the source states for this node, for RInfer to hold it to, which
+  -- drops it once checked. Only patterns state one ('SPLL.Parser.ascribePatterns').
+  , ascription :: Maybe Ascription } deriving (Show, Eq)
+
+-- | A type stated in the source, 'NotSetYet' where it says nothing, and the
+-- place that states it.
+data Ascription = Ascription { ascribedType :: RType, ascribedAt :: SourceSpan } deriving (Show, Eq)
+
 -- only use ord instance for algorithmic convenience, not for up/downgrades / lattice work.
 
 makeTypeInfo :: TypeInfo
@@ -136,9 +145,11 @@ makeTypeInfo = TypeInfo
     , pType = SPLL.Typing.PType.NotSetYet
     , chainName = ""
     , tags = []
-    , srcPos = Nothing}
+    , srcPos = Nothing
+    , ascription = Nothing}
 
--- | Structural equivalence that ignores 'srcPos'.
+-- | Structural equivalence that ignores 'srcPos' (and 'ascription', which a
+-- program written without the pattern has no counterpart for).
 --
 -- 'Eq' stays derived and honest: two 'TypeInfo's from different places in the
 -- source really are different values, and a pass that wants to know that can
@@ -153,7 +164,8 @@ class Equiv a where
 infix 4 ~=
 
 instance Equiv TypeInfo where
-  a ~= b = a { srcPos = Nothing } == b { srcPos = Nothing }
+  a ~= b = blind a == blind b
+    where blind t = t { srcPos = Nothing, ascription = Nothing }
 
 instance Equiv Expr where
   -- @fmap (const ())@ erases the children, so this compares the constructor and

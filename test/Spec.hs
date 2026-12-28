@@ -27,6 +27,7 @@ import TestInternals (internalsTests, slowInternalsTests)
 import TestObservationMask (observationMaskTests, slowVariantCorpusTests, chartWarningCorpusTests)
 import TestPerValue (perValueTests)
 import TestMonomorphize (monomorphizeTests)
+import TestPattern (patternTests)
 import TestIRTypeCheck (irTypeCheckTests)
 import TestIRContract (irContractTests, slowIrContractTests)
 import TestRejection (rejectionTests)
@@ -690,6 +691,7 @@ main = do
         , injFCatalogTests
         , rejectionTests
         , monomorphizeTests
+        , patternTests
         , irTypeCheckTests
         , irContract
         , modalityTests

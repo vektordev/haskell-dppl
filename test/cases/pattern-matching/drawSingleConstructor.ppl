@@ -1,0 +1,4 @@
+-- `draw` with the pattern of a type that has one constructor, beside a tuple
+-- and a wildcard: one draw of the right-hand side, projected per name.
+data Vec = Vec vx::Float, vy::Float
+main = draw (Vec x _, b) = (Vec Normal Uniform, Uniform < 0.3) in (b, x)

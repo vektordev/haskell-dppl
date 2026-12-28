@@ -1,5 +1,6 @@
 -- The Either sibling of arrowApplyTupleProjected: the callee is a lambda
--- extracted from a let-bound `left` literal. `fromLeftPartial` of a literal
+-- extracted from a let-bound `left` literal by a `case`, whose Left arm reads
+-- the field with the internal `fromLeftPartial`. That read of a literal
 -- `left` is the same static projection as `fst` of a literal tuple, and
 -- reduces the same way. Note it is the *partial* extractor that projects;
 -- the total `fromLeft` returns an Either and is deliberately not reduced.

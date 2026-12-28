@@ -1511,9 +1511,9 @@ engineApplicabilityTests = testGroup "Engine applicability (law-carrying-modalit
   -- refused it after the predicate had certified it.
   , testCase "set-valued witnesses: through fromRightPartial when the inner body pins the parameter" $
       assertHas "set-valued witnesses" (engines "m"
-        "main = draw m = observe Normal (\\u -> u > 0.0) in if isRight m then (draw w = fromRightPartial m in right w) else left ()")
+        "main = draw m = observe Normal (\\u -> u > 0.0) in case m of { Right v -> (draw w = v in right w); Left _ -> left () }")
   , testCase "set-valued witnesses: not through fromRightPartial when the inner body compares the parameter" $ do
-      let src = "main = draw m = observe Normal (\\u -> u > 0.0) in if isRight m then observe (fromRightPartial m) (\\w -> w < 1.0) else left ()"
+      let src = "main = draw m = observe Normal (\\u -> u > 0.0) in case m of { Right v -> observe v (\\w -> w < 1.0); Left _ -> left () }"
       assertEqual "certificates" [] (engines "m" src)
       assertEqual "main" Bottom (mainPTypeOf src)
   , testCase "no engine: the binding is sample-only, and the function Bottom" $ do
@@ -7185,7 +7185,7 @@ annotationSpellingTests = testGroup "neural annotation spellings compile identic
   , spelling "a continuous leaf beside a discrete one"
       ["Either Bool Float)", "Either Bool Float) of _", "Either Bool Float) of ([True, False] | Real)", "Either Bool Float) of (_ | Real)", "Either Bool Float) of ([True, False] | _)"]
       (\decl -> [ "neural nn :: (Symbol -> " ++ decl
-                , "main s = draw x = nn s in if isLeft x then (if fromLeftPartial x then 1 else 2) else 0" ])
+                , "main s = draw x = nn s in case x of { Left b -> (if b then 1 else 2); Right _ -> 0 }" ])
   , spelling "a 3^12-value tuple (over budget, through twelve accessors)"
       [wide, wide ++ " of _"]
       (\decl -> [ "data Color = Red | Green | Blue"
@@ -8152,6 +8152,7 @@ reservedExamples =
   [ "sample", "acc_prob", "TOP_K_CUTOFF", "top_k_cutoff", "ACC_PROB_INIT"
   , "l_tmp", "cse_0", "_r0", "ast12", "p_d0", "p_ob3", "p_eta1"
   , "x_gen", "x_prob", "x_integ", "x_writeLogits", "x_normal", "x_prob_deriv"
+  , "fromLeftPartial", "fromRightPartial"
   ]
 
 -- | Names that share a stem with a reserved one and must stay legal: the
@@ -8180,10 +8181,10 @@ reservedNameTests = testGroup "reserved names"
         Left e -> assertBool ("unexpected refusal: " ++ e) ("'sample' uses a reserved name" `isInfixOf` e)
         Right () -> assertFailure "a binder named 'sample' passed validation"
   , testCase "the parser's own desugaring binders pass validation" $ do
-      -- `h : t` binds p_d<n>, observe with a non-literal predicate binds
+      -- `(h, t)` binds p_d<n>, observe with a non-literal predicate binds
       -- p_ob<n>: the AST-level check must not refuse what the parser built.
       let src = unlines [ "isPos v = v > 0.0"
-                        , "main = draw h : t = [1.0, 2.0] in observe (h + Normal) isPos" ]
+                        , "main = draw (h, t) = (1.0, 2.0) in observe (h + Normal) isPos" ]
       prog <- either (\e -> assertFailure (show e)) return (tryParseProgram "<test>" src)
       assertEqual "validation" (Right ()) (validateProgram prog)
       -- Probability mode cannot invert through a named predicate (see

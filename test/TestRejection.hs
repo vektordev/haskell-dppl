@@ -1810,14 +1810,14 @@ consPatternOnADTSrc = unlines
   , "data Object = Object color::Color"
   , "data Scene  = List hd::Object, tl::Scene depth 10"
   , "neural extractCLEVR :: (Symbol -> Scene)"
-  , "main symbol = draw h : t = extractCLEVR symbol in (color h == Red)"
+  , "main symbol = case extractCLEVR symbol of { h : t -> color h == Red; [] -> False }"
   ]
 
 -- A cons pattern against a tuple, where the failing constraint is the
 -- desugared head/tail InjF itself -- so the message additionally names the
 -- pattern the user wrote rather than the binder the parser generated for it.
 consPatternOnTupleSrc :: String
-consPatternOnTupleSrc = "main = draw h : t = (1.0, 2.0) in h"
+consPatternOnTupleSrc = "main = case (1.0, 2.0) of { h : t -> h; [] -> 0.0 }"
 
 -- | The rejection message for an ill-typed program.
 -- A real source name is passed, not "", because the position is rendered
@@ -1866,14 +1866,14 @@ typeErrorDiagnosticTests = testGroup "TypeErrorDiagnostic"
 
   , testCase "names the source of both sides, not just the failing constraint's" $ do
       -- Task type-error-blames-one-side-only: 'Scene' comes from the neural
-      -- read at 5:28, '[Object]' from the cons pattern at 5:20. The pattern's
+      -- read at 5:20, '[Object]' from the cons pattern at 5:45. The pattern's
       -- constraints do not fail themselves; they bind the variable the read's
       -- constraint later meets, so the second site is the binder's origin.
       msg <- typeErrorFor consPatternOnADTSrc
-      assertBool ("expected the neural read's position 5:28 in: " ++ msg)
-        ("prog.spll:5:28" `isInfixOf` msg)
-      assertBool ("expected the cons pattern's position 5:20 in: " ++ msg)
+      assertBool ("expected the neural read's position 5:20 in: " ++ msg)
         ("prog.spll:5:20" `isInfixOf` msg)
+      assertBool ("expected the cons pattern's position 5:45 in: " ++ msg)
+        ("prog.spll:5:45" `isInfixOf` msg)
       assertBool ("expected the cons pattern to be named in: " ++ msg)
         ("h : t" `isInfixOf` msg)
 

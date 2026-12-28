@@ -1,1 +1,1 @@
-main = draw left a = left 1.0 in draw right b = right 2.0 in (Uniform + a) + b
+main = case left 1.0 of { Left a -> case right 2.0 of { Right b -> (Uniform + a) + b; Left _ -> 0.0 }; Right _ -> 0.0 }

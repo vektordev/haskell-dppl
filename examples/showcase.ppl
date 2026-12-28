@@ -144,9 +144,10 @@ dice sides =
 -- Using a stochastic draw-binding twice causes a forward-
 -- chaining failure at compile time.
 --
--- Destructuring patterns (tuple, list-cons, Either branch)
--- bind one sample of the RHS and read every name from it:
--- `draw (a, b) = e` takes `a` and `b` from the same draw of `e`.
+-- Destructuring patterns (a tuple, or the constructor of a type
+-- that has just one) bind one sample of the RHS and read every
+-- name from it: `draw (a, b) = e` takes `a` and `b` from the same
+-- draw of `e`. A pattern that can fail belongs in a `case`, below.
 
 -- Single-use stochastic binding (safe)
 shiftedSample = draw u = Uniform in u + 1.0
@@ -157,12 +158,26 @@ reuseConst = draw c = 2.0 in (Uniform * c) + c
 -- Tuple destructuring with deterministic RHS
 pairSum = draw (a, b) = (1.0, 2.0) in (Uniform + a) + b
 
--- List-cons destructuring with deterministic RHS
-listExample = draw x : xs = [1.0, 0.5, 0.25] in x + head xs
 
--- Either destructuring: asserts the constructor before binding
-fromLeftBound  = draw left  a = left  2.5 in Uniform + a
-fromRightBound = draw right b = right 1.5 in Normal  + b
+-- ============================================================
+-- CASE
+-- ============================================================
+-- case <expr> of { <pattern> -> <body>; ... }
+--
+-- The first arm whose pattern matches answers. Patterns are names,
+-- `_`, tuples, `[]`, `h : t`, `[a, b]`, `Left p`, `Right p`,
+-- `True`, `False` and the constructors of `data` types, nested as
+-- needed. Together the arms must cover every constructor; leaving
+-- one out is a compile error.
+
+-- Lists: recursion by pattern
+sumList xs  = case xs of { [] -> 0.0; h : t -> h + sumList t }
+listExample = sumList [1.0, 0.5, 0.25]
+
+-- Either: one arm per constructor
+fromEither e   = case e of { Left a -> a; Right b -> 0.0 - b }
+fromLeftBound  = Uniform + fromEither (left  2.5)
+fromRightBound = Normal  + fromEither (right 1.5)
 
 
 -- ============================================================

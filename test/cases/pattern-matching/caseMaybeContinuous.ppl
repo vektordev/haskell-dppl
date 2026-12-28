@@ -1,0 +1,3 @@
+-- A Maybe taken apart by a `case`, with a continuous payload: the positive half
+-- of a Normal, and -1.0 for the rest.
+main = case observe Normal (\v -> v > 0.0) of { Right x -> x; Left () -> -1.0 }
