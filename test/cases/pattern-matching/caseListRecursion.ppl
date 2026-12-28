@@ -1,0 +1,6 @@
+-- The recursion over a list as a `case`: data-structures/
+-- recursiveCountOfRecursiveBoolList with `if isNull xs then .. else ..
+-- head xs .. tail xs` spelled by pattern. Binomial(4, 0.5).
+cnt xs = case xs of { [] -> 0; h : t -> (if h then 1 else 0) + cnt t }
+rb k = if k == 0 then [] else (Uniform < 0.5) : rb (k - 1)
+main = cnt (rb 4)

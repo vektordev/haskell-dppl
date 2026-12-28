@@ -1,1 +1,0 @@
-main = draw [a, b] = [Uniform, Normal] in a

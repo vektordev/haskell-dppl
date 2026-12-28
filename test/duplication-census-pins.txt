@@ -41,6 +41,10 @@ applyEnumForwardOnly notB.prob=3
 applyEnumOperandPair sel.prob=3
 betaBernoulliTwoFlips main__m011.prob=7
 call distr.integ=3 distr.prob=3
+caseMaybeContinuous main.prob=3
+caseSceneRebuild main.prob=18
+caseSceneRecolor main.prob=16
+caseTupleOfMaybes main.prob=6
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
@@ -95,6 +99,7 @@ drawProductReadPerField main.prob=3
 drawProductReadPerField20 main.prob=5
 drawProductReadPerField4 main.prob=3
 drawProductReadUnderBinding main.integ=8 main.prob=4
+drawSingleConstructor main.prob=83 main__m01.prob=20 main__m10.prob=20
 drawSingleReadInPlaceMap main.prob=3
 eitherIfDeconstructObserve main.prob=3
 eitherIntegral main.integ=8 main.prob=8
@@ -130,6 +135,7 @@ helperParamZeroTimesIntChoice h.integ=36 h.prob=3
 helperParamZeroTimesUniform h.integ=3 h.prob=3
 helperParamZeroTimesUniformShifted h.integ=3 h.prob=3
 helperPermutedLU main.prob=98 plu.integ=3 plu.prob=12
+helperTupleFieldBesideFreshDraw g.prob=3 main.integ=7 main.prob=6
 hoNestedLambdas main.integ=3 main.prob=3
 if main.integ=4 main.prob=4
 ifRootDeterministicConditionAnyHead main.prob=10 main__m01.prob=10 main__m11.prob=8

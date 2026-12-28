@@ -1,0 +1,7 @@
+-- A `case` on a tuple of names an outer pattern binds.
+-- p(1) = 0.28 * 0.4 * 0.9, p(3) = 1 - 0.28.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main sym = draw sc = readScene sym in case (ob1 sc, ob2 sc) of { (Obj c _, Obj d _) -> case (c, d) of { (Red, Red) -> 1; _ -> 2 }; _ -> 3 }

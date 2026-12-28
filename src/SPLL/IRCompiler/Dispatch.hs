@@ -447,6 +447,22 @@ applyBinding meta cumulative rt binding sample = do
         let readTwice = not singleUse || readsAFieldTwice (compilingProgram meta) (adtDecls meta) toInvCN (bindBody binding)
         let bindingIsSink = singleUse && not (containsRandomSource bodyExpr)
         let anyW = IRIf readsAnyW (IRConst (VBool True)) (IRUnaryOp OpIsAny appliedSample)
+        -- A callee's parameter that its body hands on unchanged to one slot,
+        -- and that nothing else reads ('passedToOneSlot'), is a sink whatever
+        -- else the callee draws: the witness is a wildcard exactly where that
+        -- slot is unobserved, the callee's own test of the slot absorbs it
+        -- there, and no other slot depends on it. @g x = (x, Uniform)@ at
+        -- @(ANY, 0.5)@ (task
+        -- tuple-cdf-named-callee-unobserved-witness-crashes-at-runtime).
+        -- Unlike a sink's, the witness is also absorbed where a step of the
+        -- chain read a wildcard: the steps only take the result apart, so one
+        -- does where a structure around the slot is unobserved, and a wildcard
+        -- stands in for the witness ('witnessOrAny'). A leading argument is
+        -- handed to the call that is its body factor in the same way. Any
+        -- other binding folded in inline is answered by its open body below.
+        let passedOn = passedToOneSlot (compilingProgram meta) (adtDecls meta) toInvCN (bindBody binding)
+        let leadingPassedOn = bindLeadingArg binding && passedOn
+        let witnessOrAny = IRIf readsAnyW (wildcardOf (rType (getTypeInfo v))) appliedSample
         let constResult = constantResult
         case rt of
           -- Integrate mode, a binding read more than once, whatever its head
@@ -521,10 +537,13 @@ applyBinding meta cumulative rt binding sample = do
                 argIRs <- mapM (toIRGenerate meta) fArgs
                 calleeName <- calleeInferenceName meta cumulative fName
                 let callee = inferenceCall meta cumulative (IRVar calleeName) sample
-                let call = foldl IRApply callee (argIRs ++ [appliedSample] ++ map IRVar lambdaVars)
+                let call = foldl IRApply callee (argIRs ++ [if passedOn then witnessOrAny else appliedSample] ++ map IRVar lambdaVars)
                 callVar <- mkVariable "call"
-                let bodyReadable = if bindingIsSink then notIR readsAnyW else notIR anyW
+                let bodyReadable | passedOn = constTrueIR
+                                 | bindingIsSink = notIR readsAnyW
+                                 | otherwise = notIR anyW
                 let whenAny refusal whenAnySink
+                      | passedOn      = whenAnySink
                       | bindingIsSink = IRIf readsAnyW refusal whenAnySink
                       | otherwise     = refusal
                 let guardAny refusal ok whenAnySink _ = IRIf anyW (whenAny refusal whenAnySink) ok
@@ -617,8 +636,10 @@ applyBinding meta cumulative rt binding sample = do
             -- the -O2 cost of routing constants through one), so the innermost
             -- level keeps the inline form -- and single-let programs their
             -- emitted code.
-            let bodyReadable = if bindingIsSink then notIR readsAnyW else notIR anyW
-            let bodyBlock = openWith [(toInvCN, appliedSample)] () *> bodyO
+            let bodyReadable | leadingPassedOn = constTrueIR
+                             | bindingIsSink = notIR readsAnyW
+                             | otherwise = notIR anyW
+            let bodyBlock = openWith [(toInvCN, if leadingPassedOn then witnessOrAny else appliedSample)] () *> bodyO
             bodyRes <- shareUnlessLeaf sr "body_factor" (holdsProbabilisticLet bodyExpr)
                          [guard, bodyReadable] bodyBlock
             -- Independent factors: probabilities multiply, dims add, branch counts add.
@@ -640,7 +661,7 @@ applyBinding meta cumulative rt binding sample = do
             -- in (z, Uniform)@ at @(ANY, 0.5)@ refused). A sink keeps its cheaper
             -- answer for a wildcard-valued witness, and a body that cannot be
             -- compiled this way keeps the refusal.
-            unevaluable <- if not singleUse then return (constResult anyRefusal) else do
+            unevaluable <- if leadingPassedOn || not singleUse then return (constResult anyRefusal) else do
               let openBody = bindBody binding
               let openMeta = withBindingLaw (extendMetaForLambda meta (getTypeInfo l) toInvCN) binding toInvCN
               r <- (Just <$> scoped (toIRInference openMeta cumulative openBody sample))
@@ -680,6 +701,7 @@ applyBinding meta cumulative rt binding sample = do
                     (substFreeOpen toInvCN anyRefusal openO)
                 Nothing -> return (constResult anyRefusal)
             let whenAny refusal whenAnySink whenUneval
+                  | leadingPassedOn = whenAnySink
                   | bindingIsSink = IRIf readsAnyW whenUneval whenAnySink
                   | singleUse     = whenUneval
                   | otherwise     = refusal

@@ -1,0 +1,1 @@
+main = draw p = [Normal] in if isNull (tail p) then head p else 7.0

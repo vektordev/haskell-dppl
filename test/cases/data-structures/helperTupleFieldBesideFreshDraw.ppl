@@ -1,0 +1,2 @@
+g e = draw y = snd e in ((y, 0.5), Normal)
+main = draw v = (Uniform, Normal) in g v

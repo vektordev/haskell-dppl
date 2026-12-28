@@ -1,0 +1,4 @@
+-- Two observations matched together. Their predicates use one name, which is
+-- legal side by side in a tuple and stays so when a `case` takes it apart.
+-- p(a) = phi(a) * 0.5 for a > 0; the rest, 1 - 0.5 * 0.5, is at -1.0.
+main = case (observe Normal (\v -> v > 0.0), observe Uniform (\v -> v > 0.5)) of { (Right a, Right _) -> a; _ -> -1.0 }

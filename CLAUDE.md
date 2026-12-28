@@ -147,7 +147,8 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 
 `src/SPLL/`:
 
-- `Parser` — megaparsec surface parser, with desugaring of `draw`/`define`/`observe`/patterns.
+- `Parser` — megaparsec surface parser, with desugaring of `draw`/`define`/`case`/`observe`.
+- `Pattern` — patterns: the constructors they may name, exhaustiveness, and their elimination into constructor tests and field reads.
 - `Lang/Types`, `Lang/Lang` — `Expr`/`ExprF`/`Value`/`Program`, plus generic traversals and substitution.
 - `Validator` — structural checks on a parsed program (reserved names, neural shapes, ...).
 - `CalleeNormalize` — rewrites function values in callee position into lambdas the compiler can see.
@@ -269,7 +270,7 @@ budgets, shared by `TestFuzz` and the IR suite's `prop_Fuzz_IRBackendsAgree`). T
 | doc | covers |
 |---|---|
 | `pipeline-and-types.md` | stage order, `Expr`/`TypeInfo`/`Value`/`MultiValue`/`CompilerConfig`, the `PType` order, compile-time warnings, the `-d` dump |
-| `language-frontend.md` | `draw` vs `define`, `observe`, type signatures, reserved names and mangling, type-error provenance, monomorphization |
+| `language-frontend.md` | `draw` vs `define`, `case` and patterns, `observe`, type signatures, reserved names and mangling, type-error provenance, monomorphization |
 | `modality-and-admission.md` | the Modality layer, conditioning inside `if` arms, re-inferring recovered variables, refusals as absent variants, the admission contract |
 | `witness-inversion-engines.md` | plan-guided enumeration, set-valued witnesses, affine Gaussian marginalisation, the one application rule (`Binding`), forward-chaining acyclicity, the spine-only change of variables |
 | `callee-normalization.md` | callee rewrites, pointwise lifting of arrow-typed `if` mixtures |

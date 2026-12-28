@@ -107,6 +107,8 @@ current list for whichever binary you run):
   `logSpace` keeps its own compile.
 - `test/TestParser.hs` / `TestInternals.hs` — parser and internal-function
   unit tests
+- `test/TestPattern.hs` — `case` and patterns: each `case` against its guarded
+  spelling, random arms against a reference matcher, and the refusals
 - `test/TestRejection.hs` — unhappy-path: invalid or ill-typed programs must
   be rejected with the expected reason
 - `test/TestModality.hs` / `TestModalityInfer.hs` — the capability lattice

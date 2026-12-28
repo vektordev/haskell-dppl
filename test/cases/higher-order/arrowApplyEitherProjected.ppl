@@ -1,1 +1,1 @@
-main = draw e = left (\x -> x + 1.0) in (fromLeftPartial e) Normal
+main = draw e = left (\x -> x + 1.0) in case e of { Left f -> f Normal; Right _ -> 0.0 }

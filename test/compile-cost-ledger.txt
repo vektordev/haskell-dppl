@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=650K/39G b0=620K/41G
+# total O2=660K/40G b0=630K/41G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -159,6 +159,19 @@ bernoulliRateWitnessedFromSibling O2=320/9.8M b0=320/9.7M eval-O2=44K eval-O0=73
 betaBernoulliTwoFlips O2=650/26M b0=650/26M eval-O2=57K eval-O0=100K
 call O2=220/8.2M b0=220/8.1M eval-O2=84K eval-O0=150K
 calleeParameterNamedLikeCallerBinder O2=820/35M b0=400/18M eval-O2=390K eval-O0=1.0M
+caseEitherPair O2=740/26M b0=430/20M eval-O2=1.1M eval-O0=2.2M
+caseListOfDraws O2=650/23M b0=650/23M eval-O2=290K eval-O0=710K
+caseListPatternTwoDraws O2=100/2.5M b0=100/2.4M eval-O2=37K eval-O0=42K
+caseListRecursion O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=6.9M
+caseMaybeContinuous O2=240/19M b0=240/19M eval-O2=46K eval-O0=75K
+caseSceneRebuild O2=1.6K/100M b0=1.6K/100M eval-O2=11M eval-O0=47M
+caseSceneRecolor O2=1.8K/190M b0=1.8K/190M eval-O2=1.2M eval-O0=18M
+caseTupleOfDraws O2=760/28M b0=760/28M eval-O2=460K eval-O0=1.2M
+caseTupleOfMaybes O2=330/51M b0=330/51M eval-O2=44K eval-O0=110K
+caseTuplePatternNames O2=640/14M b0=640/14M eval-O2=61K eval-O0=63K
+caseTupleSceneCompare O2=640/14M b0=640/14M eval-O2=48K eval-O0=50K
+caseTupleSceneSlots O2=630/14M b0=630/14M eval-O2=39K eval-O0=41K
+caseTupleUnreadComponent O2=790/31M b0=650/23M eval-O2=320K eval-O0=740K
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
 cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
@@ -274,6 +287,7 @@ drawProductReadUnderBinding O2=1.6K/61M b0=2.3K/140M eval-O2=860K eval-O0=1.9M
 drawRedexInsideAffineSum O2=60/2.0M b0=60/1.9M eval-O2=47K eval-O0=51K
 drawSelfEqualityBare O2=120/3.2M b0=7/720K eval-O2=21K eval-O0=27K
 drawSharedDraw O2=440/16M b0=440/16M eval-O2=45K eval-O0=93K
+drawSingleConstructor O2=480/58M b0=480/58M eval-O2=64K eval-O0=680K
 drawSingleReadInPlaceCompare O2=190/5.0M b0=8/1.3M eval-O2=44K eval-O0=49K
 drawSingleReadInPlaceMap O2=810/20M b0=810/20M eval-O2=99K eval-O0=320K
 drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
@@ -376,6 +390,7 @@ helperDrawnSumOfPairFields O2=480/31M b0=480/31M eval-O2=27K eval-O0=100K
 helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
+helperParamBesideFreshDraw O2=360/7.7M b0=360/7.6M eval-O2=130K eval-O0=180K
 helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
 helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
 helperParamScaledSideOperand O2=1.4K/210M b0=1.4K/210M eval-O2=65K eval-O0=300K
@@ -393,6 +408,8 @@ helperParameterNeuralRead O2=520/15M b0=520/15M eval-O2=53K eval-O0=69K
 helperParameterPointMassLaw O2=120/3.5M b0=120/3.5M eval-O2=27K eval-O0=29K
 helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O0=22K
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
+helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
+helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K

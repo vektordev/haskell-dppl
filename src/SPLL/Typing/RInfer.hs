@@ -30,7 +30,7 @@ import SPLL.ReservedNames (distributionPrimitiveNames, perValueHelperSuffixes)
 --import SPLL.Typing.PType( PType(..) )
 import SPLL.InferenceRule
 import PredefinedFunctions (globalFEnv, FPair(..), FDecl(..))
-import SPLL.Lang.Types (FnDecl, FnSignature(..), ADTDecl, CompilerError, GenericValue(..), SourceSpan(..), spanPretty)
+import SPLL.Lang.Types (FnDecl, FnSignature(..), ADTDecl, CompilerError, GenericValue(..), SourceSpan(..), Ascription(..), spanPretty)
 import SPLL.Typing.AlgebraicDataTypes
 import SPLL.Typing.Monomorphize (monomorphize)
 import Data.Bifunctor
@@ -468,13 +468,16 @@ signatureConstraints sigs declTypes = sequence
                                    , suffix <- perValueHelperSuffixes, n == sigName s ++ suffix ] of
       (user : _) -> user
       [] -> n
-    fillHoles ty = case ty of
-      NotSetYet -> fresh
-      TArrow a b -> TArrow <$> fillHoles a <*> fillHoles b
-      Tuple a b -> Tuple <$> fillHoles a <*> fillHoles b
-      TEither a b -> TEither <$> fillHoles a <*> fillHoles b
-      ListOf a -> ListOf <$> fillHoles a
-      other -> return other
+
+-- | A stated type with a fresh variable for each 'NotSetYet' in it.
+fillHoles :: RType -> Infer RType
+fillHoles ty = case ty of
+  NotSetYet -> fresh
+  TArrow a b -> TArrow <$> fillHoles a <*> fillHoles b
+  Tuple a b -> Tuple <$> fillHoles a <*> fillHoles b
+  TEither a b -> TEither <$> fillHoles a <*> fillHoles b
+  ListOf a -> ListOf <$> fillHoles a
+  other -> return other
 
 addTVarsEverywhere :: Program -> Infer Program
 addTVarsEverywhere (Program decls nns adtsDecl enc sigs) = do
@@ -495,10 +498,22 @@ addTVarsEverywhere (Program decls nns adtsDecl enc sigs) = do
 specialTreatment :: Expr -> Bool
 specialTreatment e = toStub e `elem` [StubConstant, StubLambda, StubVar, StubApply, StubInjF, StubReadNN]
 
---TODO: Error on ambiguous InferenceRule
+-- | The type of an expression, the constraints on it, and the expression
+-- annotated. A type the source states for it ('ascription') is one more
+-- constraint.
 infer :: [ADTDecl] ->  Expr -> Infer (RType, [Constraint], Expr)
+infer adtsDecl expr = case ascription (ann expr) of
+  Nothing -> inferNode adtsDecl expr
+  Just (Ascription stated at) -> do
+    (ty, cs, typed) <- inferNode adtsDecl expr
+    declared <- fillHoles stated
+    let c = Constraint declared ty (Just (Provenance (Just at) [describeExpr expr]))
+    return (ty, c : cs, Expr (ann typed) { ascription = Nothing } (node typed))
+
+--TODO: Error on ambiguous InferenceRule
+inferNode :: [ADTDecl] ->  Expr -> Infer (RType, [Constraint], Expr)
 --infer expr | trace (show expr ++ show (specialTreatment expr) ++ show (solvesSimply expr)) False = undefined
-infer adtsDecl expr
+inferNode adtsDecl expr
     | specialTreatment expr =
       --we're dealing with StubConstant here.
       case expr of

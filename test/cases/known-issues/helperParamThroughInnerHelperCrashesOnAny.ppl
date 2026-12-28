@@ -1,0 +1,3 @@
+h x = (x, Normal)
+g x = (h x, Uniform)
+main = g Normal
