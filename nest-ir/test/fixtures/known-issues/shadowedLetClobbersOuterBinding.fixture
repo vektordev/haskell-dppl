@@ -1,0 +1,51 @@
+nest-ir fixture v2
+IRFixture
+{fxName = "shadowedLetClobbersOuterBinding",
+  fxEnv = IREnv
+    [IRFunGroup
+        {groupName = "main",
+          genFun = Nothing,
+          probFun = Just
+            (IRLambda "sample"
+            (IRLetIn "a"
+            (IROp OpPlus (IRVar "sample") (IRConst (VFloat 3.0)))
+            (IRLetIn "b"
+            (IRLetIn "a"
+            (IROp OpPlus (IRVar "sample") (IRVar "sample"))
+            (IROp OpMult (IRVar "a") (IRVar "a")))
+            (IRConstruct TgTuple
+            [IROp OpPlus (IRVar "b") (IRVar "a"),
+            IRConstruct TgTuple [IRConst (VInt 0), IRConst (VBool False)]]))),
+            ""),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
+          normalFun = Nothing,
+          groupDoc = "",
+          refusedVariants = [],
+          sampleDomain = Nothing,
+          maskVariantOf = Nothing}]
+    []
+    [],
+  fxNeurals = [],
+  fxQueries =
+    [FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VFloat 1.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 8.0) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VFloat (-0.5)],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 3.5) (VTuple (VInt 0) (VBool False))}],
+  fxExpectedFailures =
+    [ExpectedFailure
+        {efBackend = "python",
+          efTicket = "backends-clobber-a-name-rebound-in-an-inner-let",
+          efQueries = [0, 1]},
+      ExpectedFailure
+        {efBackend = "batched",
+          efTicket = "backends-clobber-a-name-rebound-in-an-inner-let",
+          efQueries = [0, 1]}]}
