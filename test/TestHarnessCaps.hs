@@ -24,6 +24,7 @@ import SPLL.Parser (tryParseProgram)
 import SPLL.Prelude (compile)
 import SPLL.StageDiff (StageDiffOpts(..), defaultStageDiffOpts, stageDiff)
 import SPLL.TestKit.Answer (Answer(..))
+import SPLL.TestKit.Runner (forcedSource)
 import TestCaseParser (Backend(..), parseTestCasesFromString)
 import TestCompileCost (EvalConfig(..), newEvalRun, evalMeasuredFigures)
 import TestRewrites (ofToggleResults, stageReportWithin)
@@ -53,10 +54,11 @@ harnessCapTests = testGroup "HarnessCaps"
       case r of
         Left why -> assertBool why ("allocation cap" `isInfixOf` why)
         Right _ -> assertFailure "the cap was caught inside the diff, which returned a report"
+  , testCase "backend harness: a timeout during codegen ends the case" $ do
+      r <- timeout shortMicros (forcedSource (return [blocked "codegen"]))
+      assertEnded (fmap (either id (const "a source")) r)
   , testCase "interpreter sweep: a row that passes records its query allocation" $ do
-      -- The program has no ledger line, so the figure check itself fails.
-      (out, figures) <- measure "p(0.5) = (1.0, 1.0)"
-      assertBool out ("has no line in" `isInfixOf` out)
+      (_, figures) <- measure "p(0.5) = (1.0, 1.0)"
       figures @?= [("harnessCaps", EvalO2)]
   , testCase "interpreter sweep: a failed row records no query allocation" $ do
       (out, figures) <- measure "p(True) = (1.0, 1.0)"

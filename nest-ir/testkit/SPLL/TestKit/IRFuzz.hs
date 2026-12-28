@@ -94,6 +94,7 @@ import Test.Tasty.QuickCheck (testProperty)
 import Test.Tasty.HUnit (testCase, testCaseInfo, assertEqual, assertFailure, assertBool)
 import Text.Read (readMaybe)
 
+import SPLL.TrySync (trySync)
 import SPLL.IR.Value
 import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (checkIREnv, checkIREnvWith, showIRType, showIRTypeError, CheckedIR, checkIR, checkedEnv, pattern CheckedEnv)
@@ -2298,7 +2299,7 @@ prepareBatchedIRCase c
       if null points then return (Left "no point the interpreter answers with a value")
       else if partialSelect then return (Left "a drawn select has a partial arm (outside the select's precondition)")
       else do
-        emitted <- try (evaluate (forceEither (generateFunctionsBatched True env)))
+        emitted <- trySync (evaluate (forceEither (generateFunctionsBatched True env)))
         return $ case emitted of
           Left (e :: SomeException) -> Left ("batched codegen crashed: " ++ batchedRefusalReason (show e))
           Right (Left err) -> Left ("refused: " ++ batchedRefusalReason (show err))

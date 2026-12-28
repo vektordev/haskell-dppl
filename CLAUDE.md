@@ -191,7 +191,6 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `SanityCheck/Admission` — the admission oracle: every query type modality inference admitted is compiled and answers.
 - `SanityCheck/Contract` — the IR contract on a compile's stages, before and after the optimizer.
 - `CompileCap` — runs a compile under an allocation, time and heap cap.
-- `TrySync` — `trySync`, the `try` for a handler that turns a failure into a value: a timeout or cap gets through. Don't write a plain `try` on `SomeException` around bounded work.
 - `Examples` — hand-built example programs.
 
 `src/`: `PredefinedFunctions` (InjF table: forward, inverse, derivatives),
@@ -222,6 +221,7 @@ the frontend is a sign something belongs IR-side: put the vocabulary in
 `nest-ir/src/SPLL/`:
 
 - `IntermediateRepresentation` — `IRExpr` and `IRFunGroup`.
+- `TrySync` — `trySync`, the `try` for a handler that turns a failure into a value: a timeout or cap gets through. Don't write a plain `try` on `SomeException` around bounded work.
 - `IRTypeCheck` — the IR's type contract: `IRType`, an inference checker over an `IREnv`, and `CheckedIR` (an environment the checker accepted; `checkIR` is the only way in, `passOver` lifts a pass).
 - `IRSelectPass` — `IRIf` → `IRSelect` for batched mode.
 - `IRGatherPass` — batched only: a one-hot sum reading a logit tensor over a contiguous key range → one guarded `nn_gather`.

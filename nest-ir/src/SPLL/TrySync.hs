@@ -6,7 +6,7 @@ import Control.Exception (SomeAsyncException(..), SomeException, fromException, 
 -- | Catch only synchronous exceptions. An asynchronous one rethrows: a
 -- 'System.Timeout.timeout' cancellation, the allocation limit's
 -- 'Control.Exception.AllocationLimitExceeded', the heap limit
--- ("SPLL.CompileCap"). Those belong to whoever set the bound. A plain 'try' on
+-- (@SPLL.CompileCap@). Those belong to whoever set the bound. A plain 'try' on
 -- 'SomeException' catches them, reads a cut-off action as a failed one and
 -- leaves the rest of it unbounded, since each fires only once.
 trySync :: IO a -> IO (Either SomeException a)

@@ -55,6 +55,7 @@ import System.Process (createProcess, proc, CreateProcess(std_in, std_out, std_e
                        terminateProcess, readProcessWithExitCode)
 import System.Timeout (timeout)
 
+import SPLL.TrySync (trySync)
 import SPLL.IR.Value
 import SPLL.IntermediateRepresentation (IRValue)
 import SPLL.TestKit.Answer (Answer(..), parseAnswerLine, oneLine)
@@ -151,10 +152,11 @@ runBounded exe args = do
 -- ---------------------------------------------------------------------------
 -- Emitting
 
--- | Force a codegen result, catching a Haskell-side exception as text.
+-- | Force a codegen result, catching a Haskell-side exception as text. A
+-- caller's timeout gets through ('trySync').
 forcedSource :: IO [String] -> IO (Either String String)
 forcedSource act = do
-  r <- try (act >>= \ls -> evaluate (length (concat ls)) >> return ls)
+  r <- trySync (act >>= \ls -> evaluate (length (concat ls)) >> return ls)
   return $ case r of
     Left (e :: SomeException) -> Left (oneLine (show e))
     Right ls -> Right (intercalate "\n" ls)
