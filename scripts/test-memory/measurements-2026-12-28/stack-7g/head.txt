@@ -1,0 +1,7 @@
+cmd: stack test
+NEST env: {'NEST_FULL_TESTS': '1', 'NEST_TORCH_PYTHON': '/root/.local/share/nest/torchvenv/bin/python', 'NEST_SLOW_TESTS': '1', 'NEST_TEST_TIMELINE': '/tmp/claude-0/-home-user/a6047ec6-bb6a-5c87-9067-394e7691cdbc/scratchpad/slow-tier-main-binary-exceeds-7g-cap-again/stack-7g/timeline.log'}
+exit 1 ; oom_kill 0
+wall 4614 s; anon peak 6416 MB at +2359 s; max_usage (cache incl.) 6652 MB
+at the anon peak, RSS by kind: {'hs': 2514, 'python': 3812, 'julia': 0, 'other': 40, 'nestir': 0} (7 procs)
+peak RSS by kind (each its own time): {'hs': 4009, 'python': 3835, 'julia': 561, 'other': 2594, 'nestir': 688}
+RTS: max residency 0 MB, max mem in use 0 MB, allocated 0 GB, major GCs ?

@@ -1,0 +1,7 @@
+cmd: /tmp/claude-0/-home-user/a6047ec6-bb6a-5c87-9067-394e7691cdbc/scratchpad/slow-tier-main-binary-exceeds-7g-cap-again/bin-fix -p /does not load or does not end/ +RTS -t/tmp/claude-0/-home-user/a6047ec6-bb6a-5c87-9067-394e7691cdbc/scratchpad/slow-tier-main-binary-exceeds-7g-cap-again/fix-alone-2/rts.txt --machine-readable -RTS
+NEST env: {'NEST_FULL_TESTS': '1', 'NEST_TORCH_PYTHON': '/root/.local/share/nest/torchvenv/bin/python', 'NEST_SLOW_TESTS': '1', 'NEST_TEST_TIMELINE': '/tmp/claude-0/-home-user/a6047ec6-bb6a-5c87-9067-394e7691cdbc/scratchpad/slow-tier-main-binary-exceeds-7g-cap-again/fix-alone-2/timeline.log'}
+exit 0 All 1 tests passed; oom_kill 0
+wall 141 s; anon peak 889 MB at +140 s; max_usage (cache incl.) 892 MB
+at the anon peak, RSS by kind: {'hs': 736, 'python': 152, 'julia': 0, 'other': 0} (2 procs)
+peak RSS by kind (each its own time): {'hs': 736, 'python': 152, 'julia': 0, 'other': 0}
+RTS: max residency 210 MB, max mem in use 734 MB, allocated 235 GB, major GCs 58
