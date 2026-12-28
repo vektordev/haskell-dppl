@@ -976,6 +976,8 @@ chartWarnedCorpus =
   , "maskSummedSlot"              -- (x+y, (x, y))
   , "maskSwappedWrapper"          -- f = (x, 1.0 - x); main reads f, a drawing function, and is skipped
   , "overDeterminedSharedLatent"  -- (x, (x+y+3.0, x+y+2.0))
+  , "tupleDrawFieldBesideItsSquare" -- (snd e, (fst e, sq (snd e)))
+  , "tupleDrawFieldReadInItsOwnSum" -- (snd e * 2.0, (fst e, snd e + snd e))
   ]
 
 -- ---------------------------------------------------------------------------
