@@ -1,0 +1,5 @@
+-- A draw and its alias wrapped in one argument, of which the helper reads only
+-- one: the other is no read of the draw. Refused, then answered 0.175 for 0.35.
+-- Task alias-inside-whole-tuple-helper-marginal-drops-density.
+g p = (fst (fst p), snd (fst p) * 2.0)
+main = draw e = (Uniform < 0.3, Uniform) in draw r = e in g (r, e)

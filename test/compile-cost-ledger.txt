@@ -196,6 +196,7 @@ consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
 constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
 constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
+constructorTestBesideFieldOfPairedRecord O2=1.4K/170M b0=1.4K/170M eval-O2=64K eval-O0=510K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
 correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M
 countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=9.1M eval-O0=100M
@@ -234,6 +235,7 @@ defineIndependentDraws O2=92/4.2M b0=92/4.1M eval-O2=29K eval-O0=45K
 degenerateSameLatentSum O2=260/8.9M b0=260/8.8M eval-O2=28K eval-O0=55K
 dice O2=740/19M b0=740/19M eval-O2=400K eval-O0=680K
 diffusionToy1D O2=800/150M b0=800/150M eval-O2=300K eval-O0=1.2M
+discreteFieldComparedBesideReadFields O2=1.7K/170M b0=1.7K/170M eval-O2=75K eval-O0=350K
 discreteFloatStrictAtAtom O2=260/9.8M b0=230/23M eval-O2=38K eval-O0=61K
 discreteFloatStrictAtAtomInt O2=240/9.1M b0=260/27M eval-O2=52K eval-O0=82K
 discreteFloatStrictAtAtomLetFree O2=180/97M b0=180/97M eval-O2=31K eval-O0=330K
@@ -376,6 +378,7 @@ headTail O2=310/21M b0=310/21M eval-O2=30K eval-O0=200K
 helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
 helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M eval-O2=93K eval-O0=120K
 helperDiscardsComparedMixture O2=110/5.4M b0=110/5.4M eval-O2=14K eval-O0=15K
+helperDrawnSumOfPairFields O2=480/31M b0=480/31M eval-O2=27K eval-O0=100K
 helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
@@ -630,6 +633,7 @@ ouChainUnrolled O2=2.8K/160M b0=2.8K/160M eval-O2=130K eval-O0=390K
 overDeterminedSharedLatent O2=720/50M b0=720/50M eval-O2=83K eval-O0=340K
 ownDrawSlotsSelfContained O2=4.1K/130M b0=28/4.7M eval-O2=350K eval-O0=470K
 paramPairHelperFst O2=330/21M b0=330/21M eval-O2=43K eval-O0=67K
+parameterAndAliasFieldDifference O2=710/65M b0=710/65M eval-O2=53K eval-O0=220K
 parameterAndAliasTriangularReads O2=1.1K/79M b0=1.1K/79M eval-O2=47K eval-O0=220K
 partialInjFMapPlus O2=810/19M b0=810/19M eval-O2=330K eval-O0=1.2M
 perValueVetoGuardPair O2=4.6K/170M b0=2.5K/92M eval-O2=5.1M eval-O0=62M
@@ -887,9 +891,12 @@ tupleCdfThroughSinkDraw O2=310/11M b0=310/11M eval-O2=72K eval-O0=120K
 tupleCtorTestOfSharedDraw O2=880/32M b0=880/32M eval-O2=320K eval-O0=1.0M
 tupleDestruction O2=120/4.8M b0=120/4.8M eval-O2=52K eval-O0=68K
 tupleDiscreteDistrib O2=470/53M b0=470/53M eval-O2=130K eval-O0=640K
+tupleDrawBesideItsAliasInArgument O2=530/25M b0=530/25M eval-O2=61K eval-O0=220K
 tupleDrawFieldAliasBesideSum O2=690/43M b0=690/43M eval-O2=46K eval-O0=140K
 tupleDrawFieldAliasInTwoSums O2=1.4K/82M b0=1.4K/82M eval-O2=49K eval-O0=260K
+tupleDrawFieldBesideItsSquare O2=1.0K/79M b0=1.0K/79M eval-O2=31K eval-O0=110K
 tupleDrawFieldBesideSumOfFields O2=400/23M b0=400/23M eval-O2=32K eval-O0=110K
+tupleDrawFieldReadInItsOwnSum O2=820/73M b0=820/73M eval-O2=32K eval-O0=140K
 tupleDrawTriangularReads O2=870/40M b0=870/40M eval-O2=58K eval-O0=250K
 tupleInputGaussian O2=240/6.9M b0=240/6.9M eval-O2=65K eval-O0=69K
 tupleInputParam O2=230/6.1M b0=230/6.1M eval-O2=32K eval-O0=33K

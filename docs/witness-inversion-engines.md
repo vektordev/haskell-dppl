@@ -990,37 +990,53 @@ that value as one node, so a tuple known in one field is a node with a hole,
 and which read filled it depends on the order of the clause groups: in the
 per-invocation copy of `h q = draw r = q in (fst r, snd r)` both reads gave
 `(s0, ANY)`, and `h (Normal, Uniform)` never measured the Uniform (task
-`alias-inside-whole-tuple-helper-marginal-drops-density`). So where a chain
-holds a hole, `solveReads` solves for the fields instead. Every node that is a
-projection of the value, through aliases, calls and wrappers (`fieldNodes`),
-is a variable of its own, the nodes of one field are equal, and no clause
-fills the value in from a part. `snd e` in `(fst e, fst e + snd e)` is then
-the second slot less the first.
+`alias-inside-whole-tuple-helper-marginal-drops-density`). These chains stand
+where, merged, they know every field the program reads (`knowsReads`). Only
+where they leave a read field a hole is `solveReads` tried, and it answers only
+if it recovers all of them; else the chains stand after all. So a program they
+answer keeps its answer, whatever `solveReads` would make of it.
 
-It is all one solve, and a solve fires each clause group once, so each slot of
-the observation recovers at most one field and the Jacobian is the product of
-the fields' own. Solving read after read, each with the last one's result, is
-wrong for that reason: in `draw b = snd e in (fst (fst e), (3.0 * b + snd (fst
-e), fst (fst e) + b))` the middle slot then recovers both `b` and the other
-field. `solveReads` checks the condition (the fields' spines part at a
-constructor of the observation; what else a step reads is a field, or known
-without the observation) and answers only when every field the program reads
-is recovered. Otherwise the chains stand as they were: a field only a system
-of equations determines, one fresh noise hides (task
+In `solveReads` a field is one variable. Every node that is a projection of
+the value, through aliases, calls and wrappers (`fieldNodes`), carries its
+field's name; what a wrapper holds and nothing projects, `r` in `g (r, e)`
+where `g` reads `snd p` alone, is no read. And no clause fills the value in
+from a part. `snd e` in `(fst e, fst e + snd e)` is then the second slot less
+the first. What it takes for a recovery:
+
+- **One slot per field, never through itself.** A solve concludes each name
+  once and fires each clause group once, so `(snd e * 2.0, (fst e, snd e + snd
+  e))` recovers `snd e` from the first slot and nothing from the third. Solving
+  read after read, each with the last one's result, is wrong for this reason:
+  one slot then recovers two fields.
+- **Only an observation that determines the field** (`determines`). A
+  comparison, `==`, `sq`, a constructor test and anything under an `if` do
+  not. Their inverses answer a wildcard, an `ANY EXCEPT` or one of two roots,
+  and merged as if known these gave a wrong density.
+- **One coordinate at a time.** The Jacobian is the product of the fields' own
+  only if the fields' spines part at a constructor of the observation and
+  never meet again, and what else a step reads is a function of the other
+  coordinates as they then are (`oneAtATime`). Another draw's slot is out.
+- **No CDF.** The slots are no product of per-slot bounds, so a cumulative
+  query is refused.
+
+A zero factor of a product (`(fst q, fst q * fst (snd q))` at a first slot of
+0) leaves the other undetermined and is refused at run time. A field only a
+system of equations determines, one fresh noise hides (task
 `tuple-draw-projection-plus-noise-crashes-on-any`), or one compared rather
 than observed (`known-issues/listDrawPositionComparedCrashesOnAny`) still
-refuses or crashes on the `ANY`.
-
-`mergeExpr` compares what the chains know (`Knowledge`) at every depth:
-disjoint parts of a construction are put together with the product of their
-Jacobians, and a chain another one covers is left out. Two constructions that
-overlap in part have no Jacobian to give, and refuse. Corpus:
+refuses or crashes on the `ANY`; in a value of four or more leaves, which the
+IR passes as a packed tuple, a read field left a hole is refused at compile
+time (`recoversReads`). Corpus:
 `data-structures/aliasedParameterOfRandomTupleArgument`,
 `aliasedParameterOfNestedTupleArgument`, `aliasInsideWholeTupleHelper`,
 `nestedTupleDrawReadLeafByLeaf`, `tupleDrawFieldBesideSumOfFields`,
 `tupleDrawTriangularReads`, `recordReadThroughParameterAndAlias`,
 `tupleDrawFieldAliasInTwoSums`, `tupleDrawFieldAliasBesideSum`,
-`parameterAndAliasTriangularReads`, `listDrawReadAtTwoPositions`.
+`parameterAndAliasTriangularReads`, `listDrawReadAtTwoPositions`,
+`tupleDrawBesideItsAliasInArgument`, `distributions/helperDrawnSumOfPairFields`; and, for what is no recovery,
+`tupleDrawFieldReadInItsOwnSum`, `parameterAndAliasFieldDifference`,
+`tupleDrawFieldBesideItsSquare`, `constructorTestBesideFieldOfPairedRecord`,
+`discreteFieldComparedBesideReadFields`.
 
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 

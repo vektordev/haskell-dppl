@@ -1,0 +1,2 @@
+h q = draw r = q in ((fst q * 3.0 + snd r, snd r * 2.0), fst r - fst q)
+main = draw e = (Uniform, Normal) in h e
