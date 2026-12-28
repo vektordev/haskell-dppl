@@ -197,7 +197,9 @@ cliTests = testGroup "CLI"
           withSanityCheck (twiceApplied ++ copied) ["-t", "1"] $ \code out -> do
             passes code out
             holdsAll [] out
-            assertBool out ("  WARNING       duplication" `isInfixOf` out && "warnings: duplication" `isInfixOf` last (lines out))
+            -- A fast machine gets as far as the rewrite that crashes, and warns of it too.
+            assertBool out ("  WARNING       duplication" `isInfixOf` out
+              && any (`isInfixOf` last (lines out)) ["warnings: duplication", "warnings: rewrites, duplication"])
       , testCase "a rewrite that crashes the compiler is a warning, and leaves the exit code at 0" $
           withSanityCheck twiceApplied ["-t", "1"] $ \code out -> do
             passes code out
