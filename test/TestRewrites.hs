@@ -226,7 +226,13 @@ knownDivergences =
   -- Refused until `||` of two untagged operands took the if rule; pinned by
   -- known-issues/strictComparisonMeetsItsAtom.
   [ Known "closedBoundFloatAtomDisjunction" CompareFlip "compare-negate (lt v 1.0)" nullSetBoundary
-  ]
+  ] ++
+  -- The field read of an Obj arm behind the test of its constructor, moved into
+  -- a helper or through a pair wrapper (shape 2, "a guarded field read through a
+  -- helper"; pinned by known-issues/guardedFieldReadThroughHelperDropsDensity).
+  [ Known prog fam site helperReread
+  | prog <- [ "caseTupleOfDraws", "caseTupleUnreadComponent", "caseListOfDraws" ]
+  , (fam, site) <- [ (HelperExtract, "main: extract (px p_d0)"), (TupleLaw, "main: pair-fst p_d0") ] ]
   where
     nullSetBoundary = "set-witness-null-set-boundary-conventions"
     hiddenNegation = "if-complement-drops-hidden-negation-density"

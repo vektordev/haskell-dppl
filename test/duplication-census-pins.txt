@@ -44,6 +44,7 @@ call distr.integ=3 distr.prob=3
 caseMaybeContinuous main.prob=3
 caseSceneRebuild main.prob=18
 caseSceneRecolor main.prob=16
+caseTupleOfMaybes main.prob=6
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
@@ -98,7 +99,7 @@ drawProductReadPerField main.prob=3
 drawProductReadPerField20 main.prob=5
 drawProductReadPerField4 main.prob=3
 drawProductReadUnderBinding main.integ=8 main.prob=4
-drawSingleConstructor main.prob=20 main__m01.prob=20 main__m10.prob=20
+drawSingleConstructor main.prob=83 main__m01.prob=20 main__m10.prob=20
 drawSingleReadInPlaceMap main.prob=3
 eitherIfDeconstructObserve main.prob=3
 eitherIntegral main.integ=8 main.prob=8
