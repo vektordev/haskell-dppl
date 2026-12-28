@@ -22,6 +22,7 @@ module SPLL.IRCompiler.Binding (
   setFieldIR,
   tupleLeafPaths,
   varFieldReads,
+  readsAFieldTwice,
   fieldDomainOf,
   reinferRecovered,
   usesThroughBinders,
@@ -38,7 +39,7 @@ import PredefinedFunctions
 import SPLL.Analysis (enumerableDomain)
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List (nub)
+import Data.List (nub, isPrefixOf)
 import SPLL.Typing.ForwardChaining
 import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
 import SPLL.Semiring
@@ -341,34 +342,65 @@ tupleLeafPaths _ = [[]]
 -- computing read of the whole projection, which is the conservative answer:
 -- an extra read only costs the sum, it never makes it wrong.
 varFieldReads :: Program -> [ADTDecl] -> String -> Expr -> [(Bool, [FieldStep])]
-varFieldReads prog adtDs x0 = readsOf (4 :: Int) x0 True
+varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
+  where
+    tupleStep n = case n of { "fst" -> Just FieldFst; "snd" -> Just FieldSnd; _ -> Nothing }
+    flatten r = case r of
+      Read out p -> [(out, p)]
+      Together rs -> concatMap flatten rs
+      OneOf rs -> concatMap flatten rs
+
+-- | Whether one evaluation of @e@ reads some field of variable @x@ in two
+-- places, as 'varFieldReads' finds them (a field here also of a list or a
+-- record): two overlapping reads not in different arms of an @if@. The slots such a read reaches are correlated.
+readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
+readsAFieldTwice prog adtDs x = snd . go . fieldReads anyStep prog adtDs x
+  where
+    anyStep n = case lookup n (globalFEnv adtDs) of
+      Just (FPair fwd [_]) | deconstructing fwd -> Just n
+      _ -> Nothing
+    go r = case r of
+      Read _ p -> ([p], False)
+      OneOf rs -> let gs = map go rs in (concatMap fst gs, any snd gs)
+      Together rs -> foldr both ([], False) (map go rs)
+    both (ps, a) (qs, b) = (ps ++ qs, a || b || or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ])
+
+-- | The reads 'varFieldReads' lists, as they occur: all of an expression's
+-- parts, or one arm of an @if@.
+data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads s]
+
+-- | The reads of a variable, given which InjFs are projections to a field.
+fieldReads :: (String -> Maybe s) -> Program -> [ADTDecl] -> String -> Expr -> FieldReads s
+fieldReads stepOf prog adtDs x0 = readsOf (4 :: Int) x0 True
   where
     -- the reads of @x@ in @e@, where @e@'s value is an output iff @out@
     readsOf fuel x = go
       where
-        go out e | Just (n, p) <- projectionOf e = [(out, p) | n == x]
-        go _ (Expr _ (Lambda n b)) = if n == x then [] else go False b
+        go out e | Just (n, p) <- projectionOf e = if n == x then Read out p else Together []
+        go _ (Expr _ (Lambda n b)) = if n == x then Together [] else go False b
         go out (Expr _ (Apply (Expr _ (Lambda y b)) arg))
           | Just (n, p) <- projectionOf arg, n == x =
-              aliased p (readsOf fuel y out b) ++ (if y == x then [] else go out b)
+              Together (aliased p (readsOf fuel y out b) : [ go out b | y /= x ])
           | y == x = go False arg
-          | otherwise = go False arg ++ go out b
-        go out (Expr _ (IfThenElse c a b)) = go False c ++ go out a ++ go out b
-        go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = concatMap (go out) args
+          | otherwise = Together [go False arg, go out b]
+        go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
+        go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
         go out e
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e
           , f /= x
           , Just (params, fBody) <- lookup f (functions prog) >>= paramsN (length args) =
-              concat [ case projectionOf a of
-                         Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) prm out fBody)
-                         _ -> go False a
-                     | (a, prm) <- zip args params ]
-        go _ e = concatMap (go False) (getSubExprs e)
-    aliased p rs = [ (o, p ++ q) | (o, q) <- rs ]
+              Together [ case projectionOf a of
+                           Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) prm out fBody)
+                           _ -> go False a
+                       | (a, prm) <- zip args params ]
+        go _ e = Together (map (go False) (getSubExprs e))
+    aliased p r = case r of
+      Read o q -> Read o (p ++ q)
+      Together rs -> Together (map (aliased p) rs)
+      OneOf rs -> OneOf (map (aliased p) rs)
     projectionOf (Expr _ (Var n)) = Just (n, [])
-    projectionOf (Expr _ (InjF (Named "fst") [a])) = fmap (++ [FieldFst]) <$> projectionOf a
-    projectionOf (Expr _ (InjF (Named "snd") [a])) = fmap (++ [FieldSnd]) <$> projectionOf a
+    projectionOf (Expr _ (InjF (Named n) [a])) | Just st <- stepOf n = fmap (++ [st]) <$> projectionOf a
     projectionOf _ = Nothing
     paramsN :: Int -> Expr -> Maybe ([String], Expr)
     paramsN 0 b = Just ([], b)

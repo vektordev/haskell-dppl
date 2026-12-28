@@ -162,7 +162,11 @@ item 8: `snd (draw h = Uniform in (exp h, True))` used to answer p(True) = 0,
 the optimizer having folded `exp`'s applicability guard on the sentinel into
 "impossible"). The inverse's domain guard is not asked of an unevaluable
 witness, and the optimizer now picks an `IRIf` arm only on a Bool constant. A
-multi-use binding keeps the refusal.
+multi-use binding keeps the refusal. Whether the occurrence is dead is not
+taken on trust: the open body holds the refusal in its place, so a helper that
+reads its parameter in an observed slot as well (the use count does not look
+into calls) refuses when it gets there (task
+`alias-inside-whole-tuple-helper-marginal-drops-density`).
 
 ### The Gaussian catch-all reads the codegen law
 

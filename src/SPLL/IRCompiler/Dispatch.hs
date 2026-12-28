@@ -461,7 +461,12 @@ applyBinding meta cumulative rt binding sample = do
           -- point (task tuple-cdf-through-named-callee-measures-only-witnessed-slot).
           -- This arm comes first so that arm never meets a correlated CDF. A
           -- function-valued result keeps the 'TArrow' arm below, as before.
-          _ | cumulative && not singleUse && not arrowRT ->
+          --
+          -- Read once here, it may still be read twice in the function it is
+          -- passed to (@h a = (a, a + 1.0)@ with @draw e = Uniform in h e@
+          -- answered 0 at (0.5, 1.2) for 0.2), which is the same refusal; a
+          -- tuple whose fields are read once each is not.
+          _ | cumulative && not arrowRT && (not singleUse || readsAFieldTwice (compilingProgram meta) (adtDecls meta) toInvCN (bindBody binding)) ->
                 refuse lChainName ("cannot compute a cumulative distribution through binding '" ++ userVar
                   ++ "': it is read more than once, so the slots it reaches are correlated and"
                   ++ " their joint CDF is not a product of per-slot factors"
@@ -630,16 +635,20 @@ applyBinding meta cumulative rt binding sample = do
               -- allow, whatever the evaluation order (task
               -- ir-contract-violations-in-compiler-output: @draw x = Uniform
               -- in draw y = Uniform in (x, y)@ at @(ANY, 0.5)@ read @x@ in an
-              -- arm that bound it nowhere). So it is replaced by the wildcard
-              -- it stands for: the witness's own value where that is
-              -- evaluable, and a value the dead read cannot tell from it where
-              -- not. Substituted rather than bound: a leaf block is copied per
+              -- arm that bound it nowhere). So it is replaced by the refusal:
+              -- the count of uses does not look into a called function, and a
+              -- helper reading its parameter's fields in two slots does
+              -- evaluate it. With the wildcard in its place @(0.3, ANY)@ of
+              -- @draw e = (Normal, Uniform) in h e@ compared the observed field
+              -- to it and dropped its density (task
+              -- alias-inside-whole-tuple-helper-marginal-drops-density).
+              -- Substituted rather than bound: a leaf block is copied per
               -- field, and a binding with it.
               case r of
                 Just openO ->
                   shareUnlessLeaf sr "open_body" (holdsProbabilisticLet openBody)
                     [guard, if bindingIsSink then readsAnyW else anyW]
-                    (substFreeOpen toInvCN (IRConst VAny) openO)
+                    (substFreeOpen toInvCN anyRefusal openO)
                 Nothing -> return (constResult anyRefusal)
             let whenAny whenAnySink whenUneval
                   | bindingIsSink = IRIf readsAnyW whenUneval whenAnySink

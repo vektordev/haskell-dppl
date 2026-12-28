@@ -175,9 +175,6 @@ knownDivergences =
   , Known "aliasedParameterOfRandomTupleArgument" HelperExtract "" helperReread
   , Known "aliasedParameterOfNestedTupleArgument" HelperExtract "" helperReread
   , Known "recordReadThroughParameterAndAlias" HelperExtract "" helperReread
-  , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
-  , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
-  , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
   -- The M3 families (task transformation-differential-testing-m3-catalog-expansion).
   -- The if-flip's `not` is swapped back into the arms, but a negation behind
   -- a binding, a helper or a projection still reaches the IfThenElse

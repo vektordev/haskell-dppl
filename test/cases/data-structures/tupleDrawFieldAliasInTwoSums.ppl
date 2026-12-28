@@ -1,0 +1,1 @@
+main = draw e = ((Uniform, Uniform), Uniform) in draw b = snd e in (fst (fst e), (3.0 * b + snd (fst e), fst (fst e) + b))
