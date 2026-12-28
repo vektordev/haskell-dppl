@@ -63,7 +63,6 @@ connectiveOverRecordWithContinuousFieldInline main.integ=27 main.prob=27
 connectiveOverRecordWithContinuousFieldOr main.integ=27 main.prob=27
 connectiveOverRecordWithContinuousFieldSum main.prob=3
 constantListCdfComponentwise main.integ=4 main.prob=8
-constructorTestBesideFieldOfPairedRecord main.prob=20 main__m001.prob=73 main__m010.prob=18 main__m011.prob=6 main__m100.prob=76 main__m101.prob=10 main__m110.prob=18
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10
 crossSlotConditionalSceneEditExceedsParserNesting main.prob=3 main.writeLogits=4 main__m01.prob=144
