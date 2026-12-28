@@ -1645,6 +1645,17 @@ anyRefusalTests = testGroup "witnessed-inference ANY refusal"
         expectMarginalRefusal defaultCompilerConfig
           "h q = draw r = q in (fst r, snd r)\nmain = draw e = (Normal, Uniform) in h e"
           (VTuple (VFloat 0.3) VAny) "h"
+    -- A helper's parameter integrates out to 1 where it is handed on to the
+    -- unobserved slot alone (data-structures/helperParamBesideFreshDraw). In
+    -- these another slot depends on it: the marginal is a convolution.
+    , testCase "ANY in the slot of a helper's parameter that a sum reads too refuses, naming g" $
+        expectMarginalRefusal defaultCompilerConfig
+          "g x = (x, x + Uniform)\nmain = g Uniform"
+          (VTuple VAny (VFloat 1.5)) "g"
+    , testCase "ANY in the slot of a helper's parameter that a condition reads too refuses, naming g" $
+        expectMarginalRefusal defaultCompilerConfig
+          "g x = (x, if x < 0.5 then Uniform else 2.0)\nmain = g Uniform"
+          (VTuple VAny (VFloat 0.3)) "g"
     ]
   , testGroup "the per-mask dispatcher (default budget)"
     [ testCase "W (ANY, 1.0): a convolution, refused naming the mask and the viable masks" $

@@ -390,6 +390,7 @@ helperDrawnSumOfPairFields O2=480/31M b0=480/31M eval-O2=27K eval-O0=100K
 helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
+helperParamBesideFreshDraw O2=360/7.7M b0=360/7.6M eval-O2=130K eval-O0=180K
 helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
 helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
 helperParamScaledSideOperand O2=1.4K/210M b0=1.4K/210M eval-O2=65K eval-O0=300K
@@ -407,6 +408,8 @@ helperParameterNeuralRead O2=520/15M b0=520/15M eval-O2=53K eval-O0=69K
 helperParameterPointMassLaw O2=120/3.5M b0=120/3.5M eval-O2=27K eval-O0=29K
 helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O0=22K
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
+helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
+helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K
