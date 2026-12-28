@@ -349,25 +349,41 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep prog adtDs x
       Read out p -> [(out, p)]
       Together rs -> concatMap flatten rs
       OneOf rs -> concatMap flatten rs
+      Through r' _ -> flatten r'
 
 -- | Whether one evaluation of @e@ reads some field of variable @x@ in two
 -- places, as 'varFieldReads' finds them (a field here also of a list or a
--- record): two overlapping reads not in different arms of an @if@. The slots such a read reaches are correlated.
+-- record): two overlapping reads not in different arms of an @if@, or one
+-- read whose value goes on into a variable that is itself read twice (@w@ in
+-- @draw w = x + 0.5 in (w, 2.0 * w)@, a called function's parameter). The
+-- slots such a read reaches are correlated. A dead @draw@ counts as a read of
+-- what its value reads, as in 'usesThroughBinders', but not as a second read
+-- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
-readsAFieldTwice prog adtDs x = snd . go . fieldReads anyStep prog adtDs x
+readsAFieldTwice prog adtDs x e =
+  snd (go False (fieldReads anyStep prog adtDs x e)) || snd (go True (fieldReads anyStep live adtDs x (dropDeadDraws e)))
   where
+    live = prog { functions = [ (n, dropDeadDraws b) | (n, b) <- functions prog ] }
+    dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
+      Apply (Expr _ (Lambda y b)) _ | y `Set.notMember` freeVarsExpr b -> b
+      nd' -> Expr ti nd'
     anyStep n = case lookup n (globalFEnv adtDs) of
       Just (FPair fwd [_]) | deconstructing fwd -> Just n
       _ -> Nothing
-    go r = case r of
+    go through r = case r of
       Read _ p -> ([p], False)
-      OneOf rs -> let gs = map go rs in (concatMap fst gs, any snd gs)
-      Together rs -> foldr both ([], False) (map go rs)
-    both (ps, a) (qs, b) = (ps ++ qs, a || b || or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ])
+      OneOf rs -> let gs = map (go through) rs in (concatMap fst gs, any snd gs)
+      Together rs -> foldr both ([], False) (map (go through) rs)
+      Through r' onward -> let (ps, twice) = go through r' in (ps, twice || (through && not (null ps) && snd (go through onward)))
+    -- The overlap test first: where it fails, the variable goes on into one
+    -- binder at most, so following binders ('Through') stays a single chain.
+    both (ps, a) (qs, b) = (ps ++ qs, or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ] || a || b)
 
 -- | The reads 'varFieldReads' lists, as they occur: all of an expression's
--- parts, or one arm of an @if@.
+-- parts, or one arm of an @if@. @Through r onward@: the reads @r@ of an
+-- expression whose value is bound to a variable, and the reads of that one.
 data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads s]
+                  | Through (FieldReads s) (FieldReads s)
 
 -- | The reads of a variable, given which InjFs are projections to a field.
 fieldReads :: (String -> Maybe s) -> Program -> [ADTDecl] -> String -> Expr -> FieldReads s
@@ -382,7 +398,7 @@ fieldReads stepOf prog adtDs x0 = readsOf (4 :: Int) x0 True
           | Just (n, p) <- projectionOf arg, n == x =
               Together (aliased p (readsOf fuel y out b) : [ go out b | y /= x ])
           | y == x = go False arg
-          | otherwise = Together [go False arg, go out b]
+          | otherwise = Together [Through (go False arg) (readsOf fuel y out b), go out b]
         go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
         go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
         go out e
@@ -392,13 +408,14 @@ fieldReads stepOf prog adtDs x0 = readsOf (4 :: Int) x0 True
           , Just (params, fBody) <- lookup f (functions prog) >>= paramsN (length args) =
               Together [ case projectionOf a of
                            Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) prm out fBody)
-                           _ -> go False a
+                           _ -> Through (go False a) (readsOf (fuel - 1) prm out fBody)
                        | (a, prm) <- zip args params ]
         go _ e = Together (map (go False) (getSubExprs e))
     aliased p r = case r of
       Read o q -> Read o (p ++ q)
       Together rs -> Together (map (aliased p) rs)
       OneOf rs -> OneOf (map (aliased p) rs)
+      Through r' onward -> Through (aliased p r') onward
     projectionOf (Expr _ (Var n)) = Just (n, [])
     projectionOf (Expr _ (InjF (Named n) [a])) | Just st <- stepOf n = fmap (++ [st]) <$> projectionOf a
     projectionOf _ = Nothing

@@ -4032,6 +4032,9 @@ tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more t
            -- With a deterministic argument after the random one, the call at
            -- the random argument still awaits it, and its CDF was the witnessed
            -- slot's alone (task helper-param-scaled-side-operand-no-probability).
+           -- Read once by the call, and there by a computed draw read twice (0
+           -- at (0.4, 0.3) for Phi(-0.35), task helper-param-scaled-side-operand-no-probability).
+           , "f x = draw u = x + 0.5 in (u, 2.0 * u)\nmain = draw x = Normal in f x"
            , "f x a = (x, a * x)\nmain = f Uniform 0.7"
            , "f a x b = draw u = x in (a * u, b * u)\nmain = f 0.7 Normal 2.0" ]
   ] ++

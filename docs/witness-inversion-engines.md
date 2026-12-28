@@ -743,7 +743,9 @@ tries them as a declared list. The engines:
 - **point inversion** folds the body inline where `bindInline`, else uses
   `namedCall` where the variable reaches a field, else the single witness. The
   field test follows `draw` binders (`occursUnderFieldCtor`). A cumulative query
-  through a binding read more than once is refused for every head, also at a
+  through a binding read more than once is refused for every head, the reads
+  followed into callees and through the draws computed from it
+  (`readsAFieldTwice`), also at a
   call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
   a structure; so is one there with another random argument already bound.
 - **set-valued witnesses** invert through a call the way they invert through a
