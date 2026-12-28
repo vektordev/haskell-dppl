@@ -1641,17 +1641,21 @@ a location (ghc-prim's cons cell, typically) was allocated inside a library:
 a `String` built by `readFile`, `show`, `lines` or the like.
 
 **The bound.** A full `NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1` run of the
-main binary peaks at 4.1 GB (cgroup, children included; 1.6 GB maximum
-residency, 3.5 GB GHC heap, 2533 s) and of the corpus binary at 1.4 GB
-(527 s), measured on 4 capabilities on 2026-12-12 (docs-repo investigation
-`slow-tier-memory-slimming`; the main binary was 8.09 GB on 2026-11-02 and
-was OOM-killed under 6.5 GB on 2026-12-12 before the slimming). More
+main binary peaks at 4.5 GB of anonymous memory, children included, and 4.8 GB
+with page cache (1.5 GB maximum residency, 4.1 GB GHC heap, 4472 s): one run
+on 2026-12-28, at commit `8ca24692`, on a claude.ai cloud VM (4 cores, 15 GB,
+no swap), in a cgroup v1 limited to 7 GB, `total_rss` sampled every 0.5 s,
+GB = 1000 MiB (docs-repo task
+`sanity-check-endless-module-test-grows-a-list`). Peaks differ between
+machines, so compare only runs from the same one (docs-repo investigation
+`slow-tier-main-binary-exceeds-7g-cap-again`). The corpus binary peaks at
+1.4 GB (527 s; 2026-12-12, investigation `slow-tier-memory-slimming`). More
 capabilities run more tests at once and each takes a 64 MB nursery, so the
 peak grows with `-N`. Run the slow tier under `MemoryMax=7G` with no swap; a
 run that is OOM-killed under that cap is a regression of the suite, to be
 found with the tool above.
 
-What it found the first time, and the rules that follow:
+What the measurements found, and the rules that follow:
 
 - **A runaway compile is a memory problem before it is a time problem.** A
   compile that does not terminate can retain a third of what it allocates:
@@ -1695,6 +1699,14 @@ What it found the first time, and the rules that follow:
   field is strict: lazily, a 22-draw chain's enumeration built a 2^22-node
   thunk tree of `Double` arithmetic (1 GB in one test, 3.4 GB in the
   corpus binary's slow twin).
+- **A test of something that does not end must not grow while it runs.** How
+  far a loop that collects gets depends on the machine's speed, and nothing
+  may stop it: the sanity-check test of a module that never answers built a
+  Python list until the check gave up after 10 s, 2.3 to 3.3 GB, since
+  `testOpts` lifts the heap limit that also caps the Python process. Loop
+  without keeping anything (`[None for _ in iter(int, 1) if _]`). A Haskell
+  loop that a timeout must interrupt still has to allocate (`endless` in
+  `TestSanityCheck`); it must drop what it allocates.
 - **The test binaries run with `-F1.5`** (`package.yaml`): GHC's heap
   otherwise runs near three times the live data (copying collection of the
   old generation). Measured against `-F1.2`, `-c`, `-M`, smaller `-A` and
