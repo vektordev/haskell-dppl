@@ -1,0 +1,4 @@
+-- The CDF of a drawn Maybe's payload or a default: a mixture of a Uniform and a
+-- point mass. The density is answered, the cumulative variant is refused.
+m = if Uniform < 0.3 then Just Uniform else Nothing
+main = fromMaybe 2.0 m
