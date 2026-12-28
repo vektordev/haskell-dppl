@@ -125,9 +125,11 @@ exportIRFixtures corpus = do
 
 -- | The corpus programs that always get a fixture: the acceptance programs
 -- of task construct-certification-misses-construct-combinations, each found
--- a combination bug in a backend.
+-- a combination bug in a backend. And @tensorInputRank2Discrete@, the rank-2
+-- network input "TestFixtures" checks the harness's literals on, which adds
+-- no construct pair and so would not be chosen.
 acceptancePrograms :: [String]
-acceptancePrograms = ["guardSelectOverTupleResult", "adtCtorTestBehindEqGuardsAccessor", "intProductLetInComprehensionIterable"]
+acceptancePrograms = ["guardSelectOverTupleResult", "adtCtorTestBehindEqGuardsAccessor", "intProductLetInComprehensionIterable", "tensorInputRank2Discrete"]
 
 -- | A program whose handover IR is larger is not exported: the largest
 -- reach millions of nodes (tens of MB of fixture), and the few construct

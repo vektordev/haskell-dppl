@@ -1388,9 +1388,9 @@ five names of `SPLL.TestKit.Fixtures` (`FixtureRun`, `openFixtureRun`,
 `fixtureRunFingerprint` and `fixtureRunPresence` for the key). What it does not
 cover: a fixture with networks is refused on the batched backend ("fixture
 networks have no batched table"), so neural programs' batched values go
-unchecked there, and a program with rank-2 tensor inputs is refused on Python
-and Julia (tickets `batched-fixture-sweep-runs-fixtures-with-networks` and
-`fixture-harness-has-no-rank2-tensor-literal`).
+unchecked there (ticket `batched-fixture-sweep-runs-fixtures-with-networks`).
+A tensor of rank 2 or more in a query argument or a table entry is written by
+the harness as nested lists (`nestTensors`).
 
 **Batched reference compliance.** `BatchedPython.batched-eligible` (default
 tier, and its `slow` twin) asserts batched admission and needs no torch. The
