@@ -1651,7 +1651,7 @@ peak grows with `-N`. Run the slow tier under `MemoryMax=7G` with no swap; a
 run that is OOM-killed under that cap is a regression of the suite, to be
 found with the tool above.
 
-What it found the first time, and the rules that follow:
+What the measurements found, and the rules that follow:
 
 - **A runaway compile is a memory problem before it is a time problem.** A
   compile that does not terminate can retain a third of what it allocates:
@@ -1695,6 +1695,14 @@ What it found the first time, and the rules that follow:
   field is strict: lazily, a 22-draw chain's enumeration built a 2^22-node
   thunk tree of `Double` arithmetic (1 GB in one test, 3.4 GB in the
   corpus binary's slow twin).
+- **A test of something that does not end must not grow while it runs.** How
+  far a loop that collects gets depends on the machine's speed, and nothing
+  may stop it: the sanity-check test of a module that never answers built a
+  Python list until the check gave up after 10 s, 2.3 to 3.3 GB, since
+  `testOpts` lifts the heap limit that also caps the Python process. Loop
+  without keeping anything (`[None for _ in iter(int, 1) if _]`). A Haskell
+  loop that a timeout must interrupt still has to allocate (`endless` in
+  `TestSanityCheck`); it must drop what it allocates.
 - **The test binaries run with `-F1.5`** (`package.yaml`): GHC's heap
   otherwise runs near three times the live data (copying collection of the
   old generation). Measured against `-F1.2`, `-c`, `-M`, smaller `-A` and
