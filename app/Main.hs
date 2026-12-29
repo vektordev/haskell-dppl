@@ -393,8 +393,8 @@ transpile (GlobalOpts {inputFile=inFile, verbosity=verb, Main.countBranches=cb, 
         Right randVal -> do
           val <- evalRandIO randVal
           case val of
-            -- The sampled program failed at run time (e.g. @head@ of an empty
-            -- list); the interpreter answers that as a value, not a sample.
+            -- The sampled program failed at run time (e.g. @error@);
+            -- the interpreter answers that as a value, not a sample.
             VError msg -> handleError msg
             _ -> print ("X=" ++ show val)
     ProbabilityOpts{posP=x, paramsP=params} ->

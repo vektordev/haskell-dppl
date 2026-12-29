@@ -376,7 +376,7 @@ closedScheme t = Scheme (nub (varsOf t)) [] t
 --   type; 'OpDiv' two floats; 'OpIntDiv', 'OpMod' two ints; 'OpOr', 'OpAnd'
 --   two bools; 'OpGreaterThan', 'OpLessThan' two ordered values of one type;
 --   'OpEq' two values of one type with equality (not a function or theta
---   tree; a tensor compares shape and elements, as the interpreter does and
+--   tree, but a list of either against the empty list literal; a tensor compares shape and elements, as the interpreter does and
 --   the compiler emits for a witnessed tensor state checked against its list
 --   slot); 'OpApprox' two floats.
 -- * 'IRUnaryOp': 'OpNeg', 'OpSign', 'OpAbs' on a number; 'OpExp', 'OpLog'
@@ -552,11 +552,18 @@ operandConstraint e op a b r = case op of
   OpAnd -> allOf ITBool
   OpGreaterThan -> compare' COrdered
   OpLessThan -> compare' COrdered
+  -- An emptiness test compares no element, so the list may hold anything.
+  OpEq | IROp _ x y <- e, any isEmptyList [x, y] -> do
+    el <- fresh
+    allLists el
+    unify e r ITBool
   OpEq -> compare' CEquatable
   OpApprox -> unify e a ITFloat >> unify e b ITFloat >> unify e r ITBool
   where
     arith = unify e a b >> unify e r a >> defer e (CNumeric a)
     allOf t = unify e a t >> unify e b t >> unify e r t
+    allLists el = unify e a (ITList el) >> unify e b (ITList el)
+    isEmptyList x = case x of { IRConst (VList EmptyList) -> True; _ -> False }
     compare' k = unify e a b >> unify e r ITBool >> defer e (k a)
 
 -- | The type of a constant.

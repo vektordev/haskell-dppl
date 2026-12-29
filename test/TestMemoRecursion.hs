@@ -131,10 +131,10 @@ corrupt = unlines
   , "ins pIns xs = if Uniform < pIns then randChar : xs else xs"
   , ""
   , "corrupt pSub pDel pIns cs ="
-  , "  if not (isNull cs)"
-  , "  then (if Uniform < pDel then ins pIns (corrupt pSub pDel pIns (tail cs))"
-  , "        else (emit pSub (head cs)) : (ins pIns (corrupt pSub pDel pIns (tail cs))))"
-  , "  else []"
+  , "  case cs of {"
+  , "    [] -> [];"
+  , "    c : rest -> if Uniform < pDel then ins pIns (corrupt pSub pDel pIns rest)"
+  , "                else (emit pSub c) : (ins pIns (corrupt pSub pDel pIns rest)) }"
   , ""
   , "main cs pSub pDel pIns = corrupt pSub pDel pIns cs" ]
 

@@ -368,7 +368,7 @@ everyCheckTests = testGroup "every check"
       r <- run (\o -> o { soCompileCap = PointCap 60 100000 }) "main = Uniform < 0.3"
       fails r [SamplesMatch, CompileCaps]
   , testCase "checks 6 and 8: a program that raises, unless it may" $ do
-      let src = "main = head (if Uniform < 0.5 then [] else [Uniform < 0.3])"
+      let src = "main = if Uniform < 0.5 then error \"mine\" else Uniform < 0.3"
       r <- run id src
       fails r [SamplerNeverRaises, SumsToOne]
       r' <- run (\o -> o { soMayFail = True }) src
@@ -644,12 +644,12 @@ verdictTests = testGroup "honest verdicts"
       r <- check' defaultCompilerConfig (\o -> o { soArgs = Just [VInt 1] }) "main :: Float -> Float\nmain x = Normal * x"
       assertEqual (renderSanityReport r) (Incomplete, []) (sanityStatus r, failedChecks r)
   , testCase "6: --mayFail covers the density, but not a crash" $ do
-      let src = "main = if Uniform < 0.5 then head [] else 1"
+      let src = "main = if Uniform < 0.5 then error \"mine\" else 1"
           may o = o { soMayFail = True }
       sequence_ [ do r <- check' defaultCompilerConfig (\o -> may o { soSeed = seed }) src
                      assertEqual (renderSanityReport r) [] (failedChecks r)
                      case outcomeOf SamplesInSupport Densities r of
-                       Just (NotChecked NoValue why) | "head of an empty list" `isInfixOf` why -> return ()
+                       Just (NotChecked NoValue why) | "mine" `isInfixOf` why -> return ()
                        o -> assertFailure (show o)
                 | seed <- [1 .. 3] ]
       r <- check' defaultCompilerConfig id src
@@ -662,8 +662,7 @@ verdictTests = testGroup "honest verdicts"
                      p <- parsed (obj ++ "main = " ++ body)
                      c <- either assertFailure (\env -> surveyDraws 60 (programSubject p env []) 1 50) (compile defaultCompilerConfig p)
                      assertBool (body ++ show c) (drawsRaised c > 0 && drawsCrashed c == 0)
-                | body <- [ "head (if Uniform < 0.5 then [] else [1])", "tail (if Uniform < 0.5 then [] else [1])"
-                          , "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
+                | body <- [ "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
   ]
   where
     obj = "data Obj = Nil | Obj size :: Int\n"
@@ -721,7 +720,7 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                      fails r [AdmissionHolds]
                      r' <- check' defaultCompilerConfig (\o -> o { soMayFail = True }) src
                      assertEqual (body ++ "\n" ++ renderSanityReport r') Passed (sanityStatus r')
-                | body <- [ "head []", "tail []", "if Uniform < 0.5 then head [] else 1", "size Nil == 1" ] ]
+                | body <- [ "size Nil == 1", "if Uniform < 0.5 then size Nil else 1" ] ]
   , testCase "2: an error written into a helper is meant, unless it reaches main" $ do
       let with use = check' defaultCompilerConfig id ("nothing = error \"unreachable\"\nmain = " ++ use)
       sequence_ [ with use >>= \r -> assertEqual (use ++ "\n" ++ renderSanityReport r) Passed (sanityStatus r)
@@ -760,12 +759,16 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                        o -> assertFailure (show o)
                 | helper <- ["post :: Int -> (Enumerated Int, Float)\npost m", "post :: (Enumerated Int, Float)\npost"] ]
   , testCase "the program's own raise in a cumulative query is a violation, and allowed it is none" $
-      sequence_ [ do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const fault)) (compileStagesChecked conf p) }) mine
-                     findsBy text SamplesInSupport Cumulative =<< run' False
-                     allowed <- run' True
-                     noFailure allowed
-                     outcomeOf SamplesInSupport Cumulative allowed `is` NoAnswer
-                | (fault, text) <- [(IRError "mine", "mine"), (headOfNothing, "head of an empty list")] ]
+      do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const (IRError "mine"))) (compileStagesChecked conf p) }) mine
+         findsBy "mine" SamplesInSupport Cumulative =<< run' False
+         allowed <- run' True
+         noFailure allowed
+         outcomeOf SamplesInSupport Cumulative allowed `is` NoAnswer
+  , testCase "a read of an empty list is never the program's own raise" $ do
+      -- `head` and `tail` are total and a `case` reads behind its test, so the compiler made it.
+      let headOfNothing = IRDestruct AcHead (IRConst (constructVList []))
+      r <- check' defaultCompilerConfig (\o -> o { soMayFail = True, soCompile = \conf p -> plant (onInteg "main" (const headOfNothing)) (compileStagesChecked conf p) }) mine
+      findsBy "head of an empty list" SamplesInSupport Cumulative r
   , testCase "a raise in only one of two compiles is no disagreement where it is allowed, and else is one" $ do
       let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p ->
             (if optimizerLevel conf == 0 then plant (onProb "main" (const (IRError "mine"))) else id) (compileStagesChecked conf p) }) mine
@@ -793,7 +796,6 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
   where
     mine = "main = if Uniform < 0.0 then error \"mine\" else (if Uniform < 0.3 then 1 else 2)"
     slowSum = "f n = if n == 0 then Normal else (if Uniform < 0.5 then f (n - 1) else (f (n - 1)) + 1.0)\n"
-    headOfNothing = IRDestruct AcHead (IRConst (constructVList []))
     plant change (snaps, final) = (snaps, passOver "planted fault" change <$> final) :: ([StageSnapshot], Either CompilerError CheckedIR)
     is o reason = case o of { Just (NotChecked why _) | why == reason -> return (); _ -> assertFailure (show o) }
 
@@ -1097,7 +1099,7 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertBool (renderSanityReport margin) ("a Python with less room may not load it: elif chain" `isInfixOf` renderSanityReport margin)
   , testCase "a raise at a picked argument is not the module's fault, and at a given one it is" $ do
       -- The batched module reads both elements of the list, the interpreter the one it needs.
-      let src = "nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)\nneural pick :: (Symbol -> Int) of [0, 1]\n\
+      let src = "nth k xs = case xs of { [] -> 0; h : t -> if k == 0 then h else nth (k - 1) t }\nneural pick :: (Symbol -> Int) of [0, 1]\n\
                 \main :: Symbol -> [Int] -> (Int, Int)\nmain p xs = draw s = pick p in (s, nth s xs)"
           at = VTuple (VInt 0) (VInt 5)
           raisingAt args = run defaultCompilerConfig (\o -> o { soArgs = args, soMayFail = True, soEmit = \conf e ->
@@ -1246,11 +1248,11 @@ admissionTests = testGroup "admission"
       again <- mapM at [1 .. 10]
       assertEqual "the same seed, the same draws" (map show reports) (map show again)
   , testCase "a raise with no argument to blame is reported apart from the contract" $ do
-      p <- parsed "helper = head []\nmain = Uniform < 0.3"
+      p <- parsed "data Obj = Nil | Obj size :: Int\nhelper = size Nil\nmain = Uniform < 0.3"
       r <- admissionCheck defaultCompilerConfig 1 p []
       assertEqual "no violation" [] (violations r)
       assertEqual "raises" ["helper"] (nub (map Admission.ckFunction (ownRaises r)))
-      assertBool "names it" (all (("raises, with no made-up argument to blame: head of an empty list" `isInfixOf`) . renderViolation) (ownRaises r))
+      assertBool "names it" (all (("raises, with no made-up argument to blame: No match in field accessor" `isInfixOf`) . renderViolation) (ownRaises r))
   , testCase "main's arguments are real: an accessor that raises there is a crash, unless main may fail" $ do
       p <- parsed "data Obj = Nil | Obj size :: Int\nmain = size (if Uniform < 0.5 then Nil else Obj 1)"
       reports <- mapM (\seed -> admissionCheck defaultCompilerConfig seed p []) [1 .. 10]

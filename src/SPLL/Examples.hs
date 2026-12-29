@@ -327,7 +327,7 @@ testHead :: Program
 testHead = Program [("main", lhead (cons uniform nul))] [] [] [] []
 
 testTail :: Program
-testTail = Program [("main", lhead (ltail (cons normal (cons uniform nul))))] [] [] [] []
+testTail = Program [("main", ltail (cons normal (cons uniform nul)))] [] [] [] []
 
 testFstCall :: Program
 testFstCall = Program [("main", tfst (var "bivariate")), ("bivariate", tuple uniform normal)] [] [] [] []

@@ -993,7 +993,7 @@ genTypedRec env ty n =
           tfst <$> gen (TyTuple ty other) half
      , do other <- genTyIn 1
           tsnd <$> gen (TyTuple other ty) half
-     , lhead <$> gen (TyList ty) half
+     , readCell lheadPartial ty
      ]
   -- Milestone M2: the 'let' surface. Two productions, because the shape that
   -- reaches the *interesting* engine is a narrow corner of the shape space and
@@ -1014,6 +1014,13 @@ genTypedRec env ty n =
   where
     gen = genTypedExprIn env
     half = n `div` 2
+    -- A read of a list, as a @case@ makes it: of a value bound to a name and
+    -- found not to be empty.
+    readCell field a = do
+      let v = freshName env
+      val <- gen (TyList a) half
+      alt <- genTypedExprIn ((v, TyList a) : env) ty half
+      return (letIn v val (ifThenElse (isNull (varE v)) alt (field (varE v))))
     -- Scalar InjF applications are drawn from 'injFCatalog', which is derived
     -- from the compiler's own 'globalFEnv' (Axis 1). The hand-written
     -- per-type table this replaced had drifted: it never emitted @double@,
@@ -1070,7 +1077,7 @@ genTypedRec env ty n =
         ]
       TyList a ->
         [ cons <$> gen a half <*> gen (TyList a) half
-        , ltail <$> gen (TyList a) (n - 1)
+        , readCell ltailPartial a
         ]
       -- A lambda literal. Everything else that produces a function value --
       -- an @if@ choosing between two of them, a tuple or list one is
@@ -1514,9 +1521,10 @@ adtElimProds env ty n
       [ (\x -> injF ("is" ++ c) [x]) <$> genTypedExprIn env (TyADT owner) (n - 1)
       | ty == TyBool, owner <- adtNames, (c, _) <- adtCtors owner ]
 
--- | Every field projection of a multi-constructor type the program declares,
--- anywhere in the program, whose argument is not a variable an enclosing
--- @if@'s condition tests for that constructor (on the then-arm) -- i.e. every
+-- | Every field projection of a multi-constructor type the program declares
+-- and every partial list read, anywhere in the program, whose argument is not a variable an enclosing
+-- @if@'s condition tests for that constructor (on the then-arm; a list's
+-- @isNull@, on the else-arm) -- i.e. every
 -- projection that may be evaluated on a value built by another constructor.
 -- The generator emits none ('adtElimProds'), and the shrinker refuses to make
 -- one ('shrinkTypedProgram'): collapsing @if isLink v then lv v else e@ onto
@@ -1527,11 +1535,14 @@ unguardedProjections :: Program -> [String]
 unguardedProjections p = concatMap (go [] . snd) (functions p)
   where
     multiCtorFields =
+      [ (f, ":") | f <- ["headPartial", "tailPartial"] ] ++
       [ (f, c) | d <- adts p, length (constructors d) > 1
                , (c, fs) <- constructors d, (f, _) <- fs ]
     go :: [(String, String)] -> Expr -> [String]
     go g e = case node e of
       IfThenElse c t f
+        | InjF (Named "isNull") [x] <- node c, Var v <- node x
+        -> go g c ++ go g t ++ go ((v, ":") : g) f
         | InjF (Named tst) [x] <- node c, Var v <- node x, Just ctor <- stripPrefix "is" tst
         -> go g c ++ go ((v, ctor) : g) t ++ go g f
       InjF (Named f) args
@@ -2580,10 +2591,10 @@ tyOfTypedInjF env "snd"   [x]    = tyOfTypedExprIn env x >>= \t -> case t of
 -- The tail is deliberately not consulted: it may be the element-type-free
 -- 'nul', and the head alone determines the list's element type.
 tyOfTypedInjF env "Cons"  [h, _] = TyList <$> tyOfTypedExprIn env h
-tyOfTypedInjF env "head"  [x]    = tyOfTypedExprIn env x >>= \t -> case t of
+tyOfTypedInjF env "headPartial" [x]    = tyOfTypedExprIn env x >>= \t -> case t of
   TyList a -> Just a
   _        -> Nothing
-tyOfTypedInjF env "tail"  [x]    = tyOfTypedExprIn env x >>= \t -> case t of
+tyOfTypedInjF env "tailPartial" [x]    = tyOfTypedExprIn env x >>= \t -> case t of
   TyList a -> Just (TyList a)
   _        -> Nothing
 tyOfTypedInjF env "left"  [x]    = (`TyEither` TyAny) <$> tyOfTypedExprIn env x

@@ -2510,7 +2510,7 @@ injFCatalogTests = testGroup "InjF catalog"
         , ("fromLeft", InjFPolyArity), ("fromLeftPartial", InjFGuarded)
         , ("fromRight", InjFPolyArity), ("fromRightPartial", InjFGuarded)
         , ("fst", InjFPolyArity)
-        , ("head", InjFNotScalar)
+        , ("head", InjFNotScalar), ("headPartial", InjFGuarded)
         , ("isLeft", InjFPolyArity), ("isNull", InjFNotScalar)
         , ("isRight", InjFPolyArity)
         , ("left", InjFPolyArity), ("log", InjFGuarded)
@@ -2519,7 +2519,7 @@ injFCatalogTests = testGroup "InjF catalog"
         , ("recip", InjFGuarded)
         , ("right", InjFPolyArity)
         , ("snd", InjFPolyArity), ("sqrt", InjFGuarded)
-        , ("tail", InjFNotScalar) ]
+        , ("tail", InjFNotScalar), ("tailPartial", InjFGuarded) ]
         (sort injFExcluded)
 
   , testCase "every catalog entry is scalar, non-nullary and unconditional" $
@@ -2686,7 +2686,8 @@ fuzzScalingTests = testGroup "Fuzz scaling"
 -- only show statistically: that a compile-time failure travels as a value, and
 -- that a draw which *does* crash is still classified rather than propagated.
 
--- | The draw from the sibling investigation: @tail (tail (Cons (left 0) nul))@.
+-- | The draw from the sibling investigation: @tail (tail (Cons (left 0) nul))@,
+-- with the partial reads the surface had then.
 -- Statically empty, so compile-time constant folding reaches the IR
 -- interpreter's @tail@ destructor with an empty list. That destructor used to
 -- report by 'error', which walked straight past the 'Either' in
@@ -2699,7 +2700,7 @@ fuzzScalingTests = testGroup "Fuzz scaling"
 -- 'Left' from constant folding.)
 staticallyEmptyTailProgram :: Program
 staticallyEmptyTailProgram =
-  Program [("main", ltail (ltail (cons (left (constI 0)) nul)))] [] [] [] []
+  Program [("main", ltailPartial (ltailPartial (cons (left (constI 0)) nul)))] [] [] [] []
 
 -- | A draw that crashes the compiler no matter how the error channels are
 -- wired: the bottom is inside a constant, so every pass that forces it throws.
@@ -2828,7 +2829,7 @@ freeVsUnrecoveredTests = testGroup "free vs not recovered"
       -- its then-arm is type-preserving in the scope the *original* program
       -- recovers, but leaves the helper at its value reading -- parameter not
       -- recovered -- and @main@ with it.
-      let helper = "h0" #-># injF "head" [injF "Cons" [var "h0", nul]]
+      let helper = "h0" #-># injF "headPartial" [injF "Cons" [var "h0", nul]]
           selected = ifThenElse (constB False) (var "helper") (var "helper")
           mainE  = apply (var "helper")
                      (apply (ifThenElse (constB True) selected ("v1" #-># constI 1)) (constI 2))
@@ -3445,11 +3446,11 @@ admissionOracleTests = testGroup "Admission oracle"
       assertEqual "violations" [crash] (violations rep)
       assertEqual "unfiled" ([], [crash]) (partitionKnownAdmission (violations rep))
   , testCase "a function value selected by an InjF is refused, not compared (function-value-compared-in-probability-mode)" $ do
-      -- An if arm projecting a lambda out of a redex's result, passed as an
+      -- An if arm taking a lambda out of a redex's result, passed as an
       -- argument: the integrate variant compared a function value against
       -- the sample and died on compareValueExpr's arrow invariant. Now an
       -- absent variant with a recorded reason, and generate survives.
-      rep <- oracleOn "main = \\v0 -> v0 0 (if False then (if Uniform < 0.894 then \\v1 -> Uniform else \\v2 -> 0.0) else head ((\\v3 -> [\\v4 -> Uniform]) 1.0))"
+      rep <- oracleOn "main = \\v0 -> v0 0 (if False then (if Uniform < 0.894 then \\v1 -> Uniform else \\v2 -> 0.0) else (case (\\v3 -> [\\v4 -> Uniform]) 1.0 of { f : _ -> f; [] -> \\v5 -> 0.0 }))"
       assertNoViolation rep
       assertEqual "generate" [(ModeGenerate, "value")] [ o | o@(m, _) <- outcomesOf "main" rep, m == ModeGenerate ]
       assertBool ("an inference variant refused: " ++ show (outcomesOf "main" rep))
