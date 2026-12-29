@@ -108,13 +108,11 @@ defaultBackends = [Interpreter, Julia, Python]
 -- * @Impossible@ -- the dedicated shape for a genuinely impossible query
 --   point (wrong Either arm, off-support sample, unmatched indicator, ...),
 --   spelled @is impossible@ in the .tst source instead of a numeric tuple.
---   At such a point the dim has no fact of the matter (a hard zero is
---   neither a density nor a mass), so none is stated or checked; the
---   probability is asserted zero and the impossibility flag is asserted
---   @True@, both unconditionally. This is the *only* way to spell a
---   zero-probability, impossible point -- 'pTupleExpectation' refuses a
---   @(0.0, dim, True)@ tuple, so a .tst author can never write a dim number
---   that silently goes unchecked.
+--   The probability is asserted zero, the impossibility flag @True@ and the
+--   dim 0, which is what every impossible result reports (task
+--   impossible-branch-dimension-semantics), so the row has no dim to state.
+--   This is the *only* way to spell a zero-probability, impossible point --
+--   'pTupleExpectation' refuses a @(0.0, dim, True)@ tuple.
 --
 -- The dim is an 'Int', as the compiler's result carries it (task
 -- presult-dim-as-int). A .tst row may spell it @0@ or @0.0@;
@@ -129,12 +127,10 @@ expectationProb (Possible (VFloat p) _ _) = p
 expectationProb (Possible other _ _) = error ("expected probability must be a float, got: " ++ show other)
 expectationProb Impossible = 0.0
 
--- | The expected dim, when the shape states one. 'Impossible' states none --
--- callers that need a dim to compare against should skip such rows, not
--- invent a placeholder.
-expectationDim :: Expectation -> Maybe Int
-expectationDim (Possible _ d _) = Just d
-expectationDim Impossible = Nothing
+-- | The expected dim. An impossible result's is 0.
+expectationDim :: Expectation -> Int
+expectationDim (Possible _ d _) = d
+expectationDim Impossible = 0
 
 -- | The expected impossibility flag. 'Impossible' always declares 'True';
 -- 'Possible' declares whatever its optional third component said, or
@@ -228,10 +224,9 @@ pExpectation = choice
 -- corpus lines have) means "do not check the flag".
 --
 -- A row whose probability is @0@ and whose impossibility flag would be
--- @True@ is refused here: that combination is a genuinely impossible point
--- with nothing to say about @dim@, and must be spelled @is impossible@
--- instead, so there is exactly one way to state it and it can never carry an
--- unchecked, misleading dim number (task
+-- @True@ is refused here: that combination is a genuinely impossible point,
+-- whose dim is always 0, and must be spelled @is impossible@ instead, so there
+-- is exactly one way to state it (task
 -- tst-dim-unasserted-at-zero-probability).
 pTupleExpectation :: MonadParser m => m Expectation
 pTupleExpectation = do
@@ -259,7 +254,7 @@ pTupleExpectation = do
     (VFloat 0.0, Just True) -> fail
       ("a row whose probability is 0 and impossibility flag is True is a genuinely "
        ++ "impossible point and must be spelled `is impossible`, not a (prob, dim, True) "
-       ++ "tuple -- the tuple's dim would go unchecked and misleading")
+       ++ "tuple -- an impossible result's dim is always 0, so there is none to state")
     _ -> return (Possible resP dim mImp')
 
 pProbTestCase :: MonadParser m => String -> m TestCase

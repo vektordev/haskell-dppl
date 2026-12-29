@@ -1,0 +1,2 @@
+coin = if Uniform < 0.5 then 1 else 2
+main = (10.0 - exp Normal, coin)

@@ -1,0 +1,2 @@
+f = Normal
+main = (f, 0.0 - sqrt Uniform)

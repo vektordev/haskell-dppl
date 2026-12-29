@@ -360,6 +360,16 @@ semanticsTests = testGroup "elements are point queries, and sum to the ANY query
       "pv" [SigSnd, SigFst]
       [ VTuple (VBool True) (VTuple VAny (VBool True)), VTuple VAny (VTuple VAny (VBool False)), VTuple (VBool False) (VTuple VAny VAny) ]
       [VFloat 0.25]
+  , testCase "an impossible element has dim 0 beside a density (fast path)" $ do
+      -- Element 2 has prior mass and a rest off its support, element 3 no mass.
+      p <- parseOrFail (unlines
+        [ "main = draw s = (if Uniform < 0.4 then 1 else (if Uniform < 1.0 then 2 else 3)) in (s, if s == 2 then Uniform + 5.0 else Uniform)"
+        , "pv :: (Enumerated Int, Float)", "pv = main" ])
+      env <- compileOrFail noIntegConf p
+      assertBool "the fast path" (isJust (groupNamed env "pv__prior"))
+      r <- checkAgreement p env "pv" "main" [SigFst] [] (VTuple VAny (VFloat 0.5))
+      assertEqual "dims" [1, 0, 0] (pvDims r)
+      assertEqual "flags" [False, True, True] (pvImposs r)
   , testCase "another function calling a per-value function gets its ordinary distribution" $ do
       p <- parseOrFail "pv :: (Enumerated Bool, Bool)\npv = draw c = Uniform < 0.3 in (c, c)\nmain = fst pv"
       env <- compileOrFail defaultCompilerConfig p

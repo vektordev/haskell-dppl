@@ -1,0 +1,1 @@
+main = recip (sqrt (exp Uniform))

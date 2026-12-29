@@ -4,5 +4,5 @@
 -- crashed the same way at 438832e. Density of 3 * Uniform: 1/3 on [0, 3].
 p(1.5)=(0.3333333333333333, 1.0)
 p(2.5)=(0.3333333333333333, 1.0)
-p(4.0)=(0.0, 1.0)
+p(4.0) is impossible
 cdf(1.5)=(0.5, 0.0)

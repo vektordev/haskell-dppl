@@ -352,6 +352,14 @@ expDomainGuard O2=170/6.6M b0=170/6.6M eval-O2=23K eval-O0=33K
 factorial O2=350/13M b0=350/13M eval-O2=78K eval-O0=96K
 fieldDiscardsComparedDraw O2=180/17M b0=180/17M eval-O2=45K eval-O0=230K
 flip O2=300/5.9M b0=300/5.9M eval-O2=51K eval-O0=58K
+flippedCdfCertain O2=100/4.0M b0=100/4.0M eval-O2=36K eval-O0=51K
+flippedCdfCertainBothCalls O2=450/10M b0=450/10M eval-O2=51K eval-O0=66K
+flippedCdfCertainDiscreteSibling O2=480/24M b0=480/23M eval-O2=47K eval-O0=120K
+flippedCdfCertainList O2=780/24M b0=780/24M eval-O2=38K eval-O0=56K
+flippedCdfCertainMixtureArm O2=370/14M b0=370/14M eval-O2=45K eval-O0=66K
+flippedCdfCertainSqrtFirst O2=1.1K/34M b0=1.1K/34M eval-O2=82K eval-O0=110K
+flippedCdfCertainTupleFirst O2=420/10M b0=420/10M eval-O2=32K eval-O0=39K
+flippedCdfCertainTupleSecond O2=1.1K/31M b0=1.1K/31M eval-O2=53K eval-O0=73K
 floatEquality O2=76/1.6M b0=76/1.6M eval-O2=22K eval-O0=26K
 floatEqualityBehindHelperCall O2=130/2.5M b0=130/2.4M eval-O2=24K eval-O0=25K
 floatInputComputed O2=240/6.9M b0=240/6.8M eval-O2=47K eval-O0=51K

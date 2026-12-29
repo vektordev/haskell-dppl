@@ -310,8 +310,8 @@ matchesExpectation (Possible (VFloat expectedProb) expectedDim mImp) outProb out
     && outDim == expectedDim
     && matchesImposs mImp res
 matchesExpectation (Possible {}) _ _ _ = False
-matchesExpectation Impossible outProb _ res =
-  abs outProb < probTolerance && matchesImposs (Just True) res
+matchesExpectation Impossible outProb outDim res =
+  abs outProb < probTolerance && outDim == 0 && matchesImposs (Just True) res
 
 matchesImposs :: Maybe Bool -> IRValue -> Bool
 matchesImposs Nothing _ = True

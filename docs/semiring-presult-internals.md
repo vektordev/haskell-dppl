@@ -134,6 +134,27 @@ continuous variables); under mixture, the **smaller dimension wins** among
 possible alternatives. Base cases: `Normal`/`Uniform` emit `dim = 1`;
 discrete/deterministic expressions emit `dim = 0`.
 
+**An impossible result has dim 0**, whatever it was built from: a product with
+an impossible factor, a mixture of impossible alternatives, a failed guard. A
+dim says what a non-zero answer is a density over, and an event that cannot
+occur has none. The flag decides, not the probability: a tail density that
+underflows to `0.0` is possible and keeps its dim, and a `topK`-pruned zero
+keeps `prunedDim`. Products used to add dims even when impossible, so
+`p((0.5, 2.5))` of two `Uniform`s answered `(0.0, 2)`; Viktor changed that on
+2026-12-28 (task `impossible-branch-dimension-semantics`).
+
+The 0 is put in once, where a result leaves its function:
+`SPLL.IR.PResult.zeroImpossibleDim`, applied to every probability and
+integrate body, to the per-class mask dispatcher's product and to a per-value
+query's elements. Inside a function body the dim of an impossible `PResult` is
+unspecified, and a combinator that reads a dim tests the flag first or only
+scales a zero with it. That keeps the flag out of every product's dim
+expression, and lets the field-constructor product skip a field with a loop or
+a call, whatever its type, once an earlier field has ruled the construction out: `A x : rec` beside
+`B y : rec` recurses once per element, not twice. A producer that builds
+result tuples by hand has to obey the rule itself; `AutoNeural.makeProb` does,
+since it sets the flag only at dim 0.
+
 An operand's `rType` being `Float` says nothing about its dim. The mixed
 enumerate-and-shift/scale rule (one binary-`InjF` operand enumerable, the
 other an untagged `Float`) used to stamp dim 1 on its sum, so a plan-answered
@@ -157,7 +178,14 @@ Leaves are possible; `indicatorP`/`guardP` set it on failure; `prodP` ORs;
 spells that as an `IRIf` rather than an `OpOr`: both operands of an IR
 boolean op are evaluated, and the guarded-against condition is often what
 makes evaluating the other side safe or terminating. Combining two
-already-computed flags (`prodP`, `mixWith`) uses plain `orIR`/`andIR`. The
+already-computed flags (`prodP`, `mixWith`) uses plain `orIR`/`andIR`.
+
+A flagged result must have probability zero, in cumulative mode too: products
+prune by the flag and mixtures drop by it. So a site that complements a CDF
+clears the flag (`flippedImposs`, in `scaleCoV` and `scaleCoVAtom`): under
+`10.0 - exp Normal` at `cdf(12.0)` the operand's event `exp Normal <= -2` is
+impossible, which makes the answer 1. The interpreter rows fail on any non-zero
+probability flagged impossible. The
 compiled result shape is
 `(prob, (dim, imposs))`, or with `countBranches`, `(prob, (dim, (bc,
 imposs)))`. That layout is IR contract and has one definition,

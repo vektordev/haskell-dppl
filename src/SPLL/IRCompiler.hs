@@ -37,7 +37,7 @@ import qualified SPLL.Typing.ModalityInfer as ModalityInfer
 import SPLL.Typing.AlgebraicDataTypes
 import SPLL.IRTypeBridge (irConformanceType)
 import SPLL.Semiring
-import SPLL.IR.PResult (stripBranchCount)
+import SPLL.IR.PResult (ResultLayout(..), stripBranchCount, zeroImpossibleDim)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Graph (SCC(..), stronglyConnComp)
@@ -276,7 +276,11 @@ envToIRUnoptimized' conf@CompilerConfig{noIntegrate=noInteg, noProbability=noPro
         -- enclosing IRLambda. Gated on checkQueryType (default on, independent of -O).
         -- Pushed under any outer parameter lambdas (via guardUnderLambdas) so those
         -- stay at the function head where codegen collects them into the signature.
-        guardQuery kind = guardUnderLambdas
+        --
+        -- Every probability and integrate body of a program function passes
+        -- here, so this is also where its impossible results get their dim 0
+        -- ('zeroImpossibleDim').
+        guardQuery kind = guardUnderLambdas . zeroImpossibleDim WithBranchCount (isTArrowType returnRType) "l_result"
           where
             guardUnderLambdas (IRLambda n b) = IRLambda n (guardUnderLambdas b)
             guardUnderLambdas bodyExpr

@@ -1544,5 +1544,5 @@ mapSpellingTests = testGroup "MapFunctionSpellings"
                       | (smp, c, qs, ex) <- rows, b <- ["True", "False"] ]
         parsed = either (error . ("mapSpellingTests: " ++)) (\(_, _, _, cs) -> cs) (parseTestCasesFromString "mapSpellings.tst" tst)
         queries = [ (smp, params) | ProbTestCase _ smp params _ _ <- parsed ]
-        expected = fmap (const [ (expectationProb e, maybe 0 id (expectationDim e)) | ProbTestCase _ _ _ e _ <- parsed ]) (mcRows mc)
+        expected = fmap (const [ (expectationProb e, expectationDim e) | ProbTestCase _ _ _ e _ <- parsed ]) (mcRows mc)
   ]
