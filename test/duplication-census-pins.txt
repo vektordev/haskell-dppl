@@ -14,7 +14,8 @@
 # program  group.variant=M ...
 absNTopLevelSetWitness absN.prob=3 main.integ=3
 accessorEqualsColorRebuildsSlot main.prob=22
-accessorInMaybeBesideWholeDraw main.prob=65 main__m01.prob=65 main__m10.prob=10
+accessorInMaybeBesideWholeDraw main.prob=65 main__m01.prob=14 main__m10.prob=10
+accessorInMaybeThroughPair main.prob=60 main__m01.prob=40 main__m10.prob=10
 accessorOfObjectOfLatentCondition main__m10.prob=8
 accessorsContradict main.prob=28 main__m01.prob=4
 accessorsContradictInMixture main.prob=28

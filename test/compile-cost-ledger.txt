@@ -11,14 +11,15 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=1.0M/55G b0=990K/58G
+# total O2=1.0M/55G b0=1.0M/58G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
 accessorBesideTestOpen O2=1.1K/28M b0=1.1K/28M eval-O2=130K eval-O0=270K
 accessorBesideTestOpenSwapped O2=1.1K/28M b0=1.1K/28M eval-O2=45K eval-O0=110K
 accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
 accessorEqualsColorRebuildsSlot O2=1.5K/110M b0=1.5K/110M eval-O2=960K eval-O0=16M
-accessorInMaybeBesideWholeDraw O2=7.5K/240M b0=7.5K/240M
+accessorInMaybeBesideWholeDraw O2=7.5K/240M b0=7.5K/240M eval-O2=3.3M eval-O0=8.2M
+accessorInMaybeThroughPair O2=5.7K/140M b0=5.7K/140M eval-O2=790K eval-O0=1.1M
 accessorOfDrawnObject O2=510/10M b0=510/9.9M eval-O2=230K eval-O0=600K
 accessorOfObjectOfLatentCondition O2=1.4K/37M b0=1.4K/37M eval-O2=320K eval-O0=1.6M
 accessorOfThreeConstructors O2=640/18M b0=640/18M eval-O2=230K eval-O0=800K

@@ -110,12 +110,8 @@ foldGiven known e = case step of
       IRLetIn n v b
         | not (freeInIR n b) -> fold' b
         | isPath v' -> fold' (substIRVar n v' b)
-        | otherwise -> IRLetIn n v' (foldGiven (openness ++ known) b)
+        | otherwise -> IRLetIn n v' (foldGiven (openness (IRVar n) v' ++ known) b)
         where v' = fold' v
-              -- Whether the bound value is a wildcard, where its form says.
-              openness = case anyOf v' of
-                IRConst (VBool o) -> [(IRUnaryOp OpIsAny (IRVar n), o)]
-                _ -> []
       IROp OpAnd a b -> andIR (fold' a) (fold' b)
       IROp OpOr a b -> orIR (fold' a) (fold' b)
       IROp OpMult a b -> case (fold' a, fold' b) of
@@ -143,6 +139,12 @@ foldGiven known e = case step of
     anyOf a = case a of
       IRIf c t f -> pickIR c (anyOf t) (anyOf f)
       _ -> let r = isAnyIR a in maybe r (IRConst . VBool) (lookup r known)
+    -- Whether a bound value is a wildcard, where its form says, and so for its parts:
+    -- @at@ is how they are read.
+    openness at v = [ (IRUnaryOp OpIsAny at, o) | IRConst (VBool o) <- [anyOf v] ] ++ case v of
+      IRConstruct tag fs | Just accs <- lookup tag parts -> concat (zipWith (\acc -> openness (IRDestruct acc at)) accs fs)
+      _ -> []
+    parts = [(TgTuple, [AcFst, AcSnd]), (TgLeft, [AcFromLeft]), (TgRight, [AcFromRight]), (TgCons, [AcHead, AcTail])]
     isPath x = case x of { IRVar _ -> True; IRConst _ -> True; IRDestruct _ y -> isPath y; _ -> False }
     project acc x = case (acc, constructionIR x) of
       (AcIsLeft, Just (_, c, _)) | c `elem` eithers -> Just (IRConst (VBool (c == show TgLeft)))
