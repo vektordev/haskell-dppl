@@ -319,6 +319,7 @@ intersectSet ds t (WExcept s p) = let (g1, ts) = intersectSet ds t s
 -- 'OpEq' answered False there and dropped the world, so
 -- @draw x = .. in if x == 1 then right x else left ()@ at @Right ANY@ was
 -- impossible (task materialization-budget-zero-observe-any-wrong).
+intersectSet _ (WPoint p1 _) (WPoint p2 _) | neverMeet p1 p2 = ([], WEmpty)
 intersectSet ds (WPoint p1 c1) (WPoint p2 c2) =
   ([tolerateAny p1 (tolerateAny p2 (IROp OpEq p1 p2))], WPoint (mergeWitnessValue ds p1 p2) (IROp OpMult c1 c2))
 intersectSet _ (WPoint p c) (WInterval lo hi) = pointInInterval p c lo hi
@@ -347,10 +348,11 @@ exceptPoint _ _ WEmpty = ([], WEmpty)
 -- meet at all). Two that never meet, @Obj ANY 0.5@ minus @Nil@, leave the first.
 exceptPoint ds p (WPoint q c)
   | neverMeet q p = ([], WPoint q c)
-  | staticallyPartial q = ([], WExcept (WPoint q c) (mergeWitnessValue ds q p))
+  | covers p q = ([], WEmpty)
+  | staticallyPartial (exposeConstructIR q) = ([], WExcept (WPoint q c) (mergeWitnessValue ds q p))
 exceptPoint _ p (WPoint q c) =
   ( [tolerateAny q (notIR (IROp OpEq q p))]
-  , WChoice (IRUnaryOp OpIsAny q) (WExcept (WPoint q c) p) (WPoint q c) )
+  , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
 exceptPoint ds p (WChoice c a b) = distributeChoice c (exceptPoint ds p a) (exceptPoint ds p b)
 exceptPoint _ p s = ([], WExcept s p)
 
@@ -372,14 +374,36 @@ pointInInterval p c lo hi =
 -- are evaluated, and @g@ is exactly the comparison that errors on a 'VAny'
 -- operand (the same rule 'equalityGuard' and 'impossibleWhen' follow).
 tolerateAny :: IRExpr -> IRExpr -> IRExpr
-tolerateAny p g = IRIf (IRUnaryOp OpIsAny p) constTrueIR g
+tolerateAny p g = pickIR (isAnyIR p) constTrueIR g
+
+-- | Whether a value is the marginal wildcard, decided here where its form says:
+-- a construction is none, whatever its fields hold.
+isAnyIR :: IRExpr -> IRExpr
+isAnyIR e = case e of
+  IRConst v -> IRConst (VBool (case v of { VAny -> True; VList AnyList -> True; _ -> False }))
+  IRConstruct _ _ -> constFalseIR
+  IRIf _ a b | isAnyIR a == constFalseIR, isAnyIR b == constFalseIR -> constFalseIR
+  IRLetIn _ _ b | isAnyIR b == constFalseIR -> constFalseIR
+  _ | isUserConstruction e -> constFalseIR
+    | otherwise -> IRUnaryOp OpIsAny e
+
+pickIR :: IRExpr -> IRExpr -> IRExpr -> IRExpr
+pickIR c a b = case c of
+  IRConst (VBool t) -> if t then a else b
+  _ | a == b -> a
+    | otherwise -> IRIf c a b
+
+pickSet :: IRExpr -> WSet -> WSet -> WSet
+pickSet c a b = case c of
+  IRConst (VBool t) -> if t then a else b
+  _ -> WChoice c a b
 
 -- | Lifts an intersection performed separately on each side of a 'WChoice'
 -- back into one. The two sides' guard lists are conjoined branch-locally --
 -- again as nested 'IRIf', so a guard still protects the ones after it, the
 -- property 'guardP' relies on at the world level.
 distributeChoice :: IRExpr -> ([IRExpr], WSet) -> ([IRExpr], WSet) -> ([IRExpr], WSet)
-distributeChoice c (ga, sa) (gb, sb) = ([IRIf c (conjIR ga) (conjIR gb)], WChoice c sa sb)
+distributeChoice c (ga, sa) (gb, sb) = ([ g | not (null ga && null gb), let g = IRIf c (conjIR ga) (conjIR gb) ], WChoice c sa sb)
   where conjIR = foldr (\g acc -> IRIf g acc constFalseIR) constTrueIR
 
 -- | Picks, field-by-field, whichever side of two witnesses for the same
@@ -466,7 +490,8 @@ mergeWitnessFields ds p1 p2
 -- so the first wins even when it is only partly known: @isRight m@ witnesses
 -- @Right ANY@, @right m@ at @Right ANY@ witnesses a bare @ANY@, and taking the
 -- latter measured the draw at a sentinel (a type error in its @isLeft@).
-mergeWitnessFields _ p1 p2 = IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf (irRuntimeContainsAny p1) p2 p1)
+mergeWitnessFields _ p1 p2 = pickIR (isAnyIR p2) p1 (pickIR (foldContainsAny (irRuntimeContainsAny p1)) p2 p1)
+  where foldContainsAny e = if e == IRUnaryOp OpIsAny p1 then isAnyIR p1 else e
 
 -- | Whether two witnesses are built by different constructors somewhere.
 neverMeet :: IRExpr -> IRExpr -> Bool
@@ -474,6 +499,19 @@ neverMeet a b = case (built a, built b) of
   (Just (_, c, fs), Just (_, d, gs)) -> c /= d || or (zipWith neverMeet fs gs)
   _ -> False
   where built = constructionIR . snd . splitPrefix . exposeConstructIR
+
+-- | Whether the first witness is a pattern of wildcards every value of the
+-- second matches: @Obj ANY ANY@ covers @Obj Red ANY@.
+covers :: IRExpr -> IRExpr -> Bool
+covers p q = case (built p, built q) of
+  (Just (_, c, fs), Just (_, d, gs)) -> c == d && and (zipWith fieldCovers fs gs)
+  _ -> False
+  where
+    built = constructionIR . snd . splitPrefix . exposeConstructIR
+    fieldCovers f g = case f of
+      IRConst VAny -> True
+      IRConst (VList AnyList) -> True
+      _ -> covers f g
 
 -- | A pair, spelled as the pair of its fields.
 projections :: IRExpr -> IRExpr
@@ -500,6 +538,7 @@ constructs e = case e of
 -- statically a set of values rather than one.
 staticallyPartial :: IRExpr -> Bool
 staticallyPartial (IRLetIn _ _ b) = staticallyPartial b
+staticallyPartial (IRIf _ a b) = staticallyPartial a || staticallyPartial b
 staticallyPartial (IRConstruct TgTuple fs) = any anyOrPartial fs
 staticallyPartial (IRConstruct TgCons fs) = any anyOrPartial fs
 -- A failed @isNull@'s @ANY : ANY@. Taken for a point, it met the @Red : ANY@ that a
@@ -934,6 +973,16 @@ measureSet meta v (WExcept WFull p) = do
 -- the point is a null set, so its density is not compiled at all.
 measureSet meta v (WExcept s@(WInterval _ _) _)
   | rType (getTypeInfo v) == TFloat, atomlessFloat v = measureSet meta v s
+-- Two excepted patterns may overlap in part (@(B ANY, ANY)@ and @(ANY, B ANY)@, a
+-- field of each component observed 'Nothing'): the second takes away what the
+-- first left of it.
+measureSet meta v (WExcept s@(WExcept _ _) p) | staticallyPartial p = do
+  let metaSub = unpruned meta
+      (guards, left) = intersectSet (adtDecls meta) s (WPoint p const1)
+  sRes <- scopedMeasureSet metaSub v s
+  ptO <- scoped (measureSet metaSub v left)
+  ptRes <- guardedResult (semiringOf meta) "except_pt" guards ptO
+  mixSubP (semiringOf meta) (rBranches sRes) sRes ptRes
 measureSet meta v (WExcept s p) = do
   let metaSub = unpruned meta
   sRes <- scopedMeasureSet metaSub v s
