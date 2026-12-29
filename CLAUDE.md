@@ -147,7 +147,7 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 
 `src/SPLL/`:
 
-- `Parser` — megaparsec surface parser, with desugaring of `draw`/`define`/`case`/`observe`.
+- `Parser` — megaparsec surface parser, with desugaring of `draw`/`define`/`case`/`observe` and the `Maybe` names.
 - `Pattern` — patterns: the constructors they may name, exhaustiveness, and their elimination into constructor tests and field reads.
 - `Lang/Types`, `Lang/Lang` — `Expr`/`ExprF`/`Value`/`Program`, plus generic traversals and substitution.
 - `Validator` — structural checks on a parsed program (reserved names, neural shapes, ...).

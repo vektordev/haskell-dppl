@@ -1335,7 +1335,8 @@ memoSweepExceptions =
 batchedAdmissionExceptions :: [(String, String)]
 batchedAdmissionExceptions =
   [ ("ctorRebuildUnderIntFieldComparison", "batched-refuses-ctor-rebuild-under-int-field-comparison")
-  , ("drawnCoinRecursiveAdtTree", "batched-refuses-adt-field-recursion-under-enumerated-coin") ]
+  , ("drawnCoinRecursiveAdtTree", "batched-refuses-adt-field-recursion-under-enumerated-coin")
+  , ("maybeChained", "batched-refuses-ctor-rebuild-under-int-field-comparison") ]
 
 -- | Batched-eligible corpus programs whose batched kernel is unaffordable to
 -- run: the Slow group's topK differentials ('topKEntries') leave them out.

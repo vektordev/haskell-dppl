@@ -1,0 +1,5 @@
+-- Two draws of one Maybe with a continuous payload, matched together by nested
+-- Maybe patterns. Each is Just with probability 0.3, so the pair answers Just
+-- with 0.09.
+m = if Uniform < 0.3 then Just Normal else Nothing
+main = case (m, m) of { (Just x, Just _) -> Just x; _ -> Nothing }

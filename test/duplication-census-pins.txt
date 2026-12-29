@@ -170,9 +170,12 @@ maskComplementSlot main__m10.prob=4
 maskShiftedWitness main.integ=8 main.prob=7
 maskSummedSlot main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
 maskSwappedWrapper f__m10.prob=4 main.prob=7 main__m01.prob=3 main__m10.prob=3
+maybeChained die.integ=4 die.prob=4 half.integ=3 half.prob=6
 maybeFromLeftNested main.integ=5 main.prob=10
 maybeFromLeftNormalization main.integ=5 main.prob=5
+maybeFromMaybeContinuous m.integ=4 m.prob=8
 maybeFromRightNormalization main.integ=5 main.prob=5
+maybeSugarNested m.integ=4 m.prob=8
 multExp main.integ=10 main.prob=7
 namedHelperReturnsSelectedLambda main.prob=7
 nanConstantMixture main.integ=3 main.prob=4

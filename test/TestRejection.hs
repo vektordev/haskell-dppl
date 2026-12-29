@@ -346,6 +346,16 @@ queryTypeGuardTests = testGroup "QueryTypeGuard"
         Left e  -> assertBool ("expected conformance diagnostic, got: " ++ show e)
                               ("does not conform to return type TBool" `isInfixOf` show e)
         Right _ -> assertFailure "float cdf query against a Bool program was silently accepted"
+  , testCase "p(Nothing) is rejected on a program that does not return a Maybe" $ do
+      -- Nothing is Left (), task no-partial-functions-maybe-helpers. The message
+      -- is what the CLI prints, so it carries no Haskell call stack.
+      res <- forced (runProb defaultCompilerConfig boolProg [] (VEither (Left VUnit)))
+      case res of
+        Left e  -> do
+          assertBool ("expected conformance diagnostic, got: " ++ show e)
+                     ("does not conform to return type TBool" `isInfixOf` show e)
+          assertBool ("the diagnostic carries a call stack: " ++ show e) (not ("CallStack" `isInfixOf` show e))
+        Right _ -> assertFailure "p(Nothing) against a Bool program was silently accepted"
   , testCase "p() accepts a well-typed Bool query" $ do
       res <- forced (runProb defaultCompilerConfig boolProg [] (VBool True))
       case res of

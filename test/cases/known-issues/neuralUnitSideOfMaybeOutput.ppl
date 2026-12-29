@@ -1,0 +1,4 @@
+-- A network with a Maybe output. The unit side cannot be auto-derived (a clean
+-- refusal), and spelling it out as [()] crashes the compiler.
+neural maybeDigit :: (Symbol -> Either () Int) of ([()] | [0, 1, 2])
+main s = case maybeDigit s of { Nothing -> -1; Just x -> x }

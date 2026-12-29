@@ -317,9 +317,10 @@ prop_identifierAcceptsValid = forAll genValidIdentifier $ \ident ->
 -- Reserved words should not parse as identifiers. The distribution keywords
 -- ("Uniform"/"Normal") are reserved so users can't rebind them, but they DO parse
 -- as standalone expressions (the prelude-primitive distributions), so they're
--- excluded here.
+-- excluded here. So are the @Maybe@ names, which stand alone as @Nothing@ or as
+-- functions.
 prop_rejectsReservedWords :: Property
-prop_rejectsReservedWords = forAll (elements (filter (`notElem` ["Uniform", "Normal"]) reserved)) $ \word ->
+prop_rejectsReservedWords = forAll (elements (filter (`notElem` ["Uniform", "Normal", "Nothing", "Just", "isNothing", "isJust", "fromMaybe"]) reserved)) $ \word ->
   case tryParseExpr "test" word of
     Left _ -> True
     Right _ -> False

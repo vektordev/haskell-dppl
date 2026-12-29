@@ -50,6 +50,8 @@ data Pattern
 -- | A constructor as a pattern sees it.
 data Constructor = Constructor
   { conName :: String
+  , conShown :: String
+    -- ^ how a diagnostic writes it; 'conName' but for @Nothing@ and @Just@
   , conTest :: Test
   , conFields :: [Expr -> Expr]    -- ^ reads each field; only defined on a value of this constructor
   , conLiteral :: Expr -> Maybe [Expr]
@@ -67,27 +69,30 @@ data Test
   | IsNot (Expr -> Expr)   -- ^ false on this constructor, true on the type's other one
 
 -- | A constructor by its name in a pattern: its number of fields, and the
--- pattern it makes of theirs. A name that abbreviates another pattern
--- (@Just p@ for @Right p@) is one more entry here.
+-- pattern it makes of theirs. A name that abbreviates another pattern is one
+-- more entry here: @Just p@ is @Right p@ and @Nothing@ is @Left ()@, both
+-- saying that the @Left@ side is unit.
 lookupConstructor :: [ADTDecl] -> String -> Maybe (Int, [Pattern] -> Pattern)
 lookupConstructor decls name = case name of
   "True"  -> constructor boolTrue
   "False" -> constructor boolFalse
   "Left"  -> constructor eitherLeft
   "Right" -> constructor eitherRight
+  "Nothing" -> Just (0, const (PCon maybeNothing [unitPattern]))
+  "Just" -> constructor maybeJust
   _ -> find ((== name) . conName) (concatMap adtFamily decls) >>= constructor
   where constructor c = Just (length (conFields c), PCon c)
 
 tuplePattern :: Pattern -> Pattern -> Pattern
 tuplePattern a b = PCon con [a, b]
-  where con = Constructor "(,)" Only [tfst, tsnd] (applied "TCons") tupleType [con]
+  where con = Constructor "(,)" "(,)" Only [tfst, tsnd] (applied "TCons") tupleType [con]
         tupleType ts = case ts of
           [x, y] -> Right (Tuple x y)
           _ -> arityError "(,)"
 
 unitPattern :: Pattern
 unitPattern = PCon con []
-  where con = Constructor "()" Only [] (const Nothing) (const (Right TUnit)) [con]
+  where con = Constructor "()" "()" Only [] (const Nothing) (const (Right TUnit)) [con]
 
 -- | @p : ps@
 consPattern :: Pattern -> Pattern -> Pattern
@@ -98,23 +103,33 @@ listPattern :: [Pattern] -> Pattern
 listPattern = foldr consPattern (PCon listNil [])
 
 listNil, listCons, eitherLeft, eitherRight, boolTrue, boolFalse :: Constructor
-listNil  = Constructor "[]" (Is isNull) [] emptyList (const (Right (ListOf NotSetYet))) [listNil, listCons]
+listNil  = Constructor "[]" "[]" (Is isNull) [] emptyList (const (Right (ListOf NotSetYet))) [listNil, listCons]
   where emptyList e = case node e of
           Constant (VList EmptyList) -> Just []
           _ -> Nothing
-listCons = Constructor ":" (IsNot isNull) [lhead, ltail] (applied "Cons") consType [listNil, listCons]
+listCons = Constructor ":" ":" (IsNot isNull) [lhead, ltail] (applied "Cons") consType [listNil, listCons]
   where consType ts = case ts of
           [x, xs] -> mergeTypes (ListOf x) xs
           _ -> arityError ":"
-eitherLeft  = Constructor "Left" (Is sisLeft) [sfromLeftPartial] (applied "left") (\ts -> Right (TEither (head ts) NotSetYet)) [eitherLeft, eitherRight]
-eitherRight = Constructor "Right" (Is sisRight) [sfromRightPartial] (applied "right") (\ts -> Right (TEither NotSetYet (head ts))) [eitherLeft, eitherRight]
-boolTrue  = Constructor "True" (Is id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
-boolFalse = Constructor "False" (IsNot id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
+eitherLeft  = Constructor "Left" "Left" (Is sisLeft) [sfromLeftPartial] (applied "left") (\ts -> Right (TEither (head ts) NotSetYet)) [eitherLeft, eitherRight]
+eitherRight = Constructor "Right" "Right" (Is sisRight) [sfromRightPartial] (applied "right") (\ts -> Right (TEither NotSetYet (head ts))) [eitherLeft, eitherRight]
+boolTrue  = Constructor "True" "True" (Is id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
+boolFalse = Constructor "False" "False" (IsNot id) [] (const Nothing) (const (Right TBool)) [boolTrue, boolFalse]
+
+-- | 'eitherLeft' and 'eitherRight' as @Maybe a = Either () a@. The names stay
+-- @Left@ and @Right@, so the arms of one @case@ may mix both spellings.
+maybeNothing, maybeJust :: Constructor
+maybeNothing = eitherLeft { conShown = "Nothing", conType = const maybeOfAnything, conFamily = maybeFamily }
+  where maybeOfAnything = Right (TEither TUnit NotSetYet)
+maybeJust = eitherRight { conShown = "Just", conType = \ts -> Right (TEither TUnit (head ts)), conFamily = maybeFamily }
+
+maybeFamily :: [Constructor]
+maybeFamily = [maybeNothing, maybeJust]
 
 adtFamily :: ADTDecl -> [Constructor]
 adtFamily decl = family
   where
-    family = [ Constructor c (test c) [ injF f . (: []) | (f, _) <- fields ] (applied c) (adtType (map snd fields)) family
+    family = [ Constructor c c (test c) [ injF f . (: []) | (f, _) <- fields ] (applied c) (adtType (map snd fields)) family
              | (c, fields) <- constructors decl ]
     test c | length (constructors decl) == 1 = Only
            | otherwise = Is (injF ("is" ++ c) . (: []))
@@ -152,11 +167,12 @@ patternPhrase = go False False
     -- Whether the position needs an atom, and whether it needs at least an application.
     go _ _ (PVar n) = n
     go _ _ PWild = "_"
-    go asAtom asApp (PCon c ps) = case (conName c, ps) of
+    go asAtom asApp (PCon c ps) = case (conShown c, ps) of
       ("(,)", [a, b]) -> "(" ++ go False False a ++ ", " ++ go False False b ++ ")"
       (":", [a, b]) | Just elements <- closedList b -> "[" ++ concatMap ((++ ", ") . go False False) (init (a : elements))
                                                            ++ go False False (last (a : elements)) ++ "]"
                     | otherwise -> parenIf (asAtom || asApp) (go False True a ++ " : " ++ go False False b)
+      ("Nothing", _) -> "Nothing"   -- its unit field is not written
       (n, []) -> n
       (n, _) -> parenIf asAtom (unwords (n : map (go True True) ps))
     parenIf b s = if b then "(" ++ s ++ ")" else s

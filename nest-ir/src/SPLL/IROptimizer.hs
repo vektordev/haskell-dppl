@@ -18,11 +18,11 @@ module SPLL.IROptimizer (
 , distributeIf
 , headHash
 , hashMix
-, allNamesIR
 ) where
 
 import SPLL.IntermediateRepresentation
 import SPLL.IRTypeCheck (CheckedIR, passOver)
+import SPLL.IRUtil (allNamesIR, substIRVar)
 import SPLL.IR.ADT (fieldAccessorOwners)
 import SPLL.IR.Type (IRADTDecl(..))
 import SPLL.IR.Numerics (normalCDF, logNormalCDF, signDouble)
@@ -461,7 +461,7 @@ mapTupleLeaves f x = f x
 -- | Simplify terms that apply a constant to a lambda expression
 -- if we build a lambda expression and immediately apply a constant, replace mentions of the lambda'd variable with the constant.
 applyConstant :: IRExpr -> IRExpr
-applyConstant (IRApply (IRLambda varname inExpr) v@(IRConst _)) = replaceAll (IRVar varname) v inExpr
+applyConstant (IRApply (IRLambda varname inExpr) v@(IRConst _)) = substIRVar varname v inExpr
 applyConstant x = x
 
 optimizeAssociativity :: IRExpr -> IRExpr
@@ -481,6 +481,10 @@ optimizeAssociativity (IROp OpMult (IROp OpMult leftV1 leftV2) rightV )
   | isValue leftV2 && isValue rightV, not (isNaNResult (forceOp OpMult (unval leftV2) (unval rightV))) = IROp OpMult (IRConst (forceOp OpMult (unval leftV2) (unval rightV))) leftV1   -- a + (b + c) = b + (a + c)
 optimizeAssociativity x = x
 
+-- | Inline a let binding that is cheap or used once, drop one that is unused.
+-- The substitution is 'substIRVar', which respects nested rebindings: the IR
+-- contract allows them (the type checker accepts them), so no rewrite here may
+-- assume that a name is bound once.
 optimizeLetIns :: OptEnv -> IRExpr -> IRExpr
 optimizeLetIns det (IRLetIn name val scope)
   -- A binding may be inlined into *every* use (i.e. duplicated) only when doing so
@@ -491,13 +495,13 @@ optimizeLetIns det (IRLetIn name val scope)
   -- coin_gen) whose evaluation samples randomness, so inlining it into multiple
   -- uses would re-draw the sample (task ir-effectful-var-purity). Multi-use
   -- non-duplicable bindings stay as a let; single use is still inlined below.
-  | duplicableBinding det val = replaceAll (IRVar name) val scope
+  | duplicableBinding det val = substIRVar name val scope
   -- Not an effectful value into a lambda body: the body runs once per
   -- application, so @let h = rand() in map (\q -> f q h) qs@ would draw @h@
   -- afresh per element instead of once (task
   -- map-lambda-over-shared-draw-refused).
   | countUses name scope == 1 && not (usedInEnumSumBodyInvariant name val scope)
-  , not (usedUnderLambda name scope) || isPureGiven (optDetGens det) val = replaceAll (IRVar name) val scope
+  , not (usedUnderLambda name scope) || isPureGiven (optDetGens det) val = substIRVar name val scope
   | countUses name scope == 0 = scope
   | hasTupleLeaf val, scope' <- foldConstProjections name val scope, scope' /= scope = IRLetIn name val scope'
 optimizeLetIns _ ex = ex
@@ -750,15 +754,13 @@ eitherLiteral (IRConst (VEither (Left v)))  = Just (Left (IRConst v))
 eitherLiteral (IRConst (VEither (Right v))) = Just (Right (IRConst v))
 eitherLiteral _ = Nothing
 
+-- | Occurrences of the name, a nested rebinding's included: an upper bound on
+-- the uses of the binding outside it, and zero only when there are none. So
+-- 'optimizeLetIns' may drop a binding counted unused, and one counted once is
+-- used at most once.
 countUses :: String -> IRExpr -> Int
 countUses var (IRVar a) | a == var = 1
 countUses var expr = sum (map (countUses var) (getIRSubExprs expr))
-
-replaceAll :: IRExpr -> IRExpr -> IRExpr -> IRExpr
-replaceAll find replaceWith = irMap (replace find replaceWith)
-
-replace :: Eq p => p -> p -> p -> p
-replace find replace' expr = if find == expr then replace' else expr
 
 softForceLogic :: Operand -> IRExpr -> IRExpr -> IRExpr
 --logic operands: or and and
@@ -1567,19 +1569,6 @@ freeVarsIR (IRVar v) = [v]
 freeVarsIR (IRLetIn n decl body) = freeVarsIR decl ++ filter (/= n) (freeVarsIR body)
 freeVarsIR (IRLambda n body) = filter (/= n) (freeVarsIR body)
 freeVarsIR e = concatMap freeVarsIR (getIRSubExprs e)
-
--- | Every variable name occurring anywhere in the expression, as a variable
--- occurrence or as a binder — i.e. the union of free and bound variables,
--- computed scope-blind in one pass (the per-binder filtering of 'freeVarsIR'
--- makes free-then-bound quadratic on deep let chains).
-allNamesIR :: IRExpr -> Set.Set String
-allNamesIR = go Set.empty
-  where
-    go acc e = case e of
-      IRVar n         -> Set.insert n acc
-      IRLetIn n _ _   -> foldl' go (Set.insert n acc) (getIRSubExprs e)
-      IRLambda n _    -> foldl' go (Set.insert n acc) (getIRSubExprs e)
-      _               -> foldl' go acc (getIRSubExprs e)
 
 -- | Replace an application of a lambda to a non-value argument by a let binding:
 -- @(\x -> body) arg@ becomes @let x = arg in body@.  This is the capture-safe
