@@ -383,6 +383,12 @@ end
 function prepend(x, xs :: InferenceList) :: InferenceList
     return ConsInferenceList(x, xs)
 end
+# A wildcard read out of another container (the payload of `Right ANY`) is the scalar
+# one; as a tail it is any list, as in the interpreter.
+function prepend(x, xs :: String) :: InferenceList
+    xs == "ANY" || throw(ArgumentError("not a list: " * xs))
+    return ConsInferenceList(x, AnyInferenceList())
+end
 
 function head(lst::ConsInferenceList)
     lst.value

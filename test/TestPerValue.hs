@@ -86,7 +86,8 @@ guessWhoSrcN n = unlines
       | otherwise = "(if s == " ++ show k ++ " then see b" ++ show k ++ " else " ++ selectChain (k + 1) ++ ")"
 
 -- | The same model with the board as a list read by a recursive helper. The
--- network's input @nth s board@ is a point once the observed face @s@ is
+-- network's input @nth prior s board@ (@prior@ standing in for a face off the
+-- board, there being no Symbol literal) is a point once the observed face @s@ is
 -- fixed, so @main@ has a point query (docs ticket
 -- neural-read-at-recursive-walk-of-observed-list-no-code; before it, only the
 -- per-value fast path answered this spelling). With the face unobserved the
@@ -97,10 +98,10 @@ guessWhoNthSrc = unlines
   [ faceDecl
   , pickDecl
   , "neural see :: (Symbol -> Face)"
-  , "nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)"
+  , "nth d k xs = case xs of { [] -> d; h : t -> if k == 0 then h else nth d (k - 1) t }"
   , "main prior board ="
   , "  draw s = pick prior in"
-  , "  draw truth = see (nth s board) in"
+  , "  draw truth = see (nth prior s board) in"
   , "  (s, truth)"
   , "posterior :: Symbol -> [Symbol] -> (Enumerated Int, Face)"
   , "posterior = main" ]

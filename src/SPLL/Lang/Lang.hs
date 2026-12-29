@@ -206,7 +206,14 @@ readOnceInPlace x arg body =
 entersInPlace :: (String -> Bool) -> String -> Expr -> Expr -> Bool
 entersInPlace isValue y e b = readOnceInPlace y e b || case e of
   Expr _ (Var v) -> isValue v
-  _ -> False
+  _ -> isProjection e && isJust (readOf e)
+  where
+    -- A component of such a value (@draw (a, b) = p@) is that value's own.
+    isProjection (Expr _ (InjF (Named f) [_])) = f `elem` ["fst", "snd"]
+    isProjection _ = False
+    readOf (Expr _ (Var v)) = if isValue v then Just v else Nothing
+    readOf e'@(Expr _ (InjF _ [a])) | isProjection e' = readOf a
+    readOf _ = Nothing
 
 -- | An expression with the inner bindings it opens with entered in place
 -- ('entersInPlace'): @let y = e in b@ is @b[y := e]@, repeatedly. The

@@ -1,0 +1,2 @@
+f xs = (head xs, tail xs)
+main = draw e = (Uniform, [Normal, Normal]) in f (snd e)

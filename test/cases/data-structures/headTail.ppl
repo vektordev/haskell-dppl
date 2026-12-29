@@ -1,1 +1,1 @@
-main = head (tail [Normal, Uniform])
+main = case [Normal, Uniform] of { [_, x] -> x; _ -> 0.0 }

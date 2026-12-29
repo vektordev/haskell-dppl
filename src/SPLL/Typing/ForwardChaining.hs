@@ -13,6 +13,7 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybeVia
   , toInvExprMaybeKnowing
   , recoversReads
+  , missesARead
   , PointInverses
   , pointInverseTable
   , lookupPointInverse
@@ -60,7 +61,7 @@ import qualified Data.Set as Set
 import qualified Data.Map.Strict as Map
 import qualified Data.Map.Lazy as LMap
 import Data.Maybe
-import Control.Monad (mfilter)
+import Control.Monad (mfilter, zipWithM)
 import SPLL.Typing.Typing (setChainName)
 import Data.Foldable
 import Data.Char (isUpper)
@@ -135,6 +136,7 @@ data LetStep = LetStep
   , lsValue :: ChainName
   , lsValueNodes :: Set ChainName
   , lsValueRandom :: Bool
+  , lsDead :: Bool   -- ^ the body does not read the variable
   }
 
 -- Information on what type of expression a HornClause originated from
@@ -805,7 +807,10 @@ occurrenceValueExprs fcData seeds adtsDecls
           nodes = fieldNodes fcData occs
       in if null found || hasAnyExceptExpr (invValue merged) || knowsReads adtsDecls nodes (chainKnowledge adtsDecls merged)
            then found
-           else maybe found (: []) (solveReads fcData seeds adtsDecls nodes)
+           else case solveReads fcData seeds adtsDecls nodes of
+             Just c -> [c]
+             Nothing | any (conditional . invValue) found, not (feedsReads fcData adtsDecls nodes (invValue (uniteChains True found))) -> []
+                     | otherwise -> found
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
     -- The value the occurrences themselves are read from is not expanded:
@@ -881,7 +886,7 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       -- A name may be bound again further in: it is what the last binding
       -- before its use says.
       IRVar n | (_, d) : earlier <- dropWhile ((/= n) . fst) env
-              , k <- go earlier d, not (knowsAll k), structured k -> k
+              , k <- go earlier d, not (knowsAll k) -> if structured k then k else KnowsSome e
       _ | Just (step, x) <- projected e
         , KnowsFields _ c ks <- go env x
         , Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> ks !! i
@@ -891,8 +896,8 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
     projected e = case e of
       IRDestruct AcFst x -> Just ("fst", x)
       IRDestruct AcSnd x -> Just ("snd", x)
-      IRDestruct AcHead x -> Just ("head", x)
-      IRDestruct AcTail x -> Just ("tail", x)
+      IRDestruct AcHead x -> Just ("headPartial", x)
+      IRDestruct AcTail x -> Just ("tailPartial", x)
       IRApply (IRVar f) x | f `elem` fieldNames -> Just (f, x)
       _ -> Nothing
     fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
@@ -952,6 +957,66 @@ knowsReads adtsDecls nodes k0 = all (known k0) (Map.elems (fnReads nodes))
       (KnowsFields _ c ks, step : rest) | Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> known (ks !! i) rest
       _ -> False
 
+-- | Whether a witness is an @if@ somewhere above its fields, as a total read's inverse is
+-- ('PredefinedFunctions.maybeOfCons').
+conditional :: IRExpr -> Bool
+conditional = go . exposeConstructIR
+  where go e = case e of
+          IRLetIn _ v b -> conditional v || go b
+          IRIf _ _ _ -> True
+          IRConstruct _ fs -> any go fs
+          _ -> False
+
+-- | Whether every read of a value finds what it needs in a witness of it, whichever arm of
+-- its @if@s the run takes: a total read (@head@) needs its field where there is one, a
+-- test (@isNull@) only the constructor, and any other read all that is under it.
+feedsReads :: FCData -> [ADTDecl] -> FieldNodes -> IRExpr -> Bool
+feedsReads fcData adtsDecls nodes witness =
+  and [ fed prefix value (p ++ more) | (n, p) <- Map.toList (fnReads nodes), untag n `Set.notMember` dead, more <- needs n ]
+  where
+    dead = Set.fromList [ lsValue ls | ls <- Map.elems (fcLetSteps fcData), lsDead ls ]
+    (outermostFirst, value) = splitPrefix (exposeConstructIR witness)
+    prefix = reverse outermostFirst
+    consumers = Map.fromListWith (++) [ (n, [f]) | ExprHornClause ns _ (InjFInfo f) 0 <- concat (hornClauses fcData), [n] <- [ns] ]
+    -- The paths under a read that must be known, for each thing done with it.
+    needs n = concatMap need (Map.findWithDefault [""] n consumers)
+    need f | Just field <- partialRead f = [[field]]
+           | isConstructorTest adtsDecls f = [[onlyTested]]
+           | otherwise = [[]]
+    onlyTested = "?"
+    -- True for an @ANY@ only: what a slot the query leaves open would have said
+    -- ('mergeExpr', of a binder further in) is not missing.
+    opensOnly c = case c of
+      IRUnaryOp OpIsAny _ -> True
+      IRConst (VBool False) -> True
+      IROp OpOr a b -> opensOnly a && opensOnly b
+      IRLetIn _ _ b -> opensOnly b
+      IRIf t a b -> (opensOnly a || opensOnly t) && opensOnly b
+      _ -> False
+    fed env e p = case e of
+      -- An @==@ observed False says all there is to say of its operand but no value, and
+      -- the caller sums the open field out.
+      IRConst (VAnyExcept [x]) | null p, isNothing (constructionIR x) -> True
+      _ | isHoleConst e -> False
+      IRIf c a b -> (opensOnly c || fed env a p) && fed env b p
+      IRLetIn n v b -> fed ((n, v) : env) b p
+      IRVar n | (_, d) : earlier <- dropWhile ((/= n) . fst) env -> fed earlier d p
+      _ | p == [onlyTested] -> not (hasAnyExceptExpr e)
+        | Just (_, c, fs) <- constructionIR e -> case p of
+            [] -> all (\f -> fed env f []) fs
+            step : rest | Just (_, c', i, _) <- projectionField adtsDecls step -> c /= c' || fed env (fs !! i) rest
+                        | otherwise -> False
+        | otherwise -> not (holdsHole e)
+
+-- | Whether the inverse from an observed node (@seedCN@) onto the value a binder binds
+-- (@valueCN@: a @draw@'s, a call's argument) misses what one of its reads knows. Such an
+-- inverse runs through one read, and nothing says so where the others constrain more.
+missesARead :: FCData -> [ADTDecl] -> ChainName -> ChainName -> Bool
+missesARead fcData adtsDecls seedCN valueCN =
+  Map.size (fnReads nodes) > 1
+  && maybe False (not . knowsReads adtsDecls nodes . chainKnowledge adtsDecls) (toSeededInvExpr fcData adtsDecls seedCN valueCN)
+  where nodes = fieldNodesFrom fcData [valueCN]
+
 -- | Whether the point inverse of the variable a lambda binds leaves no hole
 -- where the program reads a field.
 recoversReads :: FCData -> [ADTDecl] -> ChainName -> InvChain -> Bool
@@ -976,19 +1041,24 @@ data FieldNodes = FieldNodes
 -- function's parameter), and through a projection of a constructor the
 -- program wraps one in (@fst (t, 0.0)@).
 fieldNodes :: FCData -> [ChainName] -> FieldNodes
-fieldNodes fcData occs = FieldNodes nodes (Map.filterWithKey (\n _ -> n `Set.notMember` passedOn) nodes) (all visible (Map.keys nodes))
+fieldNodes fcData occs = fieldNodesFrom fcData (occs ++ aliased occs)
   where
-    ValueReads{vrOnward = next, vrWrapped = wrapped} = fcValueReads fcData
-    nodes = go Map.empty [ (o, []) | o <- occs ++ aliased occs ]
-    go seen [] = seen
-    go seen ((n, p) : todo)
-      | n `Map.member` seen = go seen todo
-      | otherwise = go (Map.insert n p seen) ([ (m, p ++ steps) | (m, steps) <- Map.findWithDefault [] n next ] ++ todo)
     -- The reads 'witnessOccurrences' replaced by an alias's.
     aliased os = case [ v ++ t | (v, rs) <- Map.toList (fcAliasOccurrences fcData)
                                , t <- take 1 [ getTag o | o <- os, untag o `elem` rs ] ] of
       [] -> []
       vs -> vs ++ aliased vs
+
+-- | 'fieldNodes' of the reads of the given nodes alone.
+fieldNodesFrom :: FCData -> [ChainName] -> FieldNodes
+fieldNodesFrom fcData starts = FieldNodes nodes (Map.filterWithKey (\n _ -> n `Set.notMember` passedOn) nodes) (all visible (Map.keys nodes))
+  where
+    ValueReads{vrOnward = next, vrWrapped = wrapped} = fcValueReads fcData
+    nodes = go Map.empty [ (o, []) | o <- starts ]
+    go seen [] = seen
+    go seen ((n, p) : todo)
+      | n `Map.member` seen = go seen todo
+      | otherwise = go (Map.insert n p seen) ([ (m, p ++ steps) | (m, steps) <- Map.findWithDefault [] n next ] ++ todo)
     passedOn = Map.keysSet (Map.filterWithKey (\n _ -> Map.findWithDefault (n `Map.member` next) n wrapped) nodes)
     visible n = all ((`Map.member` nodes) . (++ getTag n)) (Map.findWithDefault [] (untag n) (fcSiblingReads fcData))
 
@@ -1928,9 +1998,41 @@ mergeExpr varName lambdaCN candidateCNs [] = error $ unlines
   , "IRCompiler). See docs/forward-chaining-recursion-constraint.md for the failure analysis."
   ]
 mergeExpr _ _ _ [x] = x
-mergeExpr varName lambdaCN candidateCNs (x:xs) =
-  let m = mergeExpr2 id (exposeConstruct x) (exposeConstruct (mergeExpr varName lambdaCN candidateCNs xs))
-  in pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m)
+mergeExpr _ _ _ chains
+  | not (any (conditional . invValue) chains) = uniteChains True chains
+  -- Total reads ('conditional') may know the same, or one of them what another does and
+  -- more. A slot the query leaves open then hides nothing the others do not say: the
+  -- chains without the one that reads it.
+  | otherwise = foldr (\c rest -> choose (invReadsAny c) rest c) (last candidates) (init candidates)
+  where
+    indexed = zip [0 :: Int ..] (map exposeConstruct chains)
+    pairs = [ (i, j, k) | (i, a) <- indexed, (j, b) <- indexed, i < j, invValue a /= invValue b
+                        , holdsHole (invValue a), holdsHole (invValue b)
+                        , Just (_, _, k) <- [uniteWitnesses [] (invValue a) (invValue b)] ]
+    spare = Set.fromList (concat [ case k of { Same -> [i, j]; FirstOnly -> [i]; SecondOnly -> [j]; BothSides -> [] } | (i, j, k) <- pairs ])
+    candidates = merged chains : filter (not . hasAnyExceptExpr . invValue) [ merged [ c | (j, c) <- indexed, j /= i ] | i <- Set.toList spare ]
+    -- An @ANY@ inside the slot (@Just ANY@) is not seen by 'invReadsAny'. The chains
+    -- merged the other way round prefer the last read, which may not hold it.
+    merged cs
+      | null [ () | (_, _, Same) <- pairs ] || sameValue = forwards
+      | otherwise = choose (pruneDeadLetIns (foldr (uncurry IRLetIn) (openAt v) outermostFirst)) backwards forwards
+      where forwards | hasAnyExceptExpr (invValue united), not (hasAnyExceptExpr (invValue apart)) = apart
+                     | otherwise = united
+            united = uniteChains True cs
+            -- An "any value but this one" is no point, and a merge that holds one is
+            -- declined. Not looking through the @if@s may leave it out.
+            apart = uniteChains False cs
+            backwards = uniteChains True (reverse cs)
+            (outermostFirst, v) = splitPrefix (invValue forwards)
+            sameValue = v == snd (splitPrefix (invValue backwards))
+    choose c a b = let pick field = IRIf c (field a) (field b)
+                   in pointChain (pick invValue) (pick invCoV) (pick invGuard) (pick invReadsAny)
+
+-- | The chains merged pair by pair ('mergeExpr2'), whichever of them a query leaves open.
+-- The flag allows looking through the @if@s of a witness ('uniteWitnesses').
+uniteChains :: Bool -> [InvChain] -> InvChain
+uniteChains uniting = foldr1 (\x rest -> let m = mergeExpr2 uniting id (exposeConstruct x) (exposeConstruct rest)
+                                         in pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m))
 
 -- | Make a chain's value syntactically the construction it is, so 'mergeExpr2' can
 -- merge it field by field. An occurrence read through a wrapper the chain
@@ -1947,7 +2049,7 @@ exposeConstruct c = c{invValue = exposeConstructIR (invValue c)}
 
 -- | 'exposeConstruct' on a bare witness expression: the body under the let
 -- prefix, when it resolves to a construction -- through variables the prefix
--- binds, projections ('AcFst', 'AcSnd', 'AcFromLeft', 'AcFromRight') of a
+-- binds, projections ('AcFst', 'AcSnd', 'AcHead', ..) of a
 -- matching construction, and an @if@ whose arms both resolve -- becomes that
 -- construction, recursively in its fields. A projection selects the field
 -- as it is when that field resolves no further. Anything else is left as it
@@ -1962,11 +2064,15 @@ exposeConstructIR = go Map.empty
     resolve env e = case e of
       IRConstruct t fs -> Just (IRConstruct t (map (\f -> fromMaybe f (resolve env f)) fs))
       IRIf c a b -> IRIf c <$> arm a <*> arm b
+      IRLetIn n v b -> IRLetIn n v <$> resolve (Map.insert n v env) b
       IRVar n -> Map.lookup n env >>= resolve (Map.delete n env)
       IRDestruct AcFst t -> field TgTuple 0 t
       IRDestruct AcSnd t -> field TgTuple 1 t
       IRDestruct AcFromLeft t -> field TgLeft 0 t
       IRDestruct AcFromRight t -> field TgRight 0 t
+      IRDestruct AcHead t -> field TgCons 0 t
+      IRDestruct AcTail t -> field TgCons 1 t
+      IRApply _ _ | Just (build, _, fs) <- constructionIR e -> Just (build (map (\f -> fromMaybe f (resolve env f)) fs))
       _ -> Nothing
       where
         arm x@(IRConst _) = Just x
@@ -1977,12 +2083,12 @@ exposeConstructIR = go Map.empty
 
 -- The wildcard test merges by disjunction wherever the guards merge by
 -- conjunction: a merged value is built out of both paths, so either path
--- reading a wildcard makes the merged value unevaluable.
-mergeExpr2 :: (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
-mergeExpr2 bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
-mergeExpr2 bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+-- reading a wildcard makes the merged value unevaluable. The flag allows 'uniteWitnesses'.
+mergeExpr2 :: Bool -> (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
+mergeExpr2 uniting bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 uniting (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
+mergeExpr2 uniting bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 uniting (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
 -- The same, field by field, for a user-ADT constructor: one path knows the
 -- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
 -- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
@@ -1990,7 +2096,7 @@ mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra
 -- digit never constrained (a silent wrong result once that inverse compiled,
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
-mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
+mergeExpr2 _ bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
   | Just (c1, fs1) <- ctorSpine e1, Just (c2, fs2) <- ctorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
@@ -2020,16 +2126,101 @@ mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
 -- prefix kept, @(isFace h, fst (h, h))@ lost its point inverse to an engine
 -- that answered 1.0 at every True first slot where @(isFace h, h)@ answers
 -- the fields' product.
-mergeExpr2 bindings c1 c2
-  | holdsWildcard (invValue c1), not (holdsWildcard (invValue c2)) = c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
+mergeExpr2 uniting bindings c1 c2
+  | uniting, holdsHole (invValue c1), holdsHole (invValue c2)
+  , Just (value, consistent, knows) <- uniteWitnesses (fst (splitPrefix (bindings (IRConst VUnit)))) (invValue c1) (invValue c2)
+  = case knows of
+      Same -> c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
+      FirstOnly -> c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
+      SecondOnly -> c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
+      BothSides -> pointChain (pruneDeadLetIns (bindings value))
+        (IROp OpMult (invCoV c1) (invCoV c2))
+        (IRIf (IROp OpAnd (invGuard c1) (invGuard c2)) (pruneDeadLetIns (bindings consistent)) (IRConst (VBool False)))
+        (IROp OpOr (invReadsAny c1) (invReadsAny c2))
+  | holdsHole (invValue c1), not (holdsHole (invValue c2)) = c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
   | otherwise = c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
-  where
-    holdsWildcard e = any isWildcard (universeIR e)
-    isWildcard (IRConst VAny) = True
-    isWildcard (IRConst (VAnyExcept _)) = True
-    isWildcard _ = False
-    universeIR e = e : concatMap universeIR (getIRSubExprs e)
 
+-- | Which of two witnesses knows a field the other leaves open.
+data Knows = Same | FirstOnly | SecondOnly | BothSides
+
+-- | Two witnesses of one value that hold holes in different places, also where a witness
+-- is an @if@ over constructions, as the total reads' are: @head xs@ recovers @xs@ as @h :
+-- ANY@ where it answered @Just h@, and as @[]@ where @Nothing@. Answers the value that
+-- knows what either does, a test that the two can be of one value (a list is not empty for
+-- one read and a cell for the other), and which of them contributed. 'Nothing' where that
+-- cannot be read off: a part that is neither a construction nor a hole on both sides, with
+-- each of them knowing something the other does not, has no one Jacobian. The let prefix,
+-- outermost first, binds the variables of both.
+uniteWitnesses :: [(String, IRExpr)] -> IRExpr -> IRExpr -> Maybe (IRExpr, IRExpr, Knows)
+uniteWitnesses prefix w1 w2 = do
+  (value, consistent, (only1, only2, both)) <- unite (reverse prefix) w1 w2
+  -- Never consistent: no value to give, and the guard says so.
+  knows <- case (only1, only2, both) of
+    (False, False, _) -> Just Same
+    (_, False, _) -> Just FirstOnly
+    (False, _, _) -> Just SecondOnly
+    (_, _, False) -> Just BothSides
+    _ -> Nothing
+  Just (fromMaybe w1 value, consistent, knows)
+  where
+    yes = IRConst (VBool True)
+    no = IRConst (VBool False)
+    clash = Just (Nothing, no, (False, False, False))
+    unite _ a b
+      | isHoleConst a = Just (Just b, yes, (False, not (holeOnly b), False))
+      | isHoleConst b = Just (Just a, yes, (not (holeOnly a), False, False))
+    unite env (IRLetIn n v b) w = under n v <$> unite ((n, v) : env) b w
+    unite env w (IRLetIn n v b) = under n v <$> unite ((n, v) : env) w b
+    unite env (IRIf c a b) w = branch c <$> unite env a w <*> unite env b w
+    unite env w (IRIf c a b) = branch c <$> unite env w a <*> unite env w b
+    unite env a b = case (constructionIR a, constructionIR b) of
+      (Just (build, c, as), Just (_, c', bs))
+        | c == c', length as == length bs -> do
+            parts <- zipWithM (unite env) as bs
+            let vs = [ v | (v, _, _) <- parts ]
+                oks = foldr (\(_, g, _) acc -> IRIf g acc no) yes parts
+            Just (build <$> sequence vs, oks, foldr (both3 . (\(_, _, k) -> k)) (False, False, False) parts)
+        | otherwise -> clash
+      -- A whole value, or the same field twice.
+      (Nothing, Nothing) | whole env a, whole env b -> Just (Just a, yes, (False, False, True))
+      _ -> Nothing
+    under n v (value, consistent, k) = (IRLetIn n v <$> value, IRLetIn n v consistent, k)
+    branch c (v1, g1, k1) (v2, g2, k2) =
+      (case (v1, v2) of
+         (Just x, Just y) | x == y -> Just x
+                          | otherwise -> Just (IRIf c x y)
+         (Just x, Nothing) -> Just x
+         (Nothing, y) -> y
+      , if g1 == g2 then g1 else IRIf c g1 g2, both3 k1 k2)
+    both3 (a, b, c) (a', b', c') = (a || a', b || b', c || c')
+    holeOnly e = isHoleConst e || (case e of { IRLetIn _ _ b -> holeOnly b; _ -> False }) || maybe False (\(_, _, fs) -> all holeOnly fs) (constructionIR e)
+    whole env e = not (holdsHole e) && knowsAll (knowledgeOf [] (reverse env) e)
+
+-- | Whether a witness holds an @ANY@ at run time that the query put there, not an inverse.
+openAt :: IRExpr -> IRExpr
+openAt e = case e of
+  IRLetIn n v b -> IRLetIn n v (openAt b)
+  IRIf c a b -> let (oa, ob) = (openAt a, openAt b) in if oa == ob then oa else IRIf c oa ob
+  _ | isHoleConst e -> no
+    | Just (_, _, fs) <- constructionIR e -> foldr (\f acc -> let o = openAt f in if o == no then acc else IRIf o (IRConst (VBool True)) acc) no fs
+    | otherwise -> IRUnaryOp OpIsAny e
+  where no = IRConst (VBool False)
+
+-- | A construction: how to build it, its name and its fields.
+constructionIR :: IRExpr -> Maybe ([IRExpr] -> IRExpr, String, [IRExpr])
+constructionIR e = case e of
+  IRConstruct t fs -> Just (IRConstruct t, show t, fs)
+  IRConst (VTuple x y) -> Just (IRConstruct TgTuple, show TgTuple, map IRConst [x, y])
+  IRConst (VEither (Left x)) -> Just (IRConstruct TgLeft, show TgLeft, [IRConst x])
+  IRConst (VEither (Right x)) -> Just (IRConstruct TgRight, show TgRight, [IRConst x])
+  IRConst (VList EmptyList) -> Just (const e, "[]", [])
+  IRConst (VList (ListCont x xs)) -> Just (IRConstruct TgCons, show TgCons, [IRConst x, IRConst (VList xs)])
+  IRConst (VADT c fs) -> Just (foldl IRApply (IRVar c), c, map IRConst fs)
+  _ -> spine e []
+  where
+    spine (IRApply f x) acc = spine f (x : acc)
+    spine (IRVar c@(h : _)) acc | isUpper h = Just (foldl IRApply (IRVar c), c, acc)
+    spine _ _ = Nothing
 
 -- Takes a list of Horn clauses and converts them to nested letIn expressions.
 -- We do this by declaring a new variable named after the conclusion of the clause
@@ -2161,9 +2352,10 @@ progToFCData anchors prog =
     here _ = Map.empty
 
     letSteps e = Map.unions (letHere e : map letSteps (getSubExprs e))
-    letHere e@(Expr _ (Apply (Expr _ (Lambda _ b)) v)) = Map.singleton (getChainName e) LetStep
+    letHere e@(Expr _ (Apply (Expr _ (Lambda y b)) v)) = Map.singleton (getChainName e) LetStep
       { lsBody = getChainName b, lsValue = getChainName v, lsValueNodes = subtreeChainNames v
-      , lsValueRandom = hasRandomLeaf v }
+      , lsValueRandom = hasRandomLeaf v
+      , lsDead = y `Set.notMember` freeVarsExpr b }
     letHere _ = Map.empty
 
 -- Every chain name appearing as a premise or conclusion anywhere in a clause set.

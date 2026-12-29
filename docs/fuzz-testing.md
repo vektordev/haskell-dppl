@@ -113,7 +113,7 @@ all.** The bound variable is dead — the read is applied and then ignored — s
 the non-terminating core is pure structured-accessor code,
 
 ```
-snd (head (Cons (TCons (right (Uniform < 0.79))
+snd (headPartial (Cons (TCons (right (Uniform < 0.79))
                        (TCons (TCons (Uniform < 0.84) (Uniform < 0.65))
                               (Cons (if False then 3 else if False then 2 else 1) [])))
                 []))
@@ -717,8 +717,9 @@ Three rules keep the new surface from manufacturing **false counterexamples**,
 each pinned by the default-suite `ADT and recursion generator` group:
 
 - **A field of a multi-constructor type is only projected under its own
-  constructor test** (`let v = e in if isLink v then lv v else ...`).
-  Unguarded, an accessor is partial exactly like `head []`. The shrinker is
+  constructor test** (`let v = e in if isLink v then lv v else ...`), and a
+  list is only read behind its `isNull` test, as a `case` does (`readCell`).
+  Unguarded, either raises on a value of the other constructor. The shrinker is
   held to the same rule (`unguardedProjections`): on the first Aspirational
   run it had collapsed such an `if` onto its then-arm and minimized a crash
   down to `lv Stop` -- the accessor's own error, not the bug it started from.
@@ -760,7 +761,7 @@ filed bug** (the M4 rule for the diverging scalar recursion, above):
 
 - **Mutually recursive pairs** (`generateMutualPairs = False`). A program
   using one does not finish compiling. `data A = A0 | A1 ab::B; data B = B0 |
-  B1 ba::A` with `main = A0`, or `main = isA1 (head [A0])`, hangs after RType
+  B1 ba::A` with `main = A0` hangs after RType
   inference (internal-docs `mutually-recursive-adt-hangs-compiler`; the first
   probe hit it 18 times in 1,500 draws). The pair generator stays and is
   pinned by `a mutually recursive pair validates, is mutual, and has finite
@@ -973,7 +974,7 @@ disagreement; the families are filed (see the task doc in the docs repo). With g
 runs 99-100% of the samples were judged in support (the rest: the interpreter
 raised at the sample); none disagreed. A generate query is only asked where
 the interpreter's ten reference draws all succeeded, which a partial
-destructor on a rarely taken arm slips past (`head` of an empty list on a
+destructor on a rarely taken arm slips past (a field of the other constructor on a
 12% arm). A backend that raises there (Julia) or returns an undecodable
 sample (Python's `None`) is excused when 1000 further interpreter draws
 also fail (`BackendAgreement.interpreterGenerateFails`); an off-support

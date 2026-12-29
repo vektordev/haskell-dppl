@@ -130,6 +130,10 @@ builtinTests = testGroup "builtins"
       hasType "Float" (IRBuiltin BListIndex [xs, i 1])
       hasType "Int" (IRBuiltin (BCategoricalIndex 0 2) [IRSample IRUniform, xs])
       hasType "Int" (IRBuiltin (BCategoricalIndex 1 1) [IRSample IRUniform, tensor [2] [f 1, f 2]])
+  , testCase "an emptiness test on a list of functions" $
+      -- `head` and a `case` test for the empty list whatever the elements are.
+      hasType "Bool" (IRApply (IRLambda "fs" (IROp OpEq (v "fs") (IRConst (VList EmptyList))))
+                              (IRConstruct TgCons [IRLambda "x" (IROp OpPlus (v "x") (f 1)), IRConst (VList EmptyList)]))
   , testCase "tensor equality" $
       -- The interpreter compares shape and elements, and the compiler checks a
       -- witnessed tensor state against its list slot this way
@@ -145,6 +149,8 @@ rejectionTests = testGroup "rejections"
       rejects "cannot match Int with Float" (IROp OpDiv (i 1) (i 2))
       rejects "expected an ordered type" (IROp OpLessThan (b True) (b False))
       rejects "expected a type with equality" (IROp OpEq (IRLambda "x" (v "x")) (IRLambda "y" (v "y")))
+      rejects "expected a type with equality"
+        (IROp OpEq (IRConstruct TgCons [IRLambda "x" (v "x"), IRConst (VList EmptyList)]) (IRConstruct TgCons [IRLambda "y" (v "y"), IRConst (VList EmptyList)]))
       -- A tensor compares shape and elements; one of functions does not.
       rejects "expected a type with equality"
         (IROp OpEq (tensor [1] [IRLambda "x" (v "x")]) (tensor [1] [IRLambda "y" (v "y")]))

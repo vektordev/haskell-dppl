@@ -1,0 +1,1 @@
+main = tail (case [Normal, Uniform] of { [a, b] -> [a, b]; _ -> [] })

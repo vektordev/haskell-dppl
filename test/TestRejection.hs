@@ -31,7 +31,7 @@ import SPLL.IRCompiler (requireNoGenerateBacked, envToIRUnoptimized, symbolCdfMe
 import SPLL.Typing.Typing (setPType)
 import SPLL.Typing.PType (PType(..))
 import SPLL.IRTypeCheck (CheckedIR, checkedEnv, pattern CheckedEnv)
-import TestSupport (expectVariantRefused)
+import TestSupport (expectVariantRefused, partialReads)
 import Data.Maybe (isJust, isNothing)
 import SPLL.Typing.Infer (addTypeInfo)
 import SPLL.Parser (tryParseProgram)
@@ -610,8 +610,8 @@ symbolByHelperSrc :: String
 symbolByHelperSrc = unlines
   [ "neural see :: (Symbol -> Bool)"
   , "neural pick :: (Symbol -> Int) of [0, 1]"
-  , "main p board = draw s = pick p in draw t = see (nth s board) in (s, t)"
-  , "nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)"
+  , "main p board = draw s = pick p in draw t = (case nth s board of { Just img -> see img; Nothing -> False }) in (s, t)"
+  , "nth k xs = case xs of { [] -> Nothing; h : t -> if k == 0 then Just h else nth (k - 1) t }"
   ]
 
 -- There is no Symbol literal and no signature syntax, so a Symbol type is only
@@ -1172,11 +1172,12 @@ refusedVariantTests = testGroup "RefusedVariant"
               Right v -> assertFailure ("expected no probability function, got " ++ show v)
   , testCase "a cumulative query of a list-valued draw is refused, not folded as a list comparison" $
       -- Task optimizer-folds-comparison-on-lists (found by the admission
-      -- oracle): `head`'s inverse handed the set-witness engine the interval
+      -- oracle): the inverse of the (then partial) `head` handed the set-witness engine the interval
       -- (-inf, -5 : ANY] on the list, and the constant folder crashed
       -- comparing [-2] against it. An interval is a set of scalars; the
       -- structured CDF is refused, and generate survives.
-      withParsed "main = (head ((\\v0 -> if v0 < -0.575 then [-2] else [4]) Normal)) < -5" $ \prog -> do
+      withParsed "main = (head ((\\v0 -> if v0 < -0.575 then [-2] else [4]) Normal)) < -5" $ \prog0 -> do
+        let prog = partialReads prog0
         let compiled = compile defaultCompilerConfig prog
         expectVariantRefused "main" "integ" "set-valued witness construction failed for the binding of 'v0'" compiled
         assertBool "generate went down with the refused variants"
@@ -1233,7 +1234,7 @@ generateBackedProjectionTests = testGroup "GenerateBackedProjection"
       -- toIRInference, which has no equation for it, hit its catch-all
       -- `error`. It must now be the ordinary Bottom-root refusal.
       withParsed "main = Normal + fst (head [(-4.159874869840349, [Uniform])])" $ \prog ->
-        case runProb defaultCompilerConfig prog [] (VFloat 0.5) of
+        case runProb defaultCompilerConfig (partialReads prog) [] (VFloat 0.5) of
           Left e  -> assertBool ("expected the ordinary Bottom/no-compiled-variant refusal, got: " ++ e)
                                 ("has no compiled probability function" `isInfixOf` e)
           Right v -> assertFailure
@@ -1254,8 +1255,8 @@ generateBackedProjectionTests = testGroup "GenerateBackedProjection"
 -- ----------------------------------------------------------------------------
 
 -- Three lines, no neural network: a constructor test of a field (reached
--- through head/col) inverts to VAnyExcept on its False branch. The task's
--- original reproducer spelled the test `col (head scene) == Red`. Both
+-- through a list pattern and col) inverts to VAnyExcept on its False branch. The task's
+-- original reproducer spelled the test `col o == Red`. Both
 -- spellings once left the placeholder in the compiled IR; a point inversion
 -- now declines a chain that holds it, and the set-witness engine answers the
 -- complement (task point-inversion-vanyexcept-witness-crashes), so neither
@@ -1265,7 +1266,7 @@ vAnyExceptProgSrc :: String
 vAnyExceptProgSrc = unlines
   [ "data Color = Red | Green"
   , "data Obj = Obj col :: Color"
-  , "main = draw scene = [if Uniform < 0.5 then Obj Red else Obj Green] in isRed (col (head scene))"
+  , "main = draw scene = [if Uniform < 0.5 then Obj Red else Obj Green] in case scene of { o : _ -> isRed (col o); [] -> False }"
   ]
 
 -- | The original reproducer above, spelled with ==.
@@ -1273,7 +1274,7 @@ eqSetWitnessSrc :: String
 eqSetWitnessSrc = unlines
   [ "data Color = Red | Green"
   , "data Obj = Obj col :: Color"
-  , "main = draw scene = [if Uniform < 0.5 then Obj Red else Obj Green] in col (head scene) == Red"
+  , "main = draw scene = [if Uniform < 0.5 then Obj Red else Obj Green] in case scene of { o : _ -> col o == Red; [] -> False }"
   ]
 
 -- | Both polarities of a reproducer answer 0.5 at dim 0, and its module

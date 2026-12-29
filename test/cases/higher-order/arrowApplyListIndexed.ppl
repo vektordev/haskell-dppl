@@ -1,1 +1,1 @@
-main = (head [\x -> x + 1.0]) Normal
+main = (case [\x -> x + 1.0] of { f : _ -> f; [] -> \y -> y }) Normal

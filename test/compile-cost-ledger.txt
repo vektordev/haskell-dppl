@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=660K/40G b0=640K/42G
+# total O2=670K/40G b0=650K/42G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -166,6 +166,7 @@ caseListRecursion O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=6.9M
 caseMaybeContinuous O2=240/19M b0=240/19M eval-O2=46K eval-O0=75K
 caseSceneRebuild O2=1.6K/100M b0=1.6K/100M eval-O2=11M eval-O0=47M
 caseSceneRecolor O2=1.8K/190M b0=1.8K/190M eval-O2=1.2M eval-O0=18M
+caseSingletonOfDrawnList O2=230/16M b0=230/16M eval-O2=34K eval-O0=88K
 caseTupleBinderClash O2=470/24M b0=630/43M eval-O2=63K eval-O0=89K
 caseTupleCoinAfterDraw O2=460/18M b0=14/2.5M eval-O2=100K eval-O0=200K
 caseTupleConstantComponent O2=370/25M b0=370/25M eval-O2=47K eval-O0=99K
@@ -225,7 +226,7 @@ ctorRebuildUnderIntFieldComparison O2=380/16M b0=520/38M eval-O2=150K eval-O0=21
 ctorTestBesideFstOfPairedDraw O2=960/34M b0=960/34M eval-O2=320K eval-O0=1.0M
 ctorTestFalseBesideValue O2=1.5K/91M b0=1.5K/91M eval-O2=260K eval-O0=1.6M
 ctorTestFalseOfCtorApplication O2=78/10M b0=78/10M eval-O2=29K eval-O0=840K
-ctorTestFalseThroughAccessors O2=590/50M b0=590/50M eval-O2=220K eval-O0=2.5M
+ctorTestFalseThroughAccessors O2=570/29M b0=1.2K/100M eval-O2=220K eval-O0=2.5M
 ctorTestOfAliasedAdtDraw O2=880/39M b0=880/39M eval-O2=320K eval-O0=990K
 ctorTestOverTransformedDraw O2=330/20M b0=330/20M eval-O2=78K eval-O0=450K
 ctorTestOverTransformedField O2=340/22M b0=340/22M eval-O2=78K eval-O0=540K
@@ -361,6 +362,7 @@ floatMaxOverRecursiveCallInt O2=1.0K/100M b0=140/45M eval-O2=540K eval-O0=1.7M
 fnClassShadowsCtor O2=150/8.4M b0=150/8.4M eval-O2=52K eval-O0=340K
 fnClassShadowsRuntimeTuple O2=380/18M b0=380/18M eval-O2=46K eval-O0=120K
 fourLeafTupleDrawReadLeafByLeaf O2=4.7K/260M b0=4.7K/260M eval-O2=100K eval-O0=330K
+fromLeftAndFromRightOfDraw O2=1.7K/75M b0=1.7K/75M eval-O2=79K eval-O0=110K
 fst O2=57/2.8M b0=57/2.8M eval-O2=41K eval-O0=59K
 fstDiscardsComparedDraw O2=60/2.0M b0=60/2.0M eval-O2=14K eval-O0=15K
 fstDiscrete O2=110/4.6M b0=110/4.6M eval-O2=9.0K eval-O0=13K
@@ -382,11 +384,13 @@ gridSumNet O2=1.0K/67M b0=260/14M eval-O2=20M eval-O0=22M
 gtEnumerateBoth O2=320/14M b0=320/14M eval-O2=87K eval-O0=150K
 gtPolyInt O2=540/34M b0=540/34M eval-O2=160K eval-O0=930K
 guardSelectOverTupleResult O2=780/110M b0=280/24M eval-O2=100K eval-O0=420K
-head O2=57/5.6M b0=57/5.6M eval-O2=41K eval-O0=90K
+head O2=800/21M b0=800/21M eval-O2=41K eval-O0=90K
+headAndTailOfDrawnList O2=2.7K/110M b0=2.7K/110M eval-O2=120K eval-O0=270K
 headCdfComponentwise O2=120/17M b0=120/17M eval-O2=39K eval-O0=170K
 headCdfComponentwiseMixture O2=160/18M b0=160/18M eval-O2=59K eval-O0=330K
-headOfArmDependentListLength O2=290/19M b0=290/19M eval-O2=230K eval-O0=800K
+headOfArmDependentListLength O2=1.1K/55M b0=1.1K/55M eval-O2=230K eval-O0=800K
 headOfListAnyTail O2=110/23M b0=110/23M eval-O2=31K eval-O0=65K
+headOfPossiblyEmptyList O2=580/35M b0=580/35M eval-O2=54K eval-O0=100K
 headTail O2=310/21M b0=310/21M eval-O2=30K eval-O0=200K
 helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
 helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M eval-O2=93K eval-O0=120K
@@ -433,6 +437,7 @@ intPairLessThanBool O2=320/7.5M b0=320/7.4M eval-O2=53K eval-O0=55K
 intProductLetInComprehensionIterable O2=310/96M b0=410/35M eval-O2=160K eval-O0=2.5M
 intTimesNegativeInlineCdf O2=250/61M b0=250/61M eval-O2=62K eval-O0=690K
 isLeftOfRightDiscardsComparedDraw O2=110/13M b0=110/13M eval-O2=16K eval-O0=33K
+isNullBesideDrawnList O2=1.0K/68M b0=1.0K/68M eval-O2=80K eval-O0=230K
 isNullFalse O2=73/9.5M b0=73/9.5M eval-O2=21K eval-O0=74K
 isNullTrue O2=78/10M b0=78/10M eval-O2=28K eval-O0=110K
 lambdaBodyIfChainExceedsParserNesting O2=7.6K/1.3G b0=7.6K/1.3G eval-O2=210K eval-O0=440K
@@ -586,7 +591,7 @@ neuralPlanConstantListArmsCdf O2=210/5.6M b0=210/5.6M eval-O2=28K eval-O0=30K
 neuralPlanConstantListBranchCdf O2=530/17M b0=530/17M eval-O2=74K eval-O0=97K
 neuralPlanConstantTupleArmsCdf O2=220/5.2M b0=220/5.1M eval-O2=39K eval-O0=45K
 neuralReadAtRecursiveListWalk O2=1.5K/57M b0=1.5K/57M eval-O2=130K eval-O0=250K
-neuralReadAtWitnessedCombination O2=910/32M b0=910/31M eval-O2=69K eval-O0=130K
+neuralReadAtWitnessedCombination O2=1.4K/110M b0=1.4K/110M eval-O2=69K eval-O0=130K
 neuralReadListWalkRecursion O2=710/40M b0=670/32M eval-O2=110K eval-O0=200K
 neuralReadMutualRecursion O2=1.3K/90M b0=1.2K/67M eval-O2=120K eval-O0=210K
 neuralReadOutsideDomainThroughInversion O2=730/29M b0=730/28M eval-O2=79K eval-O0=120K
@@ -877,7 +882,8 @@ symbolChosenByDrawBoundCoin O2=510/21M b0=460/22M eval-O2=59K eval-O0=73K
 symbolChosenByInlineCoin O2=340/19M b0=340/19M eval-O2=46K eval-O0=60K
 symbolChosenInsideReadArgument O2=720/48M b0=670/43M eval-O2=69K eval-O0=93K
 symbolSelectedByHelper O2=1.1K/88M b0=830/81M eval-O2=240K eval-O0=280K
-tail O2=480/17M b0=480/17M eval-O2=83K eval-O0=200K
+tail O2=1.1K/33M b0=1.1K/33M eval-O2=83K eval-O0=200K
+tailOfPossiblyEmptyList O2=870/51M b0=870/51M eval-O2=84K eval-O0=190K
 targetKeywordBinders O2=390/8.0M b0=390/7.9M eval-O2=68K eval-O0=74K
 tensorDiffusionTrajectory O2=870/140M b0=870/140M eval-O2=530K eval-O0=1.3M
 tensorHeadLayout O2=130/2.1M b0=130/2.1M eval-O2=80K eval-O0=82K
@@ -978,6 +984,7 @@ zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.
 checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G
 discreteCdfPmfEnumerationTwin pin=20K/3.4G
+drawnListPatternCodeGrowth@N=2 pin=13K/140M
 gaussianTrajectoryUnprunedModuleSize pin=3.2K/170M
 helperDeterministicDrawChainGrowth@N=16 pin=1.2K/420M
 helperTestsOneLeafTwiceInFoldGrowth@N=1 pin=1.9K/130M

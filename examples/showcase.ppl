@@ -203,7 +203,10 @@ expNormal  = exp Normal          -- log-normal
 negUniform = neg Uniform         -- U(-1, 0)
 recipHalf  = recip 2.0           -- deterministic: 0.5
 
+-- `head` and `tail` answer a Maybe: Nothing on the empty list
 firstDraw    = head [Normal, 0.5, Uniform]
+otherDraws   = tail [Normal, 0.5, Uniform]
+firstOrZero xs = fromMaybe 0.0 (head xs)
 shiftedDraws = map (plus 1.0) [Uniform, Normal]
 scaledDraws  = map (mult 2.0) [Uniform, Normal]
 

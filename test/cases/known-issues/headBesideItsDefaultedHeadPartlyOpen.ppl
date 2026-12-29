@@ -1,0 +1,1 @@
+main = draw e = [Normal, Uniform] in (head e, fromMaybe 7.0 (head e))

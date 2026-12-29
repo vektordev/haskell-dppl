@@ -1,0 +1,2 @@
+h ys = (head ys, tail ys)
+main = draw xs = [Normal, Uniform] in h xs

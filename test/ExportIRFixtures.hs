@@ -209,9 +209,9 @@ preludePrograms =
   , ("normalTailBatched", True, "main = Normal > 3.7")
   , ("headOfAdtListBatched", True,
       "data Pt = MkPt x::Float, b::Bool\n\
-      \main = head (if Uniform > 0.88 then [MkPt 0.05 True, MkPt 6.2 False] else [MkPt 1.0 (Uniform < 0.86)])")
+      \main = case (if Uniform > 0.88 then [MkPt 0.05 True, MkPt 6.2 False] else [MkPt 1.0 (Uniform < 0.86)]) of { p : _ -> p; [] -> MkPt 0.0 False }")
   , ("headOfEitherListBatched", True,
-      "main = head (if Uniform < 0.5 then [left True, right False] else [left (Uniform < 0.5)])")
+      "main = case (if Uniform < 0.5 then [left True, right False] else [left (Uniform < 0.5)]) of { e : _ -> e; [] -> right False }")
   ]
 
 -- | The fixtures whose replayed queries a text backend is known to answer

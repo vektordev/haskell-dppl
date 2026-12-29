@@ -40,6 +40,7 @@ import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Invariants hiding (close)
 import SPLL.SanityCheck.SampleDensity
 import SPLL.Typing.RType (RType(..))
+import TestSupport (partialReads)
 
 sanityCheckTests :: TestTree
 sanityCheckTests = testGroup "SanityCheck"
@@ -368,10 +369,13 @@ everyCheckTests = testGroup "every check"
       r <- run (\o -> o { soCompileCap = PointCap 60 100000 }) "main = Uniform < 0.3"
       fails r [SamplesMatch, CompileCaps]
   , testCase "checks 6 and 8: a program that raises, unless it may" $ do
-      let src = "main = head (if Uniform < 0.5 then [] else [Uniform < 0.3])"
-      r <- run id src
+      -- The raise is the internal read's, in the sampler alone: an `error` the density
+      -- mixes in raises there too.
+      let check may = parsed "main = head (if Uniform < 0.5 then [] else [Uniform < 0.3])"
+            >>= sanityCheck (testOpts defaultCompilerConfig) { soMayFail = may } . partialReads
+      r <- check False
       fails r [SamplerNeverRaises, SumsToOne]
-      r' <- run (\o -> o { soMayFail = True }) src
+      r' <- check True
       assertBool (renderSanityReport r') (sanityStatus r' /= Violated)
   , testCase "check 10: a compiler that refuses a query type it admitted, unless it is not asked for" $ do
       -- An ADT has no cumulative distribution yet (docs task adt-structural-cdf-order).
@@ -644,12 +648,12 @@ verdictTests = testGroup "honest verdicts"
       r <- check' defaultCompilerConfig (\o -> o { soArgs = Just [VInt 1] }) "main :: Float -> Float\nmain x = Normal * x"
       assertEqual (renderSanityReport r) (Incomplete, []) (sanityStatus r, failedChecks r)
   , testCase "6: --mayFail covers the density, but not a crash" $ do
-      let src = "main = if Uniform < 0.5 then head [] else 1"
+      let src = "main = if Uniform < 0.5 then error \"mine\" else 1"
           may o = o { soMayFail = True }
       sequence_ [ do r <- check' defaultCompilerConfig (\o -> may o { soSeed = seed }) src
                      assertEqual (renderSanityReport r) [] (failedChecks r)
                      case outcomeOf SamplesInSupport Densities r of
-                       Just (NotChecked NoValue why) | "head of an empty list" `isInfixOf` why -> return ()
+                       Just (NotChecked NoValue why) | "mine" `isInfixOf` why -> return ()
                        o -> assertFailure (show o)
                 | seed <- [1 .. 3] ]
       r <- check' defaultCompilerConfig id src
@@ -662,8 +666,7 @@ verdictTests = testGroup "honest verdicts"
                      p <- parsed (obj ++ "main = " ++ body)
                      c <- either assertFailure (\env -> surveyDraws 60 (programSubject p env []) 1 50) (compile defaultCompilerConfig p)
                      assertBool (body ++ show c) (drawsRaised c > 0 && drawsCrashed c == 0)
-                | body <- [ "head (if Uniform < 0.5 then [] else [1])", "tail (if Uniform < 0.5 then [] else [1])"
-                          , "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
+                | body <- [ "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
   ]
   where
     obj = "data Obj = Nil | Obj size :: Int\n"
@@ -721,7 +724,7 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                      fails r [AdmissionHolds]
                      r' <- check' defaultCompilerConfig (\o -> o { soMayFail = True }) src
                      assertEqual (body ++ "\n" ++ renderSanityReport r') Passed (sanityStatus r')
-                | body <- [ "head []", "tail []", "if Uniform < 0.5 then head [] else 1", "size Nil == 1" ] ]
+                | body <- [ "size Nil == 1", "if Uniform < 0.5 then size Nil else 1" ] ]
   , testCase "2: an error written into a helper is meant, unless it reaches main" $ do
       let with use = check' defaultCompilerConfig id ("nothing = error \"unreachable\"\nmain = " ++ use)
       sequence_ [ with use >>= \r -> assertEqual (use ++ "\n" ++ renderSanityReport r) Passed (sanityStatus r)
@@ -1097,7 +1100,7 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertBool (renderSanityReport margin) ("a Python with less room may not load it: elif chain" `isInfixOf` renderSanityReport margin)
   , testCase "a raise at a picked argument is not the module's fault, and at a given one it is" $ do
       -- The batched module reads both elements of the list, the interpreter the one it needs.
-      let src = "nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)\nneural pick :: (Symbol -> Int) of [0, 1]\n\
+      let src = "nth k xs = case xs of { [] -> 0; h : t -> if k == 0 then h else nth (k - 1) t }\nneural pick :: (Symbol -> Int) of [0, 1]\n\
                 \main :: Symbol -> [Int] -> (Int, Int)\nmain p xs = draw s = pick p in (s, nth s xs)"
           at = VTuple (VInt 0) (VInt 5)
           raisingAt args = run defaultCompilerConfig (\o -> o { soArgs = args, soMayFail = True, soEmit = \conf e ->
@@ -1246,7 +1249,7 @@ admissionTests = testGroup "admission"
       again <- mapM at [1 .. 10]
       assertEqual "the same seed, the same draws" (map show reports) (map show again)
   , testCase "a raise with no argument to blame is reported apart from the contract" $ do
-      p <- parsed "helper = head []\nmain = Uniform < 0.3"
+      p <- partialReads <$> parsed "helper = head []\nmain = Uniform < 0.3"
       r <- admissionCheck defaultCompilerConfig 1 p []
       assertEqual "no violation" [] (violations r)
       assertEqual "raises" ["helper"] (nub (map Admission.ckFunction (ownRaises r)))

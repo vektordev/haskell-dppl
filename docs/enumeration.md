@@ -227,7 +227,7 @@ lambda literal, `add h`, a `define`-bound or parameter-bound function, an
 `map-lambda-over-shared-draw-refused`):
 
 - **A higher-order `InjF` is a case split** (`Analysis.isConditionalWith`),
-  as its recursive definition `if isNull xs then [] else f (head xs) : ..`
+  as its recursive definition `case xs of { [] -> []; h : t -> f h : .. }`
   is, so the enclosing binding takes the enumeration engine.
 - **ModalityInfer types the function operand as its application**
   (`appliedGround`): a closure's outer law is `Exact` even when its body

@@ -1,5 +1,5 @@
 neural readD :: (Float -> Int) of [0, 1]
-main = draw zs = [Normal, Normal] in (zs, readD (head zs + head (tail zs)))
+main = draw zs = [Normal, Normal] in (zs, readD (case zs of { [a, b] -> a + b; _ -> 0.0 }))
 -- A read whose input combines two witnessed operands: a point given the
 -- observation although not one witnessed image (docs ticket
 -- neural-read-at-recursive-walk-of-observed-list-no-code). The mock's logits

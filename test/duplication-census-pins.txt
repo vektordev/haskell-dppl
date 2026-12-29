@@ -44,6 +44,7 @@ call distr.integ=3 distr.prob=3
 caseMaybeContinuous main.prob=3
 caseSceneRebuild main.prob=18
 caseSceneRecolor main.prob=16
+caseSingletonOfDrawnList main.prob=6
 caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
 caseTupleOfMaybes main.prob=6
@@ -74,14 +75,11 @@ crossSlotIntFieldSwapPassThroughSlot main.prob=976 main.writeLogits=6 main__m01.
 crossSlotIntFieldSwapSceneEdit main.prob=720 main.writeLogits=4 main__m01.prob=432 main__m10.prob=432
 ctorRebuildUnderIntFieldComparison finish.prob=3
 ctorTestBesideFstOfPairedDraw main__m01.prob=4
-ctorTestFalseBesideValue main.prob=5 main__m01.prob=4
 ctorTestFalseOfCtorApplication main.integ=7 main.prob=7
-ctorTestFalseThroughAccessors main.prob=4
 ctorTestOfAliasedAdtDraw main__m01.prob=5
 ctorTestOverTransformedDraw main.integ=9 main.prob=9
 ctorTestOverTransformedField main.integ=8 main.prob=8
 curriedHelperEnumArg match.integ=3 match.prob=3
-decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
 diffusionToy1D main.prob=9 step.prob=18
@@ -127,10 +125,12 @@ fuzzLetWitnessSetValuedFst main.prob=3
 gaussianTrajectory4 main__m1101.prob=3 main__m1110.prob=3
 gaussianTrajectory8 main.prob=20
 guardSelectOverTupleResult main.integ=5 main.prob=5
-headCdfComponentwise main.integ=4 main.prob=8
-headCdfComponentwiseMixture main.integ=4 main.prob=8
-headOfArmDependentListLength main.prob=3
-headTail main.integ=8 main.prob=8
+headAndTailOfDrawnList main.prob=67 main__m01.prob=5 main__m10.prob=5
+headCdfComponentwise main.integ=5 main.prob=10
+headCdfComponentwiseMixture main.integ=5 main.prob=10
+headOfArmDependentListLength main.integ=6 main.prob=6
+headOfListAnyTail main.integ=6 main.prob=6
+headOfPossiblyEmptyList main.prob=3
 helperDrawnSumOfPairFields main.prob=29
 helperParamNonzeroTimesUniform h.integ=3 h.prob=3
 helperParamScaledSideOperand f.integ=3 f.prob=4 main.prob=158
@@ -147,6 +147,7 @@ ifRootDeterministicConditionAnyHeadNamed f.prob=10 f__m01.prob=10 f__m11.prob=6
 injDouble main.prob=3
 intMultKnownFactor main.integ=48 main.prob=4
 intTimesNegativeInlineCdf main.integ=48 main.prob=4
+isNullBesideDrawnList main__m01.prob=3
 isNullFalse main.prob=4
 isNullTrue main.prob=4
 lambdaBodyIfChainExceedsParserNesting main.prob=4
@@ -156,7 +157,8 @@ letTwoUniformIndirect main.prob=20 main__m01.prob=4
 letWitnessedChain main.prob=3 main__m011.prob=4
 letWitnessedEitherFpUlp main.prob=12 main__m001.prob=11 main__m010.prob=7 main__m100.prob=4
 letWitnessedTupleFpUlp main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
-listDrawReadAtTwoPositions main.prob=10 main__m10.prob=5
+listConsDeconstruction main.integ=4 main.prob=4
+listDrawReadAtTwoPositions main.prob=67
 listLiteralDeconstruction main.integ=4 main.prob=4
 listOfFieldReads main.integ=17 main.prob=4
 listSignatureEmptyArmFirst main.integ=4 main.prob=4
@@ -180,10 +182,11 @@ nanConstantMixture main.integ=3 main.prob=4
 negDiscreteAtomCdf main.integ=4 main.prob=4
 negativeScaledLogNormalParam h.integ=3 h.prob=3
 nestedDeconstruction main.integ=4 main.prob=4
-nestedTupleAccessorCompilesFast main.integ=4 main.prob=4
-nestedTupleAnyUnderHeadOfIf main.prob=4
+nestedTupleAccessorCompilesFast main.integ=3 main.prob=3
+nestedTupleAnyUnderHeadOfIf main.integ=4 main.prob=8
 nestedTupleAnyUnderSndHead main.prob=5
 nestedTupleDrawReadLeafByLeaf main.prob=20 main__m001.prob=6 main__m010.prob=6 main__m100.prob=10 main__m101.prob=4 main__m110.prob=4
+neuralReadAtWitnessedCombination main.prob=3
 neuralTrajectoryScalar main.prob=12 step.prob=18
 noisyIfChainOverDraw6 main.integ=6 main.prob=6
 noisyIfFoldOfReads toF.integ=3 toF.prob=3
@@ -292,7 +295,7 @@ structuredDrawAlias main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawAliasCorrelatedFields main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawHelperProjectsField main.prob=10
 structuredDrawHelperReadsWholeTuple main.integ=17 main.prob=17
-symbolSelectedByHelper nth.integ=3
+tailOfPossiblyEmptyList main.integ=6 main.prob=6
 tensorDiffusionTrajectory main.prob=12 step.prob=13
 topKComplementAnyExcept main.prob=3
 topKComplementCdfFlip main.integ=4 main.prob=4

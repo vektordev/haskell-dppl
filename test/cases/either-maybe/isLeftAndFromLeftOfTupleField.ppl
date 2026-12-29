@@ -1,0 +1,1 @@
+main = draw e = (Uniform, if Uniform < 0.4 then left Normal else right Uniform) in (isLeft (snd e), fromLeft (snd e))
