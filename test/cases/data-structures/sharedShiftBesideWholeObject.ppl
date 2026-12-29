@@ -1,0 +1,1 @@
+main = draw e = ((draw v = Uniform in O (if Uniform < 0.4 then Red else Green) (v + 1.5)), [Normal]) in (ox (fst e), (fst e, isNull (snd e)))

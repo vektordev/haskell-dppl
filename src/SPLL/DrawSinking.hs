@@ -52,11 +52,6 @@
 -- variable after sinking (@draw x = e in x@) is replaced by @e@.
 module SPLL.DrawSinking
   ( sinkEnumerableDraws
-    -- * Shared with "SPLL.DrawSplitting"
-  , accessorReads
-  , bindAs
-  , namesIn
-  , substAccessors
   ) where
 
 import Data.List (partition)

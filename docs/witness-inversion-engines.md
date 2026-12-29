@@ -1184,17 +1184,9 @@ Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 Each read of a list, an `Either` or an object of several constructors leaves cases of
 the drawn value: the slot is open, or it was `Nil`, or an object. Measuring the value once
 per combination of the cases of all reads, compiled in place, is exponential in the reads
-(task `total-reads-compile-time`: three objects in one drawn tuple, each read once, took
-minutes). Four things keep it polynomial:
+(task `total-reads-compile-time`: five reads of one object took minutes). Three things keep
+it polynomial:
 
-- **One draw per field** (`SPLL.DrawSplitting`, right after type inference). `draw e =
-  (as, b) in (snd e, (tail (fst e), head (fst e)))` becomes `(b, draw e_fst = as in (tail
-  e_fst, head e_fst))`. Done where the drawn value is a pair or an object of the only
-  constructor of its type, written out or named, the body reads nothing of it but fields
-  (also through helpers it is handed to), and some field then sits in an operand
-  that does not read all of them. Not where the value reads an enclosing `draw`, not for a
-  mixture of pairs (its masks could not be planned), and not where the modality engine would
-  then refuse the function.
 - **Worlds are decided as they are formed** (`Worlds.groupWorlds`,
   `Typing.WitnessFold.foldGiven`). A guard is folded knowing that those before it hold, a
   choice's side knowing the choice, and a world whose guard fails or whose set is empty is
@@ -1212,8 +1204,14 @@ minutes). Four things keep it polynomial:
   `maxCopiedNodes` nodes; a long part of a point is bound before it is used. Not in batched
   code.
 
-Compile allocation is pinned by `Internals/totalReadsCompileTimePolynomial`. Up to
-`--marginalSlots` slots there are still 2^slots variants per query mask.
+Compile allocation is pinned by `Internals/totalReadsCompileTimePolynomial`.
+
+The number of *fields* that are read is still exponential (known issues
+`readsOf*Growth`): the engine inverts onto the whole record, so the cases of one field meet
+those of the others, and there are up to 2^slots variants per query mask (`--marginalSlots`).
+Drawing a pair as one `draw` per field is no way out as the engines stand: it was tried and
+taken back, because nested draws whose reads interleave are refused, a wildcard inside a
+whole field hid what another read knew of it, and an open slot raised.
 
 ### Not covered
 

@@ -1,0 +1,4 @@
+data C = Red | Green
+data O = Nil | O oc::C, ox::Float
+ob = if Uniform < 0.3 then Nil else O (if Uniform < 0.4 then Red else Green) Normal
+main = draw e = (ob, ob) in (isNil (fst e), (oc (snd e), (isNil (fst e), ox (snd e))))

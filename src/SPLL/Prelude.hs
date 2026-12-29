@@ -136,7 +136,6 @@ import qualified Data.Map.Strict as Map
 import SPLL.Typing.RInfer (addRTypeInfoAt, addRTypeInfo)
 import SPLL.Validator (validateProgram)
 import SPLL.CalleeNormalize (normalizeCallees, etaExpandArrowResults)
-import SPLL.DrawSplitting (splitDraws)
 import SPLL.DrawSinking (sinkEnumerableDraws)
 import SPLL.PerValue (validateSignatures, expandPerValue, perValuePlans, checkSignatureTypes, dropSlotProbes, installPerValue)
 import MockNN (programMockOracle)
@@ -539,26 +538,7 @@ frontEndS conf p0 = do
   printIfMoreVerbose conf "\n=== RType-inferred Program ==="
   pPrintIfMoreVerbose conf rtyped
   stage conf "After RType Inference" rtyped
-  -- One draw per field of a drawn pair or record whose fields are read apart
-  -- ("SPLL.DrawSplitting", task total-reads-compile-time). Here, so that the
-  -- masks of a query are planned for the draws as they are compiled.
-  case admittedAsBefore rtyped =<< splitDraws rtyped of
-    Nothing -> return rtyped
-    Just split -> do
-      stage conf "After Draw Splitting" split
-      return split
-  where
-    -- The declarations the modality engine still admits, split, the others as
-    -- they were.
-    admittedAsBefore before after = case (,) <$> admitted before <*> admitted after of
-      Left _ -> Nothing
-      Right (was, is)
-        | functions kept == functions before -> Nothing
-        | otherwise -> Just kept
-        where kept = after { functions = [ if n `Set.member` was && n `Set.notMember` is then f else f' | (f@(n, _), f') <- zip (functions before) (functions after) ] }
-    admitted prog = do
-      (typed, _, _) <- typedStages conf { verbose = 0, showIntermediates = False, optStats = False } prog
-      return (Set.fromList [ n | (n, e) <- functions typed, pType (getTypeInfo e) `elem` [Deterministic, Integrate, PNormal, PLogNormal] ])
+  return rtyped
 
 -- | 'compile' from the post-RInfer seam onwards: enum annotation, chain naming,
 -- the modality pass, IR compilation, the select pass and

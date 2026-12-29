@@ -110,7 +110,7 @@ foldGiven known e = case step of
       IRLetIn n v b
         | not (freeInIR n b) -> fold' b
         | isPath v' -> fold' (substIRVar n v' b)
-        | otherwise -> IRLetIn n v' (foldGiven (openness (IRVar n) v' ++ known) b)
+        | otherwise -> IRLetIn n v' (foldGiven (openness (IRVar n) v' ++ rebound n) b)
         where v' = fold' v
       IROp OpAnd a b -> andIR (fold' a) (fold' b)
       IROp OpOr a b -> orIR (fold' a) (fold' b)
@@ -122,12 +122,14 @@ foldGiven known e = case step of
       IRApply (IRLambda n b) a
         | not (freeInIR n b) -> fold' b
         | isPath a' -> fold' (substIRVar n a' b)
-        | otherwise -> IRApply (IRLambda n (fold' b)) a'
+        | otherwise -> IRApply (IRLambda n (foldGiven (rebound n) b)) a'
         where a' = fold' a
       IRDestruct acc a -> let a' = fold' a in fromMaybe (IRDestruct acc a') (project acc a')
       IRConstruct t fs -> IRConstruct t (map fold' fs)
       _ | Just (c, fs) <- ctorSpineIR e -> foldl IRApply (IRVar c) (map fold' fs)
         | otherwise -> e
+    -- What is known of the name outside does not hold of it here: chain names recur.
+    rebound n = filter (not . freeInIR n . fst) known
     -- An arm that is another construction than the value it is compared with is
     -- decided, and the condition with it.
     equal a b = case (a, b) of

@@ -1,0 +1,1 @@
+main = draw l = (if Uniform < 0.4 then [Normal] else [Normal, Uniform]) in (tail l, case l of { [] -> 0; [_] -> 1; _ -> 2 })
