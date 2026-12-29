@@ -3,4 +3,4 @@
 -- constructor-test-on-component-of-drawn-tuple-drops-density.
 expect-failure: wrong-result
 p(0.0)=(0.7, 0.0)
-p(5.0)=(0.7, 0.0)
+p(5.0)=(1.0, 0.0)

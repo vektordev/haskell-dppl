@@ -313,19 +313,21 @@ caseTree bind scrutinee arms = go Map.empty [ open (Place [] scrutinee) p (Arm [
     go excluded (arm0 : arms0) = case armOpen first of
       [] -> bound first
       [(place, c, ps)] | null (armOpen (enter place c ps first)) ->
-        branch c (placeRead place) (bound (enter place c ps first)) (failing place c)
+        split place c (bound (enter place c ps first))
       opens -> case [ t | t@(place, _, _) <- opens, all (tests place) rest ] of
         ((place, c, _) : _) ->
-          branch c (placeRead place)
+          split place c
             (go excluded [ enter place k ps arm | arm <- first : rest, Just (k, ps) <- [openAt place arm], conName k == conName c ])
-            (failing place c)
         [] -> ifThenElse (condition first) (bound first) (go excluded rest)
       where
         (first, rest) = case map settle (filter possible (arm0 : arms0)) of
           (a : as) -> (a, as)
           [] -> error "SPLL.Pattern.caseTree: no arm is left"
-        failing place c = go (Map.insertWith (++) (placePath place) [conName c] excluded)
-                             [ arm | arm <- rest, maybe True ((/= conName c) . conName . fst) (openAt place arm) ]
+        -- Where no arm is left for another constructor, the arms before took every
+        -- value that has one, by a condition ('condition') this no longer knows of.
+        split place c yes = case [ arm | arm <- rest, maybe True ((/= conName c) . conName . fst) (openAt place arm) ] of
+          [] -> yes
+          others -> branch c (placeRead place) yes (go (Map.insertWith (++) (placePath place) [conName c] excluded) others)
         ruledOut place c = conName c `elem` Map.findWithDefault [] (placePath place) excluded
         possible arm = not (or [ ruledOut place c | (place, c, _) <- armOpen arm ])
         -- Enter every constructor that is the only one left at its place.

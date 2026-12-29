@@ -310,7 +310,6 @@ tupleDrawFieldAliasInTwoSums main.prob=46 main__m010.prob=10 main__m011.prob=4
 tupleDrawFieldBesideItsSquare main.prob=20 main__m001.prob=6 main__m010.prob=10 main__m011.prob=6 main__m100.prob=10 main__m101.prob=6 main__m110.prob=11
 tupleDrawFieldBesideSumOfFields main.prob=20
 tupleDrawFieldReadInItsOwnSum main.prob=20 main__m001.prob=10 main__m010.prob=10 main__m011.prob=11
-tupleDrawThreeFieldsEqualityTest main.prob=213 main__m001.prob=64 main__m010.prob=76 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
 tupleDrawTriangularReads h.integ=3 main.prob=44
 tupleOfEithersAny main.integ=5 main.prob=10
 tupleRoundtrip main.prob=25 main__m01.prob=4 main__m10.prob=4

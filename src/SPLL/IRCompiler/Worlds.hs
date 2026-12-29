@@ -465,11 +465,16 @@ constructs e = case e of
 staticallyPartial :: IRExpr -> Bool
 staticallyPartial (IRLetIn _ _ b) = staticallyPartial b
 staticallyPartial (IRConstruct TgTuple fs) = any anyOrPartial fs
+staticallyPartial (IRConstruct TgCons fs) = any anyOrPartial fs
+-- A failed @isNull@'s @ANY : ANY@. Taken for a point, it met the @Red : ANY@ that a
+-- failed test of the head takes away, and the world was dropped.
+staticallyPartial (IRConst (VList l@(ListCont _ _))) = valueContainsAny (VList l)
 staticallyPartial e | Just (_, fs) <- ctorSpineIR e = any anyOrPartial fs
 staticallyPartial _ = False
 
 anyOrPartial :: IRExpr -> Bool
 anyOrPartial (IRConst VAny) = True
+anyOrPartial (IRConst (VList AnyList)) = True
 anyOrPartial e = staticallyPartial e
 
 -- | A saturated user-ADT constructor application in the IR: the constructor's

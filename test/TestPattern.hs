@@ -311,6 +311,8 @@ typeRefusals =
 acceptedPrograms :: [(String, String)]
 acceptedPrograms =
   [ ("a trailing semicolon", "f x = case x of { Nil -> 1; _ -> 2; }\nmain = f Nil")
+  , ("a value ruled out by an arm of several tests, then a test that only it would fail",
+      "f x = case x of { (_, _ : (_ : _)) -> 0; (_, [_]) -> 1; (Nil, _) -> 2; (Obj Red _, []) -> 3; (_, []) -> 4 }\nmain = f (Nil, [1])")
   , ("a closing brace in the first column", "f x = case x of {\n  Nil -> 1;\n  _ -> 2\n}\nmain = f Nil")
   , ("a comment between arms", "f x = case x of {\n  -- nothing there\n  Nil -> 1; {- the rest -} _ -> 2 }\nmain = f Nil")
   , ("a case as an operand", "f x = 1 ++ case x of { Nil -> 1; _ -> 2 } ++ 3\nmain = f Nil")
