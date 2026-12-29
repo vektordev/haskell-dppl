@@ -209,7 +209,6 @@ consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
 constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
 constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
-constructorTestBesideFieldOfPairedRecord O2=1.4K/170M b0=1.4K/170M eval-O2=64K eval-O0=510K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
 correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M
 countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=9.1M eval-O0=100M

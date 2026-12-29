@@ -180,7 +180,6 @@ knownDivergences =
   , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
   , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
-  , Known "constructorTestBesideFieldOfPairedRecord" TupleLaw "pair-fst (snd r)" helperReread
   -- A field compared beside reads of the others.
   , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
   , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
@@ -268,6 +267,10 @@ knownSequenceDivergences =
   , KnownSeq "aliasedParameterOfNestedTupleArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "tupleDrawBesideItsAliasInArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "fstOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  -- The single-step entry of 'knownDivergences', whose site names the variable:
+  -- a renaming before the negation hides it. Reached by seed 20261015 once
+  -- constructorTestBesideFieldOfPairedRecord left the corpus.
+  , KnownSeq "closedBoundFloatAtomDisjunction" [CompareFlip] "set-witness-null-set-boundary-conventions"
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known

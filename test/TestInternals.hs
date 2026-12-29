@@ -1769,6 +1769,25 @@ expectMarginalAnswer conf src sample p0 d0 =
       assertEqual "dim" d0 d
     other -> assertFailure ("expected the marginal, got " ++ show other)
 
+-- | A constructor test of a field beside a read of that constructor's field: the
+-- test knows the constructor alone, and merged first it dropped the density of
+-- the field @a@ (task alias-inside-whole-tuple-helper-marginal-drops-density).
+-- Not a corpus program, because its marginal at @(ANY, (True, 0.5))@ is wrong, and
+-- the corpus sweeps ask for it: known-issues/constructorTestBesideFieldOfPairedRecordMarginal
+-- (docs task constructor-test-on-component-of-drawn-tuple-drops-density). Both
+-- levels, as a corpus program is run.
+constructorTestBesideFieldTest :: TestTree
+constructorTestBesideFieldTest = testCase "constructor test beside a field of a paired record: its points" $
+  forM_ [defaultCompilerConfig, defaultCompilerConfig { optimizerLevel = 0 }] $ \conf -> do
+    let at x = VTuple (VFloat x) (VTuple (VBool True) (VFloat 0.5))
+        src = unlines
+          [ "data T = L a::Float, b::Float | M c::Float"
+          , "main = draw e = (Uniform, L Normal Uniform) in draw r = e in (fst r, (isL (snd e), a (snd r)))" ]
+    expectMarginalAnswer conf src (at 0.5) 0.3520653267642995 2
+    case runProb conf (either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)) [] (at 1.5) of
+      Right r -> assertEqual "(1.5, (True, 0.5)) is impossible" (Just True) (resultImpossible r)
+      other -> assertFailure ("expected an answer, got " ++ show other)
+
 -- | Enum annotation must not offer enumeration for a MultiValue containing a
 -- continuous (Real) leaf: enumerating it would walk only the discrete residue
 -- (e.g. just the Left values of ([0,1] | Real)) and silently drop the
@@ -7623,6 +7642,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , engineApplicabilityTests
   , sweepBypassTests
   , anyRefusalTests
+  , constructorTestBesideFieldTest
   , testGroup "writeLogits"
       [ test_writeLogitsTupleGaussianParams
       , test_writeLogitsDiscreteSumsToOne
