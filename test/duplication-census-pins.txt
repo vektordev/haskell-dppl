@@ -44,7 +44,10 @@ call distr.integ=3 distr.prob=3
 caseMaybeContinuous main.prob=3
 caseSceneRebuild main.prob=18
 caseSceneRecolor main.prob=16
+caseTupleCoinAfterDraw main.prob=5
+caseTupleConstantComponent main.prob=3
 caseTupleOfMaybes main.prob=6
+caseTupleWholeInOneArm main.prob=18
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
@@ -166,7 +169,7 @@ maskSwappedWrapper f__m10.prob=4 main.prob=7 main__m01.prob=3 main__m10.prob=3
 maybeChained die.integ=4 die.prob=4 half.integ=3 half.prob=6
 maybeFromLeftNested main.integ=5 main.prob=10
 maybeFromLeftNormalization main.integ=5 main.prob=5
-maybeFromMaybeContinuous m.integ=4 m.prob=8
+maybeFromMaybeContinuous m.integ=4 m.prob=8 main.prob=5
 maybeFromRightNormalization main.integ=5 main.prob=5
 maybeSugarNested m.integ=4 m.prob=8
 multExp main.integ=10 main.prob=7

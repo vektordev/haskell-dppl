@@ -30,7 +30,7 @@ import SPLL.Lang.Lang
 import SPLL.Typing.RType
 import SPLL.ReservedNames (languageKeywords, reservedIdentifierReason, destructBinderPrefix, observeBinderPrefix)
 import SPLL.Pattern
-import PredefinedFunctions (globalFEnv, parameterCount)
+import PredefinedFunctions (globalFEnv, parameterCount, FPair(..), FDecl(contract))
 import SPLL.Prelude
 import Data.Functor ((<&>))
 import Control.Monad.State
@@ -251,8 +251,8 @@ deferDefine x e body = letIn x' e (substituteVar x (var x') body)
 -- would evaluate where the substitution may not.
 --
 -- A parked @case@ scrutinee ('caseScrutineeName') is decided here too, for the
--- same reason: a local variable names one value, so the @case@ tests it in
--- place, exactly as a hand-written @if isNull xs@ does. Anything else is drawn
+-- same reason: a local variable names one value and a literal is one, so the
+-- @case@ tests it in place, exactly as a hand-written @if isNull xs@ does. Anything else is drawn
 -- once and shared by every test and field read.
 resolveDefines :: Expr -> Expr
 resolveDefines = go Set.empty
@@ -260,6 +260,7 @@ resolveDefines = go Set.empty
     go bound (Expr t (Apply (Expr tl (Lambda b body)) e))
       | Just binder <- isCaseScrutinee b = case e of
           Expr _ (Var x) | x `Set.member` bound, occurrences b body > 0 -> go bound (substituteVar b e body)
+          Expr _ (Constant _) | occurrences b body > 0 -> go bound (substituteVar b e body)
           _ -> go bound (Expr t (Apply (Expr tl (Lambda binder (substituteVar b (var binder) body))) e))
       | isRead b = substituteVar b e (go (Set.insert b bound) body)
       | Just x <- isDeferredDefine b =
@@ -338,15 +339,35 @@ patternsType pats = mapM patternType pats >>= foldM mergeTypes NotSetYet
 -- refuses a name bound both in a binding's value and under it, which is where
 -- the parts of a tuple a @case@ takes apart end up although the source has
 -- them side by side: @case (observe a (\\v -> ..), observe b (\\v -> ..)) of ..@.
+-- A parked @define x@ counts as @x@, which is what it is bound as if it stays.
 renameBinders :: Set.Set String -> Expr -> Expr
 renameBinders taken = go
   where
+    taken' = Set.map surfaceName taken
     go (Expr t (Lambda x b))
-      | x `Set.member` taken =
-          let avoid = Set.union taken (allNamesExpr b)
-              x' = head [ n | i <- [0 :: Int ..], let n = x ++ "_c" ++ show i, not (n `Set.member` avoid) ]
-          in Expr t (Lambda x' (go (renameFreeVar x x' b)))
+      | surfaceName x `Set.member` taken' =
+          let avoid = Set.union taken' (Set.map surfaceName (allNamesExpr b))
+              x' = head [ n | i <- [0 :: Int ..], let n = surfaceName x ++ "_c" ++ show i, not (n `Set.member` avoid) ]
+              binder = maybe x' (const (deferredDefineName x')) (isDeferredDefine x)
+          in Expr t (Lambda binder (go (renameFreeVar x binder b)))
     go (Expr t f) = Expr t (fmap go f)
+    surfaceName n = fromMaybe n (isDeferredDefine n)
+
+-- | Does the expression's shape alone show that it takes finitely many values?
+finiteShape :: [ADTDecl] -> Expr -> Bool
+finiteShape adts_ = go
+  where
+    go e = case node e of
+      Constant (VFloat _) -> False
+      Constant _ -> True
+      IfThenElse _ t f -> go t && go f
+      InjF (Named n) args -> all go args || answersBool n
+      _ -> False
+    answersBool n = case lookup n (globalFEnv adts_) of
+      Just (FPair fwd _) | Forall _ _ ty <- contract fwd -> resultOf ty == TBool
+      Nothing -> False
+    resultOf (TArrow _ t) = resultOf t
+    resultOf t = t
 
 -- | @case e of { p1 -> e1; ...; pn -> en }@ (task
 -- no-partial-functions-case-expression). The first arm whose pattern matches
@@ -391,7 +412,7 @@ pCase adts_ = do
       refuse_ off ("this 'case' does not cover every constructor: no arm matches `" ++ patternPhrase p ++ "`")
       -- Stand-in only: the registered error fails the parse as a whole.
       return scrutinee
-    Nothing -> eliminateCase sp (patternsPhrase pats) scrutinee [ (p, body) | (_, p, body) <- arms ]
+    Nothing -> eliminateCase adts_ sp (patternsPhrase pats) scrutinee [ (p, body) | (_, p, body) <- arms ]
   where
     pArm = do
       armOff <- getOffset
@@ -403,18 +424,20 @@ pCase adts_ = do
 
 -- | A @case@ whose arms are exhaustive, as its tests and field reads. @phrase@
 -- names what the user wrote, for diagnostics about the generated nodes.
-eliminateCase :: MonadState Int m => SourceSpan -> String -> Expr -> [(Pattern, Expr)] -> m Expr
-eliminateCase sp phrase scrutinee arms = do
+eliminateCase :: MonadState Int m => [ADTDecl] -> SourceSpan -> String -> Expr -> [(Pattern, Expr)] -> m Expr
+eliminateCase adts_ sp phrase scrutinee arms = do
   (value, parts) <- splitScrutinee (caseScrutineeName <$> destructBinder) (map fst arms) scrutinee
   let tree = caseTree parkRead value arms
       bindPart (n, e, ps) (taken, build) =
         let e' = renameBinders taken e
         in (Set.union taken (allNamesExpr e'), letIn n (ascribe ps e') . build)
       ascribe ps e = either (const e) (\ty -> ascribeType (desugaredSpan phrase sp) ty e) (patternsType ps)
-      -- A part nothing reads is bound outside the others: between two reads
-      -- it hides the outer one from the set-valued witness engine.
+      -- The parts are independent, so their order is free. Between a
+      -- structured draw and its reads, a binding nothing reads, or one that is
+      -- enumerated, hides the draw from the engines; so those go outside.
       (readParts, unreadParts) = partition (\(n, _, _) -> n `Set.member` freeVarsExpr tree) parts
-  return $ fillMissingSpans (Just (desugaredSpan phrase sp)) (snd (foldr bindPart (Set.empty, id) (unreadParts ++ readParts)) tree)
+      (finiteParts, otherParts) = partition (\(_, e, _) -> finiteShape adts_ e) readParts
+  return $ fillMissingSpans (Just (desugaredSpan phrase sp)) (snd (foldr bindPart (Set.empty, id) (unreadParts ++ finiteParts ++ otherParts)) tree)
 
 -- | State on an expression a type it has to have, for RInfer to hold it to.
 ascribeType :: SourceSpan -> RType -> Expr -> Expr
@@ -476,7 +499,7 @@ maybeBuiltin off sp name args = case name of
           nothing = maybe (error "SPLL.Parser: no constructor 'Nothing'") (\(_, build) -> build []) (lookupConstructor [] "Nothing")
       -- The default and the scrutinee stand side by side in the source, so
       -- their binders must not meet once one is bound around the other.
-      eliminateCase sp phrase m [(nothing, renameBinders (allNamesExpr m) d), (just, var x)]
+      eliminateCase [] sp phrase m [(nothing, renameBinders (allNamesExpr m) d), (just, var x)]
 
 -- | What 'pPattern' reads a pattern it refuses as: the refusal is registered,
 -- so this only has to let the parse carry on.
