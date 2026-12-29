@@ -39,8 +39,8 @@ module SPLL.TestKit.Runner
   , runOnTorchWorker
   ) where
 
-import Control.Concurrent.MVar (MVar, newMVar, modifyMVar)
-import Control.Exception (IOException, SomeException, try, evaluate)
+import Control.Concurrent.MVar (MVar, newMVar, takeMVar, putMVar)
+import Control.Exception (IOException, SomeException, try, evaluate, mask, onException)
 import Data.Char (isSpace)
 import Data.IORef (newIORef, readIORef, modifyIORef')
 import Data.List (intercalate, isPrefixOf)
@@ -301,10 +301,15 @@ workerTimeoutMicros = 300 * 1000 * 1000
 
 -- | Run a driver file on the shared torch worker of python @py@: the
 -- driver's output and, when the worker failed, why. A driver that raises at
--- its top level prints a @W message@ line.
+-- its top level prints a @W message@ line. A caller's asynchronous exception
+-- (an enclosing 'timeout') goes through, after the worker, left mid-batch, is
+-- stopped and dropped from the cache.
 runOnTorchWorker :: FilePath -> FilePath -> FilePath -> IO (String, String)
-runOnTorchWorker py projectDir driverPath = modifyMVar torchWorker $ \cur -> do
-  w@(TorchWorker hin hout _) <- case cur of
+runOnTorchWorker py projectDir driverPath = mask $ \restore -> do
+  -- Not 'modifyMVar': on an exception it would put the old worker back.
+  cur <- takeMVar torchWorker
+  let dropCache = putMVar torchWorker Nothing
+  w@(TorchWorker hin hout _) <- flip onException dropCache $ case cur of
     Just (py', w) | py' == py -> return w
     _ -> do
       mapM_ (stopWorker . snd) cur
@@ -315,13 +320,17 @@ runOnTorchWorker py projectDir driverPath = modifyMVar torchWorker $ \cur -> do
         if eof then return False else do
           l <- hGetLine hout
           if l == "@@DONE" then return True else modifyIORef' acc (l :) >> readUntilDone
-  r <- try (timeout workerTimeoutMicros (hPutStrLn hin driverPath >> hFlush hin >> readUntilDone))
+  r <- trySync (restore (timeout workerTimeoutMicros (hPutStrLn hin driverPath >> hFlush hin >> readUntilDone)))
+         `onException` (stopWorker w >> dropCache)
   out <- unlines . reverse <$> readIORef acc
-  case r of
-    Right (Just True) -> return (Just (py, w), (out, ""))
-    Right (Just False) -> stopWorker w >> return (Nothing, (out, "the torch worker exited"))
-    Right Nothing -> stopWorker w >> return (Nothing, (out, "the torch worker exceeded " ++ show workerTimeoutMicros ++ "us"))
-    Left (e :: SomeException) -> stopWorker w >> return (Nothing, (out, "the torch worker failed: " ++ show e))
+  let failed why = stopWorker w >> return (Nothing, why)
+  (keep, why) <- case r of
+    Right (Just True) -> return (Just (py, w), "")
+    Right (Just False) -> failed "the torch worker exited"
+    Right Nothing -> failed ("the torch worker exceeded " ++ show workerTimeoutMicros ++ "us")
+    Left e -> failed ("the torch worker failed: " ++ show e)
+  putMVar torchWorker keep
+  return (out, why)
   where
     startWorker = do
       devNull <- openFile "/dev/null" WriteMode
