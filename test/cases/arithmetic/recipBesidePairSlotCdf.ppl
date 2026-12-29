@@ -1,0 +1,2 @@
+f p = (fst p + 0.5, snd p + 0.5)
+main = draw p = (Normal, Normal) in draw w = Normal in (f p, recip w)

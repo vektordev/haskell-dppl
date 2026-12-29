@@ -1,0 +1,1 @@
+main = recip (recip (if Uniform < 0.4 then 0.0 else Uniform) + 0.5)

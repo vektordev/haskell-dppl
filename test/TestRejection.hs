@@ -48,6 +48,7 @@ import Control.Exception (try, evaluate, SomeException)
 import Control.Monad (forM_)
 import Data.List (isInfixOf, nub)
 import Data.Either (isLeft)
+import System.Timeout (timeout)
 import Text.Megaparsec (errorBundlePretty)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertEqual, assertFailure, Assertion)
@@ -1738,20 +1739,58 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
             assertBool ("expected 2 phi(1) = 0.48394145, got " ++ show p) (abs (p - 0.48394145) < 1e-6)
           Left ex -> assertFailure ("crashed: " ++ show ex)
           Right r -> assertFailure ("unexpected answer: " ++ show r)
-  , recipCdfRefused "a named callee" "f x = recip x\nmain = f Normal"
-  , recipCdfRefused "a draw-bound variable passed to a named helper" "g y = recip y\nmain = draw x = Normal in g x"
-  , recipCdfRefused "a helper dividing by its parameter" "g y = 2.0 / y\nmain = draw x = Normal in g x"
-  , recipCdfRefused "a lambda bound to a name" "main = draw x = Normal in draw g = (\\y -> recip y) in g x"
+  , recipCdfRefused "a pair read twice" "g p = (recip (fst p), snd p)\nmain = g (Normal, Uniform)" pairAtHalf
+  , recipCdfRefused "a drawn function's leading argument" "main = draw f = (\\y a -> recip y + a) in f Normal 2.0" (VFloat 0.5)
+  , recipCdfRefused "a helper that also squares" "g y = sq (recip y)\nmain = g Normal" (VFloat 0.5)
+  , recipCdfRefused "a helper that also takes a root" "g y = recip (sqrt y)\nmain = g Uniform" (VFloat 0.5)
+  , testCase "nested calls of a helper of two recips: answered, and refused at once in batched code" $
+      -- Batched code can only copy an operand, 2.4 times per nested recip: five
+      -- calls took 13 s to compile.
+      withParsed ("g y = recip (recip y + 0.5)\nmain = g (g (g (g (g Normal))))") $ \prog -> do
+        let res = runInteg defaultCompilerConfig prog [] (VFloat 0.5)
+        case res of
+          Right (VTuple (VFloat p) _) -> assertBool ("expected 0.678172, got " ++ show p) (abs (p - 0.6781718735585035) < 1e-6)
+          other -> assertFailure ("unexpected answer: " ++ show other)
+        let inBatched = runInteg defaultCompilerConfig{batched = True} prog [] (VFloat 0.5)
+        refusedB <- timeout 5000000 (evaluate (length (show inBatched)) >> return inBatched)
+        case refusedB of
+          Just (Left e) -> assertBool ("expected the batched refusal, got: " ++ e) ("too large for batched code" `isInfixOf` e)
+          Just (Right v) -> assertFailure ("was accepted and answered " ++ show v)
+          Nothing -> assertFailure "the batched compile took more than 5 s"
+  , testCase "a CDF through recip of a value that may be -0 is refused in a helper" $
+      -- 1 / (-1.5 * 0) is -inf, below every bound; the split counts it as +inf.
+      withParsed "g w = recip ((-1.5) * w)\nmain = g (if Uniform < 0.4 then 0.0 else Uniform)" $ \prog ->
+        case runInteg defaultCompilerConfig prog [] (VFloat 0.5) of
+          Left e -> assertBool ("expected the -0 refusal, got: " ++ e) ("1 / -0 is -inf" `isInfixOf` e)
+          Right r -> assertFailure ("was answered: " ++ show r)
+  , testCase "a CDF through nested recips in a helper is refused at 0 where a value may be 0, and only there" $
+      -- cdf(0.0) = 0.4: recip of the atom at 0 is infinite, and 1 / inf = 0
+      -- (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
+      withParsed "g y = recip (recip y + 0.5)\nmain = g (if Uniform < 0.4 then 0.0 else Uniform)" $ \prog -> do
+        let at s = try (evaluate (length (show r)) >> return r) where r = runInteg defaultCompilerConfig prog [] (VFloat s)
+        zero <- at 0.0
+        case zero of
+          Left ex -> assertBool ("expected the refusal at 0, got: " ++ show ex)
+                       ("distribution of recip at 0" `isInfixOf` show (ex :: SomeException))
+          Right r -> assertFailure ("was answered: " ++ show r)
+        half <- at 0.5
+        case half of
+          Right (Right (VTuple (VFloat p) _)) -> assertBool ("expected 0.8, got " ++ show p) (abs (p - 0.8) < 1e-9)
+          Left ex -> assertFailure ("crashed: " ++ show (ex :: SomeException))
+          Right r -> assertFailure ("unexpected answer: " ++ show r)
   ]
   where
     -- Task recip-comparison-ignores-sign-change: point inversion transports a
     -- CDF bound as if recip were decreasing on the whole line, so it answered
-    -- P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Inline and draw-bound,
-    -- the node rule splits at the pole; a chain stepping through recip's
-    -- inverse anywhere else is refused.
-    recipCdfRefused what src = testCase ("a CDF through recip in " ++ what ++ " is refused, not measured one-sided") $
+    -- P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Where the application
+    -- can be compiled as its body, the node rule splits at the pole; a chain
+    -- stepping through recip's inverse anywhere else is refused. So is a helper
+    -- through sq or sqrt, whose own CDFs are wrong at some bounds (tasks
+    -- sq-inverse-drops-nonpositive-preimages, sqrt-cdf-at-zero-is-complemented).
+    pairAtHalf = VTuple (VFloat 0.5) (VFloat 0.5)
+    recipCdfRefused what src at = testCase ("a CDF through recip in " ++ what ++ " is refused, not measured one-sided") $
       withParsed src $ \prog -> do
-        let res = runInteg defaultCompilerConfig prog [] (VFloat 0.5)
+        let res = runInteg defaultCompilerConfig prog [] at
         outcome <- try (evaluate (length (show res)))
         case fmap (const res) outcome of
           Right (Left e) -> assertBool ("expected the recip refusal, got: " ++ e)

@@ -591,12 +591,16 @@ data InvChain = InvChain
     -- 'invReadsAny' and before 'invGuard'.
   , invCumFree :: IRExpr
     -- ^ 'invFree' for a cumulative query: True only where the bound holds.
+  , invDomain :: IRExpr
+    -- ^ 'invGuard' without the steps that say nothing about a bound on this
+    -- variable ('toValueSteps'): the cumulative guard of a chain whose
+    -- cumulative form is its point form ('pointChain').
   }
 
 -- | A chain whose cumulative form is its point form -- a merge of several
 -- occurrences (see 'mergeExpr'), which keeps the point inverse it always had.
-pointChain :: IRExpr -> IRExpr -> FieldDerivs -> IRExpr -> IRExpr -> InvChain
-pointChain v cov ds g ra = InvChain v cov ds g ra v g (IRConst (VBool False)) (IRConst (VBool False))
+pointChain :: IRExpr -> IRExpr -> FieldDerivs -> IRExpr -> IRExpr -> IRExpr -> InvChain
+pointChain v cov ds g ra domain = InvChain v cov ds g ra v domain (IRConst (VBool False)) (IRConst (VBool False)) domain
 
 -- | The derivative of a point inverse, field by field of the value it
 -- recovers. Each field is one coordinate, computed along a spine of its own,
@@ -829,7 +833,8 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
                 Just InvChain { invValue = at invValue, invCoV = at invCoV, invGuard = at invGuard
                               , invDerivs = mapDerivs (IRLetIn (lsBody ls ++ tag) (IRVar seed)) (invDerivs c)
                               , invReadsAny = at invReadsAny, invCumValue = at invCumValue
-                              , invCumGuard = at invCumGuard, invFree = at invFree, invCumFree = at invCumFree }
+                              , invCumGuard = at invCumGuard, invFree = at invFree, invCumFree = at invCumFree
+                              , invDomain = at invDomain }
           splitIf occs seed = do
             ic <- Map.lookup (untag seed) (fcIfConds fcData)
             let tag = getTag seed
@@ -847,7 +852,8 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
                 Just InvChain { invValue = sel invValue, invCoV = sel invCoV, invGuard = sel invGuard
                               , invDerivs = derivsByArm (\a b -> IRIf (IRVar (icCond ic ++ tag)) (inThen a) (inElse b)) (invDerivs ct) (invDerivs cf)
                               , invReadsAny = sel invReadsAny, invCumValue = sel invCumValue
-                              , invCumGuard = sel invCumGuard, invFree = sel invFree, invCumFree = sel invCumFree }
+                              , invCumGuard = sel invCumGuard, invFree = sel invFree, invCumFree = sel invCumFree
+                              , invDomain = sel invDomain }
       seeded toInvCNs (conclusion paramClause)
 
 -- | The chain names the point inverse of the variable bound by the lambda at
@@ -1240,8 +1246,9 @@ solveReads fcData seeds adtsDecls FieldNodes{fnNodes = nodes, fnReads = fieldRea
       undetermined = foldr (\c rest -> IRIf (clauseApplicability adtsDecls c) rest (IRConst (VBool True)))
                            (IRConst (VBool False)) [ c | c <- concat spines, not (null (sides c)) ]
       readsHole = readsAnyChain fieldClauses adtsDecls (path ++ fillIns)
-      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) fieldDerivs (guardChain (zeroAtPoint fieldClauses) [] fieldClauses adtsDecls path)
-                         (IRIf readsHole (IRConst (VBool True)) (blockUnder undetermined))
+      domain = guardChain (zeroAtPoint fieldClauses) [] fieldClauses adtsDecls path
+      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) fieldDerivs domain
+                         (IRIf readsHole (IRConst (VBool True)) (blockUnder undetermined)) domain
       blockUnder e = if any (not . null . sides) (concat spines) then block e else IRConst (VBool False)
   Just point{ invCumValue = noCumulative }
   where
@@ -1392,6 +1399,7 @@ composeChain n outer (inner, steps) = pointChain (at invValue)
   (productDerivs derivs) derivs
   (IRIf (invGuard outer) (at invGuard) (IRConst (VBool False)))
   (IRIf (invReadsAny outer) (IRConst (VBool True)) (at invReadsAny))
+  (IRIf (invDomain outer) (at invDomain) (IRConst (VBool False)))
   where
     derivs = case steps of
       Just sts -> derivsAlong (at invCoV) sts (invDerivs outer)
@@ -1438,11 +1446,17 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
   let steps = mapMaybe (derivStep adtsDecls) . reverse <$> spine
   let cumStep = cumulativeStep adtsDecls relevantSortedClauses jac
   -- A division by a factor that may be zero on the way to another variable
-  -- only: a zero there says nothing about this one.
+  -- only: a zero there says nothing about this one. Nor does, for a bound, any
+  -- computing step to another variable: its result lies below a bound outside
+  -- the range of the function (@recip v2 <= 0@, @2.0 - exp v2 <= 3@) with a
+  -- probability its own factor measures.
   let needed = Set.fromList (map conclusion (neededClauses relevantSortedClauses))
-  let guarded = reverse (fst (foldl' (\(kept, dropped) c ->
-        if conclusion c `Set.notMember` needed && (isJust (possibleZeroDivisor clauses c) || any (`Set.member` dropped) (premises c))
+  let without leaves = reverse (fst (foldl' (\(kept, dropped) c ->
+        if conclusion c `Set.notMember` needed && (leaves c || any (`Set.member` dropped) (premises c))
           then (kept, Set.insert (conclusion c) dropped) else (c : kept, dropped)) ([], Set.empty) relevantSortedClauses))
+  let guarded = without (isJust . possibleZeroDivisor clauses)
+  let boundGuarded = without (\c -> isJust (possibleZeroDivisor clauses c)
+        || clauseApplicability adtsDecls c /= IRConst (VBool True) && isNothing (deconstructionDecl adtsDecls c))
   let atPoint = zeroAtPoint clauses
   let atBound = zeroAtBound clauses adtsDecls relevantSortedClauses jac
   -- A wildcard a step of the chain itself introduces is passed on, not read
@@ -1470,9 +1484,10 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
                       then IRConst (VBool True)
                       else readsAnyChain clauses adtsDecls (neededClauses relevantSortedClauses)
     , invCumValue = toLetInBlockWith (\c e -> passWild c (maybe e fst (cumStep c))) clauses adtsDecls relevantSortedClauses
-    , invCumGuard = guardChainWith atBound cumStep wild clauses adtsDecls guarded
+    , invCumGuard = guardChainWith atBound cumStep wild clauses adtsDecls boundGuarded
     , invFree     = freeChain atPoint spine (const Nothing) wild clauses adtsDecls guarded
-    , invCumFree  = freeChain atBound spine cumStep wild clauses adtsDecls guarded
+    , invCumFree  = freeChain atBound spine cumStep wild clauses adtsDecls boundGuarded
+    , invDomain   = guardChain atPoint wild clauses adtsDecls boundGuarded
     }, steps)
 
 -- | The chain names of a path whose runtime value may BE a wildcard that the
@@ -2293,7 +2308,7 @@ mergeExpr _ _ _ (c : cs)
   , sure : _ <- filter (isNothing . snd . splitGuard . invGuard) cs =
       let free = IRIf (invReadsAny c) (IRConst (VBool False)) (invFree c)
           pick field = IRIf free (field sure) (field c)
-      in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf free) (invDerivs sure) (invDerivs c)) (pick invGuard) (pick invReadsAny)
+      in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf free) (invDerivs sure) (invDerivs c)) (pick invGuard) (pick invReadsAny) (pick invDomain)
 mergeExpr _ _ _ chains
   | not (any (conditional . invValue) chains) = uniteChains True chains
   -- Total reads ('conditional') may know the same, or one of them what another does and
@@ -2322,13 +2337,13 @@ mergeExpr _ _ _ chains
             (outermostFirst, v) = splitPrefix (invValue forwards)
             sameValue = v == snd (splitPrefix (invValue backwards))
     choose c a b = let pick field = IRIf c (field a) (field b)
-                   in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf c) (invDerivs a) (invDerivs b)) (pick invGuard) (pick invReadsAny)
+                   in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf c) (invDerivs a) (invDerivs b)) (pick invGuard) (pick invReadsAny) (pick invDomain)
 
 -- | The chains merged pair by pair ('mergeExpr2'), whichever of them a query leaves open.
 -- The flag allows looking through the @if@s of a witness ('uniteWitnesses').
 uniteChains :: Bool -> [InvChain] -> InvChain
 uniteChains uniting = foldr1 (\x rest -> let m = mergeExpr2 uniting id (exposeConstruct x) (exposeConstruct rest)
-                                         in pointChain (invValue m) (invCoV m) (invDerivs m) (invGuard m) (invReadsAny m))
+                                         in pointChain (invValue m) (invCoV m) (invDerivs m) (invGuard m) (invReadsAny m) (invDomain m))
 
 -- | Make a chain's value syntactically the construction it is, so 'mergeExpr2' can
 -- merge it field by field. An occurrence read through a wrapper the chain
@@ -2394,8 +2409,8 @@ exposeConstructIR = go Map.empty
 mergeExpr2 :: Bool -> (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
 mergeExpr2 uniting bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 uniting (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
 mergeExpr2 uniting bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 uniting (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
-mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 ds1 g1 ra1 _ _ _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 ds2 g2 ra2 _ _ _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1 g1 ra1 _ _ _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 ds2 g2 ra2 _ _ _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 ds1 g1 ra1 _ _ _ _ dom1) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 ds2 g2 ra2 _ _ _ _ dom2) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2) (IROp OpAnd dom1 dom2)
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1 g1 ra1 _ _ _ _ dom1) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 ds2 g2 ra2 _ _ _ _ dom2) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2) (IROp OpAnd dom1 dom2)
 -- The same, field by field, for a user-ADT constructor: one path knows the
 -- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
 -- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
@@ -2403,13 +2418,13 @@ mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1
 -- digit never constrained (a silent wrong result once that inverse compiled,
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
-mergeExpr2 _ bindings (InvChain e1 cov1 ds1 g1 ra1 _ _ _ _) (InvChain e2 cov2 ds2 g2 ra2 _ _ _ _)
+mergeExpr2 _ bindings (InvChain e1 cov1 ds1 g1 ra1 _ _ _ _ dom1) (InvChain e2 cov2 ds2 g2 ra2 _ _ _ _ dom2)
   | Just (c1, fs1) <- constructorSpine e1, Just (c2, fs2) <- constructorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
   , any (not . isAnyConst) fs2
   = pointChain (bindings $ foldl IRApply (IRVar c1) (zipWith (\a b -> if isAnyConst a then b else a) fs1 fs2))
-             (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+             (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2) (IROp OpAnd dom1 dom2)
   where
     isAnyConst (IRConst VAny) = True
     isAnyConst _ = False
@@ -2441,6 +2456,7 @@ mergeExpr2 uniting bindings c1 c2
         (joinDerivs (invDerivs c1) (invDerivs c2))
         (IRIf (IROp OpAnd (invGuard c1) (invGuard c2)) (pruneDeadLetIns (bindings consistent)) (IRConst (VBool False)))
         (IROp OpOr (invReadsAny c1) (invReadsAny c2))
+        (IRIf (IROp OpAnd (invDomain c1) (invDomain c2)) (pruneDeadLetIns (bindings consistent)) (IRConst (VBool False)))
   | holdsHole (invValue c1), not (holdsHole (invValue c2)) = c2{invValue = pruneDeadLetIns (bindings (invValue c2))}
   | otherwise = c1{invValue = pruneDeadLetIns (bindings (invValue c1))}
 

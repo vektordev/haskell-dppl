@@ -293,21 +293,47 @@ Corpus `let-bindings/drawSingleReadInPlace*`,
 `set-witness/setWitness*InPlace`, `higher-order/aliasedFunctionParameterBetweenLambdas`. Two reads (`draw x = Normal in x + x`) are
 never in place; the affine engine owns that.
 
-Two body shapes are compiled in place *ahead* of the other engines
-(`inPlaceOnly` in `Dispatch.applyBinding`), because the node rule answers them
-and point inversion does not: a product with a factor that may be infinite
-(`z / 0.0`, `infiniteProductOf`), and, in cumulative mode, a `recip` of the
-variable (`recipOf`). Point inversion transports a CDF bound through `recip`
+A body with a product by a factor that may be infinite (`z / 0.0`,
+`infiniteProductOf`) is compiled in place *ahead* of the other engines
+(`inPlaceOnly` in `Dispatch.applyBinding`), because the node rule answers it and
+point inversion does not.
+
+So is, in cumulative mode, every application whose argument is read through
+`recip` (`throughRecip`). Point inversion transports a CDF bound through `recip`
 as if it were decreasing on the whole line, but `recip` changes sign at its
 pole, so `P(1/x <= s)` is not `P(x >= 1/s)`; the InjF rule splits the event
 there (`Inference.recipAcrossPole`: `P(x >= 1/s) + P(x < 0)` for `s > 0`,
-`P(x >= 1/s) - P(x >= 0)` for `s < 0`, `P(x < 0)` at `s = 0`). `recipOf` is
-syntactic, so `recip` reached through a named helper or a lambda bound to a
-name is not compiled in place; instead point inversion refuses any cumulative
-chain that steps through `recip`'s inverse (`chainStepsThroughRecip`, read off
-the chain's change-of-variables factor), as it does where in place does not
-apply (task `recip-comparison-ignores-sign-change`; corpus
-`arithmetic/recipAcrossPole*`, `TestRejection`'s `SetWitnessTransport`).
+`P(x >= 1/s) - P(x >= 0)` for `s < 0`, `P(x < 0)` at `s = 0`). The application
+is compiled as its body whatever its head: a `draw`, a named function, a drawn
+one. `Binding.enterCall`, shared with `Witnessed`, enters the callee: fresh
+parameter names, known arguments bound, a random one at its one read, and a
+limit on the bodies copied. The read is looked for through calls (`readThrough`).
+A call inside its own function's argument (`g (g x)`) meets the same chain names
+twice; `inAnotherCall` drops what the outer call put in place before the inner
+one is compiled. An operand with a large CDF, a `recip` of a `recip`, is bound as
+a function of the point (`recipOperand`), since the split reads it at two.
+Batched code has no functions: it copies the operand, and refuses one of more
+than `maxBatchedNodes` (three or four nested calls) inside an entered function.
+There every application is entered (`inRecipCall`): the node rules
+answer above the range of a decreasing chain (`2.0 - exp y`), a point inverse
+does not.
+
+At `s = 0` the split misses an atom of the operand at `+inf` (`1 / inf = 0`),
+which `recip` of an atom at 0 makes (task
+`cdf-of-recip-at-zero-drops-an-atom-at-infinity`). Where the operand is only
+compiled because a function was entered, and may have one (`unsafeAtoms`: an atom
+not known to be nonzero), that bound is an `IRError`. An enclosing `recip` reads
+its operand at 0 whatever the query, so there every bound is. An atom at -0
+(`-1.5 * w` at `w = 0`), whose reciprocal is -inf, is refused at compile time.
+
+Refused, by point inversion where its chain steps through `recip`'s inverse
+(`chainStepsThroughRecip`): an argument read more than once (a pair, both arms
+of an `if`), a recursive callee, a drawn function awaiting further arguments, and
+a function call with a `sq` or `sqrt` in it, whose own CDFs are wrong at some
+bounds. Tasks `recip-comparison-ignores-sign-change`,
+`recip-helper-cdf-over-refused-on-one-signed-support`; corpus
+`arithmetic/recipAcrossPole*`, `recipHelper*`, `recipDrawnFunctionTwiceCdf`;
+`TestRejection`'s `SetWitnessTransport`.
 
 **Why this order** (acceptance 6 of `dispatch-on-law-certificates`, measured at
 `1a09132` plus the in-place engine, in the order before the size-only flips

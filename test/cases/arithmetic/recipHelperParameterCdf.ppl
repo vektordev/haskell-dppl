@@ -1,0 +1,3 @@
+g y = recip y
+f a = draw x = Normal + a in g x
+main = f 0.5

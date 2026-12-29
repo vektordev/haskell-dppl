@@ -1,0 +1,2 @@
+g y = recip (recip y + 0.5)
+main = g (if Uniform < 0.4 then 0.0 else Uniform)

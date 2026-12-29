@@ -220,9 +220,13 @@ toIRInferenceSave meta cumulative expr sample = do
 -- and the difference require. No answer here is flagged impossible: each is a
 -- complement or a difference of flipped CDFs ('scaleCoV'), whose zero is a
 -- possible zero mass.
-recipAcrossPole :: CompilerMetadata -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
+--
+-- At @s = 0@ an atom of @v@ at +inf (@recip@ of an atom at 0) belongs to the
+-- event too and is missed (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
+-- @infiniteAtom@: refuse that one bound.
+recipAcrossPole :: CompilerMetadata -> Bool -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
                 -> CompilerMonad PResult
-recipAcrossPole meta operandAt sample flipped = do
+recipAcrossPole meta infiniteAtom operandAt sample flipped = do
   let sr = semiringOf meta
   let zero = IRConst (VFloat 0)
   cdf0 <- guardedSubInference meta [] (operandAt True zero)
@@ -236,8 +240,77 @@ recipAcrossPole meta operandAt sample flipped = do
       across = mkPResult (sealP nonZero) (rDim flipped)
                  (IROp OpPlus (rBranches flipped) (rBranches geZero))
                  constFalseIR
-      atZero = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
+      atZero | infiniteAtom = mkPResult (sealP (IRError atomRefusal)) dim0 const0 constFalseIR
+             | otherwise = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
   return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
+
+-- | Why the CDF of @recip@ at 0 is refused where its operand may be infinite.
+atomRefusal :: String
+atomRefusal = "cannot compute the cumulative distribution of recip at 0: its operand may be infinite with a"
+  ++ " positive probability (a recip of a value that may be exactly 0), which is not counted there"
+
+-- | Whether the operand of a @recip@ may have an atom at infinity (a @recip@ or
+-- @log@ in it, and an atom that may be 0), and one at -0, whose reciprocal is
+-- -inf where the split at the pole counts it as +inf (such an atom times a
+-- factor not known to be positive). 'False' for both unless the operand is
+-- compiled only because functions are entered for the @recip@ in them: the
+-- inline spelling answers as it did.
+unsafeAtoms :: CompilerMetadata -> Expr -> (Bool, Bool)
+unsafeAtoms meta operand = (throughCall && zeroAtom && any (`elem` ["recip", "log"]) names, throughCall && zeroAtom && negated)
+  where
+    reached = reachedTerms (visibleFunctions meta operand) operand
+    names = appliedNames reached
+    throughCall = inRecipCall meta || "recip" `elem` appliedNames (drop (length (subTerms operand)) reached)
+    zeroAtom = any mayBeZero reached
+    -- Nothing here moves a nonzero atom to 0.
+    unshifted = not (any (`elem` ["plus", "log"]) names)
+    known e = pType (getTypeInfo e) == Deterministic && not (unshifted && literal (/= 0) e)
+    literal p e = case e of { Expr _ (Constant (VFloat x)) -> p x; _ -> False }
+    mayBeZero e = case e of
+      Expr _ (IfThenElse _ a b) -> known a || known b
+      Expr _ (InjF (Named "mult") ps) -> any (literal (== 0)) ps
+      Expr _ (InjF (Named n) _) -> n `notElem` ["plus", "neg", "exp", "log", "recip", "double", "fst", "snd", "TCons", "lt", "gt", "and", "or", "not"]
+      Expr _ (ReadNN _ _) -> True
+      _ -> False
+    -- @a - b@ is @plus a (neg b)@, whose zero is +0.
+    negated = or [ not (any (literal (> 0)) ps) | Expr _ (InjF (Named "mult") ps) <- reached ]
+      || length [ () | "neg" <- names ] > length [ () | Expr _ (InjF (Named "plus") ps) <- reached, Expr _ (InjF (Named "neg") _) <- ps ]
+
+-- | The operand's CDF or density as a function of the point, for
+-- 'recipAcrossPole', which reads each at two. An operand with a large CDF (a
+-- @recip@ of a @recip@) is compiled once and bound: compiled at each point, a
+-- chain of n of them would hold more than 2^n copies of the innermost. Batched
+-- code has no functions: it copies the operand of a @recip@ in place, and
+-- refuses a very large one in a function entered for it ('inRecipCall'). A small operand is
+-- copied, for it folds better at a known point.
+recipOperand :: CompilerMetadata -> (Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> Expr
+             -> CompilerMonad (Bool -> IRExpr -> CompilerMonad PResult)
+recipOperand meta infer operand = do
+  cdf <- atPoint True
+  let size = irNodeCount cdf
+      inBatched = batched (compilerConfig meta)
+  when (inBatched && inRecipCall meta && size > maxBatchedNodes) $
+    refuse (chainName (getTypeInfo operand)) ("the cumulative distribution of the operand of a recip in a called function"
+      ++ " is too large for batched code, which has to copy it (scalar code binds it once)")
+  if inBatched || size <= maxCopiedNodes
+    then return (\c -> infer c operand)
+    else do
+      pdf <- atPoint False
+      cdfVar <- mkVariable "operand_cdf"
+      densityVar <- mkVariable "operand_density"
+      setVariables [(cdfVar, cdf), (densityVar, pdf)]
+      return $ \c at -> do
+        r <- mkVariable "at_point"
+        setVariables [(r, IRApply (IRVar (if c then cdfVar else densityVar)) at)]
+        return (unpackResult r)
+  where
+    maxCopiedNodes = 200 :: Int
+    -- Two or three nested calls; a chain grows about 2.4 times per recip.
+    maxBatchedNodes = 20000
+    atPoint c = do
+      v <- mkVariable "point"
+      o <- scoped (infer c operand (IRVar v))
+      return (IRLambda v (closeExpr o packResult))
 
 anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
 anyAtUserConstructor meta name sample act
@@ -713,6 +786,9 @@ toIRInference meta cumulative (Expr t (Lambda name subExpr)) sample = do
   let newMeta = extendMetaForLambda meta t name
   irTuple <- scoped (toIRInference newMeta cumulative subExpr sample) <&> generateLetInBlock meta
   return (detP (IRLambda name irTuple))
+-- A call of a function whose body is being compiled around it ('inAnotherCall').
+toIRInference meta cumulative e@(Expr _ (Apply l _)) sample
+  | Just meta' <- inAnotherCall meta l = toIRInference meta' cumulative e sample
 -- Deterministic lambda and bound expression PDF
 --
 -- Not for a function-valued result: the generated closure is a forward
@@ -1344,7 +1420,10 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
   -- applicability test 'guardP' applies below.
   -- Unpruned when the cumulative CoV below may flip it through a complement.
   let metaOp = covOperandMeta cumulative invDeriv meta
-  let operandAt c = guardedSubInference metaOp [appTest] (probF metaOp c (params !! probIdx) invExpr)
+  let acrossPole = cumulative && resolvedName == "recip"
+  operandP <- if acrossPole then recipOperand metaOp (probF metaOp) (params !! probIdx)
+                            else return (\c -> probF metaOp c (params !! probIdx))
+  let operandAt c = guardedSubInference metaOp [appTest] (operandP c invExpr)
   -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
   anyAtUserConstructor meta resolvedName sample $ do
     paramRes <- operandAt cumulative
@@ -1352,8 +1431,12 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
     -- bound joins a decreasing CDF flip), then test whether the inversion is
     -- applicable.
     scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
-    if cumulative && resolvedName == "recip"
-      then recipAcrossPole metaOp (\c at -> probF metaOp c (params !! probIdx) at) sample scaled
+    if acrossPole
+      then do
+        let (infiniteAtom, negativeZero) = unsafeAtoms metaOp (params !! probIdx)
+        when negativeZero $ refuse (chainName (getTypeInfo (params !! probIdx))) ("cannot compute a cumulative distribution"
+          ++ " through recip of a value that may be exactly 0 and is scaled by a factor that may be negative: 1 / -0 is -inf")
+        recipAcrossPole metaOp infiniteAtom operandP sample scaled
       else return (guardP (semiringOf meta) [appTest] scaled)
 -- Enumerate-both discrete path for forward-only binary InjFs (and/or). No point
 -- inverse exists, so loop the |L|x|R| grid and keep cells where forward(l,r) == sample,

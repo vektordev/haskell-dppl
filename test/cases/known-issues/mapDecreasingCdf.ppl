@@ -1,0 +1,1 @@
+main = map (\y -> y * (-2.0)) [Normal, Normal]

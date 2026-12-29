@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=930K/49G b0=930K/53G
+# total O2=940K/50G b0=940K/53G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
 accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
@@ -895,8 +895,21 @@ recipAcrossPoleAtoms O2=330/48M b0=330/48M eval-O2=74K eval-O0=640K
 recipAcrossPoleCdf O2=150/6.7M b0=150/6.7M eval-O2=63K eval-O0=77K
 recipAcrossPoleCdfDrawBound O2=200/8.1M b0=200/8.1M eval-O2=35K eval-O0=43K
 recipAcrossPoleComparison O2=50/4.9M b0=50/4.9M eval-O2=25K eval-O0=34K
+recipArgumentDrawNamesakeCdf O2=1.9K/58M b0=1.9K/58M eval-O2=33K eval-O0=110K
+recipBesideHelperSlotCdf O2=1.7K/44M b0=1.7K/43M eval-O2=28K eval-O0=61K
+recipBesidePairSlotCdf O2=3.2K/100M b0=3.2K/100M eval-O2=20K eval-O0=70K
+recipDrawnFunctionTwiceCdf O2=710/15M b0=710/15M eval-O2=59K eval-O0=91K
+recipHelperComparison O2=120/6.0M b0=120/6.0M eval-O2=26K eval-O0=47K
+recipHelperDecreasingChainCdf O2=750/25M b0=750/25M eval-O2=50K eval-O0=190K
+recipHelperNestedAtomCdf O2=810/31M b0=810/31M eval-O2=82K eval-O0=280K
+recipHelperParameterCdf O2=400/8.0M b0=400/8.0M eval-O2=65K eval-O0=71K
+recipHelperPositiveSupportCdf O2=350/6.4M b0=350/6.4M eval-O2=32K eval-O0=42K
+recipHelperScaledCdf O2=330/18M b0=330/18M eval-O2=53K eval-O0=220K
+recipHelperTwiceCdf O2=620/22M b0=620/22M eval-O2=97K eval-O0=210K
+recipHelperTwoArgumentsCdf O2=490/13M b0=490/13M eval-O2=59K eval-O0=94K
 recipLogNormal O2=100/2.0M b0=100/2.0M eval-O2=62K eval-O0=64K
 recipPositiveSupportCdf O2=250/14M b0=250/14M eval-O2=34K eval-O0=87K
+recipSwappedPairSlotCdf O2=2.2K/78M b0=2.2K/78M eval-O2=58K eval-O0=160K
 recordFieldTestThroughHelper O2=540/28M b0=540/28M eval-O2=83K eval-O0=1.8M
 recordFieldTestThroughPairWrapper O2=310/24M b0=310/24M eval-O2=78K eval-O0=1.9M
 recordReadThroughParameterAndAlias O2=1.1K/72M b0=1.1K/72M eval-O2=390K eval-O0=1.5M

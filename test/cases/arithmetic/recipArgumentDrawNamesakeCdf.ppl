@@ -1,0 +1,2 @@
+h z y x = ((draw a = (draw w = z in recip w) in recip a) < 3.0, recip (recip y + 0.5))
+main = draw w = Uniform - 2.0 in h Uniform Normal Uniform

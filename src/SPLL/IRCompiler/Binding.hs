@@ -34,7 +34,14 @@ module SPLL.IRCompiler.Binding (
   reinferRecovered,
   usesThroughBinders,
   mkDeepAnyCheck,
-  mkSafeInvExpr
+  mkSafeInvExpr,
+  enterCall,
+  inAnotherCall,
+  drawnFunctions,
+  visibleFunctions,
+  subTerms,
+  reachedTerms,
+  appliedNames
 ) where
 
 import SPLL.ReservedNames (distributionPrimitiveNames)
@@ -52,6 +59,7 @@ import SPLL.Typing.ModalityInfer (reinferGiven, reinferGivenLaws, lambdaParamLaw
 import SPLL.Semiring
 import Control.Monad (forM, guard)
 import Data.Monoid (Any(..))
+import qualified Data.Map.Lazy as LMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import GHC.Stack (HasCallStack)
@@ -678,3 +686,127 @@ getProbIndex es =
     pt x = pType (getTypeInfo x)
     pTypes = map pt es
     zipped = zip pTypes [0..]
+
+-- | A binding (a lambda applied in place), or a saturated call of a top-level
+-- function or its bare name, as its body compiled here: the parameters are read
+-- under fresh names, a known argument is let-bound to its own, and a random one
+-- the body reads once stands at that read ('readOnceInPlace'), where it has its
+-- own law. 'Nothing', with nothing bound, where a random argument is read more
+-- often or reads a value this scope does not fix, where the function is
+-- recursive, or where entering it would copy too many bodies.
+enterCall :: CompilerMetadata -> Expr -> CompilerMonad (Maybe (CompilerMetadata, Expr))
+enterCall meta0 e = case opened of
+  Nothing -> return Nothing
+  Just (params, args, calleeBody) -> do
+    -- Fresh names meet no name of this scope's.
+    fresh <- mapM (mkVariable . snd) params
+    let names = zip (map snd params) fresh
+        renamed = foldr (uncurry renameFreeVar) calleeBody names
+        known = [ (q, a) | (q, a) <- zip fresh args, pt a == Deterministic ]
+        random = [ (q, a) | (q, a) <- zip fresh args, pt a /= Deterministic, q `Set.member` freeVarsExpr renamed ]
+    if not (all (\(q, a) -> readOnceInPlace q a renamed && readsKnown a) random) then return Nothing else do
+      vals <- mapM (toIRGenerate meta . snd) known
+      setVariables (zip (map fst known) vals)
+      let types = zip fresh (map fst params)
+          scope = nodeChainNames calleeBody
+          -- The body of a binding inside is fetched as the program has it.
+          asFetched = [ (p, Expr (makeTypeInfo { rType = t, pType = Deterministic }) (Var q), scope) | (p, q) <- names, Just t <- [lookup q types] ]
+                    ++ [ (q, a, scope) | (q, a) <- random ]
+          m = enteredScope calleeBody names (bindRenamed meta [ (q, rType (getTypeInfo a), a) | (q, a) <- known ])
+          m' = m { inPlaceArgs = asFetched ++ inPlaceArgs m }
+          placed = foldr (uncurry substituteVar) renamed random
+      -- Annotated anew: a function's body was, with its parameters known.
+      return (Just (m', reinferGiven (reinferContext m') (recoveredVars m') (fromMaybe placed (withoutUnreadArguments True m' placed))))
+  where
+    meta = case e of
+      Expr _ (Apply l _) -> fromMaybe meta0 (inAnotherCall meta0 l)
+      _ -> meta0
+    pt = pType . getTypeInfo
+    -- Whether an expression reads, of the local names, only ones whose value is
+    -- fixed here. A binding in place also reads one marginalised into it; a
+    -- function's body is inferred anew without the law of such a name.
+    readsKnown = knownUnder Set.empty
+    knownUnder bound x = case x of
+      Expr ti (Var n) | n `Set.notMember` bound, Just bv <- Map.lookup n (lawEnv meta) ->
+        bvRecovered bv || pType ti == Deterministic || isJust (bvForm bv) && inPlace
+      Expr _ (Lambda y b) -> knownUnder (Set.insert y bound) b
+      _ -> all (knownUnder bound) (getSubExprs x)
+    inPlace = case e of
+      Expr _ (Apply (Expr _ (Lambda _ _)) _) -> True
+      _ -> False
+    -- The parameters, their arguments and the body.
+    opened = case flattenApplySpine e of
+      (Expr _ (Var f), args) | Just (params, calleeBody) <- parametersOf (length args) =<< callee f -> Just (params, args, calleeBody)
+      (l@(Expr _ (Lambda _ _)), args) | Just (params, calleeBody) <- parametersOf (length args) l -> Just (params, args, calleeBody)
+      _ -> Nothing
+    -- A top-level function's definition, where it can be compiled here.
+    callee f = case Map.lookup f entries of
+      Just n | n <= maxEntries, Map.notMember f (lawEnv meta), all (`Map.notMember` lawEnv meta) (calls f) -> lookup f fns
+      _ -> Nothing
+    -- Each call entered is a copy of its body, and the arms of an @if@ may all
+    -- call the same function: a chain of such functions is entered only where
+    -- the copies stay few.
+    maxEntries = 24 :: Int
+    fns = functions (compilingProgram meta)
+    calls g = maybe [] (filter (isJust . (`lookup` fns)) . Set.toList . freeVarsExpr) (lookup g fns)
+    -- Per non-recursive function, how many bodies entering it copies (lazy: an
+    -- entry reads those of the functions it calls).
+    entries = LMap.fromList [ (f, min (maxEntries + 1) (1 + entriesIn calleeBody)) | (f, calleeBody) <- fns, not (recursive f) ]
+    entriesIn x = case x of
+      Expr _ (Lambda _ b) -> entriesIn b
+      Expr _ (IfThenElse _ a b) -> entriesIn a + entriesIn b
+      Expr _ (InjF (Named name) ps) | isFieldConstructor (adtDecls meta) name -> sum (map entriesIn ps)
+      Expr _ (Apply _ _) | (h, args) <- flattenApplySpine x -> sum (map entriesIn (h : args))
+      Expr _ (Var f) -> Map.findWithDefault 0 f entries
+      _ -> 0
+    recursive g = g `Set.member` reach Set.empty (calls g)
+    reach seen [] = seen
+    reach seen (g : gs) | g `Set.member` seen = reach seen gs
+                        | otherwise = reach (Set.insert g seen) (calls g ++ gs)
+    parametersOf :: Int -> Expr -> Maybe ([(RType, String)], Expr)
+    parametersOf 0 calleeBody = if isTArrowType (rType (getTypeInfo calleeBody)) then Nothing else Just ([], calleeBody)
+    parametersOf n (Expr ti (Lambda p b)) | TArrow t _ <- rType ti, not (isTArrowType t) =
+      (\(ps, calleeBody) -> ((t, p) : ps, calleeBody)) <$> parametersOf (n - 1) b
+    parametersOf _ _ = Nothing
+
+-- | The metadata for an application whose lambda is being compiled for another
+-- application around this one, the outer @g@ of @g (g x)@: without what stands
+-- in place, or was renamed, in that one's body, whose nodes and variables have
+-- the same names as this one's. What encloses the lambda itself stays.
+-- 'Nothing' where there is no such application.
+inAnotherCall :: CompilerMetadata -> Expr -> Maybe CompilerMetadata
+inAnotherCall meta l
+  | null (inPlaceArgs meta) && null (enteredScopes meta) = Nothing
+  | Just (lamCN, LambdaInfo _ bodyCN, _) <- findEquivalentExpression (fcData meta) (chainName (getTypeInfo l))
+  , nodes <- nodeChainNames (findExprWithCN (map snd (functions (compilingProgram meta))) bodyCN)
+  , stays <- \scope -> lamCN `Set.member` scope || Set.disjoint nodes scope
+  , placed <- filter (\(_, _, scope) -> stays scope) (inPlaceArgs meta)
+  , entered <- filter (stays . fst) (enteredScopes meta)
+  , length placed < length (inPlaceArgs meta) || length entered < length (enteredScopes meta)
+  = Just meta { inPlaceArgs = placed, enteredScopes = entered }
+  | otherwise = Nothing
+
+-- | The lambdas drawn in the function around a node, by variable.
+drawnFunctions :: CompilerMetadata -> ChainName -> [(String, Expr)]
+drawnFunctions meta cn = concat (take 1
+  [ [ (f, lam) | Expr _ (Apply (Expr _ (Lambda f _)) lam@(Expr _ (Lambda _ _))) <- es ]
+  | (_, e) <- functions (compilingProgram meta), let es = subTerms e, any ((== cn) . chainName . getTypeInfo) es ])
+
+-- | The functions of the program and those drawn around an expression.
+visibleFunctions :: CompilerMetadata -> Expr -> [(String, Expr)]
+visibleFunctions meta e = drawnFunctions meta (chainName (getTypeInfo e)) ++ functions (compilingProgram meta)
+
+subTerms :: Expr -> [Expr]
+subTerms e = e : concatMap subTerms (getSubExprs e)
+
+-- | Every node of an expression and of the functions, of these, it calls.
+reachedTerms :: [(String, Expr)] -> Expr -> [Expr]
+reachedTerms fns = go Set.empty . (: [])
+  where
+    go _ [] = []
+    go seen (e : es) = subTerms e ++ go (Set.union seen new) ([ f | n <- Set.toList new, Just f <- [lookup n fns] ] ++ es)
+      where new = freeVarsExpr e `Set.difference` seen
+
+-- | The builtins these nodes apply.
+appliedNames :: [Expr] -> [String]
+appliedNames es = [ name | Expr _ (InjF (Named name) _) <- es ]
