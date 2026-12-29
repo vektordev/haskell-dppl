@@ -211,6 +211,8 @@ helperParamZeroTimesUniform h.integ=3 h.prob=3
 helperParamZeroTimesUniformShifted h.integ=3 h.prob=3
 helperPermutedLU main.prob=98 plu.integ=3 plu.prob=12
 helperTupleFieldBesideFreshDraw g.prob=3 main.integ=7 main.prob=6
+helperUnreadAroundDeclaration f.prob=4
+helperUnreadBesideAliasedArgument f.prob=4 main.prob=5
 helperUnreadLastArgument f.prob=4 main.integ=6 main.prob=6
 helperUnreadLastArgumentOtherNames f.prob=4 f__m1.prob=5 main.integ=11 main.prob=12
 helperUnreadRandomArgumentCallerNamesClash g.integ=5 g.prob=5

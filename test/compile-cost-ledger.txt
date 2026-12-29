@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=790K/45G b0=790K/48G
+# total O2=790K/45G b0=800K/48G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -498,6 +498,9 @@ helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
 helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
+helperUnreadAroundDeclaration O2=530/9.1M b0=530/9.1M eval-O2=82K eval-O0=100K
+helperUnreadBesideAliasedArgument O2=1.1K/24M b0=1.1K/24M eval-O2=110K eval-O0=240K
+helperUnreadBesideArgumentReadTwice O2=260/3.8M b0=260/3.8M eval-O2=24K eval-O0=37K
 helperUnreadDrawnArgument O2=320/8.0M b0=320/8.0M eval-O2=58K eval-O0=63K
 helperUnreadLastArgument O2=620/14M b0=620/14M eval-O2=46K eval-O0=110K
 helperUnreadLastArgumentOtherNames O2=1.7K/54M b0=1.7K/54M eval-O2=45K eval-O0=130K

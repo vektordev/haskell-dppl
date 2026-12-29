@@ -1,0 +1,3 @@
+n = Normal
+f x y = (x, y < 0.3)
+main = f n n
