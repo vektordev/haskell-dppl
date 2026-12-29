@@ -124,6 +124,7 @@ ctorTestOfAliasedAdtDraw main__m01.prob=5
 ctorTestOverTransformedDraw main.integ=9 main.prob=9
 ctorTestOverTransformedField main.integ=8 main.prob=8
 curriedHelperEnumArg match.integ=3 match.prob=3
+declarationThroughAliases main.integ=8 main.prob=7
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
 densityOfPairMadeInGuardedCall main.integ=37 main.prob=32

@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=790K/45G b0=800K/48G
+# total O2=800K/45G b0=800K/48G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -287,6 +287,9 @@ curriedTupleBodyFirstDetSecondProbabilistic O2=270/7.5M b0=270/7.4M eval-O2=23K 
 curriedTupleBodyFirstProbabilisticSecondDet O2=330/13M b0=330/13M eval-O2=24K eval-O0=43K
 deadBindingIntractable O2=57/1.5M b0=57/1.5M eval-O2=35K eval-O0=37K
 deadParamIntractable O2=110/2.4M b0=110/2.4M eval-O2=46K eval-O0=48K
+declarationPassedBesideItsDraw O2=440/6.1M b0=440/6.0M eval-O2=69K eval-O0=74K
+declarationPassedTwice O2=450/7.7M b0=450/7.7M eval-O2=100K eval-O0=140K
+declarationThroughAliases O2=1.9K/36M b0=1.9K/35M eval-O2=76K eval-O0=140K
 decreasingRecursionEnumeratedArgument O2=540/29M b0=300/27M eval-O2=27K eval-O0=46K
 decreasingRecursionEnumeratedArgumentDensity O2=1.4K/87M b0=500/43M eval-O2=83K eval-O0=190K
 decreasingRecursionMarkovChain O2=760/100M b0=260/89M eval-O2=310K eval-O0=810K

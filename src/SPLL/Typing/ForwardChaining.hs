@@ -2594,10 +2594,21 @@ lambdasToHornClauses lets clauses fns = fixpointLoop fExprs clauses
 
 -- Top level functions act like an apply binding their body to their name
 constructTopLevelEquivalenceClauses :: LetEquivalences -> [[HornClause]] -> [FnDecl] -> [[HornClause]]
-constructTopLevelEquivalenceClauses lets clauses decls = concatMap (constructTopLevelEquivalenceClauses' lets clauses (map snd decls)) decls
+constructTopLevelEquivalenceClauses lets clauses decls = concatMap (constructTopLevelEquivalenceClauses' lets clauses (drawingDecls decls) (map snd decls)) decls
 
-constructTopLevelEquivalenceClauses' :: LetEquivalences -> [[HornClause]] -> [Expr] -> FnDecl -> [[HornClause]]
-constructTopLevelEquivalenceClauses' lets clauses exprs (name, expr) = case rType (getTypeInfo expr) of
+-- | The declarations whose evaluation may draw, by themselves or through one
+-- they name.
+drawingDecls :: [FnDecl] -> Set String
+drawingDecls decls = grow (Set.fromList [ f | (f, b) <- decls, hasRandomLeaf b ])
+  where
+    named = [ (f, freeVarsExpr b) | (f, b) <- decls ]
+    grow known
+      | Set.size more == Set.size known = known
+      | otherwise = grow more
+      where more = Set.union known (Set.fromList [ f | (f, vs) <- named, not (Set.disjoint vs known) ])
+
+constructTopLevelEquivalenceClauses' :: LetEquivalences -> [[HornClause]] -> Set String -> [Expr] -> FnDecl -> [[HornClause]]
+constructTopLevelEquivalenceClauses' lets clauses drawing exprs (name, expr) = case rType (getTypeInfo expr) of
   -- A function-typed declaration whose body is not one lambda -- e.g.
   -- @pick = if c then (\\x -> ..) else (\\x -> ..)@, a randomly selected
   -- closure -- has no single body to tag per-invocation copies against, the
@@ -2614,6 +2625,9 @@ constructTopLevelEquivalenceClauses' lets clauses exprs (name, expr) = case rTyp
     (varClauses, applyCnt) <- associateFunctionVariable name (getChainName expr) "" otherExpr
     let taggedDependents = concatMap (\tag -> map (tagGroup tag) dependent) [0..applyCnt - 1]
     return $ varClauses ++ taggedDependents) exprs
+  -- Every reference to a random declaration is a draw of its own. Tied to the
+  -- one body, a witness of one reference would count for the others.
+  _ | name `Set.member` drawing -> []
   _ -> concatMap (associateVariable name (getChainName expr) "") exprs
   where
     isLambdaDecl (Expr _ Lambda{}) = True
