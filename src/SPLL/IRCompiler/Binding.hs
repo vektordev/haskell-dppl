@@ -297,7 +297,8 @@ knownValue meta e
 
 -- | A call of a top-level function with a hole for each random argument whose
 -- parameter the function never reads: that argument integrates out to one, and
--- without it the call is a known value where its other arguments are. With
+-- without it the call is a known value where its other arguments are. An argument
+-- of known value that generating would draw for (@fst (True, Uniform)@) goes too. With
 -- @everywhere@, also the calls inside the expression. 'Nothing' where there is
 -- none.
 withoutUnreadArguments :: Bool -> CompilerMetadata -> Expr -> Maybe Expr
@@ -310,7 +311,7 @@ withoutUnreadArguments everywhere meta e0 = if changed then Just e1 else Nothing
     holes e = case flattenApplySpine e of
       (Expr _ (Var f), args)
         | Map.notMember f (lawEnv meta), Just fBody <- lookup f (functions (compilingProgram meta))
-        , unread <- [ not r && pType (getTypeInfo a) /= Deterministic | (a, r) <- zip args (reads' fBody ++ repeat True) ]
+        , unread <- [ not r && (pType (getTypeInfo a) /= Deterministic || drawsUnread meta a) | (a, r) <- zip args (reads' fBody ++ repeat True) ]
         , or unread -> (Any True, fill (reverse unread) e)
       _ -> (Any False, e)
     reads' b = case b of

@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=940K/50G b0=940K/53G
+# total O2=950K/50G b0=950K/54G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
 accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
@@ -1110,6 +1110,7 @@ uniformNeg O2=85/3.9M b0=85/3.8M eval-O2=29K eval-O0=45K
 uniformSub O2=65/1.8M b0=65/1.8M eval-O2=42K eval-O0=49K
 unitFactorHelper O2=100/3.1M b0=100/3.1M eval-O2=27K eval-O0=28K
 unpackNeuralADT O2=290/6.3M b0=300/6.3M eval-O2=740 eval-O0=740
+unreadKnownArgumentThatDraws O2=770/12M b0=770/12M eval-O2=76K eval-O0=96K
 unwitnessedGaussianLetChain O2=58/2.0M b0=58/1.9M eval-O2=40K eval-O0=42K
 varAlias O2=170/2.7M b0=170/2.7M eval-O2=39K eval-O0=41K
 wideProductSceneCount O2=8.3K/210M b0=6.4K/170M eval-O2=910M eval-O0=6.7G
@@ -1144,6 +1145,7 @@ zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 zeroScaledArgumentsOfHelper O2=1.1K/31M b0=1.1K/31M eval-O2=110K eval-O0=340K
 zeroScaledDrawBesideSharedSlot O2=500/13M b0=500/13M eval-O2=45K eval-O0=110K
 zeroScaledReadFirst O2=250/5.9M b0=250/5.8M eval-O2=35K eval-O0=73K
+zeroScaledSlotInHelperArm O2=2.2K/64M b0=2.2K/64M eval-O2=190K eval-O0=660K
 zeroScaledSlotInOneArm O2=650/14M b0=650/14M eval-O2=44K eval-O0=59K
 # Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.

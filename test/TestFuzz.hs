@@ -620,6 +620,10 @@ knownOverPromises =
   , ("it is read more than once, so the slots it reaches are correlated", "ptype-density-integral-split-per-variant-admission")
     -- The same class, a call with several random arguments.
   , ("binding more than one random argument: the slots they reach are correlated", "ptype-density-integral-split-per-variant-admission")
+    -- A known value computed past a draw it discards: an unread redex binder
+    -- (@snd ((\v -> (left 1.4, [True])) (Uniform < 0.6))@) or a field of a
+    -- tuple literal that is projected away. Seed 495345 reaches it.
+  , ("draws an argument nothing reads, is not compared against a query", "unread-redex-argument-and-literal-projection-residue")
   ]
 
 

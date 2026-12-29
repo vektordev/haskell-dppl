@@ -206,6 +206,16 @@ knownDivergences =
   -- inverted through c / inf = 0, as a helper's zero divisor is (0.0 at dim 1
   -- for 0.25). Pinned by known-issues/helperNumeratorZeroDivisor.
   , Known "zeroDivisorBoundNumerator" HelperExtract "extract (mult z (recip 0.0))" "runtime-zero-divisor-probability-disagrees-with-generate"
+  -- A pair taken apart by one helper and made by another (or wrapped as
+  -- @fst (e, 0.0)@): the scale of the outer one is applied to the value as a
+  -- whole, a point-mass field included (0.25 for 0.5). Pinned by
+  -- known-issues/densityOfNestedPairHelpersScalesPointMass.
+  , Known "densityOfScaledPairMixtureWithAtoms" HelperExtract "" nestedPairScale
+  , Known "densityOfScaledPairMixtureWithAtoms" TupleLaw "pair-fst (if" nestedPairScale
+  , Known "densityOfPairMadePastUnreadArgument" HelperExtract "" nestedPairScale
+  , Known "densityOfPairMadePastUnreadArgument" TupleLaw "pair-fst (h2" nestedPairScale
+  , Known "cdfDrawnPairNegativeScaleOfAtoms" HelperExtract "" nestedPairScale
+  , Known "cdfDrawnPairNegativeScaleOfAtoms" TupleLaw "pair-fst (TCons" nestedPairScale
   ] ++
   -- `v < 1.0` flipped to `not ((1.0 < v) || (1.0 == v))` beside `v == 1.0`:
   -- the strict half keeps the atom at 1.0 as a member (1.4207 for 0.9207).
@@ -218,6 +228,7 @@ knownDivergences =
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
     equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
+    nestedPairScale = "cdf-of-nested-pair-helpers-with-negative-factor-refused"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
@@ -247,14 +258,16 @@ knownSequenceDivergences =
   , KnownSeq "aliasedParameterOfNestedTupleArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "tupleDrawBesideItsAliasInArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "fstOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
-  -- The same behind the alias's own helper, with the constructor test and the
-  -- whole draw read in the inner one: every True first slot answers 1.0.
-  -- Checked by 'fixedSequences'.
-  , KnownSeq "ctorTestOfAliasedAdtDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The single-step entry of 'knownDivergences', whose site names the variable:
   -- a renaming before the negation hides it. Reached by seed 20261015 once
   -- constructorTestBesideFieldOfPairedRecord left the corpus.
   , KnownSeq "closedBoundFloatAtomDisjunction" [CompareFlip] "set-witness-null-set-boundary-conventions"
+  -- The if-flip's `not` in a helper, so that it is not swapped back into the
+  -- arms: the equality's density is lost, as in the single-step entries of
+  -- observeNegatedContinuousEqualsLetfree. Pinned by
+  -- known-issues/negationBehindHelperDropsDensity; reached by seed 20261014
+  -- on 800aea09. Checked by 'fixedSequences'.
+  , KnownSeq "observeContinuousEqualsLetfree" [IfFlip, HelperExtract] "if-complement-drops-hidden-negation-density"
   ]
 
 -- | Sequences that reach a 'knownSequenceDivergences' entry, spelled out so
@@ -264,8 +277,8 @@ knownSequenceDivergences =
 -- fixed the case fails, and the entry goes.
 fixedSequences :: [(String, [(Family, String)])]
 fixedSequences =
-  [ ("ctorTestOfAliasedAdtDraw", [ (HelperExtract, "main: extract (draw heard = rwv0 in")
-                                 , (HelperExtract, "rwh0: extract (TCons (isFace heard) heard)") ])
+  [ ("observeContinuousEqualsLetfree", [ (IfFlip, "main: if-flip (if (eq Normal 0.5)")
+                                       , (HelperExtract, "main: extract (not") ])
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known

@@ -23,6 +23,7 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybeKnowing
   , recoversReads
   , missesARead
+  , toMergedSeededInvExpr
   , constructionIR
   , splitPrefix
   , PointInverses
@@ -1418,6 +1419,29 @@ toSeededInvExpr :: FCData -> [ADTDecl] -> ChainName -> ChainName -> Maybe InvCha
 toSeededInvExpr fcData adtsDecls seedCN occCN =
   toValueExpr (hornClauses fcData) [ParameterHornClause seedCN] adtsDecls occCN
 
+-- | 'toSeededInvExpr', for a scalar occurrence in the given bound values (an
+-- alias's, a helper's argument). Where the chain runs through one of several reads
+-- of such a value and can stop there at a product with a zero factor ('freeChain'),
+-- another read may recover it (@h y = (0.0 * y, y)@): the reads are merged as a
+-- binding's are ('occurrenceValueExprs'). Only where none does, that read being open
+-- in the query, does the observation leave the variable free.
+toMergedSeededInvExpr :: FCData -> [ADTDecl] -> ChainName -> [ChainName] -> ChainName -> Maybe InvChain
+toMergedSeededInvExpr fcData adtsDecls seedCN valueCNs occCN = case toSeededInvExpr fcData adtsDecls seedCN occCN of
+  Just c | invFree c /= false, any readTwice valueCNs
+         , [m] <- occurrenceValueExprs fcData [ParameterHornClause seedCN] adtsDecls [occCN]
+         , invFree m == false ->
+      let true = IRConst (VBool True)
+          (inDomain, singular) = splitGuard (invGuard m)
+          open = IRIf (invReadsAny m) true (IRIf (fromMaybe false singular) true (IRIf inDomain (openAt (invValue m)) false))
+          saysNothing = IRIf (invReadsAny c) false (invFree c)
+          pick field = IRIf saysNothing (field m) (field c)
+      in Just (pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf saysNothing) (invDerivs m) (invDerivs c))
+                          (pick invGuard) (invReadsAny c) (pick invDomain)) { invFree = IRIf saysNothing open false }
+  one -> one
+  where
+    false = IRConst (VBool False)
+    readTwice v = Map.size (fnReads (fieldNodesFrom fcData [v])) > 1
+
 -- Performs forward chaining to create an expression, which calculates the value of a specific point in the AST given a set of parameter points in the AST.
 -- Also returns the derivative of that expression, and a guard: a Bool IRExpr that
 -- is False exactly when some step of the chain is a deconstructing inverse (e.g.
@@ -2304,7 +2328,7 @@ mergeExpr _ _ _ [x] = x
 -- A read through a product that may have a zero factor ('invFree') does not
 -- give the value there. Another read that never divides by zero does.
 mergeExpr _ _ _ (c : cs)
-  | invFree c /= IRConst (VBool False), not (any (holdsHole . invValue) (c : cs))
+  | invFree c /= IRConst (VBool False), all (knowsAll . chainKnowledge []) (c : cs)
   , sure : _ <- filter (isNothing . snd . splitGuard . invGuard) cs =
       let free = IRIf (invReadsAny c) (IRConst (VBool False)) (invFree c)
           pick field = IRIf free (field sure) (field c)

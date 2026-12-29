@@ -362,6 +362,9 @@ is what a failed domain guard says.
   one (`anyScalar`). A point transport answers `WFull` there. This is for a
   Float or Int variable.
 - **Another read recovers it** (`(0.0 * y, y)`): `mergeExpr` takes that one.
+  A set-witness transport follows one read, so where that read is of a helper's
+  parameter or an alias, `toMergedSeededInvExpr` merges the reads the same way,
+  and leaves the set `WFull` only where the query leaves the others open.
 - **Otherwise** the value is undetermined and the answer may hang on it:
   `invGuard` answers `singularError`, which `splitGuard` turns into a condition
   of its own, and the result is a run-time refusal, flagged possible. It is
@@ -806,7 +809,8 @@ tries them as a declared list. The engines:
   the argument is handed on to that one slot. The cumulative variant is refused
   where an argument is read more than once. An argument the function never reads
   is replaced by a hole first (`withoutUnreadArguments`): it integrates out to
-  one, and generating the call would draw it. An unread last argument is a dead
+  one, and generating the call would draw it. The same for one whose value is
+  known though generating it draws (`fst (True, Uniform)`). An unread last argument is a dead
   binding (`deadBinding`): the body is compiled with the leading parameters read
   as the call's arguments. A known value whose computation still draws something
   nothing reads (`drawsUnread`) is answered by the callee's inference function,

@@ -914,8 +914,9 @@ toIRInference meta cumulative (Expr t (Apply l v)) sample
 -- 'Var' equation further down would otherwise have let-bound as the spine's
 -- first, innermost partial call.
 toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply _ _)) sample
-  | (Expr _ (Var n), args@(_:_)) <- flattenApplySpine expr
-  , all ((== Deterministic) . pType . getTypeInfo) args
+  | (Expr _ (Var n), args0@(_:_)) <- flattenApplySpine expr
+  , all ((== Deterministic) . pType . getTypeInfo) args0
+  , (_, args) <- flattenApplySpine (fromMaybe expr (withoutUnreadArguments False meta expr))
   , Just (TArrow _ _, hasInference) <- lookup n (typeEnv meta) = do
       argIRs <- mapM (knownValue meta) args
       name <- if hasInference then calleeInferenceName meta cumulative n else return n
