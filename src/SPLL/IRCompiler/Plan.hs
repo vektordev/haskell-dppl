@@ -1812,7 +1812,7 @@ planBetaReduce meta env x b a
 -- once, ahead of every world.
 planOpenBinding :: CompilerMetadata -> PlanEnv -> Expr -> String -> Expr -> Expr -> PlanM (Either String (PlanEnv, Expr, [PLeafCon]))
 planOpenBinding meta env lam x b a = case planBetaReduce meta env x b a of
-  Right b' -> return (Right (env, testedReads (adtDecls meta) b', []))
+  Right b' -> return (Right (env, testedReads meta b', []))
   Left why -> do
     opened <- planOpenRead meta env a
     case opened of
@@ -2677,7 +2677,7 @@ planResolveApplyWith meta env overrides planBodyExpr = case collectApply planBod
   Just (fname, args) -> case lookup fname (functions (compilingProgram meta)) of
     Nothing -> return (Left ("call to '" ++ fname ++ "': not a top-level function (higher-order callees are not specializable)"))
     Just decl -> do
-      let (params, calleeBody) = testedReads (adtDecls meta) <$> unwrapCalleeLambdas decl
+      let (params, calleeBody) = testedReads meta <$> unwrapCalleeLambdas decl
       let splits = [ (i, a) | (i, a) <- zip [0..] args, isNothing (lookup i overrides), needsSplit a ]
       if length params /= length args
         then return (Left ("call to '" ++ fname ++ "': partial application is not specializable (expected "
@@ -2912,7 +2912,7 @@ planWitnessApply meta0 cumulative rt binding sample
       -- construct (a recovered witness, or an enumeration's loop variable when
       -- this is reached from an over-budget nested application) is
       -- Deterministic here and must dispatch as such.
-      let bodyExpr = testedReads (adtDecls meta) (reinferRecovered meta (recoveredVars meta) scopedBody)
+      let bodyExpr = testedReads meta (reinferRecovered meta (recoveredVars meta) scopedBody)
       let occs = bindOccs binding
       -- A projected read (@draw a = ob1 (readScene sym)@) binds the slice;
       -- its accessors' constructor flags constrain every world.
@@ -2978,24 +2978,63 @@ planWitnessApply meta0 cumulative rt binding sample
 -- | An expression with the total field reads of its variables spelled as a @case@
 -- spells them, which is what the plan traversal knows: @px o@ is @if isObj o then
 -- right (px! o) else left ()@. A test or read of such an answer (@case px o of ..@,
--- @isJust (px o)@) is the constructor's test or the field itself.
-testedReads :: [ADTDecl] -> Expr -> Expr
-testedReads decls = go
+-- @isJust (px o)@) is the constructor's test or the field itself, and so is an
+-- equality with one (@col o == Just Red@, @col a == col b@). A variable bound to a
+-- place or to such a read, as @case@ and @fromMaybe@ bind it, is replaced by it: a
+-- place is a function of the variables it reads, so its copies are one value.
+testedReads :: CompilerMetadata -> Expr -> Expr
+testedReads meta = go
   where
+    decls = adtDecls meta
+    prog = compilingProgram meta
+    -- A name read afresh at every mention, so not copied.
+    global v = v `elem` ["Uniform", "Normal"] || v `elem` map fst (functions prog)
     go e = case node e of
+      Apply (Expr _ (Lambda x b)) a | isPlace a || isJust (totalRead a) -> go (substituteVar x a b)
       InjF (Named f) [m]
-        | Just (is, field, x) <- totalRead m -> case f of
-            "isRight" -> as TBool (is x)
-            "isLeft" -> as TBool (InjF (Named "not") [Expr (typed TBool (getTypeInfo m)) (is x)])
-            "fromRightPartial" -> as (rType (getTypeInfo e)) (field x)
-            _ -> setSubExprs e (map go (getSubExprs e))
-      _ | Just (is, field, x) <- totalRead e, TEither _ fieldT <- rType (getTypeInfo e) ->
-            let new t = Expr (typed t (getTypeInfo e))
-            in as (rType (getTypeInfo e)) (IfThenElse (new TBool (is x))
-                 (new (TEither TUnit fieldT) (InjF (Named "right") [new fieldT (field x)]))
+        | Just r <- asMaybe m -> case f of
+            "isRight" -> isJustOf r
+            "isLeft" -> notE (isJustOf r)
+            "fromRightPartial" | (_, Just v) <- r -> v { ann = (ann v) { rType = rType (ann e) } }
+            _ -> down
+        where down = setSubExprs e (map go (getSubExprs e))
+      InjF (Named "eq") [l, r]
+        | any (isJust . totalRead) [l, r], Just l' <- asMaybe l, Just r' <- asMaybe r -> sameMaybe l' r'
+      -- @fromMaybe 0.0 (px o) > 0.5@: the comparison of each arm, which the traversal's
+      -- comparison of one leaf then knows.
+      InjF (Named f) [l, r]
+        | f `elem` ["lt", "gt", "eq"], Constant _ <- node r, l' <- go l, l' /= l, IfThenElse c a b <- node l' ->
+            ifE c (new TBool (InjF (Named f) [a, r])) (new TBool (InjF (Named f) [b, r]))
+        | f `elem` ["lt", "gt", "eq"], Constant _ <- node l, r' <- go r, r' /= r, IfThenElse c a b <- node r' ->
+            ifE c (new TBool (InjF (Named f) [l, a])) (new TBool (InjF (Named f) [l, b]))
+      _ | Just _ <- totalRead e, TEither _ fieldT <- rType (getTypeInfo e), Just (is, Just v) <- asMaybe e ->
+            new (rType (getTypeInfo e)) (IfThenElse is
+                 (new (TEither TUnit fieldT) (InjF (Named "right") [v]))
                  (new (TEither TUnit fieldT) (InjF (Named "left") [new TUnit (Constant VUnit)])))
         | otherwise -> setSubExprs e (map go (getSubExprs e))
-      where as t = Expr (typed t (getTypeInfo e))
+      where
+        new t = Expr (typed t (getTypeInfo e))
+        isJustOf (is, _) = is
+        notE x = case node x of
+          Constant (VBool b) -> new TBool (Constant (VBool (not b)))
+          _ -> new TBool (InjF (Named "not") [x])
+        ifE c x y = case node c of
+          Constant (VBool b) -> if b then x else y
+          _ -> new TBool (IfThenElse c x y)
+        sameMaybe (isL, vL) (isR, vR) =
+          ifE isL (ifE isR (maybe (constB True) (\(x, y) -> new TBool (InjF (Named "eq") [x, y])) ((,) <$> vL <*> vR)) (constB False)) (notE isR)
+        constB = new TBool . Constant . VBool
+        -- Whether a Maybe is a 'Just', and its payload: of a field read, or of one written out.
+        asMaybe m = case node m of
+          _ | Just (is, field, x) <- totalRead m ->
+                let payload = case rType (getTypeInfo m) of { TEither _ p -> p; other -> other }
+                    at t' = Expr (typed t' (getTypeInfo m))
+                in Just (at TBool (is x), Just (at payload (field x)))
+          Constant (VEither (Right v)) | TEither _ p <- rType (getTypeInfo m) -> Just (constB True, Just (new p (Constant v)))
+          Constant (VEither (Left _)) -> Just (constB False, Nothing)
+          InjF (Named "right") [v] -> Just (constB True, Just (go v))
+          InjF (Named "left") [_] -> Just (constB False, Nothing)
+          _ -> Nothing
     typed t ti = ti { rType = t, tags = [] }
     totalRead e = case node e of
       InjF (Named f) [x]
@@ -3003,7 +3042,7 @@ testedReads decls = go
             Just (\v -> InjF (Named ("is" ++ c)) [v], \v -> InjF (Named read') [v], x)
       _ -> Nothing
     isPlace x = case node x of
-      Var _ -> True
+      Var v -> not (global v)
       InjF (Named f) [y] -> (f `elem` ["fst", "snd"] || isJust (lookup f (fieldReads decls))) && isPlace y
       _ -> False
 

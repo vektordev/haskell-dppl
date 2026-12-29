@@ -1,0 +1,4 @@
+data O = Nil | Obj px::Float
+f x = if x < 0.3 then Obj Normal else Nil
+g o = case o of { Obj p -> p; Nil -> 7.0 }
+main = draw x = Uniform in g (f x)

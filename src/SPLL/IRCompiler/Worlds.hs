@@ -308,10 +308,10 @@ intersectSet ds s (WChoice c a b) = distributeChoice c (intersectSet ds s a) (in
 -- (s minus p) meet t is (s meet t) minus p: intersect first, then remove the
 -- point from whatever came out ('exceptPoint').
 intersectSet ds (WExcept s p) t = let (g1, st) = intersectSet ds s t
-                                      (g2, r)  = exceptPoint p st
+                                      (g2, r)  = exceptPoint ds p st
                                   in (g1 ++ g2, r)
 intersectSet ds t (WExcept s p) = let (g1, ts) = intersectSet ds t s
-                                      (g2, r)  = exceptPoint p ts
+                                      (g2, r)  = exceptPoint ds p ts
                                   in (g1 ++ g2, r)
 -- A point that is the bare marginal wildcard at runtime (the witness recovered
 -- from an ANY slot: @fromRight@ of @Right ANY@) constrains nothing, so the
@@ -336,8 +336,8 @@ intersectSet _ (WInterval lo1 hi1) (WInterval lo2 hi2) =
 -- constrains nothing, so there the result is the point's full set minus @p@,
 -- decided at runtime as in 'pointInInterval'. Everything else keeps the
 -- 'WExcept' and leaves the subtraction to 'measureSet'.
-exceptPoint :: IRExpr -> WSet -> ([IRExpr], WSet)
-exceptPoint _ WEmpty = ([], WEmpty)
+exceptPoint :: [ADTDecl] -> IRExpr -> WSet -> ([IRExpr], WSet)
+exceptPoint _ _ WEmpty = ([], WEmpty)
 -- A remaining point that is itself only partly known -- a constructor test's
 -- @C ANY@ -- is a set, not a point, and removing a point from it leaves the
 -- rest of it: @C ANY@ minus @C 7@ is every @C@ but @C 7@. The disequality
@@ -345,16 +345,38 @@ exceptPoint _ WEmpty = ([], WEmpty)
 -- d x == 7 then 1 else 0) else 0@ lost P(C 1) from p(0); found with
 -- fuzz-admission-oracle-bugs item 9). That shape keeps the subtraction, of the
 -- two points' meet, for 'measureSet', where they meet at all. Two that never
--- meet, @Obj ANY 0.5@ minus @Nil@, leave the first.
-exceptPoint p (WPoint q c)
+-- meet, @Obj ANY 0.5@ minus @Nil@, leave the first. Where the point taken away turns
+-- out to hold all of it (@(1, (2, ANY))@ minus @(1, ANY)@, 'coversAt'), nothing is left,
+-- which a mass minus itself does not say.
+exceptPoint _ p (WPoint q c)
   | neverMeet q p = ([], WPoint q c)
   | covers p q = ([], WEmpty)
-  | staticallyPartial (exposeConstructIR q) = ([], WExcept (WPoint q c) p)
-exceptPoint p (WPoint q c) =
+  | staticallyPartial (exposeConstructIR q) = ([ notIR g | let g = coversAt p q, g /= constFalseIR ], WExcept (WPoint q c) p)
+exceptPoint _ p (WPoint q c) =
   ( [tolerateAny q (notIR (IROp OpEq q p))]
   , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
-exceptPoint p (WChoice c a b) = distributeChoice c (exceptPoint p a) (exceptPoint p b)
-exceptPoint p s = ([], WExcept s p)
+exceptPoint ds p (WChoice c a b) = distributeChoice c (exceptPoint ds p a) (exceptPoint ds p b)
+-- Every constructor of the type taken away from the whole of it.
+exceptPoint ds p s
+  | Just ps <- takenFromAll s, exhausts ds (p : ps) = ([], WEmpty)
+  | otherwise = ([], WExcept s p)
+  where takenFromAll set = case set of
+          WFull -> Just []
+          WExcept s' q -> (q :) <$> takenFromAll s'
+          _ -> Nothing
+
+-- | Whether points name every constructor of their type, with all fields open.
+exhausts :: [ADTDecl] -> [IRExpr] -> Bool
+exhausts ds ps = any (all (`elem` names)) (types ++ [["True", "False"], [show TgLeft, show TgRight]])
+  where
+    types = [ map fst (constructors d) | d <- ds, any ((`elem` names) . fst) (constructors d) ]
+    names = mapMaybe (name . snd . splitPrefix . exposeConstructIR) ps
+    name e = case e of
+      IRConst (VBool b) -> Just (show b)
+      _ -> case constructionIR e of
+        Just (_, c, fs) | all open fs -> Just c
+        _ -> Nothing
+    open f = f `elem` [IRConst VAny, IRConst (VList AnyList)]
 
 -- | A point constraint meeting an interval one. The point normally wins (it is
 -- the strictly smaller set), guarded by membership -- but when the point is the
@@ -503,7 +525,7 @@ neverMeet a b = case (built a, built b) of
 -- | Whether the first witness is a pattern of wildcards every value of the
 -- second matches: @Obj ANY ANY@ covers @Obj Red ANY@.
 covers :: IRExpr -> IRExpr -> Bool
-covers p q = case (built p, built q) of
+covers p q = p == q || case (built p, built q) of
   (Just (_, c, fs), Just (_, d, gs)) -> c == d && and (zipWith fieldCovers fs gs)
   _ -> False
   where
@@ -512,6 +534,27 @@ covers p q = case (built p, built q) of
       IRConst VAny -> True
       IRConst (VList AnyList) -> True
       _ -> covers f g
+
+-- | Bool IR: 'covers', decided at run time where a field is a literal and the other's
+-- value is read off the observation. Two such reads are not compared: an @ANY@ may be
+-- anywhere in them.
+coversAt :: IRExpr -> IRExpr -> IRExpr
+coversAt p q
+  | covers p q = constTrueIR
+  | otherwise = case (built p, built q) of
+      (Just (_, c, fs), Just (_, d, gs))
+        | c == d -> foldr (\g acc -> if constFalseIR `elem` [g, acc] then constFalseIR else pickIR g acc constFalseIR) constTrueIR (zipWith field fs gs)
+        | otherwise -> constFalseIR
+      _ -> constFalseIR
+  where
+    built = constructionIR . snd . splitPrefix . exposeConstructIR
+    field f g
+      | f `elem` [IRConst VAny, IRConst (VList AnyList)] = constTrueIR
+      | scalar f || scalar g, IRConst VAny `notElem` [f, g] = pickIR (isAnyIR g) constFalseIR (tolerateAny f (foldStatic (IROp OpEq f g)))
+      | otherwise = coversAt f g
+    scalar e = case e of
+      IRConst v -> case v of { VInt _ -> True; VBool _ -> True; VSymbol _ -> True; VFloat _ -> True; VUnit -> True; _ -> False }
+      _ -> False
 
 -- | A pair, spelled as the pair of its fields.
 projections :: IRExpr -> IRExpr
@@ -1592,10 +1635,15 @@ invertOntoValue meta occs e ys = do
                       -- Any value of @s@ but the point: @case col o of { Just x ->
                       -- isRed x; .. }@ observed False leaves @Just ANY@ minus @Just Red@.
                       WExcept s p | notInterval s -> do
-                        inside <- through gY fY s
-                        other <- complementWorlds meta occs e p (WPoint constFalseIR const1)
-                        return ((\as bs -> [ intersectW (adtDecls meta) a b | a <- as, b <- bs ]) <$> inside <*> other)
-                      _ -> do
+                        whole <- onto gY fY setY
+                        case whole of
+                          Just _ -> return whole
+                          Nothing -> do
+                            inside <- through gY fY s
+                            other <- complementWorlds meta occs e p (WPoint constFalseIR const1)
+                            return ((\as bs -> [ intersectW (adtDecls meta) a b | a <- as, b <- bs ]) <$> inside <*> other)
+                      _ -> onto gY fY setY
+                    onto gY fY setY = do
                         wsX <- invertToWorlds meta occs e setY
                         -- A y-world's residue factors read y at its observed
                         -- value, a function of the sample alone, so they

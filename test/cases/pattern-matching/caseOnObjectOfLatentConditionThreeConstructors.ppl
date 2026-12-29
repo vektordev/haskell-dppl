@@ -1,0 +1,2 @@
+data O = Nil | Obj px::Float | Two qx::Float
+main = draw x = Uniform in draw o = (if x < 0.3 then Obj Normal else if x < 0.5 then Two Normal else Nil) in case o of { Obj p -> p; Two q -> q + 1.0; Nil -> 7.0 }

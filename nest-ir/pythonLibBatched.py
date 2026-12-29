@@ -1416,7 +1416,9 @@ def split_branch(c, then_arm, else_arm, *free):
     return else_arm(None, *free)
   total = m.shape[0]
   halves = [torch.nonzero(m).flatten(), torch.nonzero(~m).flatten()]
-  parts = [arm(None, *[_slice_batch(v, idx, total) for v in free])
+  # An arm's own mixed select ('split_uniform') splits the arm's half here: its
+  # mask has the half's length, which the enclosing split_retry can't slice by.
+  parts = [split_retry(functools.partial(arm, None), *[_slice_batch(v, idx, total) for v in free])
            for arm, idx in zip((then_arm, else_arm), halves)]
   return _scatter(parts, [idx.tolist() for idx in halves], total)
 

@@ -1,0 +1,2 @@
+data O = Nil | Obj px::Int
+main = draw x = Uniform in draw o = (if x < 0.3 then Obj (if Uniform < 0.4 then 1 else 2) else Nil) in case o of { Obj p -> p; Nil -> 7 }

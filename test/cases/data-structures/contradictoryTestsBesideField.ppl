@@ -1,0 +1,2 @@
+i = if Uniform < 0.4 then 1 else 2
+main = draw e = (i, (i, Normal)) in (fst e == 1, (fst (snd e), fst e == 1))

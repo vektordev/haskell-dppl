@@ -1,0 +1,3 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+main = draw x = Uniform in draw o = (if x < 0.3 then Obj (if Uniform < 0.4 then Red else Green) Normal else Nil) in case o of { Obj c _ -> isRed c; Nil -> False }

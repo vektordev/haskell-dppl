@@ -1,0 +1,5 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+data Sc = Sc s1::O, s2::O
+neural rd :: (Symbol -> Sc)
+main s = draw o = rd s in Sc (case px (s1 o) of { Just x -> Obj Green x; Nothing -> Nil }) (s2 o)
