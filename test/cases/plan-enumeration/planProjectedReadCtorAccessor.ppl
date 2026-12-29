@@ -9,4 +9,4 @@
 data Color = Red | Green
 data Object = Nil | Obj color::Color, px::Float
 neural readObj :: (Symbol -> Object)
-main s = draw p = px (readObj s) in p - 1.0
+main s = draw p = px (readObj s) in case p of { Just x -> x - 1.0; Nothing -> 7.0 }

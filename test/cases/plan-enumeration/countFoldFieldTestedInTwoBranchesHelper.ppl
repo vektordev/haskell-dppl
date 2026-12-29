@@ -3,10 +3,10 @@ data Shape = Cube | Sphere
 data Object = Nil | Obj color::Color, shape::Shape
 data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 neural readScene :: (Symbol -> Scene)
-isA o = if isBlue (color o) then isCube (shape o) else False
-isT o = isRed (color o)
+isA o = case o of { Obj c s -> if isBlue c then isCube s else False; Nil -> False }
+isT o = case o of { Obj c _ -> isRed c; Nil -> False }
 hit o = if isNil o then 0 else (if isA o then 1 else 0) + (if isT o then 1 else 0)
-num s = if isEmpty s then 0 else hit (obj s) + num (rest s)
+num s = case s of { Empty -> 0; SCons o r -> hit o + num r }
 main sym = draw sc = readScene sym in num sc
 -- countFoldFieldTestedInTwoBranches with the shape hidden in Bool helpers
 -- (task count-fold-field-tested-in-two-branches-exponential): `isA`'s False

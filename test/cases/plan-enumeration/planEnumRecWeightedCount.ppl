@@ -19,6 +19,6 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 5
 
 neural readScene :: (Symbol -> Scene)
 
-weightedRed w s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then w else 0.0) else 0.0) + weightedRed (w + 1.0) (rest s)
+weightedRed w s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then w else 0.0; NoObj -> 0.0 }) + weightedRed (w + 1.0) r }
 
 main sym = draw scene = readScene sym in if weightedRed 1.0 scene > 2.5 then 1 else 0

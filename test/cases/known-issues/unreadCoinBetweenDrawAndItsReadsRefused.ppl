@@ -1,2 +1,2 @@
 data Object = Nil | Obj px::Float
-main = draw a = (if Uniform < 0.3 then Nil else Obj Normal) in draw b = Uniform < 0.5 in if isObj a then px a else 5.0
+main = draw a = (if Uniform < 0.3 then Nil else Obj Normal) in draw b = Uniform < 0.5 in case a of { Obj x -> x; Nil -> 5.0 }

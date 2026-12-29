@@ -12,4 +12,4 @@
 data Color = Red | Green
 data Object = Nil | Obj color::Color, px::Float
 neural readObj :: (Symbol -> Object)
-main s = draw o = readObj s in if isObj o then 1.0 - 2.0 * px o else 5.0
+main s = draw o = readObj s in case o of { Obj _ x -> 1.0 - 2.0 * x; Nil -> 5.0 }

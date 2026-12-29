@@ -14,6 +14,6 @@
 data Object = NoObj | Obj x::Float
 data Scene = Scene o1::Object, o2::Object
 neural readScene :: (Symbol -> Scene)
-g o = if isNoObj o then 0 else (if x o > 0.5 then 1 else 0)
+g o = case o of { NoObj -> 0; Obj p -> if p > 0.5 then 1 else 0 }
 h o = if g o > 0 then g o + 1 else 0
 main s = draw sc = readScene s in h (o1 sc) + g (o2 sc)

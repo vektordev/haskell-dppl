@@ -11,4 +11,4 @@ neural see :: (Symbol -> Face)
 tells yes no truth = if truth then Uniform < yes else Uniform < no
 main img =
   draw truth = see img in
-  if isFace truth then Face (tells 0.9 0.2 (x0 truth)) (tells 0.9 0.2 (x1 truth)) else Blank
+  case truth of { Face a b -> Face (tells 0.9 0.2 a) (tells 0.9 0.2 b); Blank -> Blank }

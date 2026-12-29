@@ -276,9 +276,7 @@ aCircle = Circle 1.5
 aRect   = Rectangle 2.0 3.0
 
 shapeArea s =
-  if isCircle s
-  then radius s * radius s
-  else width s * height s
+  case s of { Circle r -> r * r; Rectangle w h -> w * h }
 
 shortFList = FCons 0.3 (FCons 0.7 FNil)
 listHead   = hd shortFList

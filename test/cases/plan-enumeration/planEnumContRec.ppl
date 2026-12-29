@@ -11,6 +11,6 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 
 neural readScene :: (Symbol -> Scene)
 
-existsRight s = if isEmpty s then False else (if isObj (obj s) then (if position (obj s) > 0.5 then True else existsRight (rest s)) else existsRight (rest s))
+existsRight s = case s of { Empty -> False; SCons o r -> case o of { Obj p -> if p > 0.5 then True else existsRight r; NoObj -> existsRight r } }
 
 main sym = draw scene = readScene sym in if existsRight scene then 1 else 0

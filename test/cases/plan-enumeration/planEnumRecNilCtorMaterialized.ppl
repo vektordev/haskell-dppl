@@ -12,10 +12,8 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 
 neural readScene :: (Symbol -> Scene) of _
 
-existsRed s = if isEmpty s
-    then False
-    else (if isNil (obj s)
-            then existsRed (rest s)
-            else (if isRed (color (obj s)) then True else existsRed (rest s)))
+existsRed s = case s of
+    { Empty -> False
+    ; SCons o r -> case o of { Nil -> existsRed r; Obj c _ -> if isRed c then True else existsRed r } }
 
 main sym = draw scene = readScene sym in if existsRed scene then 0 else 1

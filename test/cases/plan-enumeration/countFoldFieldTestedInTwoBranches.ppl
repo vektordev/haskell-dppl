@@ -3,9 +3,9 @@ data XB = X0 | X1 | X2 | X3
 data Object = Nil | Obj color::Color, xb::XB
 data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 neural readScene :: (Symbol -> Scene)
-hit o = if isNil o then 0 else (if isBlue (color o) then (if isX2 (xb o) then 1 else 0)
-                                else (if isRed (color o) then (if isX0 (xb o) then 1 else 0) else 0))
-num s = if isEmpty s then 0 else hit (obj s) + num (rest s)
+hit o = case o of { Nil -> 0; Obj c x -> if isBlue c then (if isX2 x then 1 else 0)
+                                else (if isRed c then (if isX0 x then 1 else 0) else 0) }
+num s = case s of { Empty -> 0; SCons o r -> hit o + num r }
 main sym = draw sc = readScene sym in num sc
 -- A count fold whose summand tests one field (`xb`) under two branches of
 -- another field's test (task count-fold-field-tested-in-two-branches-

@@ -15,4 +15,4 @@ neural readScene :: (Symbol -> Scene)
 main sym = draw sc = readScene sym in sc
 rebuild sym = Scene (ob1 (readScene sym)) (ob2 (readScene sym))
 swap sym = draw sc = readScene sym in Scene (ob2 sc) (ob1 sc)
-guarded sym = draw sc = readScene sym in Scene (if isObj (ob1 sc) then Obj Green (px (ob1 sc)) else Nil) (ob2 sc)
+guarded sym = draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Green x; Nil -> Nil }) (ob2 sc)

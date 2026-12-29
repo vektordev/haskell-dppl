@@ -4,5 +4,5 @@ data Attrs = Nil | Obj shape::Shape, color::Color
 
 neural readAttrs :: (Symbol -> Attrs) of {Nil | Obj {Cube | Sphere} {Red | Blue}}
 
-sel o = if isNil o then False else isCube (shape o)
-main s1 s2 = draw a = readAttrs s1 in draw b = readAttrs s2 in if sel a then color a else if sel b then color b else Blue
+sel o = case o of { Nil -> False; Obj s _ -> isCube s }
+main s1 s2 = draw a = readAttrs s1 in draw b = readAttrs s2 in if sel a then fromMaybe Blue (color a) else if sel b then fromMaybe Blue (color b) else Blue

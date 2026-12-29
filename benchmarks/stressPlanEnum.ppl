@@ -11,19 +11,19 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 4
 
 neural readScene :: (Symbol -> Scene)
 
-existsRed s = if isEmpty s then False else (if isRed (color (obj s)) then True else existsRed (rest s))
+existsRed s = case s of { Empty -> False; SCons o r -> if isRed (color o) then True else existsRed r }
 
-existsBlue s = if isEmpty s then False else (if isBlue (color (obj s)) then True else existsBlue (rest s))
+existsBlue s = case s of { Empty -> False; SCons o r -> if isBlue (color o) then True else existsBlue r }
 
-goOneGreen s found = if isEmpty s then found else (if isGreen (color (obj s)) then (if found then False else goOneGreen (rest s) True) else goOneGreen (rest s) found)
+goOneGreen s found = case s of { Empty -> found; SCons o r -> if isGreen (color o) then (if found then False else goOneGreen r True) else goOneGreen r found }
 
 exactlyOneGreen s = goOneGreen s False
 
-numLarge s = if isEmpty s then 0.0 else (if isLarge (size (obj s)) then 1.0 else 0.0) + numLarge (rest s)
+numLarge s = case s of { Empty -> 0.0; SCons o r -> (if isLarge (size o) then 1.0 else 0.0) + numLarge r }
 
-numRed s = if isEmpty s then 0.0 else (if isRed (color (obj s)) then 1.0 else 0.0) + numRed (rest s)
+numRed s = case s of { Empty -> 0.0; SCons o r -> (if isRed (color o) then 1.0 else 0.0) + numRed r }
 
-allSmall s = if isEmpty s then True else (if isSmall (size (obj s)) then allSmall (rest s) else False)
+allSmall s = case s of { Empty -> True; SCons o r -> if isSmall (size o) then allSmall r else False }
 
 main sym =
   draw scene = readScene sym in

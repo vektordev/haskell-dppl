@@ -19,5 +19,5 @@ data Material = Rubber | Metal
 data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material
 data Scene = Scene o1::Object, o2::Object, o3::Object, o4::Object, o5::Object, o6::Object, o7::Object, o8::Object, o9::Object, o10::Object
 neural readScene :: (Symbol -> Scene)
-hit o = if isNil o then 0 else (if isRed (color o) then 1 else 0)
+hit o = case o of { Nil -> 0; Obj _ _ c _ -> if isRed c then 1 else 0 }
 main s = draw sc = readScene s in hit (o1 sc) + hit (o2 sc) + hit (o3 sc) + hit (o4 sc) + hit (o5 sc) + hit (o6 sc) + hit (o7 sc) + hit (o8 sc) + hit (o9 sc) + hit (o10 sc)

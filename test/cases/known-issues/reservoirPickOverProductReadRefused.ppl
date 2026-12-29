@@ -5,8 +5,8 @@ data Material = Rubber | Metal
 data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material
 data Scene = Scene ob1::Object, ob2::Object, ob3::Object
 neural extractCLEVR :: (Symbol -> Scene)
-withColor c o = Obj (shape o) (size o) c (material o)
-isCubeObj o = if isObj o then isCube (shape o) else False
+withColor c o = case o of { Obj s z _ m -> Obj s z c m; Nil -> Nil }
+isCubeObj o = case o of { Obj s _ _ _ -> isCube s; Nil -> False }
 inv c = if c == 1 then 1.0 else (if c == 2 then 0.5 else 0.3333333333333333)
 main sym = draw sc = extractCLEVR sym in
   draw c1 = (if isCubeObj (ob1 sc) then 0 + 1 else 0) in

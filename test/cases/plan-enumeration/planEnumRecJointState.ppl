@@ -27,16 +27,16 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 
 neural readScene :: (Symbol -> Scene)
 
-go s red lg = if isEmpty s
-  then (if red then 1 else (if lg == 1 then 2 else 0))
-  else (if isNil (obj s)
-    then go (rest s) red lg
-    else (if isRed (color (obj s))
-      then (if isLarge (size (obj s))
-              then (if lg == 0 then go (rest s) True 1 else go (rest s) True 2)
-              else go (rest s) True lg)
-      else (if isLarge (size (obj s))
-              then (if lg == 0 then go (rest s) red 1 else go (rest s) red 2)
-              else go (rest s) red lg)))
+go s red lg = case s of
+  { Empty -> if red then 1 else (if lg == 1 then 2 else 0)
+  ; SCons o r -> case o of
+    { Nil -> go r red lg
+    ; Obj c z -> if isRed c
+      then (if isLarge z
+              then (if lg == 0 then go r True 1 else go r True 2)
+              else go r True lg)
+      else (if isLarge z
+              then (if lg == 0 then go r red 1 else go r red 2)
+              else go r red lg) } }
 
 main sym = draw scene = readScene sym in go scene False 0

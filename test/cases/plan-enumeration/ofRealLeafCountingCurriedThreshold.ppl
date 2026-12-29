@@ -3,5 +3,5 @@ data Attrs = Nil | Obj color::Color, px::Float
 
 neural readAttrs :: (Symbol -> Attrs) of {Nil | Obj {Red | Green} Real}
 
-match t o = if isNil o then 0 else (if isGreen (color o) && (px o > t) then 1 else 0)
+match t o = case o of { Nil -> 0; Obj c x -> if isGreen c && (x > t) then 1 else 0 }
 main t s2 = (match 0.5 (readAttrs t)) ++ (match 0.0 (readAttrs s2))

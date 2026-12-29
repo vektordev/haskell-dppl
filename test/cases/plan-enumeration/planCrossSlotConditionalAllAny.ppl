@@ -2,7 +2,7 @@ data Mat = Rubber | Metal
 data Object = Nil | Obj mat::Mat
 data Scene = Scene o1::Object, o2::Object, o3::Object
 neural readScene :: (Symbol -> Scene)
-main sym = draw sc = readScene sym in Scene (o1 sc) (if isObj (o1 sc) then (if isMetal (mat (o1 sc)) then (if isObj (o2 sc) then Obj Rubber else o2 sc) else o2 sc) else o2 sc) (o3 sc)
+main sym = draw sc = readScene sym in Scene (o1 sc) (case o1 sc of { Obj m -> if isMetal m then (if isObj (o2 sc) then Obj Rubber else o2 sc) else o2 sc; Nil -> o2 sc }) (o3 sc)
 -- A cross-slot conditional edit: "if object 1 is metal, object 2 becomes
 -- rubber". The all-ANY query used to raise "isNil: constructor test on an
 -- unobserved value (ANY)" in Python, and so did writeLogits, whose first line

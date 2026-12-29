@@ -11,5 +11,5 @@ data Color = Red | Green | Blue
 data Object = NoObj | Obj color::Color
 data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 neural readScene :: (Symbol -> Scene)
-numRed s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then 1.0 else 0.0) else 0.0) + numRed (rest s)
+numRed s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then 1.0 else 0.0; NoObj -> 0.0 }) + numRed r }
 main sym = draw scene = readScene sym in (if numRed scene > 1.5 then 1 else 0) + (if isEmpty scene then 1 else 0)

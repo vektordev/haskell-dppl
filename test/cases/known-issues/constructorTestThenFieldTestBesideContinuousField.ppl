@@ -1,2 +1,2 @@
 data Attrs = Nil | Obj color::Bool, px::Float
-main = draw o = (if Uniform < 0.3 then Nil else Obj (Uniform < 0.8) Normal) in if isNil o then 0 else (if color o then 1 else 0)
+main = draw o = (if Uniform < 0.3 then Nil else Obj (Uniform < 0.8) Normal) in case o of { Nil -> 0; Obj c _ -> if c then 1 else 0 }

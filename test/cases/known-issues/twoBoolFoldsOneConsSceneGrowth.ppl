@@ -3,6 +3,6 @@ data Material = Rubber | Metal
 data Object = Nil | Object color::Color, material::Material
 data Scene = List hd::Object, tl::Scene | Empty depth {{N}}
 neural extractCLEVR :: (Symbol -> Scene)
-existsRed scene = if isEmpty (tl scene) then (if isNil (hd scene) then False else isRed (color (hd scene))) else (if isNil (hd scene) then existsRed (tl scene) else (if isRed (color (hd scene)) then True else existsRed (tl scene)))
-existsMetal scene = if isEmpty (tl scene) then (if isNil (hd scene) then False else isMetal (material (hd scene))) else (if isNil (hd scene) then existsMetal (tl scene) else (if isMetal (material (hd scene)) then True else existsMetal (tl scene)))
+existsRed scene = case scene of { Empty -> False; List o r -> if isEmpty r then (case o of { Nil -> False; Object x _ -> isRed x }) else (case o of { Nil -> existsRed r; Object x _ -> if isRed x then True else existsRed r }) }
+existsMetal scene = case scene of { Empty -> False; List o r -> if isEmpty r then (case o of { Nil -> False; Object _ x -> isMetal x }) else (case o of { Nil -> existsMetal r; Object _ x -> if isMetal x then True else existsMetal r }) }
 main symbol = draw scene = extractCLEVR symbol in if existsRed scene then 1 else (if existsMetal scene then 2 else 0)

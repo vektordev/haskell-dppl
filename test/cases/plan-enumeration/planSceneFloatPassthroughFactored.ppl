@@ -19,5 +19,5 @@ data Color = Red | Green
 data Object = Nil | Obj color::Color, px::Float
 data Scene = Scene o1::Object, o2::Object
 neural readScene :: (Symbol -> Scene)
-recolor o = if isObj o then (if isRed (color o) then Obj Green (px o) else o) else o
+recolor o = case o of { Obj c x -> if isRed c then Obj Green x else o; Nil -> o }
 main sym = draw sc = readScene sym in Scene (recolor (o1 sc)) (recolor (o2 sc))

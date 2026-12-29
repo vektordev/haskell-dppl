@@ -10,4 +10,4 @@
 data Color = Red | Green | Blue
 data Object = Nil | Obj color::Color
 neural readObj :: (Symbol -> Object) of _
-main sym = draw o = readObj sym in if isNil o then Obj Red else (if isRed (color o) then Nil else o)
+main sym = draw o = readObj sym in case o of { Nil -> Obj Red; Obj c -> if isRed c then Nil else o }

@@ -15,8 +15,8 @@ data Scene = Empty | SCons obj::Object, rest::Scene depth 3
 
 neural readScene :: (Symbol -> Scene)
 
-existsRed s = if isEmpty s then False else (if isNil (obj s) then existsRed (rest s) else (if isRed (color (obj s)) then True else existsRed (rest s)))
+existsRed s = case s of { Empty -> False; SCons o r -> case o of { Nil -> existsRed r; Obj c _ -> if isRed c then True else existsRed r } }
 
-goL s b = if isEmpty s then b else (if isNil (obj s) then goL (rest s) b else (if isLarge (size (obj s)) then (if b then False else goL (rest s) True) else goL (rest s) b))
+goL s b = case s of { Empty -> b; SCons o r -> case o of { Nil -> goL r b; Obj _ z -> if isLarge z then (if b then False else goL r True) else goL r b } }
 
 main sym = draw scene = readScene sym in if existsRed scene then 1 else (if goL scene False then 2 else 0)
