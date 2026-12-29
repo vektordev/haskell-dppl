@@ -1,0 +1,9 @@
+-- The Maybe an accessor answers, tested in a helper: the helper's witness is read
+-- at a literal answer, and folds to `Right ANY`. Taken for a single point, it lost
+-- the green objects' mass.
+-- Task no-partial-functions-total-adt-accessors.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+hasColor p = isRight p
+obj = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal
+main = draw o = obj in (draw p = color o in if hasColor p then (case p of { Just c -> isRed c; Nothing -> False }) else False, px o)

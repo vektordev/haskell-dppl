@@ -2029,9 +2029,12 @@ comparisonWorlds meta occs isGT lop rop target
 -- 'IRIf' on the observed Bool that selects it ('anyExceptSampleShape') -- and
 -- that is the complement of a point, not a point, so it becomes a 'WExcept'
 -- (a runtime 'WChoice' where the polarity is still an 'IRIf'). Its peeled
--- bindings are re-wrapped around every piece that may read them.
+-- bindings are re-wrapped around every piece that may read them. The inverse of a
+-- helper's test read at a known answer picks its side by a let-bound literal:
+-- folded, the witness is the construction it is (@Right ANY@) and 'exceptPoint'
+-- sees what it leaves open.
 witnessSet :: IRExpr -> IRExpr -> WSet
-witnessSet value cov = case anyExceptSampleShape value of
+witnessSet value0 cov = case anyExceptSampleShape value of
   Nothing -> choicesOf value
   Just (binds, shape) ->
     let wrap = generateLetInExpr binds
@@ -2052,6 +2055,7 @@ witnessSet value cov = case anyExceptSampleShape value of
                                      else WChoice (wrap cond) pointSide exceptSide
         in WChoice (IRUnaryOp OpIsAny (wrap cond)) WFull byPolarity
   where
+    value = foldWildcardTest value0
     -- What a total field read recovers depends on its answer: @Obj ANY x@ for
     -- @px o@ at @Just x@, @Nil@ at 'Nothing'. As a choice of points rather than a
     -- point that is an @if@, each of them meets the other reads' constraints as

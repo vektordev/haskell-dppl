@@ -177,17 +177,8 @@ knownDivergences =
   , Known "recordReadThroughParameterAndAlias" HelperExtract "" helperReread
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (TCons" helperReread
-  , Known "recordFieldTestThroughPairWrapper" TupleLaw "pair-fst" helperReread
-  -- A list pattern's empty-list test behind a helper, a pair or a negation: the arm of
-  -- the other constructor loses its mass.
-  , Known "constructorTestOfListElement" HelperExtract "extract (isNull p)" componentTest
-  , Known "constructorTestOfListElement" IfFlip "if-flip (if (isNull p)" componentTest
-  , Known "constructorTestOfListElement" TupleLaw "pair-fst" componentTest
   -- A field compared beside reads of the others.
   , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
-  , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
-  , Known "aliasedTupleDrawFieldEquality" HelperExtract "extract (" equalityLosesField
-  , Known "aliasedTupleDrawFieldEquality" TupleLaw "pair-fst r" equalityLosesField
   -- The draw makes the slot @snd e + snd e@ part of a call's result, and the
   -- factor 1/2 of @snd e * 2.0@ is lost.
   , Known "tupleDrawFieldReadInItsOwnSum" DrawIntro "draw-intro (fst e)" "field-read-twice-in-a-nested-draw-loses-the-jacobian"
@@ -227,7 +218,6 @@ knownDivergences =
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
     equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
-    componentTest = "constructor-test-on-component-of-drawn-tuple-drops-density"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
