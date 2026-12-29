@@ -171,6 +171,7 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `IRCompiler/Generate` — the generate translator (`toIRGenerate`).
 - `IRCompiler/Dispatch` — the engine dispatch (`dispatchEngines`, applicability tests, `applyBinding`).
 - `IRCompiler/Binding` — binding resolution (`resolveBinding`, entering a callee's scope, field reads).
+- `IRCompiler/MetBounds` — the bounds of a cumulative query a recovered variable meets by construction, and the samples that leave them out.
 - `IRCompiler/Enumerate` — enumerated inference: enumerated bindings, draw stacks, constraint nets, agreement fusion, `toIREnumerate`.
 - `IRCompiler/Materialize` — materialized marginals: the dense budget gate, marginal tables, convolution, point queries.
 - `IRCompiler/Worlds` — the one `World` type of both witness engines and its measure (`measureWorlds`), and set-witness inversion (`invertToWorlds`).

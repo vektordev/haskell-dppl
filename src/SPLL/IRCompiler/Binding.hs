@@ -25,7 +25,6 @@ module SPLL.IRCompiler.Binding (
   readsAFieldTwice,
   passedToOneSlot,
   wildcardOf,
-  waiveBounds,
   fieldDomainOf,
   reinferRecovered,
   usesThroughBinders,
@@ -42,7 +41,7 @@ import PredefinedFunctions
 import SPLL.Analysis (enumerableDomain)
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List (find, nub, isPrefixOf)
+import Data.List (nub, isPrefixOf)
 import SPLL.Typing.ForwardChaining
 import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
 import SPLL.Semiring
@@ -402,19 +401,6 @@ passedToOneSlot prog adtDs x e =
 wildcardOf :: RType -> IRExpr
 wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
 wildcardOf _ = IRConst VAny
-
--- | A query sample with the bound of the slots at these paths replaced by a
--- wildcard, which bounds nothing ('inverseComputedSlots'). Read only inside the
--- inverse's domain, where the sample has the constructors on the paths.
-waiveBounds :: [[Accessor]] -> IRExpr -> IRExpr
-waiveBounds paths s
-  | [] `elem` paths = IRConst VAny
-  | (a : _) : _ <- paths, Just (tag, accessors) <- find ((a `elem`) . snd) constructions =
-      IRIf (IRUnaryOp OpIsAny s) s
-        (IRConstruct tag [ waiveBounds [ p | b : p <- paths, b == ac ] (IRDestruct ac s) | ac <- accessors ])
-  | otherwise = s
-  where
-    constructions = [(TgTuple, [AcFst, AcSnd]), (TgCons, [AcHead, AcTail]), (TgLeft, [AcFromLeft]), (TgRight, [AcFromRight])]
 
 -- | The deconstructing InjFs, as the steps of a field path.
 deconstructionStep :: [ADTDecl] -> String -> Maybe String

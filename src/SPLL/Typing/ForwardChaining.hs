@@ -6,7 +6,7 @@ module SPLL.Typing.ForwardChaining
   , annotateProg
   , progToFCData
   , InvChain(..)
-  , inverseComputedSlots
+  , constructorSpine
   , exposeConstructIR
   , toInvExpr
   , toInvExprMaybe
@@ -54,7 +54,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
-import Data.List (inits, intercalate, nub, partition)
+import Data.List (inits, intercalate, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -956,85 +956,6 @@ recoversReads :: FCData -> [ADTDecl] -> ChainName -> InvChain -> Bool
 recoversReads fcData adtsDecls lambdaCN chain = case inversionSetup fcData lambdaCN of
   Just (_, occs, _) -> knowsReads adtsDecls (fieldNodes fcData occs) (chainKnowledge adtsDecls chain)
   Nothing -> True
-
--- | Where a value a chain computes comes from in the observation
--- ('inverseComputedSlots').
-data SlotOrigin
-  = NotObserved
-  | SlotItself [Accessor]
-    -- ^ The slot at this path, as observed.
-  | ComputedFrom [Accessor]
-    -- ^ Computed from the slot at this path, and from no other one.
-  | Built String [SlotOrigin]
-    -- ^ A construction, by its tag or constructor name.
-  | SlotUnknown
-    -- ^ Read off several slots, or off a field of an observed ADT value.
-  deriving (Eq)
-
--- | The slots of the observation (the chain's free variable @seed@) that a
--- point inverse's value was computed from by arithmetic, each as the path of
--- projections to it.
---
--- Forward chaining inverts a binding's body step by step along the path from
--- its result to the variable's occurrence: through the field constructors to
--- one slot, then through the operations that compute this slot from the
--- variable. So the body, at the recovered value, has exactly the observed value
--- in that slot, up to the rounding of the arithmetic: a cumulative body factor
--- need not compare the two (task cdf-body-factor-rounding-zeroes-the-cdf). A
--- slot handed on as observed is not listed, its comparison being exact.
--- Neither is one whose value was computed together with another slot's, where
--- only one of the two was inverted, nor a field of an ADT-valued result.
-inverseComputedSlots :: [ADTDecl] -> String -> IRExpr -> [[Accessor]]
-inverseComputedSlots adtsDecls seed = nub . computed . origin (Map.singleton seed (SlotItself []))
-  where
-    computed o = case o of
-      ComputedFrom p -> [p]
-      Built _ os -> concatMap computed os
-      _ -> []
-    origin env e = case e of
-      IRConst _ -> NotObserved
-      IRVar n -> Map.findWithDefault NotObserved n env
-      IRLetIn n v b -> origin (Map.insert n (origin env v) env) b
-      IRLambda n b -> origin (Map.insert n NotObserved env) b
-      IRConstruct t fs -> Built (show t) (map (origin env) fs)
-      IRDestruct a x | Just (t, i) <- fieldOf a -> case origin env x of
-        SlotItself p -> SlotItself (p ++ [a])
-        o -> field (show t) i o
-      IRApply (IRVar f) x | (c, i) : _ <- accessorOf f -> field c i (origin env x)
-      _ | Just (c, fs) <- constructorSpine e -> Built c (map (origin env) fs)
-      IRIf _ a b -> ifValue (origin env a) (origin env b)
-      _ -> case nub (concatMap (slots . origin env) (getIRSubExprs e)) of
-        [] -> NotObserved
-        [Just p] -> ComputedFrom p
-        _ -> SlotUnknown
-    field c i o = case o of
-      Built c' os | c == c' -> os !! i
-      NotObserved -> NotObserved
-      _ -> SlotUnknown
-    slots o = case o of
-      NotObserved -> []
-      SlotItself p -> [Just p]
-      ComputedFrom p -> [Just p]
-      Built _ os -> concatMap slots os
-      SlotUnknown -> [Nothing]
-    -- The value of an @if@: a hole's arm says nothing.
-    ifValue a b
-      | a == b = a
-      | otherwise = case (a, b) of
-          (NotObserved, _) -> b
-          (_, NotObserved) -> a
-          (Built c as, Built d bs) | c == d -> Built c (zipWith ifValue as bs)
-          _ | [Just p] <- nub (slots a ++ slots b) -> ComputedFrom p
-            | otherwise -> SlotUnknown
-    fieldOf a = case a of
-      AcFst -> Just (TgTuple, 0 :: Int)
-      AcSnd -> Just (TgTuple, 1)
-      AcHead -> Just (TgCons, 0)
-      AcTail -> Just (TgCons, 1)
-      AcFromLeft -> Just (TgLeft, 0)
-      AcFromRight -> Just (TgRight, 0)
-      _ -> Nothing
-    accessorOf f = [ (c, i) | d <- adtsDecls, (c, fs) <- constructors d, (i, (f', _)) <- zip [0 ..] fs, f == f' ]
 
 -- | An ADT value's constructor and fields, where it is built in place.
 constructorSpine :: IRExpr -> Maybe (String, [IRExpr])

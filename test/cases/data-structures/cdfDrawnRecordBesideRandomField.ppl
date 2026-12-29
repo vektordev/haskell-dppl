@@ -1,0 +1,2 @@
+data P = MkP a :: Float, b :: Float
+main = draw x = Uniform in draw p = MkP (x * 0.7 + 0.5) Uniform in (a p - 1.3, 2.0)

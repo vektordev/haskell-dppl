@@ -51,9 +51,13 @@ caseTupleWholeInOneArm main.prob=18
 cdfDrawChainBesideOtherSlots main.integ=34 main.prob=38 main__m01.integ=11 main__m01.prob=8
 cdfDrawChainInCalledTuple main.integ=9 main.prob=10
 cdfDrawChainInList main.integ=34 main.prob=38 main__m01.integ=26 main__m01.prob=20 main__m10.integ=24 main__m10.prob=18
+cdfDrawChainPastUnreadFunction main.integ=7 main.prob=6
 cdfDrawChainsThroughPairHelper main.integ=38 main.prob=99
 cdfDrawChainThroughDrawnFunction main.integ=26 main.prob=20
 cdfDrawChainThroughRecordField main.integ=26 main.prob=13
+cdfDrawnListBesideRandomField main.integ=19 main.prob=12
+cdfDrawnPairBesideRandomField main.integ=14 main.prob=14
+cdfDrawnRecordBesideRandomField main.integ=26 main.prob=37
 cdfFieldOfPairHelper main.integ=6 main.prob=10
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8

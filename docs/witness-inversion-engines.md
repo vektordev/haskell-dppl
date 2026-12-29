@@ -751,12 +751,14 @@ tries them as a declared list. The engines:
   A cumulative body factor does not test the slot the witness was recovered
   from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
   above `s`, and the exact `<=` made the whole CDF 0. The
-  inverse chain says which slots those are (`inverseComputedSlots`: where its
-  first arithmetic step reads the observation), so any body forward chaining
+  inverse chain says which slots those are (`metSlots`: where its first
+  arithmetic step reads the observation), so any body forward chaining
   inverts is covered, whatever it reads the value through. The factor, inlined
   or called, is asked with a wildcard there (`waiveBounds`), and where the slot
-  is the whole result there is no factor. Bindings inside the factor still
-  invert the observed sample (`waivedSamples`). Corpus
+  is the whole result there is no factor. A binding inside the factor still
+  inverts the observed sample (`waivedSamples`), and the parts of its witness
+  that come from a waived slot are waived for its argument
+  (`waivedInWitness`). All in `IRCompiler/MetBounds`. Corpus
   `let-bindings/cdfThroughTwoStepDrawChain`, `cdfDrawChain*`,
   `cdfScalarBesideUnreadDraw`.
 - **set-valued witnesses** invert through a call the way they invert through a

@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw f = (\z -> z * 2.0) in draw u = x * (-0.7) + 0.5 in (u, Normal)

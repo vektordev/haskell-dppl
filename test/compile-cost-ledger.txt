@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=660K/40G b0=630K/41G
+# total O2=680K/41G b0=650K/43G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -181,9 +181,13 @@ categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
 cdfDrawChainBesideOtherSlots O2=1.8K/160M b0=1.8K/160M eval-O2=130K eval-O0=450K
 cdfDrawChainInCalledTuple O2=590/20M b0=590/20M eval-O2=60K eval-O0=120K
 cdfDrawChainInList O2=3.0K/230M b0=3.0K/230M eval-O2=110K eval-O0=410K
+cdfDrawChainPastUnreadFunction O2=1.1K/57M b0=1.1K/57M eval-O2=60K eval-O0=200K
 cdfDrawChainThroughDrawnFunction O2=160/53M b0=160/53M eval-O2=54K eval-O0=230K
 cdfDrawChainThroughRecordField O2=230/41M b0=230/40M eval-O2=140K eval-O0=850K
 cdfDrawChainsThroughPairHelper O2=740/160M b0=740/160M eval-O2=75K eval-O0=650K
+cdfDrawnListBesideRandomField O2=1.2K/49M b0=1.2K/49M eval-O2=110K eval-O0=320K
+cdfDrawnPairBesideRandomField O2=1.4K/76M b0=1.4K/76M eval-O2=79K eval-O0=280K
+cdfDrawnRecordBesideRandomField O2=1.4K/110M b0=1.4K/110M eval-O2=320K eval-O0=2.0M
 cdfFieldOfPairHelper O2=200/38M b0=200/38M eval-O2=46K eval-O0=130K
 cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
