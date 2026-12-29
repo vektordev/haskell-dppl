@@ -643,6 +643,29 @@ scaledNormalDensity sr z scaleFactors
 --
 -- The combinators below are the whole algebra; cases name one instead of
 -- re-deriving all three fields inline.
+--
+-- == The dim of an impossible result
+--
+-- An impossible result has dim 0 (task impossible-branch-dimension-semantics,
+-- decided 2026-12-28). A dim says what a non-zero answer would be a density
+-- over, and an event that cannot occur has no such answer. The rule is one for
+-- all: a product with an impossible factor ('prodP'), a mixture of impossible
+-- alternatives ('mixWith') and a failed guard ('guardP') all report 0. The
+-- flag decides, never the probability: a tail density that underflows to 0.0
+-- is possible, and keeps its dim. A pruned zero ('prunedP') is possible too,
+-- and keeps 'prunedDim'.
+--
+-- What a function returns obeys the rule: 'SPLL.IR.PResult.zeroImpossibleDim'
+-- puts the 0 there, for every probability and integrate function. Within a
+-- function body the dim of an impossible 'PResult' is unspecified instead, and
+-- nothing may depend on it: a consumer of a dim tests the flag first
+-- ('mixWith', 'termPossible') or uses the dim only to scale a probability that
+-- is zero anyway ('scaleCoV'). So 'prodP' may add dims without a branch on the
+-- flag, which every product would otherwise copy into its dim, and a factor
+-- another one has ruled out need not be evaluated for its dim. The pruned test
+-- ('isPrunedDim') is the one read that does not consult the flag; where a
+-- pruned factor meets an impossible one it answers "pruned", which claims less
+-- than "impossible" and is sound.
 
 -- | A continuous density leaf observed at @sample@: dim 1 (ANY-guarded), one branch.
 -- Never impossible: a density may be arbitrarily small (and may underflow to a
@@ -752,7 +775,8 @@ impossibleWhen cond r
   | otherwise                 = r { rImposs = IRIf cond constTrueIR (rImposs r) }
 
 -- | Independent conjunction: probabilities multiply, dims add, branch counts
--- add, and the conjunction is impossible if either factor is.
+-- add, and the conjunction is impossible if either factor is. The sum of the
+-- dims means nothing then; see "The dim of an impossible result" above.
 prodP :: Semiring -> PResult -> PResult -> PResult
 prodP sr (PResult aP aDim aBC aImp) (PResult bP bDim bBC bImp) =
   PResult (P (srTimes sr (unP aP) (unP bP))) (IROp OpPlus aDim bDim) (IROp OpPlus aBC bBC) (orIR aImp bImp)
@@ -861,8 +885,12 @@ zip3Result f (PResult aP aDim aBC aImp) (PResult bP bDim bBC bImp) (PResult cP c
 -- probability mode multiply by |d(inverse)/d(observation)| unless the result is
 -- discrete (dim 0); in cumulative mode a decreasing transform flips the CDF.
 -- Reads the result's own dim, so call sites never name it.
+--
+-- A flipped CDF is never impossible ('flippedImposs').
 scaleCoV :: Semiring -> Bool -> IRExpr -> PResult -> PResult
-scaleCoV sr cumulative deriv r = onProb scale r
+scaleCoV sr cumulative deriv r
+  | cumulative = (onProb scale r) { rImposs = flippedImposs deriv (rImposs r) }
+  | otherwise  = onProb scale r
   where
     -- |deriv| is always a plain linearly-computed Jacobian factor (never
     -- itself a log-space value), so it needs its own log before 'srTimes'
@@ -886,12 +914,27 @@ scaleCoV sr cumulative deriv r = onProb scale r
 -- probability where it is a mass (dim 0) and possible, zero where it is a
 -- density or impossible.
 scaleCoVAtom :: Semiring -> IRExpr -> PResult -> PResult -> PResult
-scaleCoVAtom sr deriv atom = onProb flipped
+scaleCoVAtom sr deriv atom r = (onProb flipped r) { rImposs = flippedImposs deriv (rImposs r) }
   where
     atomMass = IRIf (rImposs atom) (srZero sr)
                  (IRIf (IROp OpEq (rDim atom) dim0) (unP (rProb atom)) (srZero sr))
     flipped x = IRIf (IROp OpGreaterThan deriv const0) x
                   (srPlus sr (srComplement sr x) atomMass)
+
+-- | The impossibility flag of a CDF read through an inverse with this
+-- derivative, from the operand's. Only an increasing inverse passes it on. A
+-- decreasing one complements the CDF, so where the operand cannot lie at or
+-- below the bound the answer is 1 (@10.0 - exp Normal@ at @cdf(12.0)@): the
+-- complement of an impossible event is certain. Its own zero, an operand
+-- wholly below the bound, stays a possible zero mass, as it always was. The
+-- flag of a certain event used to survive the flip and dropped the arm from a
+-- mixture and pruned its product to 0 (task
+-- impossible-branch-dimension-semantics).
+flippedImposs :: IRExpr -> IRExpr -> IRExpr
+flippedImposs deriv imposs
+  | imposs == constFalseIR = imposs
+  | IRConst (VFloat d) <- deriv = if d > 0 then imposs else constFalseIR
+  | otherwise = IRIf (IROp OpGreaterThan deriv const0) imposs constFalseIR
 
 -- | The ANY-safe wrapper of 'toIRInferenceSave': a marginal query over this
 -- expression contributes mass 1, dim 0, no branches, without evaluating the body.
@@ -979,7 +1022,7 @@ anySafeShared sr sample (Open (PResult p d bc imp) binds)
 -- little and hiding it behind a tuple costs something -- the pack, the
 -- projections, and the per-arm split-and-rebuild the optimizer does to a tuple
 -- binding. A field that is not the same constant on every arm of the shared
--- tuple stays hidden from constant folding ('IROptimizer.foldConstProjections'
+-- tuple stays hidden from constant folding ('IROptimizer.foldProjections'
 -- recovers the ones that are), which is the pessimization 'closeResult'
 -- documents. What a leaf block does NOT survive is nesting: the second half of
 -- the gate.
@@ -1039,7 +1082,7 @@ anySafeShared sr sample (Open (PResult p d bc imp) binds)
 -- A single level of copying is still allowed, which is what keeps a shallow
 -- program's folded output: sharing every block at two readers (option (d)
 -- there) cost 1% more emitted -O2 code over the corpus than this test, even
--- with 'IROptimizer.foldConstProjections' recovering the shared tuple's
+-- with 'IROptimizer.foldProjections' recovering the shared tuple's
 -- constants.
 blockNests :: IRExpr -> Bool
 blockNests e = blockIterates e || holdsCopiedField e

@@ -25,7 +25,7 @@ import SPLL.Semiring
 import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (catchError)
 import qualified Data.Set as Set
-import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave)
+import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave, inferConstruction, inferConditional)
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.Materialize
 import SPLL.IRCompiler.Gaussian
@@ -216,8 +216,9 @@ toIRInferenceSave meta cumulative expr sample = do
 -- @P(v >= 0)@ is the same flip at the fixed bound 0, the operand's mass at 0
 -- included through the same atom rule. The caller's @meta@ is
 -- 'covOperandMeta''s, so both CDFs are compiled unpruned, as the complement
--- and the difference require. A sum or difference is impossible only where
--- both parts are.
+-- and the difference require. No answer here is flagged impossible: each is a
+-- complement or a difference of flipped CDFs ('scaleCoV'), whose zero is a
+-- possible zero mass.
 recipAcrossPole :: CompilerMetadata -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
                 -> CompilerMonad PResult
 recipAcrossPole meta operandAt sample flipped = do
@@ -233,8 +234,8 @@ recipAcrossPole meta operandAt sample flipped = do
                   (measureDiffSR sr pFlip pGe0)
       across = mkPResult (sealP nonZero) (rDim flipped)
                  (IROp OpPlus (rBranches flipped) (rBranches geZero))
-                 (andIR (rImposs flipped) (rImposs geZero))
-      atZero = onProb (srComplement sr) geZero
+                 constFalseIR
+      atZero = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
   return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
 
 anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
@@ -244,35 +245,12 @@ anyAtUserConstructor meta name sample act
       anySafeShared (semiringOf meta) sample o
   | otherwise = act
 
--- | Does every value of this type necessarily contribute dimension 0 -- i.e.
--- is it discrete through and through?
---
--- This exists to bound the branch pruning in the field-constructor equation
--- (task recursive-list-prob-missed-cse). Pruning a field that an earlier field
--- has already ruled out means not evaluating it, which means its dimension
--- contribution is reported as 0 rather than whatever it would have been. That
--- is only safe when the two are the same number.
---
--- It has to be a TYPE-level test, and it is genuinely not possible to do
--- better by inspecting the compiled field: a recursive call's 'rDim' is a
--- projection off the call's own result ('IRDestruct AcFst (IRDestruct AcSnd
--- (IRVar "l_9_guarded"))'), so reading the true dimension requires performing
--- exactly the recursion the pruning exists to avoid. Dimension and pruning are
--- mutually exclusive for any field that can carry a continuous payload, which
--- is why this predicate is the boundary rather than something cleverer.
---
--- The convention it protects is pinned by 'test/cases/data-structures/
--- tupleRoundtrip.tst': @p((0.5, 2.5))=(0.0, 2.0)@ -- an out-of-support query
--- against a tuple of two continuous fields still reports dimension 2, not 0.
--- Dimensionality there is a property of the branch, not of the query point.
--- ('mixWith' is the opposite case and needs no protection: it discards an
--- impossible side's dimension outright before comparing.)
---
--- Conservative in both directions that matter: an unknown, open or
--- not-yet-resolved type answers 'False' (no pruning, current behaviour), and a
--- recursive ADT terminates via @seen@ rather than being assumed either way.
-dimZeroByType :: [ADTDecl] -> RType -> Bool
-dimZeroByType decls = go []
+-- | Is this type discrete through and through? The field-constructor equation
+-- prunes a field of such a type whatever it costs, and a continuous one only
+-- where it loops or calls (see there). This is a choice about cost, not about
+-- the answer, so 'False' for an unknown or open type is safe.
+discreteThroughout :: [ADTDecl] -> RType -> Bool
+discreteThroughout decls = go []
   where
     go seen ty = case ty of
       TBool        -> True
@@ -284,7 +262,7 @@ dimZeroByType decls = go []
       TTensor _ t  -> go seen t
       Tuple a b    -> go seen a && go seen b
       TEither a b  -> go seen a && go seen b
-      -- A recursive ADT is dimension-0 as long as no reachable field is
+      -- A recursive ADT is discrete as long as no reachable field is
       -- continuous; revisiting a name already on the stack adds no new
       -- field types, so it answers 'True' and lets the other arms decide.
       TADT n
@@ -442,181 +420,8 @@ toIRInference meta False (Expr _ (ThetaI a i)) sample = do
 -- (task null-set-conventions-not-preserved-under-negation).
 toIRInference meta cumulative (Expr ti (IfThenElse (Expr _ (InjF (Named "not") [cond])) left right)) sample =
   toIRInference meta cumulative (Expr ti (IfThenElse cond right left)) sample
-toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample = do
-  var_condT_p <- mkVariable "condT"
-  var_condF_p <- mkVariable "condF"
-  -- 'cond' is TBool, so its weights are the two sides of a partition. Both
-  -- come from one pass over the condition ('condWeights'): a condition that is
-  -- itself a Bool if (or a not of one) is built from its children's own
-  -- pairs, so its False weight is the semiring's combine over its False
-  -- derivations, and a leaf condition derives its False weight as the
-  -- semiring complement of its True weight where that is sound. Compiling
-  -- the condition once per polarity instead doubled the work at every
-  -- nesting level (fuzz-qc-compiler-bugs item 3: an O(2^d) compile of a
-  -- depth-d chain of nested Bool conditions); deriving every False weight as
-  -- @1 - p(True)@ was linear but holds only under sum-product, and gave
-  -- max-product @1 - max@ for a nested condition (task
-  -- map-semiring-complement-and-cdf-wrong). rDim is carried over from each
-  -- weight. A leaf's False weight is "certain minus p(cond=True)" in the
-  -- semiring's sense ('mixWith' of 'srComplement'), not a bare 1 - p: when the
-  -- True outcome is itself a density -- a continuous @x == c@, a null event
-  -- reported at dim > 0 -- the False branch carries the whole unit mass at dim
-  -- 0 (task sampling-matches-pdf-continuous-equality-density). The pair
-  -- nodes' weights are lower bounds under topK, so the condition is compiled
-  -- pruned; only the complemented leaves compile 'unpruned'.
-  let sr = semiringOf meta
-  (condTrue, condFalseMix) <- condWeights meta cond
-  let condTrueExpr  = unP (rProb condTrue)
-  let condFalseExpr = unP (rProb condFalseMix)
-  -- Every later read of a condition weight reads its binding: the raw
-  -- 'condTrueExpr' is the condition's whole probability field, and the arm
-  -- guards and branch-count checks below read it three to four times (task
-  -- presult-unbound-block-copied-per-field).
-  let condTrueV  = IRVar var_condT_p
-      condFalseV = IRVar var_condF_p
-  let condFalse = mkPResult (sealP condFalseExpr) (rDim condFalseMix) const0
-                          (IROp OpEq condFalseV (srZero sr))
-  setVariables [(var_condT_p, condTrueExpr), (var_condF_p, condFalseExpr)]
-
-  -- The arm is weighted by the condition's probability -- an independent factor,
-  -- so 'prodP'. The branch count is the exception to the product rule: both arms
-  -- share ONE condition, so its count is added once, below, and each arm carries
-  -- only its own count through the product.
-  let weighByCond v condRes armRes =
-        onBranches (const (rBranches armRes))
-          (prodP sr (mkPResult (sealP (IRVar v)) (rDim condRes) const0 (rImposs condRes)) armRes)
-  -- Whether the condition's own probability is exactly the semiring zero
-  -- ('deadWeightIR'). Comparing against the literal 0.0 here would
-  -- falsely treat every log-space arm as live (a log probability is
-  -- essentially never exactly 0.0).
-  let deadArm = deadWeightIR sr
-  let liveArm = notIR . deadArm
-  -- Each arm is zero-checked with the same IRIf short-circuit the probability
-  -- fields use, so a dead arm's count -- and any recursive call inside it --
-  -- is never evaluated. That is what makes a recursive program's branch count
-  -- terminate at all (task bc-recursive-prob-divergence).
-  let zeroCheckBC c bc = IRIf (deadArm c) const0 bc
-
-  let rt = rType (getTypeInfo left)
-  case rt of
-    -- Arrow-typed arms: each arm's compiled 'rProb' is itself a CLOSURE (see
-    -- the 'Lambda' equation two cases up -- 'detP (IRLambda name irTuple)'),
-    -- not a scalar, so weighing it by the condition's probability ('prodP')
-    -- or summing the two arms ('mixP') is arithmetic on a function value --
-    -- exactly the crash task arrow-lifted-mixture-for-function-values exists
-    -- to fix ("Mult can only multiply numbers ...: VClosure"). Lift the
-    -- combinators pointwise instead of applying them to the closures
-    -- directly: mix(p_c, t, g) == \z -> mix(p_c, unpack(t z), unpack(g z)).
-    -- Build a NEW closure over a fresh argument 'z' whose body, once applied,
-    -- reduces to the ordinary scalar mixture of each arm's own
-    -- (prob, dim, bc, imposs) AT that point. A curried selection
-    -- (@if c then \\x -> \\y -> .. else ..@) gets one fresh argument per
-    -- arrow of the arms' type, and each arm's closure is applied to all of
-    -- them: opened only at a non-function result, the arms' packed results
-    -- are plain values again. Opening them after the first argument alone
-    -- left a closure where 'unpackResult' expects a tuple, an ill-typed IR.
-    --
-    -- topK pruning is NOT implemented for this path: the pruned selection
-    -- above picks among three PRE-COMPUTED packed alternatives, and here the
-    -- "alternative" only exists once applied to an argument that isn't known
-    -- yet. Always computing the exact (unpruned) mixture is a strict
-    -- refinement of what topK would have approximated -- never a regression
-    -- from the pre-fix behaviour of crashing outright -- so 'thr' is simply
-    -- not consulted on this branch.
-    TArrow _ _ -> do
-      let metaTrue  = meta { accProb = srTimes sr (accProb meta) (IRVar var_condT_p) }
-      let metaFalse = meta { accProb = srTimes sr (accProb meta) (IRVar var_condF_p) }
-      trueClosure  <- toIRInference metaTrue  cumulative left  sample
-      falseClosure <- toIRInference metaFalse cumulative right sample
-      zVars <- mapM (const (mkVariable "argZ")) (arrowArgs rt)
-      let applyAll c = foldl (\acc z -> IRApply acc (IRVar z)) c zVars
-      closureBody <- scoped (do
-        trueCallV  <- mkVariable "armTcall"
-        falseCallV <- mkVariable "armFcall"
-        let trueBind  = (trueCallV,  applyAll (unP (rProb trueClosure)))
-            falseBind = (falseCallV, applyAll (unP (rProb falseClosure)))
-        -- Let-bind each arm's application ONCE (mirroring the ReadNN/curried-
-        -- call-spine idiom elsewhere in this module) rather than calling
-        -- 'unpackResult' directly on the raw 'IRApply': that destructures its
-        -- argument into four separate projections, which would otherwise
-        -- inline four copies of a call that may itself be an arbitrarily
-        -- expensive (or recursive) sub-inference. 'closeResult' places the
-        -- binding inside the dead-arm guard below, so a call whose condition
-        -- cannot hold is still never evaluated.
-        trueAtZ  <- closeResult sr "armTz" [liveArm condTrueV]  (openWith [trueBind]  (unpackResult trueCallV))
-        falseAtZ <- closeResult sr "armFz" [liveArm condFalseV] (openWith [falseBind] (unpackResult falseCallV))
-        let weighedTrue  = weighByCond var_condT_p condTrue  trueAtZ
-            weighedFalse = weighByCond var_condF_p condFalse falseAtZ
-            branchesZ = IROp OpPlus (zeroCheckBC condTrueV  (rBranches weighedTrue))
-                                    (zeroCheckBC condFalseV (rBranches weighedFalse))
-        mixP sr branchesZ weighedTrue weighedFalse) <&> generateLetInBlock meta
-      return (detP (foldr IRLambda closureBody zVars))
-    _ -> do
-      -- p(y) = p_then(y) * p_cond(y) + p_else(y) * (1-p_cond(y))
-      --
-      -- Under topK each arm is guarded on its own path weight (task
-      -- topk-if-guard-evaluates-both-arms): 'armAcc' binds @acc * p_cond@ (the
-      -- probability factor only, see 'probabilityFactor') ahead of the arms,
-      -- and the cutoff test is a guard of the arm's own block ('closeResultWith'),
-      -- so a pruned arm -- and any recursive call inside it -- is never
-      -- evaluated. Both arms are tested independently, and a pruned arm is
-      -- 'prunedP': dropped from the mixture below by its dim, without the
-      -- impossibility flag. The previous form picked among three packed
-      -- results (else alone, then alone, the mixture) whose arms were all
-      -- bound in front of the test, so every arm was computed, the else arm
-      -- was kept unchecked whenever the then arm was pruned, and a program
-      -- that recursed in a pruned arm never terminated.
-      let thr = topKThreshold (compilerConfig meta)
-      let armAcc tag v condRes = do
-            a <- mkVariable tag
-            setVariables [(a, probabilityWeight sr (accProb meta) (IRVar v) (rDim condRes))]
-            return (IRVar a)
-          belowCutoff acc = IROp OpLessThan acc (IRVar topKCutoffParamName)
-      (accT, accF) <- case thr of
-        Just _ -> (,) <$> armAcc "accTrue" var_condT_p condTrue
-                      <*> armAcc "accFalse" var_condF_p condFalseMix
-        Nothing -> return ( srTimes sr (accProb meta) (IRVar var_condT_p)
-                          , srTimes sr (accProb meta) (IRVar var_condF_p))
-      -- We need to restart the monad stack, because variables inside the branches may not be valid outside
-      -- E.g. if length(a) > 0 then a[0] else ...
-      -- If we were to access a[0] outside of the branch we would error
-      mul1Raw <- scoped (do
-        let metaTrue = meta { accProb = accT }
-        weighByCond var_condT_p condTrue <$> toIRInference metaTrue cumulative left sample)
-      mul2Raw <- scoped (do
-        let metaFalse = meta { accProb = accF }
-        weighByCond var_condF_p condFalse <$> toIRInference metaFalse cumulative right sample)
-      -- If probability of this branch is 0 then set the product to 0 manually. This branch could throw an error multiplied by 0
-      -- A condition that cannot hold makes its arm an impossible event, which is
-      -- exactly what the mixture below needs to know to drop it -- so record it
-      -- rather than leaving the zeroed product to be recognised numerically.
-      -- The check is the arm block's guard (see 'closeResult'), so an arm whose
-      -- condition cannot hold is never evaluated -- it may hold the recursive call
-      -- the check exists to skip. Under topK a condition weight that was itself
-      -- pruned to zero makes its arm pruned, not impossible ('prunedOrImpossibleP').
-      let armGuards condV condRes acc = case thr of
-            Just _  -> [ (liveArm condV, prunedOrImpossibleP sr (rDim condRes))
-                       , (notIR (belowCutoff acc), prunedP sr) ]
-            Nothing -> [ (liveArm condV, impossibleP sr) ]
-      mul1Zeroed <- closeResultWith sr "armT" (armGuards condTrueV condTrue accT) mul1Raw
-      mul2Zeroed <- closeResultWith sr "armF" (armGuards condFalseV condFalseMix accF) mul2Raw
-      -- Dispatching is free: a node that delegates to sub-computations contributes
-      -- no branch of its own, so the count is the sum of whichever arms were
-      -- actually alive -- no term for evaluating the condition, and no -1 wash.
-      -- (The previous formula, cond + left + right - 1, telescoped to left + right
-      -- only because every condition tested so far happened to be leaf-shaped with
-      -- its own count of exactly 1; a compound condition -- a nested if, a call --
-      -- inflated the parent by its dispatch cost for no principled reason. Every
-      -- other combinator here -- the enumerated sum, toIREnumerate, the topK dispatch --
-      -- already sums surviving children and adds nothing for dispatching.)
-      -- A pruned arm counts 0: the count is the work done, and a pruned arm's
-      -- count may read the recursive call the cutoff exists to skip.
-      let armBC condV acc bc = zeroCheckBC condV (case thr of
-            Just _  -> IRIf (belowCutoff acc) const0 bc
-            Nothing -> bc)
-      let branches = IROp OpPlus (armBC condTrueV  accT (rBranches mul1Zeroed))
-                                 (armBC condFalseV accF (rBranches mul2Zeroed))
-      mixP sr branches mul1Zeroed mul2Zeroed
+toIRInference meta cumulative (Expr _ (IfThenElse cond left right)) sample =
+  inferConditional meta (`toIRInference` cumulative) cond left right sample
 -- A comparison against a deterministic bound under a semiring that does not
 -- conserve probability ('srConserves', max-product): the fixed-bound
 -- equations below answer the upper tail as the complement of the operand's
@@ -1186,93 +991,9 @@ toIRInference _ cumulative (Expr TypeInfo{rType=rt, chainName=cnApp} (Apply l v)
 -- the all-deterministic case is handled by the generate-and-compare branch below.
 toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
   | isFieldConstructor (adtDecls meta) name && countProbParams params >= 1 =
-  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
-  anyAtUserConstructor meta (resolveInjF rt name) sample $ do
-  let resolvedName = resolveInjF rt name
-  let localAdts = adtDecls meta
-  FPair fwd inversions <- instantiate mkVariable localAdts resolvedName
-  let inVars = inputVars fwd
-  let outV = soleOutputVar fwd
-  -- Inline the sample directly into each inverse body (instead of binding it to
-  -- outV) so the optimizer can fold deconstructions like head(prepend(s, ANY))
-  -- back to s. A let-binding referenced by every field plus the guard would
-  -- survive optimization and force materialising the reconstructed container.
-  let inlineSample = irMap (\e -> case e of IRVar n | n == outV -> sample; _ -> e)
-  -- Fields are compiled LEFT TO RIGHT rather than independently, threading the
-  -- disjunction of the impossibility flags established so far, so that a field
-  -- whose predecessors have already ruled this construction out is never
-  -- evaluated (task recursive-list-prob-missed-cse, second half). The product
-  -- below is impossible as soon as any one factor is ('prodP' ORs the flags),
-  -- so a later factor's value cannot affect the answer once an earlier one has
-  -- set its flag -- but 'prodP' is an arithmetic combination of already-computed
-  -- results, so without this the later factor is computed regardless and only
-  -- then multiplied into a product known to be impossible.
-  --
-  -- This matters exactly where a cheap discriminating field precedes an
-  -- expensive one, which is the shape of every branching recursive list: an
-  -- 'A : rec' / 'B : rec' mixture compiles each arm as (head indicator, tail
-  -- recursion), and the head indicator rules its arm out for all but one
-  -- symbol. Unpruned, BOTH arms recurse at every level, doubling the work per
-  -- element -- measured at exactly 2.0x/element, i.e. 2^n in list length, on
-  -- 'rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else
-  -- B : rec)'. This is NOT the duplicate-evaluation bug the first half of that
-  -- task fixed (that was one call emitted twice); here the two recursive calls
-  -- are distinct and each emitted once, just not pruned by a sample that has
-  -- already ruled one out.
-  --
-  -- The guard is threaded through 'guardedSubInference' -- the same mechanism
-  -- the applicability test already uses -- so it is baked INTO the bound value
-  -- by 'closeResult' rather than applied to the returned 'PResult' afterwards.
-  -- That is what makes it prune rather than merely zero: a shared let-in block
-  -- is evaluated where it is bound, so a guard layered on top of the result
-  -- would come too late to stop the recursion.
-  --
-  -- 'rImposs' is taken AFTER guarding, so it already carries this field's own
-  -- applicability test and prune guard; a field is thus pruned if any
-  -- predecessor was impossible for any reason, not only an indicator mismatch.
-  -- An all-constant accumulator adds no guard at all, which is what keeps
-  -- cumulative mode untouched: its deterministic fields are 'mass'es with no
-  -- impossibility flag, so nothing ever accumulates there.
-  let pruneGuards fieldType accImposs
-        | accImposs == constFalseIR        = []
-        | not (dimZeroByType localAdts fieldType) = []
-        | otherwise                        = [notIR accImposs]
-  (revFieldResults, _) <- foldM
-    (\(acc, accImposs) (inV, p) -> do
-      let inv = inversionFor resolvedName inV inversions
-      let FDecl {body=invBody, applicability=appT, deconstructing=decons} = inv
-      -- Deconstructing inverses need the Any-safe inference variant.
-      let probF = if decons then toIRInferenceSave else toIRInference
-      let appTExpr = inlineSample appT
-      -- A field can be a self-recursive probability call -- the tail of a
-      -- recursive list, e.g. 'main = if Uniform>p then [] else X:main'
-      -- compiles its tail field exactly here -- so this field's own
-      -- computation is isolated and re-guarded on its own applicability test
-      -- rather than left in the ambient scope (see 'guardedSubInference').
-      fieldRes <- guardedSubInference meta
-                    (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs)
-                    (probF meta cumulative p (inlineSample invBody))
-      -- Bind the accumulator: an inline field's flag already contains
-      -- 'accImposs' (through its prune guard), so the unbound OR would hold
-      -- it twice and N fields would copy the first flag 2^N times. Binding
-      -- eagerly is safe -- each flag carries its own applicability test, and
-      -- the product evaluates every field's flag anyway.
-      accV <- case orIR accImposs (rImposs fieldRes) of
-        c@(IRConst _) -> return c
-        v@(IRVar _)   -> return v
-        e             -> do
-          accName <- mkVariable "acc_imposs"
-          setVariables [(accName, e)]
-          return (IRVar accName)
-      return ((fieldRes, appTExpr) : acc, accV))
-    ([], constFalseIR) (zip inVars params)
-  let fieldResults = reverse revFieldResults
-  -- The fields are independent, so the whole construction is their product.
-  let combined = foldl1 (prodP (semiringOf meta)) (map fst fieldResults)
-  -- Guard the result by the conjunction of all field applicability tests (e.g.
-  -- the non-empty-list test carried by the Cons inverses).
-  let guardCond = foldr1 (IROp OpAnd) (map snd fieldResults)
-  return (guardP (semiringOf meta) [guardCond] combined)
+  inferConstruction meta rt name params sample $ \_ decons ->
+    -- Deconstructing inverses need the Any-safe inference variant.
+    if decons then toIRInferenceSave meta cumulative else toIRInference meta cumulative
 -- A higher-order InjF ('map') is inverted elementwise through its function
 -- argument's inverse ('createHOInverse'), which presupposes a deterministic
 -- function and a random data operand. Which clause answers is read off the
@@ -1391,7 +1112,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
   let detIdxs = [0..length params - 1] \\ [probIdx]
   -- Find the inversion with all deterministic input parameters
   let invDecl = inversionFor name (inVars !! probIdx) inversions
-  let FDecl {inputVars=invVars, body=invExpr, applicability=appTest, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {inputVars=invVars, body=invExpr, applicability=appTest, deconstructing=decons, derivatives=declDerivs} = invDecl
   -- All deterministic variable names
   let detVars = filter (v1 /=) invVars
   let detEs = map (params !!) detIdxs
@@ -1407,7 +1128,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
           _ -> refuse cnAE ("AnyExcept in InjF must be the first expression inside the if: " ++ name)
 
   -- Find the relevant derivative of the inversion
-  let invDeriv = inverseDerivative name v1 invDerivs
+  let invDeriv = inverseDerivative name v1 declDerivs
   -- Generate the probabilistic sub expressions
   mapM_ (\(eVar, e) -> toIRGenerate meta e >>= \x -> setVariables [(eVar, x)]) (zip detVars detEs)
   setVariables [(v1, sample)]
@@ -1557,13 +1278,13 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
   let detIdxs = [0..length params - 1] \\ [probIdx]
   -- Find the inversion with all deterministic input parameters
   let invDecl = inversionFor name (inVars !! probIdx) inversions
-  let FDecl {inputVars=invVars, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {inputVars=invVars, deconstructing=decons, derivatives=declDerivs} = invDecl
   -- All deterministic variable names
   let detVars = filter (v1 /=) invVars
   let detEs = map (params !!) detIdxs
 
   -- Find the relevant derivative of the inversion
-  let invDeriv = inverseDerivative name v1 invDerivs
+  let invDeriv = inverseDerivative name v1 declDerivs
   -- The bound to invert through, rounded for a cumulative integer quotient
   -- ('modeInverse').
   let (invExpr, appTest) = modeInverse cumulative invDecl invDeriv
@@ -1904,11 +1625,11 @@ toIRInference meta cumulative (Expr TypeInfo {rType=rt} (InjF (Named name) [left
   -- The inversion that solves for the CONTINUOUS operand; its two inputs are
   -- the enumerated operand's value and this node's observation.
   let invDecl = inversionFor resolvedName contVar inversions
-  let FDecl {body=invExpr, applicability=appTest, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {body=invExpr, applicability=appTest, deconstructing=decons, derivatives=declDerivs} = invDecl
   let (xEnum, xSample) = binaryInputVars resolvedName invDecl
   -- d(inverse)/d(observation), keyed by the forward declaration's output var
   -- (for `mult` this is the 1/e that makes the scaled mixture integrate to 1).
-  let invDeriv = inverseDerivative resolvedName (soleOutputVar fwd) invDerivs
+  let invDeriv = inverseDerivative resolvedName (soleOutputVar fwd) declDerivs
   let sr = semiringOf meta
   let probF = if decons then toIRInferenceSave else toIRInference
   let metaOp = covOperandMeta cumulative invDeriv meta
@@ -2067,6 +1788,291 @@ freeLocalOccurrences notLocal = go Set.empty
     go bound (Expr _ (Lambda x b)) = go (Set.insert x bound) b
     go bound e = concatMap (go bound) (getSubExprs e)
 
+-- | The inference of an @if@ of a non-negated condition, given that of an arm.
+inferConditional :: CompilerMetadata -> (CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult)
+                 -> Expr -> Expr -> Expr -> IRExpr -> CompilerMonad PResult
+inferConditional meta arm cond left right sample = do
+  var_condT_p <- mkVariable "condT"
+  var_condF_p <- mkVariable "condF"
+  -- 'cond' is TBool, so its weights are the two sides of a partition. Both
+  -- come from one pass over the condition ('condWeights'): a condition that is
+  -- itself a Bool if (or a not of one) is built from its children's own
+  -- pairs, so its False weight is the semiring's combine over its False
+  -- derivations, and a leaf condition derives its False weight as the
+  -- semiring complement of its True weight where that is sound. Compiling
+  -- the condition once per polarity instead doubled the work at every
+  -- nesting level (fuzz-qc-compiler-bugs item 3: an O(2^d) compile of a
+  -- depth-d chain of nested Bool conditions); deriving every False weight as
+  -- @1 - p(True)@ was linear but holds only under sum-product, and gave
+  -- max-product @1 - max@ for a nested condition (task
+  -- map-semiring-complement-and-cdf-wrong). rDim is carried over from each
+  -- weight. A leaf's False weight is "certain minus p(cond=True)" in the
+  -- semiring's sense ('mixWith' of 'srComplement'), not a bare 1 - p: when the
+  -- True outcome is itself a density -- a continuous @x == c@, a null event
+  -- reported at dim > 0 -- the False branch carries the whole unit mass at dim
+  -- 0 (task sampling-matches-pdf-continuous-equality-density). The pair
+  -- nodes' weights are lower bounds under topK, so the condition is compiled
+  -- pruned; only the complemented leaves compile 'unpruned'.
+  let sr = semiringOf meta
+  (condTrue, condFalseMix) <- condWeights meta cond
+  let condTrueExpr  = unP (rProb condTrue)
+  let condFalseExpr = unP (rProb condFalseMix)
+  -- Every later read of a condition weight reads its binding: the raw
+  -- 'condTrueExpr' is the condition's whole probability field, and the arm
+  -- guards and branch-count checks below read it three to four times (task
+  -- presult-unbound-block-copied-per-field).
+  let condTrueV  = IRVar var_condT_p
+      condFalseV = IRVar var_condF_p
+  let condFalse = mkPResult (sealP condFalseExpr) (rDim condFalseMix) const0
+                          (IROp OpEq condFalseV (srZero sr))
+  setVariables [(var_condT_p, condTrueExpr), (var_condF_p, condFalseExpr)]
+
+  -- The arm is weighted by the condition's probability -- an independent factor,
+  -- so 'prodP'. The branch count is the exception to the product rule: both arms
+  -- share ONE condition, so its count is added once, below, and each arm carries
+  -- only its own count through the product.
+  let weighByCond v condRes armRes =
+        onBranches (const (rBranches armRes))
+          (prodP sr (mkPResult (sealP (IRVar v)) (rDim condRes) const0 (rImposs condRes)) armRes)
+  -- Whether the condition's own probability is exactly the semiring zero
+  -- ('deadWeightIR'). Comparing against the literal 0.0 here would
+  -- falsely treat every log-space arm as live (a log probability is
+  -- essentially never exactly 0.0).
+  let deadArm = deadWeightIR sr
+  let liveArm = notIR . deadArm
+  -- Each arm is zero-checked with the same IRIf short-circuit the probability
+  -- fields use, so a dead arm's count -- and any recursive call inside it --
+  -- is never evaluated. That is what makes a recursive program's branch count
+  -- terminate at all (task bc-recursive-prob-divergence).
+  let zeroCheckBC c bc = IRIf (deadArm c) const0 bc
+
+  let rt = rType (getTypeInfo left)
+  case rt of
+    -- Arrow-typed arms: each arm's compiled 'rProb' is itself a CLOSURE (see
+    -- the 'Lambda' equation two cases up -- 'detP (IRLambda name irTuple)'),
+    -- not a scalar, so weighing it by the condition's probability ('prodP')
+    -- or summing the two arms ('mixP') is arithmetic on a function value --
+    -- exactly the crash task arrow-lifted-mixture-for-function-values exists
+    -- to fix ("Mult can only multiply numbers ...: VClosure"). Lift the
+    -- combinators pointwise instead of applying them to the closures
+    -- directly: mix(p_c, t, g) == \z -> mix(p_c, unpack(t z), unpack(g z)).
+    -- Build a NEW closure over a fresh argument 'z' whose body, once applied,
+    -- reduces to the ordinary scalar mixture of each arm's own
+    -- (prob, dim, bc, imposs) AT that point. A curried selection
+    -- (@if c then \\x -> \\y -> .. else ..@) gets one fresh argument per
+    -- arrow of the arms' type, and each arm's closure is applied to all of
+    -- them: opened only at a non-function result, the arms' packed results
+    -- are plain values again. Opening them after the first argument alone
+    -- left a closure where 'unpackResult' expects a tuple, an ill-typed IR.
+    --
+    -- topK pruning is NOT implemented for this path: the pruned selection
+    -- above picks among three PRE-COMPUTED packed alternatives, and here the
+    -- "alternative" only exists once applied to an argument that isn't known
+    -- yet. Always computing the exact (unpruned) mixture is a strict
+    -- refinement of what topK would have approximated -- never a regression
+    -- from the pre-fix behaviour of crashing outright -- so 'thr' is simply
+    -- not consulted on this branch.
+    TArrow _ _ -> do
+      let metaTrue  = meta { accProb = srTimes sr (accProb meta) (IRVar var_condT_p) }
+      let metaFalse = meta { accProb = srTimes sr (accProb meta) (IRVar var_condF_p) }
+      trueClosure  <- arm metaTrue left  sample
+      falseClosure <- arm metaFalse right sample
+      zVars <- mapM (const (mkVariable "argZ")) (arrowArgs rt)
+      let applyAll c = foldl (\acc z -> IRApply acc (IRVar z)) c zVars
+      closureBody <- scoped (do
+        trueCallV  <- mkVariable "armTcall"
+        falseCallV <- mkVariable "armFcall"
+        let trueBind  = (trueCallV,  applyAll (unP (rProb trueClosure)))
+            falseBind = (falseCallV, applyAll (unP (rProb falseClosure)))
+        -- Let-bind each arm's application ONCE (mirroring the ReadNN/curried-
+        -- call-spine idiom elsewhere in this module) rather than calling
+        -- 'unpackResult' directly on the raw 'IRApply': that destructures its
+        -- argument into four separate projections, which would otherwise
+        -- inline four copies of a call that may itself be an arbitrarily
+        -- expensive (or recursive) sub-inference. 'closeResult' places the
+        -- binding inside the dead-arm guard below, so a call whose condition
+        -- cannot hold is still never evaluated.
+        trueAtZ  <- closeResult sr "armTz" [liveArm condTrueV]  (openWith [trueBind]  (unpackResult trueCallV))
+        falseAtZ <- closeResult sr "armFz" [liveArm condFalseV] (openWith [falseBind] (unpackResult falseCallV))
+        let weighedTrue  = weighByCond var_condT_p condTrue  trueAtZ
+            weighedFalse = weighByCond var_condF_p condFalse falseAtZ
+            branchesZ = IROp OpPlus (zeroCheckBC condTrueV  (rBranches weighedTrue))
+                                    (zeroCheckBC condFalseV (rBranches weighedFalse))
+        mixP sr branchesZ weighedTrue weighedFalse) <&> generateLetInBlock meta
+      return (detP (foldr IRLambda closureBody zVars))
+    _ -> do
+      -- p(y) = p_then(y) * p_cond(y) + p_else(y) * (1-p_cond(y))
+      --
+      -- Under topK each arm is guarded on its own path weight (task
+      -- topk-if-guard-evaluates-both-arms): 'armAcc' binds @acc * p_cond@ (the
+      -- probability factor only, see 'probabilityFactor') ahead of the arms,
+      -- and the cutoff test is a guard of the arm's own block ('closeResultWith'),
+      -- so a pruned arm -- and any recursive call inside it -- is never
+      -- evaluated. Both arms are tested independently, and a pruned arm is
+      -- 'prunedP': dropped from the mixture below by its dim, without the
+      -- impossibility flag. The previous form picked among three packed
+      -- results (else alone, then alone, the mixture) whose arms were all
+      -- bound in front of the test, so every arm was computed, the else arm
+      -- was kept unchecked whenever the then arm was pruned, and a program
+      -- that recursed in a pruned arm never terminated.
+      let thr = topKThreshold (compilerConfig meta)
+      let armAcc tag v condRes = do
+            a <- mkVariable tag
+            setVariables [(a, probabilityWeight sr (accProb meta) (IRVar v) (rDim condRes))]
+            return (IRVar a)
+          belowCutoff acc = IROp OpLessThan acc (IRVar topKCutoffParamName)
+      (accT, accF) <- case thr of
+        Just _ -> (,) <$> armAcc "accTrue" var_condT_p condTrue
+                      <*> armAcc "accFalse" var_condF_p condFalseMix
+        Nothing -> return ( srTimes sr (accProb meta) (IRVar var_condT_p)
+                          , srTimes sr (accProb meta) (IRVar var_condF_p))
+      -- We need to restart the monad stack, because variables inside the branches may not be valid outside
+      -- E.g. if length(a) > 0 then a[0] else ...
+      -- If we were to access a[0] outside of the branch we would error
+      mul1Raw <- scoped (do
+        let metaTrue = meta { accProb = accT }
+        weighByCond var_condT_p condTrue <$> arm metaTrue left sample)
+      mul2Raw <- scoped (do
+        let metaFalse = meta { accProb = accF }
+        weighByCond var_condF_p condFalse <$> arm metaFalse right sample)
+      -- If probability of this branch is 0 then set the product to 0 manually. This branch could throw an error multiplied by 0
+      -- A condition that cannot hold makes its arm an impossible event, which is
+      -- exactly what the mixture below needs to know to drop it -- so record it
+      -- rather than leaving the zeroed product to be recognised numerically.
+      -- The check is the arm block's guard (see 'closeResult'), so an arm whose
+      -- condition cannot hold is never evaluated -- it may hold the recursive call
+      -- the check exists to skip. Under topK a condition weight that was itself
+      -- pruned to zero makes its arm pruned, not impossible ('prunedOrImpossibleP').
+      let armGuards condV condRes acc = case thr of
+            Just _  -> [ (liveArm condV, prunedOrImpossibleP sr (rDim condRes))
+                       , (notIR (belowCutoff acc), prunedP sr) ]
+            Nothing -> [ (liveArm condV, impossibleP sr) ]
+      mul1Zeroed <- closeResultWith sr "armT" (armGuards condTrueV condTrue accT) mul1Raw
+      mul2Zeroed <- closeResultWith sr "armF" (armGuards condFalseV condFalseMix accF) mul2Raw
+      -- Dispatching is free: a node that delegates to sub-computations contributes
+      -- no branch of its own, so the count is the sum of whichever arms were
+      -- actually alive -- no term for evaluating the condition, and no -1 wash.
+      -- (The previous formula, cond + left + right - 1, telescoped to left + right
+      -- only because every condition tested so far happened to be leaf-shaped with
+      -- its own count of exactly 1; a compound condition -- a nested if, a call --
+      -- inflated the parent by its dispatch cost for no principled reason. Every
+      -- other combinator here -- the enumerated sum, toIREnumerate, the topK dispatch --
+      -- already sums surviving children and adds nothing for dispatching.)
+      -- A pruned arm counts 0: the count is the work done, and a pruned arm's
+      -- count may read the recursive call the cutoff exists to skip.
+      let armBC condV acc bc = zeroCheckBC condV (case thr of
+            Just _  -> IRIf (belowCutoff acc) const0 bc
+            Nothing -> bc)
+      let branches = IROp OpPlus (armBC condTrueV  accT (rBranches mul1Zeroed))
+                                 (armBC condFalseV accF (rBranches mul2Zeroed))
+      mixP sr branches mul1Zeroed mul2Zeroed
+
+-- | The inference of a multi-field constructor application (see its equation
+-- in 'toIRInference'), given that of a field: by its index, whether its
+-- inverse deconstructs the sample, the operand and its sample.
+inferConstruction :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                  -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+inferConstruction meta rt name params sample inferField =
+  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
+  anyAtUserConstructor meta (resolveInjF rt name) sample $ do
+  let resolvedName = resolveInjF rt name
+  FPair fwd inversions <- instantiate mkVariable (adtDecls meta) resolvedName
+  let inVars = inputVars fwd
+  let outV = soleOutputVar fwd
+  -- Inline the sample directly into each inverse body (instead of binding it to
+  -- outV) so the optimizer can fold deconstructions like head(prepend(s, ANY))
+  -- back to s. A let-binding referenced by every field plus the guard would
+  -- survive optimization and force materialising the reconstructed container.
+  let inlineSample = irMap (\e -> case e of IRVar n | n == outV -> sample; _ -> e)
+  -- Fields are compiled LEFT TO RIGHT rather than independently, threading the
+  -- disjunction of the impossibility flags established so far, so that a field
+  -- whose predecessors have already ruled this construction out is never
+  -- evaluated (task recursive-list-prob-missed-cse, second half). The product
+  -- below is impossible as soon as any one factor is ('prodP' ORs the flags),
+  -- so a later factor's value cannot affect the answer once an earlier one has
+  -- set its flag -- but 'prodP' is an arithmetic combination of already-computed
+  -- results, so without this the later factor is computed regardless and only
+  -- then multiplied into a product known to be impossible.
+  --
+  -- This matters exactly where a cheap discriminating field precedes an
+  -- expensive one, which is the shape of every branching recursive list: an
+  -- 'A : rec' / 'B : rec' mixture compiles each arm as (head indicator, tail
+  -- recursion), and the head indicator rules its arm out for all but one
+  -- symbol. Unpruned, BOTH arms recurse at every level, doubling the work per
+  -- element -- measured at exactly 2.0x/element, i.e. 2^n in list length, on
+  -- 'rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else
+  -- B : rec)'. This is NOT the duplicate-evaluation bug the first half of that
+  -- task fixed (that was one call emitted twice); here the two recursive calls
+  -- are distinct and each emitted once, just not pruned by a sample that has
+  -- already ruled one out.
+  --
+  -- The guard joins the applicability test in 'closeResult', so it is baked
+  -- INTO the bound value rather than applied to the returned 'PResult'
+  -- afterwards.
+  -- That is what makes it prune rather than merely zero: a shared let-in block
+  -- is evaluated where it is bound, so a guard layered on top of the result
+  -- would come too late to stop the recursion.
+  --
+  -- 'rImposs' is taken AFTER guarding, so it already carries this field's own
+  -- applicability test and prune guard; a field is thus pruned if any
+  -- predecessor was impossible for any reason, not only an indicator mismatch.
+  -- An all-constant accumulator adds no guard at all. Cumulative mode prunes
+  -- too: a tuple's CDF is the product of its fields', so one field that cannot
+  -- lie at or below its bound makes it 0. That needs the flag to mean P = 0
+  -- there as well, which a flipped CDF has to see to ('scaleCoV').
+  --
+  -- A pruned field's dim is lost with the rest of it, and cannot be recovered:
+  -- a recursive call's dim is a projection off the call's own result. That is
+  -- no loss, for the product is impossible, and an impossible result's dim is
+  -- 0 whatever its factors' dims add up to ("SPLL.IR.Semiring", "The dim of an
+  -- impossible result"; task impossible-branch-dimension-semantics). Before
+  -- that rule no field with a Float in its type could be pruned.
+  --
+  -- A continuous field is pruned only where it loops or calls
+  -- ('openIterates'): a leaf's few operations cost less than the test, which
+  -- would also hide its constant flag from folding (+0.9% emitted IR over the
+  -- corpus). A discrete field is pruned always: the guard and the flag it
+  -- reads mark the product as a block, which the levels above share
+  -- ('blockNests'), and without it a constant tuple read off a large sample
+  -- copied that sample into every field of every level.
+  let pruneGuards fieldType accImposs fieldO
+        | accImposs == constFalseIR = []
+        | openIterates fieldO || discreteThroughout (adtDecls meta) fieldType = [notIR accImposs]
+        | otherwise = []
+  (revFieldResults, _) <- foldM
+    (\(acc, accImposs) (i, inV, p) -> do
+      let inv = inversionFor resolvedName inV inversions
+      let FDecl {body=invBody, applicability=appT, deconstructing=decons} = inv
+      let appTExpr = inlineSample appT
+      -- A field can be a self-recursive probability call -- the tail of a
+      -- recursive list, e.g. 'main = if Uniform>p then [] else X:main'
+      -- compiles its tail field exactly here -- so this field's own
+      -- computation is isolated and re-guarded on its own applicability test
+      -- rather than left in the ambient scope (as 'guardedSubInference' does).
+      fieldO <- scoped (inferField i decons p (inlineSample invBody))
+      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs fieldO) fieldO
+      -- Bind the accumulator: an inline field's flag already contains
+      -- 'accImposs' (through its prune guard), so the unbound OR would hold
+      -- it twice and N fields would copy the first flag 2^N times. Binding
+      -- eagerly is safe -- each flag carries its own applicability test, and
+      -- the product evaluates every field's flag anyway.
+      accV <- case orIR accImposs (rImposs fieldRes) of
+        c@(IRConst _) -> return c
+        v@(IRVar _)   -> return v
+        e             -> do
+          accName <- mkVariable "acc_imposs"
+          setVariables [(accName, e)]
+          return (IRVar accName)
+      return ((fieldRes, appTExpr) : acc, accV))
+    ([], constFalseIR) (zip3 [0 ..] inVars params)
+  let fieldResults = reverse revFieldResults
+  -- The fields are independent, so the whole construction is their product.
+  let combined = foldl1 (prodP (semiringOf meta)) (map fst fieldResults)
+  -- Guard the result by the conjunction of all field applicability tests (e.g.
+  -- the non-empty-list test carried by the Cons inverses).
+  let guardCond = foldr1 (IROp OpAnd) (map snd fieldResults)
+  return (guardP (semiringOf meta) [guardCond] combined)
+
 countProbParams :: [Expr] -> Int
 countProbParams es = length probParams
   where
@@ -2186,6 +2192,8 @@ knot :: Recur
 knot = Recur
   { recInference     = toIRInference
   , recInferenceSave = toIRInferenceSave
+  , recConstruction  = inferConstruction
+  , recConditional   = inferConditional
   , recGenerate      = Generate.toIRGenerate
   }
 

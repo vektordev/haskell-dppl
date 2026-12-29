@@ -27,6 +27,8 @@ import Control.Monad.Except (catchError)
 import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad
 import SPLL.IRCompiler.Binding
+import SPLL.IRCompiler.MetBounds
+import SPLL.IRCompiler.Witnessed
 import SPLL.IRCompiler.Gaussian
 import SPLL.IRCompiler.Worlds
 import SPLL.IRCompiler.Plan
@@ -183,6 +185,7 @@ bindIfConditions meta binding chain = case used of
               return (v, closeExpr (scopeO *> cO) id)
             let wrap e = foldr (\(v, cIR) acc -> if freeInIR v acc then IRLetIn v cIR acc else acc) e binds
             return (Just chain { invValue = wrap (invValue chain), invCoV = wrap (invCoV chain)
+                               , invDerivs = mapDerivs wrap (invDerivs chain)
                                , invGuard = wrap (invGuard chain), invReadsAny = wrap (invReadsAny chain)
                                , invCumValue = wrap (invCumValue chain), invCumGuard = wrap (invCumGuard chain) })
   where
@@ -311,7 +314,7 @@ applyBinding meta cumulative rt binding sample = do
              ++ (case l of Expr _ (Lambda n _) -> n; _ -> toInvCN) ++ "' is not recovered from the observation")
    -- Point inversion: the witness recovered by the inverse chain, the
    -- change of variables, and the body factor at the witness.
-   let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invReadsAny = invExprReadsAny0} = do
+   let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invDerivs = invFieldDerivs, invReadsAny = invExprReadsAny0} = do
         -- A cumulative query transports a bound, rounded at integer quotients
         -- (task cdf-through-discrete-inverse-wrong); a point query the point.
         let (invExprP0, invExprGuard0)
@@ -342,16 +345,23 @@ applyBinding meta cumulative rt binding sample = do
         case [ why | cumulative, IRError why <- irUniverse invExprP0 ] of
           why : _ -> refuse lChainName why
           [] -> return ()
-        invExprP        <- asValue chain . pruneDeadLetIns =<< materializeAnchors meta invExprP0
+        invExprPoint    <- pruneDeadLetIns <$> materializeAnchors meta invExprP0
+        invExprP        <- asValue chain invExprPoint
         invExprCoV      <- pruneDeadLetIns <$> materializeAnchors meta invExprCoV0
         invExprGuard    <- pruneDeadLetIns <$> materializeAnchors meta invExprGuard0
         invExprReadsAny <- pruneDeadLetIns <$> materializeAnchors meta invExprReadsAny0
-        let appliedCoV = IRApply (IRLambda (boundVar ++ tag) invExprCoV) sample
+        -- The inverse reads the sample as observed, also where an enclosing
+        -- body factor waived bounds in it ('waivedSamples').
+        let observed = foldr (\(n, (o, _)) e -> substIRVar n o e) sample (waivedSamples meta)
+        let enclosingWaived | cumulative = waivedBelow localAdts [ (n, ps) | (n, (_, ps)) <- waivedSamples meta ] sample
+                            | otherwise = []
+        let origin = witnessOrigin localAdts (boundVar ++ tag) invExprPoint
+        let appliedCoV = IRApply (IRLambda (boundVar ++ tag) invExprCoV) observed
         -- 'witnessOf' is 'id' except under 'pointInvert''s enumeration of a
         -- wildcard leaf, which reads the inverse as a parameter instead.
         let lInv = witnessOf (IRLambda (boundVar ++ tag) invExprP)
         -- Apply the sample to the inverse
-        let appliedSample = IRApply lInv sample
+        let appliedSample = IRApply lInv observed
         -- The inversion chain may pass through a deconstructing InjF whose inverse
         -- (e.g. fromLeft/fromRight) is only applicable on one arm (isLeft/isRight):
         -- 'guard' is False exactly when `sample` falls outside that domain, in which
@@ -369,8 +379,8 @@ applyBinding meta cumulative rt binding sample = do
         -- sentinel into a False guard, a silent impossible answer
         -- (fuzz-admission-oracle-bugs item 8). Every arm below answers a reading
         -- wildcard before it evaluates the inverse.
-        let readsAnyW = IRApply (IRLambda (boundVar ++ tag) invExprReadsAny) sample
-        let guard = IRIf readsAnyW (IRConst (VBool True)) (IRApply (IRLambda (boundVar ++ tag) invExprGuard) sample)
+        let readsAnyW = IRApply (IRLambda (boundVar ++ tag) invExprReadsAny) observed
+        let guard = IRIf readsAnyW (IRConst (VBool True)) (IRApply (IRLambda (boundVar ++ tag) invExprGuard) observed)
         let userVar = case l of Expr _ (Lambda n _) -> n; _ -> toInvCN
         -- Query-dependent (the wildcard is in the query value), so a runtime
         -- IRError rather than a static 'refuse'.
@@ -404,14 +414,36 @@ applyBinding meta cumulative rt binding sample = do
         let wildW = IRUnaryOp OpIsAny appliedSample
         let resReadable = IRIf readsAnyW (IRConst (VBool False)) (notIR wildW)
         let wildcardSafe = if wildcardHasOwnAnswer then id else anySafe sr appliedSample id
-        let operandAt c = do
-              resO <- scoped (toIRInference (covOperandMeta cumulative appliedCoV meta) c v appliedSample)
+        -- The parts of the witness an enclosing binding has met already are
+        -- waived for the argument: @draw p = (x * 0.7 + 0.5, Uniform) in p@,
+        -- with @x@ recovered from the first slot, is asked for its Uniform only.
+        -- An argument met as a whole is certain (one still typed random because
+        -- its variable's recovery was not carried this far, e.g. past an unread
+        -- @draw@).
+        let argWaived = waivedInWitness localAdts enclosingWaived origin
+        let argMeta0 = covOperandMeta cumulative appliedCoV meta
+        let operandBy _ | [] `elem` argWaived = return (mass (srOne sr))
+            operandBy infer = do
+              resO <- scoped $
+                if null argWaived then infer argMeta0 v appliedSample else do
+                  witnessVar <- mkVariable "witness"
+                  waivedVar <- mkVariable "unwitnessed"
+                  setVariables [(witnessVar, appliedSample), (waivedVar, waiveBounds localAdts argWaived (IRVar witnessVar))]
+                  let argMeta = argMeta0 { waivedSamples = (waivedVar, (IRVar witnessVar, argWaived)) : waivedSamples meta }
+                  infer argMeta v (IRVar waivedVar)
               wildcardSafe <$> if openIsEmpty resO then return (openValue resO)
                 else closeResult sr "inverted" [guard, resReadable] resO
-        res <- operandAt cumulative
+        let operandAt c = operandBy (`toIRInference` c)
         -- Change of variables for the inverse the observation was pushed through;
-        -- a decreasing CDF flip adds the operand's mass at the bound back.
-        scaled <- pointInverseCoV meta cumulative appliedCoV res (operandAt False)
+        -- a decreasing CDF flip adds the operand's mass at the bound back. Where
+        -- several fields were recovered, each has its own ('inferWitnessed').
+        scaled <- if length (knownDerivs invFieldDerivs) > 1
+          then do
+            fieldDerivs <- traverseDerivs (fmap (\d -> IRApply (IRLambda (boundVar ++ tag) (pruneDeadLetIns d)) observed) . materializeAnchors meta) invFieldDerivs
+            operandBy (\m -> inferWitnessed (m { accProb = accProb meta }) cumulative fieldDerivs)
+          else do
+            res <- operandAt cumulative
+            pointInverseCoV meta cumulative appliedCoV res (operandAt False)
         let guarded e zero = IRIf guard e zero
         -- Guarded-to-zero: outside the inverse's domain the whole result is zero,
         -- and must not be evaluated (short-circuit, see 'guard' above).
@@ -464,6 +496,12 @@ applyBinding meta cumulative rt binding sample = do
         let leadingPassedOn = bindLeadingArg binding && passedOn
         let witnessOrAny = IRIf readsAnyW (wildcardOf (rType (getTypeInfo v))) appliedSample
         let constResult = constantResult
+        -- The slots the body meets by construction ('metSlots') are left out
+        -- of its factor. Where such a slot is the whole result, nothing is
+        -- left to test, whatever else the body draws unread.
+        let metBounds | cumulative = metSlots localAdts rt origin
+                      | otherwise = []
+        let bodyIsMet = [] `elem` metBounds
         case rt of
           -- Integrate mode, a binding read more than once, whatever its head
           -- (a named callee's single witness answered these CDFs wrong too,
@@ -502,10 +540,8 @@ applyBinding meta cumulative rt binding sample = do
           -- @f x a = (x, x + a)@ called as @f Normal 0.7@ answered P(x + 0.7
           -- <= s1) at (s0, s1). The occurrences counted here are the callee's
           -- own ('singleUse'), so a tuple parameter is refused also where each
-          -- field is read once: @f p a = (fst p + a, snd p)@ on @(Normal,
-          -- Normal) 0.5@ was answered right, but the same path complements
-          -- both fields' factors for a decreasing slot (@(a * fst p, snd p)@
-          -- at a = -2.0).
+          -- field is read once (@f p a = (fst p + a, snd p)@ on @(Normal,
+          -- Normal) 0.5@).
           _ | cumulative && (not arrowRT || underField) && readTwice ->
                 refuse lChainName ("cannot compute a cumulative distribution through binding '" ++ userVar
                   ++ "': it is read more than once, so the slots it reaches are correlated and"
@@ -536,7 +572,7 @@ applyBinding meta cumulative rt binding sample = do
                       ++ " this engine (design modality-witnessed-inference)")
                 argIRs <- mapM (toIRGenerate meta) fArgs
                 calleeName <- calleeInferenceName meta cumulative fName
-                let callee = inferenceCall meta cumulative (IRVar calleeName) sample
+                let callee = inferenceCall meta cumulative (IRVar calleeName) (if null metBounds then sample else waiveBounds localAdts metBounds sample)
                 let call = foldl IRApply callee (argIRs ++ [if passedOn then witnessOrAny else appliedSample] ++ map IRVar lambdaVars)
                 callVar <- mkVariable "call"
                 let bodyReadable | passedOn = constTrueIR
@@ -607,7 +643,12 @@ applyBinding meta cumulative rt binding sample = do
             -- must stay under the recovered-variable binding -- evaluation is
             -- strict, so a floated binding that mentions the bound variable would
             -- otherwise be evaluated before the recovered value is in scope.
-            bodyO <- scoped (toIRInference bodyMeta cumulative bodyExpr sample)
+            (bodySampleBind, sampleOfBody) <-
+              if null metBounds then return ([], sample)
+                else (\n -> ([(n, waiveBounds localAdts metBounds sample)], IRVar n)) <$> mkVariable "unwitnessed"
+            let waivedMeta = bodyMeta { waivedSamples = [ (n, (observed, metBounds ++ enclosingWaived)) | (n, _) <- bodySampleBind ] ++ waivedSamples bodyMeta }
+            bodyO <- if bodyIsMet then return (pure (mass (srOne sr)))
+                       else scoped (toIRInference waivedMeta cumulative bodyExpr sampleOfBody)
             -- The recovered value of the bound variable heads that block, so free
             -- occurrences in the body factor resolve (and redundant comparisons
             -- collapse to true), and the whole block is bound ONCE ('closeResult'),
@@ -639,7 +680,7 @@ applyBinding meta cumulative rt binding sample = do
             let bodyReadable | leadingPassedOn = constTrueIR
                              | bindingIsSink = notIR readsAnyW
                              | otherwise = notIR anyW
-            let bodyBlock = openWith [(toInvCN, if leadingPassedOn then witnessOrAny else appliedSample)] () *> bodyO
+            let bodyBlock = openWith ((toInvCN, if leadingPassedOn then witnessOrAny else appliedSample) : bodySampleBind) () *> bodyO
             bodyRes <- shareUnlessLeaf sr "body_factor" (holdsProbabilisticLet bodyExpr)
                          [guard, bodyReadable] bodyBlock
             -- Independent factors: probabilities multiply, dims add, branch counts add.

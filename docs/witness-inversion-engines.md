@@ -748,6 +748,19 @@ tries them as a declared list. The engines:
   (`readsAFieldTwice`), also at a
   call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
   a structure; so is one there with another random argument already bound.
+  A cumulative body factor does not test the slot the witness was recovered
+  from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
+  above `s`, and the exact `<=` made the whole CDF 0. The
+  inverse chain says which slots those are (`metSlots`: where its first
+  arithmetic step reads the observation), so any body forward chaining
+  inverts is covered, whatever it reads the value through. The factor, inlined
+  or called, is asked with a wildcard there (`waiveBounds`), and where the slot
+  is the whole result there is no factor. A binding inside the factor still
+  inverts the observed sample (`waivedSamples`), and the parts of its witness
+  that come from a waived slot are waived for its argument
+  (`waivedInWitness`). All in `IRCompiler/MetBounds`. Corpus
+  `let-bindings/cdfThroughTwoStepDrawChain`, `cdfDrawChain*`,
+  `cdfScalarBesideUnreadDraw`.
 - **set-valued witnesses** invert through a call the way they invert through a
   nested `draw` (`callBindingAt`, `invertThroughBinding`): a saturated
   non-recursive top-level call binds whichever parameter x reaches, the others
@@ -935,6 +948,42 @@ program reaches that fallback. Corpus: `crossLatentSideOperandJacobian`,
 `comparisonSiblingJacobian`, `aliasedDrawScaledSibling`,
 `aliasedDrawScaledChain`, `aliasedDrawThroughScalingHelper`,
 `doubleAliasedDrawParameterScaledSibling`.
+
+### Each field of a structured witness has its own
+
+A witness recovered from several slots, `p` in `f p = (-2.0 * fst p, snd p +
+1.0)`, is several coordinates. Its chain keeps their derivatives apart
+(`invDerivs`, a `FieldDerivs` tree in the shape of the value; `invCoV` is their
+product). Both uses of the product were wrong (task
+cdf-of-negatively-scaled-field-complements-the-sibling):
+
+- **Continuing from it.** With `draw x .. draw y .. in f (x, y)`, `x` is
+  recovered as a field of `p`. `composeChain` multiplied in the whole of `p`'s
+  Jacobian for each draw: the density counted every factor once per draw, and
+  the CDF turned both bounds around where one slot was decreasing. The steps of
+  the spine (`DerivStep`) now pick the field's own.
+- **Measuring it.** With `draw p = (Normal, Uniform) in f p`, the argument is
+  measured at the witness by `IRCompiler/Witnessed`. The derivatives are handed
+  down to where a constructor shows the fields: through the arms of an `if`,
+  into a binding's or a non-recursive function's body, with an argument the
+  body reads once standing at its read. The parameters are read under fresh
+  names there, the body is copied only where few copies result (`maxEntries`),
+  and an entry whose code would draw is dropped. Each field is then a scalar with its
+  own scale and its own turned bound (a point mass has no scale).
+
+Where no constructor shows (a recursive function's result, a draw two fields
+read, a helper taking the pair apart again), a turned bound is refused:
+statically where the derivative is a negative literal, else at run time. With
+no bound turned around, the value's own CDF is the answer. There is no way
+around it through the whole value's CDF: `P(X >= a, E) = P(E) - P(X < a, E)`
+needs an unbounded and a strict query, and neither survives the inverses inside
+the value (`exp` at infinity, a hair below an atom). The density of such a value
+still takes the product, which is wrong only where a scaled field is a point mass
+(task cdf-of-nested-pair-helpers-with-negative-factor-refused).
+
+Corpus: `let-bindings/cdfPairHelper*Negative*`, `cdfDrawn*Negative*`,
+`cdfMade*Negative*`, `cdfHelperNegativeStepsOfAtoms`, `tupleDrawWrappedTwice`,
+`densityOfScaledPairMixtureWithAtoms`.
 
 ## Several reads of a structured variable merge field by field
 

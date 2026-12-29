@@ -150,6 +150,7 @@ test-suite nest-ir-test
       TestIRBackendsAgree
       TestIRTypeCheck
       TestOptimizerCapture
+      TestOptimizerCost
       TestOptimizerFold
       TestPResult
       TestPythonPrelude
@@ -157,6 +158,7 @@ test-suite nest-ir-test
       TestSamplingPrimitives
       TestSerialize
       TestTestKit
+      TestTorchWorker
       Paths_nest_ir
   autogen-modules:
       Paths_nest_ir

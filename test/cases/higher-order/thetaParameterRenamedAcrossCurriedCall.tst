@@ -5,6 +5,6 @@
 -- not find name in TypeEnv: ts"). Docs task
 -- callee-body-name-sensitive-across-call.
 p(2.5, ThetaTree [2.0, 0.0, 0.0, 0.0] [])=(1.0, 1.0)
-p(0.5, ThetaTree [2.0, 0.0, 0.0, 0.0] [])=(0.0, 1.0)
+p(0.5, ThetaTree [2.0, 0.0, 0.0, 0.0] []) is impossible
 cdf(2.5, ThetaTree [2.0, 0.0, 0.0, 0.0] [])=(0.5, 0.0)
 cdf(3.0, ThetaTree [2.0, 0.0, 0.0, 0.0] [])=(1.0, 0.0)

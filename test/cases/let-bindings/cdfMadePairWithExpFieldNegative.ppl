@@ -1,0 +1,3 @@
+mk z = (exp z, 1.0)
+f p = (1.0 - fst p, 3.0 * snd p)
+main = draw p = mk Normal in f p

@@ -81,13 +81,13 @@ fixpoint f x = if reflexiveEq fx x then x else fixpoint f fx
 -- @NaN /= NaN@, so a fixpoint iteration whose state carries a NaN (a constant
 -- that folds to @0/0@, say) would never stop (docs-repo task
 -- nan-constant-hangs-enum-annotation-fixpoint). When @(==)@ says the two
--- differ, the 'Show' forms decide: a derived 'Show' prints every field, and
+-- differ and the value holds a NaN (it is not equal to itself), the 'Show'
+-- forms decide: a derived 'Show' prints every field, and
 -- 'show' on a 'Double' round-trips, so equal renderings mean equal structures
--- up to the NaN fields. The fallback costs a rendering only on a step that
--- really changed something, and the comparison of two lazy strings stops at
--- their first difference.
+-- up to the NaN fields. Without a NaN nothing is rendered: a step that really
+-- changed something costs one more walk of the value.
 reflexiveEq :: (Eq a, Show a) => a -> a -> Bool
-reflexiveEq a b = a == b || show a == show b
+reflexiveEq a b = a == b || (a /= a && show a == show b)
 
 -- ======== SUPPLY MONAD ========
 

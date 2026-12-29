@@ -1,0 +1,3 @@
+f a p = (a * fst p, snd p + 1.0)
+g a = draw p = (Normal, Uniform) in f a p
+main = g 0.5

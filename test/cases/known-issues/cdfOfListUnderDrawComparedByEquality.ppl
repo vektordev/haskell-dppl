@@ -1,0 +1,1 @@
+main = draw u = 1.0 in [u, 2.0]

@@ -249,12 +249,24 @@ knownFixtureFailures =
   -- that shape and the differing draw counts, not replayed head-first.
   , ("enumeratedDrawBesideRecursiveCall", textBackends consOrder [5])
   , ("drawSingleReadInPlaceMap", textBackends consOrder [3])
+  -- 8.306 = 10 - exp 0.527, the second normal of the stream.
+  , ("flippedCdfCertainList", textBackends consOrder [2])
   , ("listOfFieldReads", textBackends consOrder [6])
   , ("map", textBackends consOrder [9])
   , ("mapClosureOverParameterRandomList", textBackends consOrder [4, 5])
   , ("mapMultList", textBackends consOrder [6])
   , ("neuralReadAtRecursiveListWalk", textBackends consOrder [3])
   , ("partialInjFMapPlus", textBackends consOrder [11])
+  -- A drawn list of two Normals or records: 0.527 and -0.384, the first normals of the
+  -- stream, swapped.
+  , ("constructorTestOfListElement", textBackends consOrder [2])
+  , ("headAndTailOfArgumentField", textBackends consOrder [2])
+  , ("headBesideBranchOnItsField", textBackends consOrder [4])
+  , ("headAndTailOfFieldThroughHelper", textBackends consOrder [2])
+  , ("headAndTailOfDestructuredDraw", textBackends consOrder [3])
+  , ("headAndTailOfMatchedTail", textBackends consOrder [3])
+  , ("headAndTailOfTupleField", textBackends consOrder [5])
+  , ("isNullAndHeadOfTupleField", textBackends consOrder [5])
   , ("mapPartialApplicationOverDrawnRandomList", textBackends uncurried [3])
   , ("mapPartialApplicationOverSharedDraw", textBackends uncurried [0, 1, 2, 3])
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])

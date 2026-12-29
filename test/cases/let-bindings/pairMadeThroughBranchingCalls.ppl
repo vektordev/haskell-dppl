@@ -1,0 +1,8 @@
+g5 = (Normal, Uniform)
+g4 = if Uniform < 0.5 then g5 else (if Uniform < 0.4 then g5 else (if Uniform < 0.3 then g5 else (g5)))
+g3 = if Uniform < 0.5 then g4 else (if Uniform < 0.4 then g4 else (if Uniform < 0.3 then g4 else (g4)))
+g2 = if Uniform < 0.5 then g3 else (if Uniform < 0.4 then g3 else (if Uniform < 0.3 then g3 else (g3)))
+g1 = if Uniform < 0.5 then g2 else (if Uniform < 0.4 then g2 else (if Uniform < 0.3 then g2 else (g2)))
+g0 = if Uniform < 0.5 then g1 else (if Uniform < 0.4 then g1 else (if Uniform < 0.3 then g1 else (g1)))
+f p = (2.0 * fst p, snd p + 1.0)
+main = draw p = g0 in f p

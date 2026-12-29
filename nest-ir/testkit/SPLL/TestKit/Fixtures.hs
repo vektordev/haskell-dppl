@@ -66,6 +66,7 @@ import Data.Bits (shiftR, (.&.))
 import Data.Foldable (toList)
 import Data.List (intercalate, isSuffixOf, sort)
 import Control.Concurrent (forkIO, getNumCapabilities)
+import SPLL.TrySync (trySync)
 import SPLL.IRUtil (irEnvNodeCount)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -538,7 +539,7 @@ readManifestFile :: FilePath -> IO (Map.Map String [String])
 readManifestFile file = do
   exists <- doesFileExist file
   if not exists then return Map.empty else do
-    r <- try (readFile file >>= \s -> evaluate (length s) >> return s)
+    r <- trySync (readFile file >>= \s -> evaluate (length s) >> return s)
     return $ case r of
       Right s | (h : rows) <- lines s, h `elem` acceptedHeaders ->
         -- rows of a slot are in recency order; keep it
@@ -808,7 +809,7 @@ toolchain backend = case backend of
       firstOk cands
     firstOk [] = return Nothing
     firstOk (c : cs) = do
-      r <- try (runBounded c torchVersion)
+      r <- trySync (runBounded c torchVersion)
       case r of
         Right (ExitSuccess, _, _) -> return (Just c)
         Right _ -> firstOk cs
@@ -868,7 +869,7 @@ runBackend m conf backend (exe, tool) prepared = do
           Right (fx, _, _, _)
             | fresh e -> judgeFixture backend fx (scalarOf p) (answers (pIndex p))
             | otherwise -> Unchanged
-    r <- try (evaluate (forceVerdict v))
+    r <- trySync (evaluate (forceVerdict v))
     return (p, either (\ex -> Broken ("judging raised (a replay asked a network for an input its table lacks?): "
                                       ++ take 300 (show (ex :: SomeException)))) id r)
   -- A pass records both keys; so does a refusal (the batched backend's
@@ -904,7 +905,7 @@ emit backend fx scalar batchedEnv = case backend of
   _ | not (null (fxNeurals fx)) -> return (Left (Refused "fixture networks have no batched table"))
     | null (batchedCalls fx) -> return (Left (Refused "no probability or integrate query of main"))
     | otherwise -> do
-        r <- try (evaluate (forceEither (generateFunctionsBatched True batchedEnv)))
+        r <- trySync (evaluate (forceEither (generateFunctionsBatched True batchedEnv)))
         return $ case r of
           Left (e :: SomeException) -> Left (Broken ("batched codegen crashed: " ++ take 300 (show e)))
           Right (Left err) -> Left (Refused (batchedRefusalReason (show err)))
@@ -916,7 +917,7 @@ emit backend fx scalar batchedEnv = case backend of
     -- failing the whole shard.
     literalsOr :: (IRValue -> String) -> IO (Either Verdict String) -> IO (Either Verdict String)
     literalsOr lit k = do
-      r <- try (evaluate (length (concatMap lit (fixtureLiterals fx))))
+      r <- trySync (evaluate (length (concatMap lit (fixtureLiterals fx))))
       case r of
         Left (e :: SomeException) -> return (Left (Refused ("a query or table value has no " ++ backend ++ " literal: "
                                                             ++ takeWhile (/= '\n') (show e))))

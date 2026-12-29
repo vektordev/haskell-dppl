@@ -1,0 +1,1 @@
+main = draw x = Normal in draw r = exp x in 2.0 - r

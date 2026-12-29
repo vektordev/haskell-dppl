@@ -21,10 +21,11 @@
 -- instead of writing new Haskell.
 module TestKnownIssues (knownIssuesTests, performancePinHarnessTests, batchedCompileBudgetTests) where
 
-import Control.Exception (SomeException, evaluate, try)
+import Control.Exception (SomeException, evaluate)
 import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
 import GHC.Clock (getMonotonicTime)
 import System.Mem (getAllocationCounter)
+import SPLL.TrySync (trySync)
 import SPLL.CompileCap (CapOutcome(..), underCap)
 import Control.Concurrent (threadDelay)
 import Text.Megaparsec (errorBundlePretty)
@@ -274,7 +275,7 @@ assertStillWrong _ _ _ _ = return ()
 
 checkStillWrong :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillWrong name caseName expct er = do
-  r <- try (evaluate (length (show er)) >> return er)
+  r <- trySync (evaluate (length (show er)) >> return er)
          :: IO (Either SomeException (Either CompilerError IRValue))
   let here = name ++ "/" ++ caseName ++ " [interpreter]: "
       triage = " -- the bug may be fixed or may have moved; triage this known-issues case \
@@ -291,7 +292,7 @@ checkStillWrong name caseName expct er = do
 
 checkStillBroken :: String -> String -> Expectation -> Either CompilerError IRValue -> IO ()
 checkStillBroken name caseName expct er = do
-  r <- try (evaluate (length (show er)) >> return er)
+  r <- trySync (evaluate (length (show er)) >> return er)
          :: IO (Either SomeException (Either CompilerError IRValue))
   case r of
     Left _ -> return ()               -- runtime crash: still broken
@@ -310,8 +311,8 @@ matchesExpectation (Possible (VFloat expectedProb) expectedDim mImp) outProb out
     && outDim == expectedDim
     && matchesImposs mImp res
 matchesExpectation (Possible {}) _ _ _ = False
-matchesExpectation Impossible outProb _ res =
-  abs outProb < probTolerance && matchesImposs (Just True) res
+matchesExpectation Impossible outProb outDim res =
+  abs outProb < probTolerance && outDim == 0 && matchesImposs (Just True) res
 
 matchesImposs :: Maybe Bool -> IRValue -> Bool
 matchesImposs Nothing _ = True
@@ -321,7 +322,7 @@ matchesImposs (Just expected) res = resultImpossible res == Just expected
 -- exception thrown while forcing it) or an ordinary, non-crashing result
 -- (a graceful 'Left', or a 'Right' that forces cleanly).
 forced :: Show a => Either CompilerError a -> IO (Either SomeException Int)
-forced = try . evaluate . length . show
+forced = trySync . evaluate . length . show
 
 -- | 'ExpectCrash'/'ExpectDiagnostic': the known issue must still crash at
 -- compile time. A graceful @Left@ does not count -- that is an intended

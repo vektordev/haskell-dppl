@@ -1,0 +1,2 @@
+h l = case l of { x : _ -> x * 0.7; [] -> 0.0 }
+main = draw x = Uniform in draw y = Normal in h [x, y]

@@ -1,0 +1,1 @@
+main = draw x = Normal in draw u = exp (x * (-0.7)) in draw v = u * 0.3 in v + 0.1

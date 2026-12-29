@@ -25,6 +25,7 @@ import qualified Data.Set as Set
 
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Value
+import Utils (reflexiveEq)
 
 -- | Node count of an IR expression, for the unrolling-size budget above.
 irNodeCount :: IRExpr -> Int
@@ -72,7 +73,7 @@ irLogicNodeCount e
 pruneDeadLetIns :: IRExpr -> IRExpr
 pruneDeadLetIns e =
   let e' = irMap prune e
-  in if e' == e then e' else pruneDeadLetIns e'
+  in if reflexiveEq e' e then e' else pruneDeadLetIns e'
   where
     prune (IRLetIn n _ b) | not (freeInIR n b) = b
     prune x = x

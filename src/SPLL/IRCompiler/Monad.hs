@@ -8,10 +8,13 @@ module SPLL.IRCompiler.Monad (
   Recur(..),
   toIRInference,
   toIRInferenceSave,
+  inferConstruction,
+  inferConditional,
   toIRGenerate,
   semiringOf,
   unpruned, prunes,
   inferenceCall,
+  staticallyIncreasing,
   covOperandMeta,
   pointInverseCoV,
   generateLetInBlock,
@@ -57,6 +60,7 @@ import SPLL.ReservedNames (topKCutoffParamName)
 import SPLL.IntermediateRepresentation
 import SPLL.IRUtil
 import SPLL.IRCompiler.Affine
+import SPLL.IRCompiler.MetBounds (SlotPath)
 import SPLL.CompilerConfig
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
@@ -170,6 +174,12 @@ data CompilerMetadata = CompilerMetadata {
   -- 'exprWithCN' substitutes it there as well (task
   -- comparison-of-two-witnessed-latents-finite-slot-mask-refused).
   inPlaceArgs :: [(String, Expr, Set.Set ChainName)],
+  -- | The samples with some bounds left out ('SPLL.IRCompiler.MetBounds'):
+  -- the sample as observed, and the slots waived. The inverse of a binding
+  -- inside a body factor may read a value there -- that of @y@ in @draw y =
+  -- Normal in f (x, y)@ recovers the whole pair -- so point inversion reads
+  -- the observed one.
+  waivedSamples :: [(Varname, (IRExpr, [SlotPath]))],
   -- | The modality engine's certificate for every node of the program, by
   -- chain name ('SPLL.Typing.ModalityInfer.inferProgram'; design
   -- law-carrying-modality §B). Not a 'TypeInfo' field: a 'Law' holds closures.
@@ -221,6 +231,10 @@ data CompilerMetadata = CompilerMetadata {
 data Recur = Recur
   { recInference     :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
   , recInferenceSave :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
+  , recConstruction  :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                     -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+  , recConditional   :: CompilerMetadata -> (CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult)
+                     -> Expr -> Expr -> Expr -> IRExpr -> CompilerMonad PResult
   , recGenerate      :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
   }
 
@@ -231,6 +245,16 @@ toIRInference meta = recInference (recur meta) meta
 -- | 'SPLL.IRCompiler.Inference.toIRInferenceSave', through 'recur'.
 toIRInferenceSave :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
 toIRInferenceSave meta = recInferenceSave (recur meta) meta
+
+-- | 'SPLL.IRCompiler.Inference.inferConstruction', through 'recur'.
+inferConstruction :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                  -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+inferConstruction meta = recConstruction (recur meta) meta
+
+-- | 'SPLL.IRCompiler.Inference.inferConditional', through 'recur'.
+inferConditional :: CompilerMetadata -> (CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult)
+                 -> Expr -> Expr -> Expr -> IRExpr -> CompilerMonad PResult
+inferConditional meta = recConditional (recur meta) meta
 
 -- | 'SPLL.IRCompiler.Generate.toIRGenerate', through 'recur'.
 toIRGenerate :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
@@ -529,9 +553,8 @@ withBindingLaw meta b var = meta { lawEnv = Map.insert var (boundAt varLaw) (law
 -- point mass of statically known value and not itself a literal (whose own
 -- equations measure it), nor a function. A NaN point (@Infinity -
 -- Infinity@) is left to the node's own equations: like the optimizer's
--- folds ('IROptimizer.isNaNResult'), the compiler never embeds a NaN
--- literal, which the optimizer's fixpoint test would compare unequal to
--- itself forever.
+-- folds ('IROptimizer.isNaNResult'), this embeds no NaN literal, which
+-- no equality in a later pass would recognise as itself.
 lawPoint :: CompilerMetadata -> Expr -> Maybe Value
 lawPoint meta e@(Expr ti nd)
   | Constant _ <- nd = Nothing

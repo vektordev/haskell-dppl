@@ -1,0 +1,4 @@
+mk z = (sqrt (exp z), 1.0)
+h z = log (exp z)
+f p = (1.0 - fst p, 3.0 * snd p)
+main = draw p = (if Uniform < 0.4 then mk Normal else (h Normal, 1.0)) in f p

@@ -31,12 +31,14 @@ import Data.Either (isLeft)
 import Data.List (maximumBy, foldl', findIndex, partition, intercalate)
 import Data.Ord (comparing)
 import Data.Foldable (toList)
+import Data.Maybe (isJust)
 import qualified Data.Map.Strict as Map
 import qualified Data.Map.Lazy as LMap
 import qualified Data.Set as Set
-import Control.Monad.State (State, runState, get, put, modify')
+import Control.Monad.State.Strict (State, runState, get, put, modify')
 import Debug.Trace (trace)
 import SPLL.IR.Value
+import Utils (reflexiveEq)
 
 
 -- | What the optimizer reads of the compiler's configuration. A projection of
@@ -109,20 +111,35 @@ postProcess conf = fst . postProcessStats conf emptyOptEnv
 -- therefore a fixed point of the same combined rule set as before -- the split
 -- changes the route, never the destination -- while the rare programs that need
 -- the extra rounds stay visible instead of being silently under-optimized.
+--
+-- The passes are compared by 'reflexiveEq': the frontend can hand over a NaN
+-- literal (an enumerated domain that holds one), and under @(==)@ a body
+-- holding one never equals itself, so the loop never ended.
+--
+-- Projection folding ('foldProjections') has two modes, and the loop picks one
+-- per pass. A chain of lets in which each decides a constant field of the next
+-- folds link by link: a pass replaces the projections off one let, the next
+-- simplifies what reads them, and that makes a field of the following let
+-- constant. While a pass still moves bindings, that rhythm is kept, because
+-- what CSE meets in between decides what it hoists and under which name.
+-- After a pass that moved none ('BindingsSettled'), the rest of the chain is
+-- folded at once: a K-step likelihood would otherwise take K more passes over
+-- the whole body, each replacing one projection (task
+-- ir-optimizer-let-chain-scope-walks-cubic).
 postProcessStats :: OptimizerConfig -> OptEnv -> IRExpr -> (IRExpr, OptStats)
-postProcessStats conf det e0 = go 1 [] 0 AllStages e0
+postProcessStats conf det e0 = go 1 [] 0 AllStages BindingsMoving e0
   where
-    go n acc rechecks set e =
-      let (e', tally) = optimizeStats' conf det set e
-      in if e' /= e
-           then go (n + 1) (tally : acc) rechecks LoopStages e'
+    go n acc rechecks set phase e =
+      let (e', PassLog tally phase') = optimizeStats' conf det set phase e
+      in if not (reflexiveEq e' e)
+           then go (n + 1) (tally : acc) rechecks LoopStages phase' e'
            else case set of
              -- The reduced loop has settled; give the once-only rules their pass.
              LoopStages ->
-               let (e'', residue) = optimizeStats' conf det OnceStagesOnly e
-               in if e'' == e
+               let (e'', PassLog residue _) = optimizeStats' conf det OnceStagesOnly phase e
+               in if reflexiveEq e'' e
                     then done n acc rechecks e
-                    else go (n + 1) (residue : acc) (rechecks + 1) LoopStages e''
+                    else go (n + 1) (residue : acc) (rechecks + 1) LoopStages BindingsMoving e''
              -- The very first pass changed nothing, so nothing can have work.
              _ -> done n acc rechecks e
     -- The last iteration is the one that proved the fixed point: counted, but by
@@ -275,11 +292,21 @@ data StageSet
   | OnceStagesOnly  -- ^ the post-loop idempotence check
   deriving (Eq)
 
-optimizeStats :: OptimizerConfig -> OptEnv -> IRExpr -> (IRExpr, Tally)
-optimizeStats conf det = optimizeStats' conf det AllStages
+-- | Whether the previous pass moved a let binding: inlined or dropped one, or
+-- hoisted one in CSE. Picks the mode of the projection fold, see
+-- 'postProcessStats'.
+data BindingPhase = BindingsMoving | BindingsSettled
+  deriving (Eq)
 
-optimizeStats' :: OptimizerConfig -> OptEnv -> StageSet -> IRExpr -> (IRExpr, Tally)
-optimizeStats' conf det stages e0 = runState (nodeWise e0 >>= networkShareStage >>= commonSubexprStage) Map.empty
+-- | What one pass reports: its tally, and the phase the next one is in.
+data PassLog = PassLog !Tally !BindingPhase
+
+optimizeStats :: OptimizerConfig -> OptEnv -> IRExpr -> (IRExpr, Tally)
+optimizeStats conf det e = let (e', PassLog tally _) = optimizeStats' conf det AllStages BindingsMoving e in (e', tally)
+
+optimizeStats' :: OptimizerConfig -> OptEnv -> StageSet -> BindingPhase -> IRExpr -> (IRExpr, PassLog)
+optimizeStats' conf det stages phase e0 =
+  runState (nodeWise e0 >>= projectionChainStage >>= networkShareStage >>= commonSubexprStage) (PassLog Map.empty BindingsSettled)
   where
     nodeWise = irMapM (\e ->
       pruneAnyCkecksStage e
@@ -309,8 +336,18 @@ optimizeStats' conf det stages e0 = runState (nodeWise e0 >>= networkShareStage 
       | otherwise      = return . f
     commonSubexprStage =
       if oLvl >= 2 && stages /= OnceStagesOnly
-        then countedBy "cse" (optimizeCommonSubexprCounted det)
+        then \e -> do
+          let (e', n) = optimizeCommonSubexprCounted det e
+          tallied "cse" n
+          if n > 0 then bindingMoved else return ()
+          return e'
         else return
+    projectionChainStage e
+      | oLvl >= 2 && stages /= OnceStagesOnly && phase == BindingsSettled = do
+          let folded = foldProjections FoldChain det Map.empty e
+          tallied "constProjection" (fdCount folded)
+          return (fdExpr folded)
+      | otherwise = return e
     -- Before CSE, so CSE sees one shared name where the calls were.
     networkShareStage =
       if oLvl >= 2 && stages /= OnceStagesOnly
@@ -321,7 +358,16 @@ optimizeStats' conf det stages e0 = runState (nodeWise e0 >>= networkShareStage 
     indexStage = onceStage "indexMagic" (oLvl >= 1) indexmagic
     anyGuardStage = onceStage "propagateCondition" (oLvl >= 1) (propagateCondition det)
     lambdaApplicationStage = onceStage "applyToLetIn" (oLvl >= 2) applyToLetIn
-    letInStage = loopStage "letIn" (oLvl >= 2) (optimizeLetIns det)
+    letInStage e
+      | oLvl < 2 || stages == OnceStagesOnly = return e
+      | otherwise = case optimizeLetIns det e of
+          LetMoved e' -> tallied "letIn" 1 >> bindingMoved >> return e'
+          LetKept name val scope
+            | phase == BindingsMoving, Just lits <- tupleLiterals val
+            , readsLiteral name lits scope ->
+                let folded = foldProjections FoldGiven det (Map.singleton name lits) scope
+                in tallied "constProjection" (fdCount folded) >> return (IRLetIn name val (fdExpr folded))
+          _ -> return e
     constantDistrStage = loopStage "constantDistr" (oLvl >= 2) evalConstantDistr
     simplifyStage = loopStage "simplify" (oLvl >= 1) (simplify det)
     distributeConditionals = loopStage "distributeIf" (oLvl >= 2) (distributeIf det (oLvl >= 3))
@@ -330,15 +376,24 @@ optimizeStats' conf det stages e0 = runState (nodeWise e0 >>= networkShareStage 
     pruneAnyCkecksStage = loopStage "pruneAnyChecks" (optPruneAnyChecks conf) pruneAnyCkecksExpr
 
 -- | Run a rewrite and record whether it changed the node.
-counted :: String -> (IRExpr -> IRExpr) -> IRExpr -> State Tally IRExpr
+counted :: String -> (IRExpr -> IRExpr) -> IRExpr -> State PassLog IRExpr
 counted name f = countedBy name (\e -> let e' = f e in (e', if e' == e then 0 else 1))
 
 -- | 'counted' for a rewrite that reports its own amount of work.
-countedBy :: String -> (IRExpr -> (IRExpr, Int)) -> IRExpr -> State Tally IRExpr
+countedBy :: String -> (IRExpr -> (IRExpr, Int)) -> IRExpr -> State PassLog IRExpr
 countedBy name f e = do
   let (e', n) = f e
-  if n == 0 then return () else modify' (Map.insertWith (+) name n)
+  tallied name n
   return e'
+
+-- | Record that a rule did this much work.
+tallied :: String -> Int -> State PassLog ()
+tallied name n
+  | n == 0    = return ()
+  | otherwise = modify' (\(PassLog t phase) -> PassLog (Map.insertWith (+) name n t) phase)
+
+bindingMoved :: State PassLog ()
+bindingMoved = modify' (\(PassLog t _) -> PassLog t BindingsMoving)
 
 -- | The monadic 'irMap': bottom-up, so a rewrite sees children already rewritten.
 irMapM :: Monad m => (IRExpr -> m IRExpr) -> IRExpr -> m IRExpr
@@ -485,7 +540,7 @@ optimizeAssociativity x = x
 -- The substitution is 'substIRVar', which respects nested rebindings: the IR
 -- contract allows them (the type checker accepts them), so no rewrite here may
 -- assume that a name is bound once.
-optimizeLetIns :: OptEnv -> IRExpr -> IRExpr
+optimizeLetIns :: OptEnv -> IRExpr -> LetStep
 optimizeLetIns det (IRLetIn name val scope)
   -- A binding may be inlined into *every* use (i.e. duplicated) only when doing so
   -- is both cheap and effect-free. `duplicableBinding` is the gate: IRConst
@@ -495,30 +550,26 @@ optimizeLetIns det (IRLetIn name val scope)
   -- coin_gen) whose evaluation samples randomness, so inlining it into multiple
   -- uses would re-draw the sample (task ir-effectful-var-purity). Multi-use
   -- non-duplicable bindings stay as a let; single use is still inlined below.
-  | duplicableBinding det val = substIRVar name val scope
+  | duplicableBinding det val = LetMoved (substIRVar name val scope)
   -- Not an effectful value into a lambda body: the body runs once per
   -- application, so @let h = rand() in map (\q -> f q h) qs@ would draw @h@
   -- afresh per element instead of once (task
   -- map-lambda-over-shared-draw-refused).
   | countUses name scope == 1 && not (usedInEnumSumBodyInvariant name val scope)
-  , not (usedUnderLambda name scope) || isPureGiven (optDetGens det) val = substIRVar name val scope
-  | countUses name scope == 0 = scope
-  | hasTupleLeaf val, scope' <- foldConstProjections name val scope, scope' /= scope = IRLetIn name val scope'
-optimizeLetIns _ ex = ex
+  , not (usedUnderLambda name scope) || isPureGiven (optDetGens det) val = LetMoved (substIRVar name val scope)
+  | countUses name scope == 0 = LetMoved scope
+  | otherwise = LetKept name val scope
+optimizeLetIns _ _ = NoLet
 
--- | Does some way of evaluating @e@ end in a tuple construction? The cheap
--- pre-test for 'foldConstProjections'.
-hasTupleLeaf :: IRExpr -> Bool
-hasTupleLeaf e = case e of
-  IRConstruct TgTuple _ -> True
-  IRConst (VTuple _ _)  -> True
-  IRIf _ t f            -> hasTupleLeaf t || hasTupleLeaf f
-  IRLetIn _ _ b         -> hasTupleLeaf b
-  _                     -> False
+-- | What 'optimizeLetIns' decided on a node.
+data LetStep
+  = LetMoved IRExpr                -- ^ the binding is inlined or dropped, leaving this
+  | LetKept Varname IRExpr IRExpr  -- ^ the let stays: its name, value and scope
+  | NoLet
 
--- | Replace a projection off a let-bound tuple by the literal it is, wherever
--- every way the bound value can evaluate puts the same literal at that
--- position.
+-- | Replace every projection off a let-bound tuple by the literal it is,
+-- wherever every way the bound value can evaluate puts the same literal at
+-- that position.
 --
 -- This is what keeps a shared 'PResult' from costing its constants (task
 -- presult-unbound-block-copied-per-field). 'Semiring.closeResult' and
@@ -531,42 +582,118 @@ hasTupleLeaf e = case e of
 -- as they did when each field carried its own inline copy of the block.
 --
 -- Sound because only the projection is replaced: the binding itself stays, and
--- is still evaluated (with any error or effect it has) wherever it was. A use
--- under a binder that shadows @name@ is left alone.
-foldConstProjections :: Varname -> IRExpr -> IRExpr -> IRExpr
-foldConstProjections name val = go
+-- is still evaluated (with any error or effect it has) wherever it was.
+--
+-- One traversal carries the literals of the tuples in scope. A binder takes its
+-- name out of the environment. What the environment holds are literals, which
+-- read no names, so nothing else needs dropping.
+--
+-- 'FoldGiven' folds only the projections off the given names, which
+-- 'postProcessStats' uses let by let. 'FoldChain' also enters every let on the
+-- way, with its value as the next pass will simplify it, so a chain of lets
+-- each deciding a field of the next folds in one traversal however long it is.
+foldProjections :: FoldMode -> OptEnv -> Map.Map Varname TupleLits -> IRExpr -> Folded
+foldProjections mode det = go
   where
-    go e = case projPath e of
-      Just path | Just v <- constAt path val -> IRConst v
-      _ -> case e of
-        IRLetIn n v b | n == name -> IRLetIn n (go v) b
-        IRLambda n _  | n == name -> e
-        _ -> setIRSubExprs e (map go (getIRSubExprs e))
-    -- The accessors from @name@ outward, for a chain of tuple projections
-    -- rooted at it.
-    projPath (IRDestruct ac inner)
-      | ac == AcFst || ac == AcSnd = (++ [ac]) <$> rootPath inner
-    projPath _ = Nothing
-    rootPath (IRVar n) | n == name = Just []
-    rootPath e = projPath e
-    -- The literal at @path@ of every value @e@ can evaluate to, if they agree.
-    constAt :: [Accessor] -> IRExpr -> Maybe IRValue
-    constAt path e = case e of
-      IRIf _ t f -> do
-        a <- constAt path t
-        b <- constAt path f
-        if a == b then Just a else Nothing
-      IRLetIn _ _ b -> constAt path b
-      IRConstruct TgTuple [a, b] -> case path of
-        AcFst : rest -> constAt rest a
-        AcSnd : rest -> constAt rest b
-        _            -> Nothing
-      IRConst v -> constValAt path v
-      _ -> Nothing
-    constValAt [] v = Just v
-    constValAt (AcFst : rest) (VTuple a _) = constValAt rest a
-    constValAt (AcSnd : rest) (VTuple _ b) = constValAt rest b
-    constValAt _ _ = Nothing
+    go env e = case e of
+      IRVar n -> (kept e) { fdLits = Map.findWithDefault noLits n env }
+      IRDestruct AcFst a -> project (go env a) fst
+      IRDestruct AcSnd a -> project (go env a) snd
+      IRLetIn n v b ->
+        let v' = go env v
+        in rebuilt [v', go (enter n (fdSettled v') env) b]
+      IRLambda n b -> rebuilt [go (Map.delete n env) b]
+      _ -> rebuilt (map (go env) (getIRSubExprs e))
+      where
+        rebuilt kids
+          | n == 0 = kept e
+          | otherwise = Folded (setIRSubExprs e (map fdExpr kids)) n
+              (evalConstantDistr (simplify det (setIRSubExprs e (map fdSettled kids)))) noLits
+          where n = foldl' (\acc k -> acc + fdCount k) 0 kids
+        project a side =
+          let here = maybe noLits side (litFields (fdLits a))
+          in case litWhole here of
+               Just v -> Folded (IRConst v) (fdCount a + 1) (IRConst v) here
+               Nothing -> (rebuilt [a]) { fdLits = here }
+    kept e = Folded e 0 e noLits
+    enter n v
+      | mode == FoldChain, Just lits <- tupleLiterals v = Map.insert n lits
+      | otherwise = Map.delete n
+
+data FoldMode = FoldGiven | FoldChain
+  deriving (Eq)
+
+-- | Whether a projection off @name@ in the expression reads one of its
+-- literals, i.e. whether 'foldProjections' would change it. Asked of a let
+-- before folding, since the usual answer is no and asking is the cheaper walk.
+readsLiteral :: Varname -> TupleLits -> IRExpr -> Bool
+readsLiteral name lits = search
+  where
+    search e = case e of
+      IRDestruct AcFst a -> chain [AcFst] a
+      IRDestruct AcSnd a -> chain [AcSnd] a
+      IRLetIn n v b      -> search v || (n /= name && search b)
+      IRLambda n b       -> n /= name && search b
+      _                  -> any search (getIRSubExprs e)
+    -- Unwinds a chain of projections once, to its root.
+    chain path e = case e of
+      IRDestruct AcFst a -> chain (AcFst : path) a
+      IRDestruct AcSnd a -> chain (AcSnd : path) a
+      IRVar n            -> n == name && literalOn path lits
+      _                  -> search e
+    literalOn path l = isJust (litWhole l) || case (path, litFields l) of
+      (AcFst : rest, Just (a, _)) -> literalOn rest a
+      (AcSnd : rest, Just (_, b)) -> literalOn rest b
+      _                           -> False
+
+-- | What 'foldProjections' makes of an expression.
+data Folded = Folded
+  { fdExpr    :: IRExpr     -- ^ with the projections replaced
+  , fdCount   :: !Int       -- ^ how many were; zero: it is unchanged
+  , fdSettled :: IRExpr     -- ^ 'fdExpr' as the next pass will simplify it, to
+                            --   see the literals that brings to light. Lazy.
+  , fdLits    :: TupleLits  -- ^ of a chain of projections rooted at a name in scope
+  }
+
+-- | The literals an expression is known to hold: itself, and the fields of the
+-- tuple it is. Lazy, so only the positions a projection asks about are
+-- computed, each once.
+data TupleLits = TupleLits
+  { litWhole  :: Maybe IRValue
+  , litFields :: Maybe (TupleLits, TupleLits)
+  }
+
+noLits :: TupleLits
+noLits = TupleLits Nothing Nothing
+
+-- | The literals of a tuple-valued expression, if any of its fields is one.
+tupleLiterals :: IRExpr -> Maybe TupleLits
+tupleLiterals e
+  | Just (a, b) <- litFields lits, holdsLit a || holdsLit b = Just lits
+  | otherwise = Nothing
+  where
+    lits = literalsOf e
+    holdsLit x = isJust (litWhole x) || maybe False (\(a, b) -> holdsLit a || holdsLit b) (litFields x)
+
+-- | The literals every way of evaluating the expression agrees on.
+literalsOf :: IRExpr -> TupleLits
+literalsOf e = case e of
+  IRIf _ t f                 -> literalsOf t `agreeing` literalsOf f
+  IRLetIn _ _ b              -> literalsOf b
+  IRConstruct TgTuple [a, b] -> TupleLits Nothing (Just (literalsOf a, literalsOf b))
+  IRConst v                  -> valueLits v
+  _                          -> noLits
+  where
+    valueLits v = TupleLits (Just v) $ case v of
+      VTuple a b -> Just (valueLits a, valueLits b)
+      _          -> Nothing
+    agreeing x y = TupleLits
+      (case (litWhole x, litWhole y) of
+         (Just v, Just w) | v == w -> Just v
+         _ -> Nothing)
+      (case (litFields x, litFields y) of
+         (Just (a, b), Just (c, d)) -> Just (a `agreeing` c, b `agreeing` d)
+         _ -> Nothing)
 
 -- | A binding whose value may be duplicated across all uses without changing
 -- semantics or blowing up code size: a literal constant, or a pure bare
@@ -660,10 +787,11 @@ simplify _ (IROp op leftV rightV)
 -- Only fired for a pure operand: making evaluation conditional must not drop
 -- an IRSample draw. Dropping a value that would have been multiplied by the
 -- semiring zero is the same licence 'softForceLogic' already takes for
--- @0 * x@.
+-- @0 * x@, with the same exception ('staticallyNaN').
 simplify det (IROp op left right)
-  | Just (c, z) <- semiringMask op left, isPureGiven (optDetGens det) right = IRIf c right z
-  | Just (c, z) <- semiringMask op right, isPureGiven (optDetGens det) left = IRIf c left z
+  | Just (c, z) <- semiringMask op left, isPureGiven (optDetGens det) right, absorbs z right = IRIf c right z
+  | Just (c, z) <- semiringMask op right, isPureGiven (optDetGens det) left, absorbs z left = IRIf c left z
+  where absorbs z x = not (staticallyNaN (IROp op z x))
 simplify det (IRUnaryOp OpIsAny x) = forceAnyCheck det x
 -- Sound under the IR's own semantics even for ANY: 'forceUnaryOp' maps
 -- @not ANY@ to ANY, so a double negation is the identity on every value.
@@ -757,10 +885,16 @@ eitherLiteral _ = Nothing
 -- | Occurrences of the name, a nested rebinding's included: an upper bound on
 -- the uses of the binding outside it, and zero only when there are none. So
 -- 'optimizeLetIns' may drop a binding counted unused, and one counted once is
--- used at most once.
+-- used at most once. Counts no further than two, all any caller asks: a
+-- binding the optimizer keeps has two uses, usually soon after it, so in a
+-- chain of lets each stays cheap to ask about however long its scope is.
 countUses :: String -> IRExpr -> Int
-countUses var (IRVar a) | a == var = 1
-countUses var expr = sum (map (countUses var) (getIRSubExprs expr))
+countUses var = go 0
+  where
+    go :: Int -> IRExpr -> Int
+    go n _ | n >= 2 = n
+    go n (IRVar a)  = if a == var then n + 1 else n
+    go n e          = foldl' go n (getIRSubExprs e)
 
 softForceLogic :: Operand -> IRExpr -> IRExpr -> IRExpr
 --logic operands: or and and
@@ -778,8 +912,11 @@ softForceLogic OpEq (IRConst (VList EmptyList)) (IRConstruct TgCons _) = IRConst
 -- The matched zero/one constant is reused so the result keeps the operand's type.
 softForceLogic OpPlus (IRConst z) right | isNumZero z = right
 softForceLogic OpPlus left (IRConst z) | isNumZero z = left
-softForceLogic OpMult z@(IRConst zv) _ | isNumZero zv = z
-softForceLogic OpMult _ z@(IRConst zv) | isNumZero zv = z
+-- A zero absorbs the other operand, unless that one is statically a value the
+-- IEEE operation answers NaN on ('staticallyNaN'). An operand unknown until
+-- run time is still absorbed, though it could turn out non-finite.
+softForceLogic OpMult z@(IRConst zv) right | isNumZero zv, not (staticallyNaN (IROp OpMult z right)) = z
+softForceLogic OpMult left z@(IRConst zv) | isNumZero zv, not (staticallyNaN (IROp OpMult left z)) = z
 softForceLogic OpMult (IRConst o) right | isNumOne o = right
 softForceLogic OpMult left (IRConst o) | isNumOne o = left
 softForceLogic OpDiv left (IRConst o) | isNumOne o = left
@@ -789,9 +926,28 @@ softForceLogic OpDiv left (IRConst o) | isNumOne o = left
 -- entirely. It also fired on statically dead divisions, since folding runs
 -- bottom-up with no regard for reachability (task
 -- optimizer-literal-zero-divisor-panic).
-softForceLogic OpDiv z@(IRConst zv) _ | isNumZero zv = z
+softForceLogic OpDiv z@(IRConst zv) right | isNumZero zv, not (staticallyNaN (IROp OpDiv z right)) = z
 softForceLogic OpSub left (IRConst z) | isNumZero z = left
 softForceLogic op left right = IROp op left right     -- Nothing can be done
+
+-- | Float arithmetic on literals alone whose value is NaN. The folds never
+-- write a NaN literal ('isNaNResult'), so a constant NaN reaches the later
+-- rules as the operation that makes it (@0.0 / 0.0@), not as an 'IRConst';
+-- any other closed arithmetic has been folded to one literal by the time a
+-- rule looks, which keeps this walk short.
+staticallyNaN :: IRExpr -> Bool
+staticallyNaN = maybe False isNaN . value
+  where
+    value (IRConst (VFloat x)) = Just x
+    value (IROp op a b) | op `elem` [OpPlus, OpSub, OpMult, OpDiv, OpMax] = do
+      x <- value a
+      y <- value b
+      float (forceOp op (VFloat x) (VFloat y))
+    value (IRUnaryOp op a) | op `elem` [OpAbs, OpNeg, OpSign, OpExp, OpLog] =
+      value a >>= float . forceUnaryOp op . VFloat
+    value _ = Nothing
+    float (VFloat x) = Just x
+    float _ = Nothing
 
 -- | Recognise @op@ applied to a semiring indicator: linear @(if c then 1 else
 -- 0) * x@, or its log-space twin @(if c then 0 else -inf) + x@ (log-space
@@ -825,11 +981,9 @@ isNumOne _ = False
 -- @NaN == NaN@ is 'False' for every IEEE float, including two syntactically
 -- identical 'VFloat' literals built from the same computation. Constant
 -- folding a NaN into the tree therefore poisons every later structural-
--- equality check that expression sits under -- most importantly
--- 'postProcessStats'\'s own fixed-point test (@e' /= e@ never turns
--- 'False'), which does not merely mis-optimize but never terminates: each
--- iteration re-finds "a change" against itself, and the per-iteration tally
--- list it accumulates while doing so grows without bound (task
+-- equality check that expression sits under (CSE, equal if-arms). It used to
+-- keep 'postProcessStats' from ever terminating as well, before its
+-- fixed-point test became 'reflexiveEq' (task
 -- mixture-combination-rules-compile-hang -- reached via a deterministic
 -- scale factor going into @log@ while deriving a PLogNormal expression's
 -- closed-form parameters, e.g. @(-51.84) * exp(Normal-derived)@, where the
@@ -839,8 +993,11 @@ isNumOne _ = False
 -- checks this before embedding an 'IRConst': on a NaN result the rewrite
 -- backs off and leaves the operation symbolic, so it is still evaluated (via
 -- the runtime's own IEEE-conforming semantics, or a backend's @safe_log@)
--- but never becomes a literal the fixpoint check can get stuck comparing to
--- itself.
+-- but never becomes a literal no rule recognises as equal to itself.
+isNaNResult :: IRValue -> Bool
+isNaNResult (VFloat x) = isNaN x
+isNaNResult _ = False
+
 -- | An integer quotient or remainder by a literal zero. 'multI''s inverse is
 -- only ever evaluated behind its own @divisor /= 0@ guard, but the folder sees
 -- both arms: @c `div` (4 * 0)@ folded to a Haskell 'divide by zero' that took
@@ -849,10 +1006,6 @@ isNumOne _ = False
 intDivByZero :: Operand -> IRValue -> Bool
 intDivByZero op (VInt 0) = op `elem` [OpIntDiv, OpMod]
 intDivByZero _ _ = False
-
-isNaNResult :: IRValue -> Bool
-isNaNResult (VFloat x) = isNaN x
-isNaNResult _ = False
 
 forceOp :: Operand -> IRValue -> IRValue -> IRValue
 forceOp OpEq (VList AnyList) (VList _) = VBool True

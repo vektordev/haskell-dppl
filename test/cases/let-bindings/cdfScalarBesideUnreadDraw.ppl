@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw y = Uniform in draw u = x * 0.7 in draw w = y * 0.7 in u + 0.1

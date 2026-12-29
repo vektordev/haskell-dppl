@@ -1,0 +1,3 @@
+g = draw z = Normal in (exp z, Uniform)
+f p = ((-1.0) * fst p, snd p + 1.0)
+main = draw p = g in f p

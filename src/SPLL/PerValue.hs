@@ -59,6 +59,7 @@ import SPLL.Lang.Lang (substituteVar, freeVarsExpr, autoDeriveMultiValue, multiV
 import SPLL.Typing.RType (RType(..))
 import SPLL.IRTypeBridge (irConformanceType)
 import SPLL.IntermediateRepresentation
+import SPLL.IR.PResult (ResultLayout(..), zeroImpossibleDim)
 import SPLL.CompilerConfig
 import SPLL.ReservedNames (perValuePointSuffix, perValuePriorSuffix, perValueGivenSuffix, perValueSlotSuffix,
                            perValueHelperSuffixes, queryParamName, accProbParamName, topKCutoffParamName, probSuffix)
@@ -434,7 +435,8 @@ perValueBody conf helperProb pl vals =
           in IRLetIn "l_pv_prior" (inlineOrCall (f ++ perValuePriorSuffix) (valName : pvParams pl))
                (IRLetIn queryName pointed
                  (IRLetIn "l_pv_given" (inlineOrCall (f ++ perValueGivenSuffix) (queryName : pvParams pl ++ [valName]))
-                   (product2 a b)))
+                   (zeroImpossibleDim (if countBranches conf then WithBranchCount else WithoutBranchCount) False
+                      "l_pv_product" (product2 a b))))
       | otherwise = call (f ++ perValuePointSuffix) (pointed : accArg ++ params)
     inlineOrCall name args = case helperProb name >>= inlineCall args of
       Just body -> body

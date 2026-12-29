@@ -1,0 +1,2 @@
+f = Normal
+main = [10.0 - exp Normal, f]

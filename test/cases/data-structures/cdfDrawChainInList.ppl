@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw y = Normal in draw u = x * 0.7 + 0.5 in [u + (-1.3), y * 0.3 + 0.1 + 0.7]

@@ -20,6 +20,7 @@ import SPLL.IRLeafTablePass (leafTablePassExpr)
 import SPLL.IROptimizer (OptEnv(..), defaultOptimizerConfig, emptyOptEnv, postProcess, propagateCondition, shareNetworkCallsCounted)
 import SPLL.IRUtil (freeNamesIR, substIRVar)
 import SPLL.TestKit.IRFuzz
+import Utils (reflexiveEq)
 
 optimizerCaptureTests :: TestTree
 optimizerCaptureTests = testGroup "OptimizerCapture"
@@ -43,6 +44,36 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
       , agrees "capture under several nested binders" [VFloat 1, VFloat 2] $
           IRLetIn "d" (plus x y) $ IRLetIn "a0" (plus y y) $ IRLetIn "a1" (times x x) $
             IRLetIn "a0" (plus x y) $ plus d (times (plus x x) (times y y))
+      ]
+    -- The projection fold carries the literals of every tuple-valued let in
+    -- scope (task ir-optimizer-let-chain-scope-walks-cubic). Each binding is
+    -- read more than once, so it survives inlining and reaches that fold.
+  , testGroup "a projection reads the literal of the binding it belongs to"
+      [ agrees "rebound to another tuple of literals" [VFloat 1, VFloat 2] $
+          IRLetIn "a" (tup x (flt 5)) $ plus (both a) (IRLetIn "a" (tup y (flt 7)) (both a))
+      , agrees "rebound to a tuple with no literal there" [VFloat 1, VFloat 2] $
+          IRLetIn "a" (tup x (flt 5)) $ plus (IRLetIn "a" (tup (flt 3) (times y y)) (both a)) (both a)
+      , agrees "rebound to a value that is no tuple construction" [VFloat 1, VFloat 2] $
+          IRLetIn "d" (tup (tup x y) (flt 5)) $ IRLetIn "a" (tup x (flt 5)) $
+            plus (both a) (IRLetIn "a" (fst' d) (plus (both a) (snd' d)))
+      , agrees "the rebinding's own value reads the outer binding" [VFloat 1, VFloat 2] $
+          IRLetIn "a" (tup x (flt 5)) $
+            IRLetIn "a" (tup (both a) (plus (snd' a) (snd' a))) $ times (both a) (both a)
+      , agrees "rebound by an enumeration loop's lambda" [VFloat 1, VFloat 2] $
+          IRLetIn "a" (tup x (flt 5)) $ plus (both a) $
+            IRBuiltin (BReduce ROpAdd 0) [IRBuiltin BMap [IRLambda "a" (both a), tensor [tup y (flt 7), tup x x]]]
+      , agrees "a name read by the binding's value is rebound" [VFloat 1, VFloat 2] $
+          IRLetIn "d" (tup a0 (tup (plus a0 a0) (flt 5))) $ IRLetIn "a0" (times y y) $
+            plus (fst' d) (times (snd' (snd' d)) (plus a0 (fst' (snd' d))))
+      , testCase "arms that differ in a literal keep the projection" $
+          let e = IRLetIn "a" (IRIf (IROp OpLessThan x y) (tup x (flt 5)) (tup y (flt 6))) (both a)
+          in postProcess defaultOptimizerConfig e @?= e
+      , testCase "arms that agree on a literal decide the projection" $
+          let e = IRLetIn "a" (IRIf (IROp OpLessThan x y) (tup x (flt 5)) (tup y (flt 5)))
+                    (times (fst' a) (plus (fst' a) (snd' a)))
+              folded = IRLetIn "a" (IRIf (IROp OpLessThan x y) (tup x (flt 5)) (tup y (flt 5)))
+                         (times (fst' a) (plus (fst' a) (flt 5)))
+          in postProcess defaultOptimizerConfig e @?= folded
       ]
   , testGroup "substIRVar"
       [ testCase "stops at a rebinding, but enters the rebinding's own value" $
@@ -86,9 +117,8 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
     -- Every binder of a drawn case takes the name of an enclosing one wherever
     -- that keeps the meaning; the optimized body must still answer what the
     -- unoptimized one does. Cases the optimizer already changes with distinct
-    -- names (NaN absorption, a dropped raise) are other tickets' and discarded,
-    -- and so is a body holding a NaN literal, on which the optimizer's fixed
-    -- point (a comparison with the previous pass) is never reached.
+    -- names (absorption of a run-time NaN, a dropped raise) are other tickets' and
+    -- discarded.
     --
     -- The seed is pinned. Reusing names also makes the optimizer's other known
     -- departures from the interpreter fire where distinct names don't, so the
@@ -101,8 +131,7 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
       withMaxSuccess 300 $ forAll genIRCase $ \c ->
         let c' = reuseNames c
             answers k = mapM (fmap show . interpretIRCase k) (icArgs k)
-            noNaN = map hBody (icHelpers c) == map hBody (icHelpers c) && icBody c == icBody c
-        in noNaN && icBody c' /= icBody c ==> ioProperty $ do
+        in not (reflexiveEq (icBody c') (icBody c)) ==> ioProperty $ do
              plain <- answers c
              optimized <- answers (optimize c)
              shadowed <- answers c'
@@ -119,6 +148,9 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
     flt = IRConst . VFloat
     tup p q = IRConstruct TgTuple [p, q]
     fst' = IRDestruct AcFst
+    snd' = IRDestruct AcSnd
+    both p = plus (fst' p) (snd' p)
+    a0 = x
     plus = IROp OpPlus
     times = IROp OpMult
     tensor es = IRBuiltin (BTensor [EFixed (length es)]) es

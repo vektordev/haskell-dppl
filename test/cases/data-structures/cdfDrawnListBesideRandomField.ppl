@@ -1,0 +1,2 @@
+g x = [x * 0.7 + 0.5, Normal]
+main = draw x = Uniform in draw l = g x in l

@@ -600,14 +600,13 @@ Expected values are compared with `probTolerance` (1e-4). A `p(...)`/
 
 - **`p(x) is impossible`** / **`cdf(x) is impossible`** — the dedicated
   shape for a genuinely impossible query point (wrong `Either` arm,
-  off-support sample, unmatched indicator, ...). At such a point the dim has
-  no fact of the matter (a hard zero is neither a density nor a mass), so
-  none is stated or checked; `prob` is asserted `0` and `imposs` is asserted
-  `True`, both unconditionally. This is the *only* way to spell a
+  off-support sample, unmatched indicator, ...). `prob` is asserted `0`,
+  `imposs` `True` and `dim` `0`, all unconditionally. The row states no dim
+  because an impossible result always reports 0
+  (`semiring-presult-internals.md`, "Dimension Counting"). This is the *only* way to spell a
   zero-probability, impossible point — `TestCaseParser.pTupleExpectation`
   refuses a `(0.0, dim, True)` tuple outright (a hard parse-time error naming
-  the file and line), so a `.tst` author can never write a numeric dim that
-  silently goes unchecked. Task `tst-dim-unasserted-at-zero-probability`
+  the file and line), so there is one way to state such a point. Task `tst-dim-unasserted-at-zero-probability`
   closed that gap: an earlier, purely-documentary pass over this same task
   (corpus sweep + a note, no grammar change) was reopened and redone
   properly once a human review pointed out it left the structural hole open;
@@ -1088,10 +1087,15 @@ sweep's 37 programs plus the probe pairs' working spellings, the oracle is the
 same three-outcome one, and a hard verdict is shrunk over the sequence
 (`shrinkSteps`, the last step first), not the program. It runs four fixed
 seeds of 200 cases each (about 60 test-s), so a run is reproducible and a new
-failure is a finding. A step names its node by path, not by label, so dropping
+failure is a finding. What a seed reaches moves with every corpus change, so a
+new `knownSequenceDivergences` entry comes with a `fixedSequences` case: a
+program and its steps spelled out (family and site label), in the same group,
+which fails once the divergence is gone. Older entries without a case have no
+staleness check (task `rewrite-sequence-divergences-need-deterministic-checks`).
+A step names its node by path, not by label, so dropping
 an earlier step that changed the subterm's text leaves it applying. A sequence
 whose steps hit a `knownDivergences` site, or whose families cover a
-`knownSequenceDivergences` entry (divergences only a composition reaches), is
+`knownSequenceDivergences` entry, counting repeats (divergences only a composition reaches), is
 judged known. The output tabulates the transitions and, for each compiled →
 refuses case, the stage where the stage diff places it, with a guess at the
 `dispatch-on-law-certificates` refusal class (`frontierClass`).

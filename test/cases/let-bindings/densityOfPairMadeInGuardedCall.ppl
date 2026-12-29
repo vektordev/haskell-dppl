@@ -1,0 +1,4 @@
+h n = (n + Normal, Uniform)
+g n = if n > 1.0 then h 0.0 else (Uniform, Uniform)
+f p = (2.0 * fst p, 2.0 * snd p)
+main = draw p = g 2.0 in f p

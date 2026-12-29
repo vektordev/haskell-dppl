@@ -1170,6 +1170,28 @@ refusedVariantTests = testGroup "RefusedVariant"
             case runProb defaultCompilerConfig prog [VSymbol "a"] (VFloat 0.5) of
               Left e -> assertBool ("the probability refusal gives no reason: " ++ e) ("no compiled probability function" `isInfixOf` e)
               Right v -> assertFailure ("expected no probability function, got " ++ show v)
+  , testCase "a bound turned around inside a value whose fields do not show is refused" $
+      -- Task cdf-of-negatively-scaled-field-complements-the-sibling: a
+      -- recursive function's result, and a draw read by two fields.
+      forM_ [ unlines [ "f p = ((-0.5) * fst p, snd p + 1.0)"
+                      , "rec n = if n == 0 then (Normal, Uniform) else (draw p = rec (n - 1) in f p)"
+                      , "main = rec 4" ]
+            , unlines [ "f p = ((-2.0) * fst p, (-1.0) * snd p)"
+                      , "rec n = if n == 0 then (Normal, Uniform) else (draw p = rec (n - 1) in f p)"
+                      , "main = rec 3" ]
+            , unlines [ "f p = ((-2.0) * fst p, snd p + 1.0)"
+                      , "mk z = (z, z + Uniform)"
+                      , "main = draw p = mk Normal in f p" ] ] $ \src -> withParsed src $ \prog ->
+        expectVariantRefused "main" "integ" "through a structured value a field of which is read with a decreasing step"
+          (compile defaultCompilerConfig prog)
+  , testCase "the same where the sign is known at run time only" $
+      withParsed (unlines [ "f a p = (a * fst p, snd p + 1.0)"
+                          , "rec n = if n == 0 then (Normal, Uniform) else (draw p = rec (n - 1) in f (case [-0.5, 0.5] of { h : _ -> h; [] -> 0.0 }) p)"
+                          , "main = rec 1" ]) $ \prog -> do
+        r <- forced (runInteg defaultCompilerConfig prog [] (VTuple (VFloat 0.05) (VFloat 1.3)))
+        case r of
+          Left ex -> assertBool ("another error: " ++ show ex) ("through a structured value a field of which is read with a decreasing step" `isInfixOf` show ex)
+          Right _ -> assertFailure "a negative run-time factor was answered"
   , testCase "a cumulative query of a list-valued draw is refused, not folded as a list comparison" $
       -- Task optimizer-folds-comparison-on-lists (found by the admission
       -- oracle): the inverse of the (then partial) `head` handed the set-witness engine the interval
