@@ -74,7 +74,7 @@ count xs  = case xs of { [] -> 0; h : t -> (if h then 1 else 0) + count t }
 The first arm whose pattern matches answers. Braces and semicolons delimit the
 arms, so nothing depends on layout; a trailing `;` is allowed. The patterns are
 names, `_`, `()`, `(p, q)`, `[p, ..]`, `p : q`, `True`, `False`, `Left p`,
-`Right p` and the constructors of `data` types. A constructor's fields are atoms,
+`Right p`, `Nothing`, `Just p` and the constructors of `data` types. A constructor's fields are atoms,
 as in an application: `Left (Obj c x)`. Numbers are not patterns.
 
 Two mistakes are parse errors, found from the patterns and the `data`
@@ -112,11 +112,43 @@ write. A new constructor, or a name for an existing pattern, is an entry in
 Tests: `test/TestPattern.hs` (the guarded spellings, a random check against a
 reference matcher, the refusals); corpus `test/cases/pattern-matching/`.
 
+## `Maybe`
+
+`Maybe a` is `Either () a`; there is no separate type, and type errors print the
+`Either`. The vocabulary is parser sugar (`SPLL.Parser.maybeBuiltin`), and its
+names are keywords:
+
+| written | means |
+|---|---|
+| `Nothing`, `Just e` | `left ()`, `right e` |
+| `Nothing`, `Just p` (patterns) | `Left ()`, `Right p`; they also hold the `Left` side to `()` |
+| `isNothing m`, `isJust m` | `isLeft m`, `isRight m` |
+| `fromMaybe d m` | `case m of { Nothing -> d; Just x -> x }` |
+| `Nothing`, `Just v` (query values, CLI `-x` and `.tst`) | `Left ()`, `Right v` |
+
+So each has the inference of its `Either` spelling in every mode. There is no
+`fromJust` (no partial functions).
+
+`fromMaybe`'s default sits in the `Nothing` arm, so, like an arm of an `if`, it
+is evaluated only where `m` is `Nothing`: a random default is drawn there and
+nowhere else. It occurs once, so this is the law of a function call too. The
+exception to the sugar is partial application, `fromMaybe d` passed as a value:
+there `d` is drawn once per application and shared by every `Maybe` the
+resulting function is applied to, as for any function's argument.
+
+Chained deconstruction needs no bind operator: one `case` per step, or one
+pattern for several values.
+
+```
+both a b = case (a, b) of { (Just x, Just y) -> Just (x + y); _ -> Nothing }
+step m   = case m of { Just n -> half n; Nothing -> Nothing }
+```
+
 ## `observe` (Maybe-valued conditioning)
 
 `observe base pred` is parser sugar, not a dedicated `Expr` constructor —
 it desugars to `let v = base in if pred v then right v else left ()`
-(`Just x = right x`, `Nothing = left ()`), giving
+(`Just x` and `Nothing`, above), giving
 `p(Just v) = p(base = v) · p(pred v)` and, via structural `ANY`
 marginalisation, a proper `Maybe`-valued distribution for free
 (`p(Just ANY) + p(Nothing) = 1`). Conditioning is
