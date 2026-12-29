@@ -1,0 +1,5 @@
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main s = draw sc = readScene s in (px (ob1 sc), (color (ob1 sc), px (ob2 sc)))

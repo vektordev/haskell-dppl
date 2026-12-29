@@ -462,7 +462,7 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
           -- 'IRec' structural summary carries the deterministic content through
           -- without over-degrading — the honest 'Deterministic'.
           assertEqual "" Deterministic $
-            mainPType "data Lst = Cont hd::Float, tl::Lst | Empty\n\
+            mainPTypePartial "data Lst = Cont hd::Float, tl::Lst | Empty\n\
                       \main = hd (tl (Cont 0.3 (Cont 0.2 Empty)))"
       , testCase "recursive list of Normals is Integrate (family drops through MRec)" $
           -- @gaussList@: a coin-terminated recursive list each of whose elements is

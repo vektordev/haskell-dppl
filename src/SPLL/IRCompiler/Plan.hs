@@ -26,6 +26,7 @@ import qualified SPLL.AutoNeural as AutoNeural
 import SPLL.Typing.ForwardChaining
 import SPLL.Typing.AlgebraicDataTypes
 import SPLL.Semiring
+import PredefinedFunctions (partialRead)
 import Control.Monad (forM, unless, void, zipWithM)
 import Control.Monad.State.Strict (StateT, runStateT, get, gets, put, modify, lift)
 import qualified Data.Map.Strict as Map
@@ -1811,7 +1812,7 @@ planBetaReduce meta env x b a
 -- once, ahead of every world.
 planOpenBinding :: CompilerMetadata -> PlanEnv -> Expr -> String -> Expr -> Expr -> PlanM (Either String (PlanEnv, Expr, [PLeafCon]))
 planOpenBinding meta env lam x b a = case planBetaReduce meta env x b a of
-  Right b' -> return (Right (env, b', []))
+  Right b' -> return (Right (env, testedReads (adtDecls meta) b', []))
   Left why -> do
     opened <- planOpenRead meta env a
     case opened of
@@ -2676,7 +2677,7 @@ planResolveApplyWith meta env overrides planBodyExpr = case collectApply planBod
   Just (fname, args) -> case lookup fname (functions (compilingProgram meta)) of
     Nothing -> return (Left ("call to '" ++ fname ++ "': not a top-level function (higher-order callees are not specializable)"))
     Just decl -> do
-      let (params, calleeBody) = unwrapCalleeLambdas decl
+      let (params, calleeBody) = testedReads (adtDecls meta) <$> unwrapCalleeLambdas decl
       let splits = [ (i, a) | (i, a) <- zip [0..] args, isNothing (lookup i overrides), needsSplit a ]
       if length params /= length args
         then return (Left ("call to '" ++ fname ++ "': partial application is not specializable (expected "
@@ -2911,7 +2912,7 @@ planWitnessApply meta0 cumulative rt binding sample
       -- construct (a recovered witness, or an enumeration's loop variable when
       -- this is reached from an over-budget nested application) is
       -- Deterministic here and must dispatch as such.
-      let bodyExpr = reinferRecovered meta (recoveredVars meta) scopedBody
+      let bodyExpr = testedReads (adtDecls meta) (reinferRecovered meta (recoveredVars meta) scopedBody)
       let occs = bindOccs binding
       -- A projected read (@draw a = ob1 (readScene sym)@) binds the slice;
       -- its accessors' constructor flags constrain every world.
@@ -2973,6 +2974,38 @@ planWitnessApply meta0 cumulative rt binding sample
               else return (Right (zipResult (\anyVal e -> IRIf (IRUnaryOp OpIsAny sample) anyVal e)
                                     (mass (srOne (semiringOf meta))) measured))
   | otherwise = return (Left Nothing)
+
+-- | An expression with the total field reads of its variables spelled as a @case@
+-- spells them, which is what the plan traversal knows: @px o@ is @if isObj o then
+-- right (px! o) else left ()@. A test or read of such an answer (@case px o of ..@,
+-- @isJust (px o)@) is the constructor's test or the field itself.
+testedReads :: [ADTDecl] -> Expr -> Expr
+testedReads decls = go
+  where
+    go e = case node e of
+      InjF (Named f) [m]
+        | Just (is, field, x) <- totalRead m -> case f of
+            "isRight" -> as TBool (is x)
+            "isLeft" -> as TBool (InjF (Named "not") [Expr (typed TBool (getTypeInfo m)) (is x)])
+            "fromRightPartial" -> as (rType (getTypeInfo e)) (field x)
+            _ -> setSubExprs e (map go (getSubExprs e))
+      _ | Just (is, field, x) <- totalRead e, TEither _ fieldT <- rType (getTypeInfo e) ->
+            let new t = Expr (typed t (getTypeInfo e))
+            in as (rType (getTypeInfo e)) (IfThenElse (new TBool (is x))
+                 (new (TEither TUnit fieldT) (InjF (Named "right") [new fieldT (field x)]))
+                 (new (TEither TUnit fieldT) (InjF (Named "left") [new TUnit (Constant VUnit)])))
+        | otherwise -> setSubExprs e (map go (getSubExprs e))
+      where as t = Expr (typed t (getTypeInfo e))
+    typed t ti = ti { rType = t, tags = [] }
+    totalRead e = case node e of
+      InjF (Named f) [x]
+        | Just read' <- partialRead decls f, Just (c, _) <- lookup read' (fieldReads decls), isPlace x ->
+            Just (\v -> InjF (Named ("is" ++ c)) [v], \v -> InjF (Named read') [v], x)
+      _ -> Nothing
+    isPlace x = case node x of
+      Var _ -> True
+      InjF (Named f) [y] -> (f `elem` ["fst", "snd"] || isJust (lookup f (fieldReads decls))) && isPlace y
+      _ -> False
 
 -- | The neural read an expression is, when the plan engine can traverse it
 -- ('SPLL.AutoNeural.planReadOf' in this compile's program).

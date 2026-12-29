@@ -1111,6 +1111,32 @@ helper went through one read of several. Corpus: `data-structures/headAndTailOf*
 `headAndTailThroughHelper`, `fourReadsOfListThroughHelper`, `isNullAndHeadOfTupleField`,
 `either-maybe/fromLeftAndFromRightOfAlias`.
 
+The accessors of a type with several constructors are total reads too
+(`PredefinedFunctions.maybeFieldFPair`): `px o` recovers `o` as `Obj ANY x` at `Just
+x`. At `Nothing` it recovers the sibling constructor with its fields open, where there
+is one. Where there are several, all it says is "any value but `Obj ANY ANY`", the
+`VAnyExcept` of a failed constructor test. They differ from a list's reads in who
+answers:
+
+- More than one read of a draw goes to the set-witness engine
+  (`ForwardChaining.picksUserConstruction`, `missesARead`), unless the whole value is
+  read as well. A point witness holds the query's `ANY` where a read is open inside
+  (`Just ANY`), and constructor tests have no point at all.
+- There a witness that is an `if` between constructions becomes a choice of points
+  (`Worlds.splitConstructionIR`), so each meets the other reads' constraints as the
+  construction it is. Points of different constructors never meet (`neverMeet`), and
+  such a side is dropped while compiling.
+- What a failed test or a `Nothing` takes away stays as it is written (`exceptPoint`),
+  and `measureSet` subtracts what it has in common with the rest, also of two that
+  overlap in part: `Nothing` from a field of each component of a pair.
+- The plan engine reads `px o` as `if isObj o then right (px! o) else left ()`, and a
+  test or read of that answer as the constructor's test or the field
+  (`Plan.testedReads`).
+
+Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
+`nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,
+`plan-enumeration/accessor*OfNeuralScene`, `*OfWideScene`.
+
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 
 - A read behind a second call (`h q = fst q; g x = h x` with `(g e, snd

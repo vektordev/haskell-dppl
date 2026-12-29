@@ -1,1 +1,0 @@
-main = draw xs = [{{for i in 1..N sep ", "}}Normal{{end}}] in case xs of { [{{for i in 1..N sep ", "}}x{{i}}{{end}}] -> x1; _ -> 0.0 }

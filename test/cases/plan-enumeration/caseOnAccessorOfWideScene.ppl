@@ -1,0 +1,9 @@
+data Shape = Cube | Sphere | Cylinder
+data Size = Small | Large
+data Color = Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple
+data Material = Rubber | Metal
+data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material
+data Scene = Scene ob1::Object, ob2::Object, ob3::Object
+neural extractCLEVR :: (Symbol -> Scene)
+red o = case color o of { Just c -> if isRed c then 1 else 0; Nothing -> 0 }
+main s = draw sc = extractCLEVR s in red (ob1 sc) + red (ob2 sc) + red (ob3 sc)

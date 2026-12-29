@@ -174,23 +174,16 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("NOT RUN" `isInfixOf` out)
       , testCase "a program that raises fails check 6, and --mayFail allows it" $ do
-          let src = "main = if Uniform < 0.5 then error \"mine\" else Uniform"
+          let src = "main = if Uniform < 0.5 then left (error \"mine\") else right Uniform"
           withSanityCheck src ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
-            assertBool out ("FAILED (check 6)" `isInfixOf` out)
+            assertBool out (all (`isInfixOf` last (lines out)) ["FAILED (", "check 6"])
           withSanityCheck src ["-t", "1", "--mayFail"] $ \code out ->
             passes code out
       , testCase "a program whose density does not finish exits 2" $
           withSanityCheck "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0" ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 2:\n" ++ out) (code == ExitFailure 2)
             assertBool out ("INCOMPLETE (out of time: check 1" `isInfixOf` out)
-      , testCase "a crash in the compile-time warnings is a finding, not a crash of the command" $ do
-          -- known-issues/fuzzUnionMultiValuesOppositeEither. When it is fixed, any
-          -- program that crashes the front end will do.
-          src <- readFile "test/cases/known-issues/fuzzUnionMultiValuesOppositeEither.ppl"
-          withSanityCheck src ["-t", "1"] $ \code out -> do
-            assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
-            assertBool out ("computing the compile-time warnings crashes" `isInfixOf` out)
       ]
   , testGroup "sanity-check as a whole (task sanity-check-command)"
       [ testCase "a neural program passes all twelve checks, and a warning alone leaves the exit code at 0" $

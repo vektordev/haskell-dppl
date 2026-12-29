@@ -108,7 +108,9 @@ later pass knows about it. In particular:
 The field reads of a type with several constructors are partial, and a `case` is
 where the surface reaches them, behind the constructor's test. Those of `Either`
 and of lists, `fromLeftPartial`, `fromRightPartial`, `headPartial` and
-`tailPartial`, are reserved names that source can't write. A new constructor, or a name for an existing pattern, is an entry in
+`tailPartial`, are reserved names that source can't write. That of a field `px`
+is `px!`, which is no identifier (`AlgebraicDataTypes.fieldRead`; the IR and the
+runtimes call it `px`). A new constructor, or a name for an existing pattern, is an entry in
 `SPLL.Pattern.lookupConstructor`.
 
 Tests: `test/TestPattern.hs` (the guarded spellings, a random check against a
@@ -128,20 +130,31 @@ names are keywords:
 | `fromMaybe d m` | `case m of { Nothing -> d; Just x -> x }` |
 | `Nothing`, `Just v` (query values, CLI `-x` and `.tst`) | `Left ()`, `Right v` |
 
-The functions that take a list or an `Either` apart answer a `Maybe`, so none of
-them can fail:
+The functions that take a value of a type with several constructors apart answer a
+`Maybe`, so none of them can fail:
 
 | written | answers |
 |---|---|
 | `head xs`, `tail xs` | `Just` the first element, or the list without it; `Nothing` on `[]` |
 | `fromLeft e`, `fromRight e` | `Just` the payload; `Nothing` on the other side |
+| `px o`, for a field `px` of one constructor among several | `Just` the field; `Nothing` on a value of another constructor |
 
-Each is one invertible function of its argument, not a `case`: `main = head [Normal]`
-has the density of `Just x` and a CDF. To read both parts of a list, or recurse over
-one, match it with `case xs of { [] -> ..; h : t -> .. }`. `(head xs, tail xs)` of a
-drawn list is measured in every element, also where the list is a field of the draw or
-read behind an alias or in a helper (`test/cases/data-structures/headAndTailOf*`;
-"Total reads" in `docs/witness-inversion-engines.md`).
+The accessors of a type with one constructor always find their field and answer it
+bare:
+
+```
+data Vec = Vec x::Float, y::Float                  -- x :: Vec -> Float
+data Object = Nil | Obj color::Color, px::Float    -- px :: Object -> Maybe Float
+```
+
+Each of these is one invertible function of its argument, not a `case`: `main = head
+[Normal]` has the density of `Just x` and a CDF, and `px obj` that density too (an ADT
+has no CDF). To read several fields, or recurse, match with `case xs of { [] -> ..; h :
+t -> .. }`, `case o of { Obj c x -> ..; Nil -> .. }`. `(head xs, tail xs)` of a drawn
+list and `(px o, color o)` of a drawn object are measured in every part, also where the
+value is a field of the draw or read behind an alias or in a helper
+(`test/cases/data-structures/headAndTailOf*`, `accessorsOf*`; "Total reads" in
+`docs/witness-inversion-engines.md`).
 
 The sugar has the inference of its `Either` spelling in every mode. There is no
 `fromJust` (no partial functions).

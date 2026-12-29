@@ -1,5 +1,5 @@
-p(False)=(1.0, 0.0)
-p(True)=(0.0, 0.0)
+p(Just False)=(1.0, 0.0)
+p(Just True)=(0.0, 0.0)
 -- Inverting `rhs94 v2` leaves v2 = Opt99 x ANY; the else arm's inversion then
 -- reads v3 = rhs v2, the wildcard, and measures `Slot Normal` on it. The Slot
 -- constructor's inverse passed a wildcard through its applicability guard and

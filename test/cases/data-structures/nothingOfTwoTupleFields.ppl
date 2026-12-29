@@ -1,0 +1,3 @@
+data Shape = Dot | Circle radius::Float | Box width::Float, open::Bool
+shape = if Uniform < 0.3 then Circle Normal else (if Uniform < 0.5 then Box Uniform (Uniform < 0.2) else Dot)
+main = draw p = (shape, shape) in (radius (fst p), width (snd p))

@@ -5,9 +5,6 @@
 -- TestWriteLogitsProperties' readPassthrough group; here the endpoints feed
 -- WriteLogitsRoundtrip's DensityAgreement.
 -- Layout per Object: [P(Nil), P(Obj), P(Red|Obj), P(Green|Obj), mu|px, sigma|px].
--- An unguarded `Obj Red (px (ob1 sc))` is left to the unit tests: its own law
--- has mass P(ob1 = Obj) only (px of Nil has none), so density agreement with
--- the normalised written vector does not apply to it.
 data Color = Red | Green
 data Object = Nil | Obj color::Color, px::Float
 data Scene = Scene ob1::Object, ob2::Object

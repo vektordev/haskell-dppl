@@ -722,7 +722,7 @@ each pinned by the default-suite `ADT and recursion generator` group:
   Unguarded, either raises on a value of the other constructor. The shrinker is
   held to the same rule (`unguardedProjections`): on the first Aspirational
   run it had collapsed such an `if` onto its then-arm and minimized a crash
-  down to `lv Stop` -- the accessor's own error, not the bug it started from.
+  down to `lv Stop` -- the partial read's own error, not the bug it started from.
 - **Recursion terminates by construction**: a counted shape, `loop k = if k < 1
   then b else <step calling loop (k - 1) at most once>`, and a geometric one
   whose every recursive call is the recursive field of a constructor

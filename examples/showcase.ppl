@@ -25,6 +25,9 @@
 -- Auto-generated per constructor:
 --   isConstructorName :: T -> Bool      (guard predicate)
 --   fieldName         :: T -> FieldType (accessor)
+-- Where T has several constructors, a field may be missing, and
+-- the accessor answers a Maybe:
+--   fieldName         :: T -> Maybe FieldType
 -- ============================================================
 
 data Shape = Circle radius::Float | Rectangle width::Float, height::Float
@@ -279,6 +282,7 @@ shapeArea s =
   case s of { Circle r -> r * r; Rectangle w h -> w * h }
 
 shortFList = FCons 0.3 (FCons 0.7 FNil)
+-- hd answers a Maybe, since an FList may be FNil
 listHead   = hd shortFList
 
 

@@ -27,11 +27,11 @@ import SPLL.IntermediateRepresentation (Accessor(..), IREnv(..), IRExpr(..), IRF
 import SPLL.IR.PResult (ResultField(..), ResultLayout(..), fieldOf, packFields)
 import SPLL.IR.Value (Extent(..), GenericMultiValue(..), GenericValue(..), ThetaTree(..), constructVList)
 import SPLL.IRTypeCheck (CheckedIR, passOver)
-import SPLL.Lang.Types (ADTDecl(..), CompilerError, Program)
+import SPLL.Lang.Types (ADTDecl(..), CompilerError, Program(..))
 import SPLL.Parser (tryParseProgram)
 import SPLL.PartitionPlan (PartitionPlan(..))
 import SPLL.TestKit.PythonSession (Mode(..), parseValueTokens, valueTokens)
-import SPLL.Prelude (StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
+import SPLL.Prelude (injF, uniform, StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
 import SPLL.SanityCheck
 import SPLL.SanityCheck.Backends (backendAgrees, backendArguments)
 import SPLL.SanityCheck.Admission
@@ -896,6 +896,14 @@ pythonTests = testGroup "the emitted Python"
       r <- check' defaultCompilerConfig (\o -> o { soCompileCap = PointCap 60 100000000, soEmit = \_ _ -> Right (cycle "x") }) aCoin
       fails r [CompileCaps]
       assertBool (renderSanityReport r) ("the code generator for Python: allocated" `isInfixOf` renderSanityReport r)
+  , testCase "a crash in the compile-time warnings is a finding, not a crash of the check" $ do
+      -- No source is known to crash them, so the program is one no parser builds, and
+      -- the compiles are another's.
+      good <- parsed "main = Uniform"
+      let bad = good { functions = [("main", injF "noSuchFunction" [uniform])] }
+      r <- sanityCheck ((testOpts defaultCompilerConfig) { soCompile = \conf _ -> compileStagesChecked conf good }) bad
+      assertBool (renderSanityReport r) ("computing the compile-time warnings crashes" `isInfixOf` renderSanityReport r)
+      assertEqual (renderSanityReport r) Violated (sanityStatus r)
   , testCase "main raises at a picked argument: the module is not judged at it" $ do
       let src = "data Obj = Nil | Obj size :: Int\nmain :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
       r <- checkPartial defaultCompilerConfig (\o -> o { soArgs = Nothing, soEmit = realEmit, soPythons = return [], soTorchPythons = return [] }) src

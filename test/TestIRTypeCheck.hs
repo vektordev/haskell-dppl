@@ -42,7 +42,7 @@ compilerOutputTests = testGroup "compiler output"
     sources =
       [ ("enumerated sum over an ADT", unlines
           [ "data Mix = Zero | Two ma::Int, mb::Bool"
-          , "main = draw v0 = (if Uniform < 0.5 then Zero else Two 1 False) in (if isTwo v0 then mb v0 else False)" ])
+          , "main = draw v0 = (if Uniform < 0.5 then Zero else Two 1 False) in case v0 of { Two _ b -> b; Zero -> False }" ])
       , ("Either and tuples", unlines
           [ "main = draw e = if Uniform < 0.5 then left Normal else right 0.0 in if isLeft e then (fromLeft e, 1) else (fromRight e, 2)" ])
       , ("a list built by recursion", unlines

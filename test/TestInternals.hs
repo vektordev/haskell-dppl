@@ -3205,7 +3205,7 @@ test_productSceneDiscreteCountPolynomial = testCase "productSceneDiscreteCountPo
       , "data Object = Nil | Obj color::Color"
       , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n] ]
       , "neural readScene :: (Symbol -> Scene)"
-      , "hit o = case o of { Nil -> 0; Obj _ _ c _ -> if isRed c then 1 else 0 }"
+      , "hit o = case o of { Nil -> 0; Obj c -> if isRed c then 1 else 0 }"
       , "main s = draw sc = readScene s in " ++ intercalate " + " [ "hit (o" ++ show i ++ " sc)" | i <- [1 .. n] ] ]
     -- Per slot: [Nil, Obj, Red, Blue].
     logits n = VTuple (VInt 2) (VList (foldr (ListCont . VFloat) EmptyList
@@ -3442,7 +3442,7 @@ test_sceneCountConditionalEditPolynomial = testCase "sceneCountConditionalEditPo
         , "data Object = Nil | Obj mat::Mat, size::Size"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "metal o = case o of { MOBJ -> if isMetal m then 1 else 0; Nil -> 0 }"
+        , "metal o = case o of { Obj m _ -> if isMetal m then 1 else 0; Nil -> 0 }"
         , "soften o = case o of { Obj m z -> if isMetal m then Obj Rubber z else o; Nil -> o }"
         , "main sym = draw sc = readScene sym in if (" ++ intercalate " + " [ "metal (o" ++ show i ++ " sc)" | i <- [1 .. n] ]
             ++ ") > 1 then Scene" ++ concat [ " (soften (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
@@ -3480,7 +3480,7 @@ test_sceneCountComposedHelperEditPolynomial = testCase "sceneCountComposedHelper
         , "neural readScene :: (Symbol -> Scene)"
         , "withSize s o = case o of { Obj h _ m -> Obj h s m; Nil -> Nil }"
         , "withMat m o = case o of { Obj h z _ -> Obj h z m; Nil -> Nil }"
-        , "isMetalObj o = case o of { MOBJ -> isMetal m; Nil -> False }"
+        , "isMetalObj o = case o of { Obj _ _ m -> isMetal m; Nil -> False }"
         , "metal o = if isMetalObj o then 1 else 0"
         , "soften o = case o of { Obj _ z _ -> if isMetalObj o then (if isLarge z then withMat Rubber o else o) else o; Nil -> o }"
         , "shrink o = case o of { Obj h z _ -> if isSphere h then (if isLarge z then withSize Small o else o) else o; Nil -> o }"
@@ -3502,6 +3502,25 @@ test_sceneCountComposedHelperEditPolynomial = testCase "sceneCountComposedHelper
   assertBool ("N=7 composed-helper count-guarded scene edit IR is growing exponentially: s4="
               ++ show s4 ++ " s7=" ++ show s7 ++ " ratio=" ++ show (fromIntegral s7 / fromIntegral s4 :: Double))
     (s7 < 3 * s4)
+
+-- | A pattern of N elements on a drawn list reads the list 2N times, and the set-witness
+-- engine puts the reads' witnesses together pairwise. The unoptimized code grew ~4x per
+-- element, and the compile with it, until the merge folded the wildcard tests that the
+-- witnesses' form decides (tasks drawn-list-pattern-code-exponential-in-length,
+-- no-partial-functions-total-adt-accessors). It is now below N^4.
+test_drawnListPatternPolynomial :: TestTree
+test_drawnListPatternPolynomial = testCase "drawnListPatternPolynomial" $ do
+  let prog n = "main = draw xs = [" ++ intercalate ", " (replicate n "Normal") ++ "] in case xs of { ["
+        ++ intercalate ", " [ "x" ++ show i | i <- [1 .. n] ] ++ "] -> x1; _ -> 0.0 }"
+      sizeAt :: Int -> IO Int
+      sizeAt n = do
+        p <- parseOrFailSrc (prog n)
+        env <- either (\e -> assertFailure ("compile error at N = " ++ show n ++ ": " ++ show e)) return
+                 (compile defaultCompilerConfig { optimizerLevel = 0, noIntegrate = True } p)
+        return (length (concat (SPLL.CodeGenPyTorch.generateFunctions True env)))
+  s2 <- sizeAt 2
+  s4 <- sizeAt 4
+  assertBool ("the code of a list pattern grows exponentially: s2=" ++ show s2 ++ " s4=" ++ show s4) (s4 < 16 * s2)
 
 -- | A drawn 2-slot scene of CLEVR objects, @1 + 12c@ values each (c colours),
 -- under the cross-slot conditional edit of
@@ -3594,7 +3613,7 @@ test_sceneSaturatingCountEditPolynomial = testCase "sceneSaturatingCountEditPoly
         , "data Object = Nil | Obj mat::Mat, size::Size"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "isMetalObj o = case o of { MOBJ -> isMetal m; Nil -> False }"
+        , "isMetalObj o = case o of { Obj m _ -> isMetal m; Nil -> False }"
         , "bump c o = if isMetalObj o then (if c > 1 then 2 else c + 1) else c"
         , "soften o = case o of { Obj m z -> if isMetal m then Obj Rubber z else o; Nil -> o }"
         , "main sym = draw sc = readScene sym in if ("
@@ -3720,7 +3739,7 @@ test_planEnumBoolCtorPolynomial = testCase "planEnumBoolCtorPolynomial" $ do
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "existsRed s = case s of { Empty -> False; SCons o r -> case o of { OBJ -> if isRed c then True else existsRed r; NoObj -> existsRed r } }"
+        , "existsRed s = case s of { Empty -> False; SCons o r -> case o of { Obj c -> if isRed c then True else existsRed r; NoObj -> existsRed r } }"
         , "main sym = draw scene = readScene sym in if existsRed scene then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -5527,7 +5546,7 @@ materializationTests = testGroup "Tier 0 marginal materialization"
       , "data Attrs = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
       , "neural readAttrs :: (Symbol -> Attrs) of {Nil | Obj {Cube | Sphere | Cylinder} {Small | Large} "
           ++ "{Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple} {Rubber | Metal}}"
-      , "match o = case o of { Nil -> 0; Obj c _ -> if isGreen c then 1 else 0 }"
+      , "match o = case o of { Nil -> 0; Obj _ _ c _ -> if isGreen c then 1 else 0 }"
       , "main " ++ unwords [ "s" ++ show i | i <- [1 .. n] ] ++ " = "
           ++ intercalate " ++ " [ "(match (readAttrs s" ++ show i ++ "))" | i <- [1 .. n] ]
       ]
@@ -7720,6 +7739,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_sceneCountConditionalEditPolynomial
   , test_sceneSaturatingCountEditPolynomial
   , test_sceneCountComposedHelperEditPolynomial
+  , test_drawnListPatternPolynomial
   , test_sceneProductDomainCodeSizeLinear
   , test_objectMeasureTableReadByGather
   , test_countFoldFieldTestedInTwoBranchesPolynomial

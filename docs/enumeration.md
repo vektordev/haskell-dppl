@@ -198,12 +198,14 @@ tags, and short-circuit to `Nothing`. The computed tags are unchanged, and all
 order, with a poisoned argument, plus corpus-wide soundness of the shape
 check).
 
-Enumerating an ADT domain through a **field accessor or constructor test** is
-partial -- `b1` has nothing to say about an `A`, and `implicitFunctionImpl`
+Enumerating an ADT domain through an **internal field read or constructor test** is
+partial -- `b1!`, the read a `case` makes, has nothing to say about an `A`, and
+`implicitFunctionImpl`
 answers that with an `error`, not a `Left`. `propagateValues` asks
 `implicitFunctionApplicable` first and drops the tuples the function is
-undefined on, so an accessor's enumerated domain is its own constructor's
-values rather than a compiler crash. Before applied helpers were tagged, a
+undefined on, so such a read's enumerated domain is its own constructor's
+values rather than a compiler crash. (The accessor `b1` is total and answers
+`Nothing` there.) Before applied helpers were tagged, a
 multi-constructor domain never reached an accessor at compile time.
 
 Corpus: `applyEnum*` (the four shapes plus the no-application control) and
@@ -691,8 +693,9 @@ rebuild declined the plan traversal, and the function compiled generate only:
   read it. The bound variable is the slice (`planProjectedSlice`, which is
   `planEvalRef` with the read node bound to the whole plan). The accessors'
   constructor flags constrain every world (`addSliceCons`, a clash on a baked
-  leaf, like `addSpecCons`). So `draw p = px (readObj s)` answers the Obj arm's
-  sub-probability, as `px o` read in a body does. Corpus:
+  leaf, like `addSpecCons`). Of a type with several constructors only the internal
+  reads are such a chain; `draw p = px (readObj s)`, a `Maybe`, is a draw of its
+  own. Corpus:
   `planSceneRebuildPerFieldDraws`, `planProjectedReadCtorAccessor`.
 
 ## Agreement fusion: two categoricals multiply in O(V)

@@ -1,0 +1,6 @@
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+obj = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal
+other = if Uniform < 0.6 then Nil else Obj (if Uniform < 0.25 then Red else Green) Normal
+main = draw sc = Scene obj other in (px (ob1 sc), (px (ob2 sc), isObj (ob1 sc)))
