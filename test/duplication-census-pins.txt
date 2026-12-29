@@ -23,9 +23,9 @@ accessorsInNestedPairOpen main.prob=72 main__m01.prob=6 main__m11.prob=6
 accessorsOfListElement main.prob=4
 accessorsOfNeuralScene main.prob=132 main__m01.prob=6 main__m11.prob=6
 accessorsOfRecordSlotOneOpen main.prob=4 main__m001.prob=4 main__m010.prob=4 main__m011.prob=4 main__m100.prob=8 main__m101.prob=22 main__m110.prob=22
-accessorsOfRecordSlots main.prob=8 main__m01.prob=4 main__m10.prob=4
+accessorsOfRecordSlots main.prob=20 main__m001.prob=10 main__m010.prob=10 main__m011.prob=10 main__m100.prob=20 main__m101.prob=22 main__m110.prob=8
 accessorsOfThreeConstructors main.prob=22 main__m0001.prob=15 main__m0010.prob=8 main__m0011.prob=3 main__m0100.prob=8 main__m0101.prob=3 main__m0110.prob=3 main__m1000.prob=9 main__m1001.prob=5 main__m1010.prob=3 main__m1100.prob=3
-accessorsOfTupleFields main.prob=6 main__m01.prob=4 main__m10.prob=6
+accessorsOfTupleFields main__m011.prob=9 main__m101.prob=22 main__m110.prob=22
 adtCoin main.integ=6 main.prob=8
 adtConstructorNamedRuntimeTest main.prob=4
 adtConstructorTestNamedRuntimeTest main.integ=6 main.prob=8
@@ -119,6 +119,7 @@ coinAfterDrawnPairOfRecords main.integ=4 main.prob=4
 collapseGivenParam main.prob=3
 collapseMixture main.integ=3 main.prob=4
 collapseMixtureDrawBoundCondition main.integ=3 main.prob=4
+colorOfObjectBesideWholeMaybe main.prob=12 main__m001.prob=12 main__m010.prob=12 main__m011.prob=9 main__m101.prob=12
 comparisonOfTwoWitnessedLatents main__m001.prob=5 main__m011.prob=4
 comparisonSiblingJacobian main__m01.prob=3
 computedLetInLambdaPassedToNestedLambda main.integ=3 main.prob=3
@@ -129,7 +130,7 @@ connectiveOverRecordWithContinuousFieldInline main.integ=5 main.prob=5
 connectiveOverRecordWithContinuousFieldOr main.integ=5 main.prob=5
 constantListCdfComponentwise main.integ=4 main.prob=8
 constructorTestBesideAccessor main__m001.prob=4 main__m101.prob=4
-constructorTestBesideFieldOfPairedRecord main.prob=9 main__m01.prob=9 main__m10.prob=6
+constructorTestBesideFieldOfPairedRecord main.prob=20 main__m001.prob=20 main__m010.prob=5 main__m011.prob=6 main__m100.prob=6 main__m101.prob=11 main__m110.prob=6
 constructorTestThenFieldTestBesideContinuousField main.integ=4 main.prob=4
 contradictoryTestsBesideField main__m001.prob=4 main__m101.prob=6
 contradictoryTestsBesideWholeDensity main.prob=28
@@ -212,13 +213,13 @@ gaussianTrajectory8 main.prob=20
 guardSelectOverTupleResult main.integ=5 main.prob=5
 headAndTailOfAliasedList main.prob=10 main__m01.prob=6 main__m10.prob=6
 headAndTailOfArgumentField main.integ=24 main.prob=18
-headAndTailOfDestructuredDraw main.prob=14 main__m01.prob=7 main__m10.prob=7
-headAndTailOfDiscreteListField main.prob=7 main__m01.prob=4 main__m10.prob=4
+headAndTailOfDestructuredDraw main.prob=72 main__m001.prob=31 main__m010.prob=31 main__m011.prob=6 main__m100.prob=20 main__m101.prob=18 main__m110.prob=18
+headAndTailOfDiscreteListField main.prob=13 main__m01.prob=4 main__m10.prob=4
 headAndTailOfDrawnList main.prob=10 main__m01.prob=5 main__m10.prob=5
-headAndTailOfFieldThroughHelper main.prob=10 main__m01.prob=5 main__m10.prob=5
+headAndTailOfFieldThroughHelper main.integ=30 main.prob=28
 headAndTailOfMatchedTail main.prob=40
-headAndTailOfMixedListField main.integ=6 main.prob=6 main__m01.integ=24 main__m01.prob=12 main__m10.integ=6 main__m10.prob=6 main__m11.prob=5
-headAndTailOfTupleField main.prob=10 main__m01.prob=5 main__m10.prob=5
+headAndTailOfMixedListField main.prob=14 main__m001.prob=13 main__m010.prob=6 main__m011.prob=6 main__m100.prob=14 main__m101.prob=12 main__m110.prob=12
+headAndTailOfTupleField main.prob=20 main__m01.prob=5 main__m10.prob=5
 headAndTailThroughHelper main.integ=13 main.prob=12
 headBesideBranchOnItsField main.prob=18 main__m01.prob=6 main__m10.prob=5
 headCdfComponentwise main.integ=5 main.prob=10
@@ -250,8 +251,14 @@ ifRootDeterministicConditionAnyHeadNamed f.prob=10 f__m01.prob=10 f__m10.prob=6 
 injDouble main.prob=3
 intMultKnownFactor main.integ=48 main.prob=4
 intTimesNegativeInlineCdf main.integ=48 main.prob=4
-isLeftAndFromLeftOfTupleField main.prob=6
-isNullAndHeadOfTupleField main.prob=14 main__m10.prob=4
+interleavedColorsAndTest main.prob=4 main__m0010.prob=3 main__m0111.prob=9 main__m1000.prob=4 main__m1011.prob=22 main__m1110.prob=22
+interleavedConstructorTests main.prob=12 main__m0001.prob=6 main__m0010.prob=4 main__m0011.prob=4 main__m0100.prob=10 main__m0110.prob=4 main__m0111.prob=3 main__m1000.prob=6 main__m1001.prob=4 main__m1100.prob=4
+interleavedEitherAndObjectReads main__m0010.prob=4 main__m0111.prob=4 main__m1010.prob=4 main__m1110.prob=22
+interleavedListAndObjectTests main.prob=4 main__m0001.prob=4 main__m0010.prob=4 main__m0011.prob=4 main__m0100.prob=4 main__m0101.prob=4 main__m0110.prob=4 main__m0111.prob=4 main__m1000.prob=4 main__m1001.prob=4 main__m1100.prob=4 main__m1101.prob=4
+interleavedReadsThenTests main.prob=6 main__m0100.prob=6 main__m0111.prob=9 main__m1000.prob=4 main__m1011.prob=22 main__m1100.prob=4
+interleavedTestsAndFields main.prob=4 main__m0010.prob=4 main__m0011.prob=4 main__m0110.prob=4 main__m0111.prob=3 main__m1000.prob=4 main__m1011.prob=22 main__m1110.prob=22
+isLeftAndFromLeftOfTupleField main.prob=22 main__m01.prob=4 main__m10.prob=4
+isNullAndHeadOfTupleField main.prob=74 main__m01.prob=4 main__m10.prob=4
 isNullBesideDrawnList main__m01.prob=3
 isNullFalse main.prob=4
 isNullTrue main.prob=4
@@ -271,7 +278,7 @@ letTwoUniformIndirect main.prob=20 main__m01.prob=4
 letWitnessedChain main.prob=3 main__m011.prob=4
 letWitnessedEitherFpUlp main.prob=12 main__m001.prob=11 main__m010.prob=7 main__m100.prob=4
 letWitnessedTupleFpUlp main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
-listBesideReadsOfAnother main.prob=9 main__m01.prob=8 main__m10.prob=6 main__m11.prob=6
+listBesideReadsOfAnother main.prob=6 main__m001.prob=24 main__m010.prob=6 main__m011.prob=6 main__m100.prob=6 main__m101.prob=12 main__m110.prob=6
 listConsDeconstruction main.integ=4 main.prob=4
 listDrawReadAtTwoPositions main.prob=20
 listLiteralDeconstruction main.integ=4 main.prob=4
@@ -298,6 +305,7 @@ nanConstantMixture main.integ=3 main.prob=4
 negDiscreteAtomCdf main.integ=3 main.prob=4
 negativeScaledLogNormalParam h.integ=3 h.prob=3
 nestedDeconstruction main.integ=4 main.prob=4
+nestedTupleAccessorCompilesFast main.integ=3 main.prob=3
 nestedTupleAnyUnderHeadOfIf main.integ=4 main.prob=8
 nestedTupleAnyUnderSndHead main.prob=5
 nestedTupleDrawReadLeafByLeaf main.prob=18 main__m001.prob=9 main__m010.prob=6 main__m100.prob=9 main__m101.prob=4 main__m110.prob=4
@@ -308,10 +316,13 @@ noisyIfFoldOfReads toF.integ=3 toF.prob=3
 noisyProductOfReads toF.integ=3 toF.prob=3
 noisyReadPlusFreshCoin toF.integ=3 toF.prob=3
 noisyScaleOfRead toF.integ=3 toF.prob=3
+nullTestOfOneListBesideOtherWhole main.prob=6 main__m001.prob=18 main__m010.prob=9 main__m011.prob=5 main__m100.prob=6 main__m101.prob=14 main__m110.prob=5
 observePredicateParameterLambda main.prob=4
 ofRealLeafCountingCurriedThreshold match.integ=3 match.prob=3
 ofRealLeafCountingReadsPosition match.integ=3 match.prob=3
 ofRealLeafCountingSharedPredicate match.integ=3 match.prob=3
+openHeadBetweenReadsOfOtherList main.prob=195 main__m0001.prob=18 main__m0010.prob=72 main__m0011.prob=31 main__m0100.prob=89 main__m0101.prob=5 main__m0110.prob=20 main__m0111.prob=5 main__m1000.prob=5 main__m1001.prob=13 main__m1010.prob=72 main__m1011.prob=14 main__m1100.prob=17 main__m1101.prob=6 main__m1110.prob=32
+openTailBesideOtherField main.prob=12 main__m001.prob=6 main__m010.prob=5 main__m011.prob=5 main__m100.prob=4 main__m101.prob=4
 oppositeEitherArms main.integ=4 main.prob=8
 orWithDeterministicOperand main.integ=8 main.prob=16
 ouChainRecursive main.prob=9 step.prob=12
@@ -367,7 +378,7 @@ planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
 readsOfMixtureOfScenes main.prob=56 main__m001.prob=16 main__m010.prob=28 main__m011.prob=8 main__m100.prob=56 main__m101.prob=16 main__m110.prob=28
-readsOfTwoObjectsInScene main.prob=26
+readsOfTwoObjectsInScene main.prob=26 main__m01.prob=8 main__m10.prob=4
 recipAcrossPoleAtoms main.integ=3 main.prob=4
 recipArgumentDrawNamesakeCdf main.integ=13 main.prob=13
 recipBesideHelperSlotCdf main.integ=9 main.prob=8
@@ -437,6 +448,7 @@ sharedLatentPerSlotHoisted match.integ=3 match.prob=3
 sharedLatentPlusFresh contrib.prob=3
 sharedLatentThreeUses contrib.prob=3
 sharedLatentTupleSlot contrib.prob=3
+sharedShiftBesideWholeObject main.prob=24 main__m001.prob=12 main__m010.prob=24 main__m011.prob=24 main__m100.prob=14 main__m101.prob=12 main__m110.prob=24
 showcase_either_branch main.integ=4 main.prob=8
 showcase_either_isLeft_det main.integ=6 main.prob=8
 showcase_either_marginal_continuous main.integ=4 main.prob=8
@@ -451,9 +463,10 @@ structuredDrawHelperProjectsField main.prob=9
 structuredDrawHelperReadsWholeTuple main.integ=19 main.prob=16
 tailOfPossiblyEmptyList main.integ=6 main.prob=6
 tensorDiffusionTrajectory main.prob=12 step.prob=13
+testOfOneObjectBesideOtherWhole main.prob=4 main__m001.prob=4 main__m010.prob=4 main__m101.prob=22
 thetaAnchorInSetWitnessedCallee main.prob=3
 thetaAnchorThroughAliasInSetWitnessedCallee main.prob=3
-threeReadsBesideUnreadList main.integ=3 main.prob=3 main__m001.integ=3 main__m001.prob=3 main__m010.integ=3 main__m010.prob=3 main__m011.integ=3 main__m011.prob=3 main__m101.integ=11 main__m101.prob=6 main__m110.integ=11 main__m110.prob=6
+threeReadsBesideUnreadList main.prob=46 main__m001.prob=12 main__m010.prob=12 main__m011.prob=14 main__m100.prob=13 main__m101.prob=8 main__m110.prob=28
 topKComplementAnyExcept main.prob=3
 topKComplementCdfFlip main.integ=3 main.prob=4
 topKComplementCondition main.integ=4 main.prob=4

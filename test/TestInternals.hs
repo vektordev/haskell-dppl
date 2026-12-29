@@ -2371,6 +2371,25 @@ test_totalReadsCompileTimePolynomial = testGroup "totalReadsCompileTimePolynomia
           Right (0, _) -> assertFailure "the program did not compile" >> error "unreachable"
           Right (_, bytes) -> return (Measured (fromInteger bytes))
 
+-- | The query of an open tail beside a read of another field and a match on the list
+-- (corpus program @openTailBesideOtherField@). It is no row of that program because the
+-- batched backend answers it impossible: the open tail is read as a value by the match
+-- (known issue @openTailBesideLength@).
+test_openTailBesideOtherFieldAnswers :: TestTree
+test_openTailBesideOtherFieldAnswers = testCase "openTailBesideOtherFieldAnswers" $
+  case tryParseProgram "openTail" src of
+    Left err -> assertFailure ("parse error: " ++ show err)
+    Right prog -> case runProb defaultCompilerConfig prog [] query of
+      Right res@(VTuple (VFloat p) _) -> do
+        assertBool ("expected 0.7, got " ++ show p) (abs (p - 0.7) < 1e-9)
+        assertEqual "possible" (Just False) (resultImpossible res)
+      other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+  where
+    query = VTuple (VEither (Right VAny)) (VTuple (VBool False) (VInt 2))
+    src = "data Obj = Nil | Obj px::Float\n"
+       ++ "main = draw e = ([Normal, Uniform], if Uniform < 0.3 then Nil else Obj Normal) in "
+       ++ "(tail (fst e), (isNil (snd e), case fst e of { [] -> 0; [_] -> 1; _ -> 2 }))\n"
+
 -- | Task short-gaussian-trajectory-module-larger-than-long: a function with at
 -- most @--marginalSlots@ correlated slots gets a probability variant per mask,
 -- each compiled from the program with the masked slots unobserved. The
@@ -7795,6 +7814,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_gaussianChainIRNotExponential
   , test_drawChainCompileTimePolynomial
   , test_totalReadsCompileTimePolynomial
+  , test_openTailBesideOtherFieldAnswers
   , test_shortGaussianTrajectoryVariantsCompact
   , test_nestedEqualityChainAnyArmConstant
   , test_setWitnessNestedDrawIfLinear
