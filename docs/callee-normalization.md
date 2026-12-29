@@ -68,7 +68,7 @@ One more, from task `symbol-chosen-by-inline-coin-refused`:
   random in any other way (`see h` for a drawn `h`, a continuous input) is
   untouched and stays sample-only.
 
-One declaration-level rewrite runs before all of these, from task
+Two declaration-level rewrites run before all of these, the first from task
 `point-free-alias-called-with-argument-crashes-forward-chaining`:
 
 - **A point-free alias of a top-level function is eta-expanded**: `alias =
@@ -83,7 +83,13 @@ One declaration-level rewrite runs before all of these, from task
   site, into the `alias x = coin x` shape that already worked
   (`test/cases/higher-order/pointFreeAlias*`).
 
-A second declaration-level rewrite runs *after* RInfer, from task
+- **A field read off a random declaration that draws nothing becomes that field**
+  (`readKnownFields`): `snd n` with `n = (Normal, 3.0)` is `3.0`. The reference is
+  a draw of its own of which only this field is read. Evaluating it for the value
+  drew, which stopped the compile (`Uniform + snd n`), and inversion did not know
+  the value (`test/cases/higher-order/declarationKnownRecordField`).
+
+A third declaration-level rewrite runs *after* RInfer, from task
 `arrow-result-main-entry-points`, because it needs types:
 
 - **A declaration whose result is still a function past its parameters is

@@ -4150,10 +4150,13 @@ tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more t
   [ testCase src $ do
       let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
       expectVariantRefused "main" "integ" "binding more than one random argument" (compile defaultCompilerConfig prog)
-  -- The last random argument is read once, but another one reaches two slots.
+  -- The last random argument is read at most once, but another one reaches two slots.
   -- Arguments in slots of their own are answered (corpus
   -- higher-order/cdfHelperTwoRandomTrailingArgument).
   | src <- [ "f x y a = (a * x, x + y)\nmain = f Normal Normal 0.7"
+           -- An unread last argument leaves the other one drawn once (task
+           -- unread-last-argument-makes-two-draws-of-an-argument-read-twice).
+           , "f x y = (x, x)\nmain = f Normal Uniform"
            , "f x y z a = draw u = x + y in ((u + y, a * u), z)\nmain = f Normal Normal Normal 0.7" ]
   ]
 

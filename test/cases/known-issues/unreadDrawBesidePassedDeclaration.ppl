@@ -1,0 +1,3 @@
+n = Uniform
+f x y = x * 2.0
+main = draw v = Normal in f n v

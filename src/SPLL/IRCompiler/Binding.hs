@@ -223,8 +223,8 @@ bindRenamed meta binds =
 -- (fuzz-admission-oracle-bugs item 7). Such a binding is left to the general
 -- arms. The leading parameters of a top-level function are read as the arguments
 -- of the call, not as what this scope has under their names (@f x y a = (a, x)@
--- called as @f z Normal x@): a variable stands for itself, and any other known
--- argument is bound to a fresh name. A random one has its own binding first.
+-- called as @f z Normal x@): a local variable stands for itself, and any other
+-- known argument is bound to a fresh name. A random one has its own binding first.
 deadBinding :: CompilerMetadata -> Expr -> Maybe (CompilerMonad (CompilerMetadata, Expr))
 deadBinding meta l = do
   let fcd = fcData meta
@@ -246,9 +246,12 @@ deadBinding meta l = do
     (Expr _ (Var f), as) | f == function, length as == length leading -> Just [ pa | pa@(p, _) <- zip leading as, p `elem` readLeading ]
     _ -> Nothing
   let isItself (p, a) = case a of { Expr _ (Var n) -> n == p; _ -> False }
+      -- A declaration or a primitive (@f Normal b@) is drawn at every read, so it
+      -- stands for the argument only where the body evaluates it at most once.
+      isValue n = Map.member n (lawEnv meta) && n `notElem` bindersOf lamBody
       -- Put in one after the other, @f y x@ of @f x y@ would read one of them twice.
       standsForItself (p, a) = case a of
-        Expr _ (Var n) -> n `notElem` bindersOf lamBody && (n == p || n `notElem` readLeading)
+        Expr _ (Var n) -> (isValue n || evaluatedOnceInPlace p a lamBody) && (n == p || n `notElem` readLeading)
         _ -> False
       isKnown a = pType (getTypeInfo a) == Deterministic
       entered = filter (\pa -> not (isItself pa && isKnown (snd pa))) args

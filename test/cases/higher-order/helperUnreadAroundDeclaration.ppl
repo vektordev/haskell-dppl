@@ -1,0 +1,3 @@
+n = Normal
+f x y z = (y * 2.0, Uniform < 0.4)
+main = f Uniform n Uniform

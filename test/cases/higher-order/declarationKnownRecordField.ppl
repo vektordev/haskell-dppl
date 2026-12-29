@@ -1,0 +1,3 @@
+data P = MkP pa :: Float, pb :: Float
+n = MkP Uniform 3.0
+main = draw u = Normal in (u * pb n, pa n + 1.0)

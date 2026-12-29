@@ -28,6 +28,9 @@ module SPLL.Lang.Lang (
 , allNamesExpr
 , substituteVar
 , readOnceInPlace
+, evaluatedOnceInPlace
+, hasRandomLeaf
+, drawingDecls
 , entersInPlace
 , enterInPlace
 , renameFreeVar
@@ -68,6 +71,7 @@ module SPLL.Lang.Lang (
 
 import SPLL.Lang.Types
 import SPLL.IR.Value
+import SPLL.ReservedNames (uniformName, normalName)
 import SPLL.Typing.PType (PType(Deterministic))
 import SPLL.Typing.RType
 import SPLL.IR.ADT
@@ -180,8 +184,17 @@ substituteVar x r = go
 -- ('SPLL.Typing.ModalityInfer.CertInPlace'), the compiler's construction and
 -- the set-witness walk's entry into an inner binding all read it.
 readOnceInPlace :: String -> Expr -> Expr -> Bool
-readOnceInPlace x arg body =
-  go body == Just (1 :: Int)
+readOnceInPlace = readsInPlace (+)
+
+-- | 'readOnceInPlace', also where each arm of an @if@ reads the variable once:
+-- only one of them is evaluated. For an argument that may be copied, a name.
+evaluatedOnceInPlace :: String -> Expr -> Expr -> Bool
+evaluatedOnceInPlace = readsInPlace max
+
+-- | One read in place, with the way the reads of an @if@'s two arms count.
+readsInPlace :: (Int -> Int -> Int) -> String -> Expr -> Expr -> Bool
+readsInPlace arms x arg body =
+  go body == Just 1
     && Set.null (Set.intersection (binders body) (Set.insert x (freeVarsExpr arg)))
   where
     binders (Expr _ (Lambda y b)) = Set.insert y (binders b)
@@ -193,7 +206,27 @@ readOnceInPlace x arg body =
     go (Expr _ (Apply (Expr _ (Lambda y b)) a))
       | y == x = go a
       | otherwise = (+) <$> go a <*> go b
+    go (Expr _ (IfThenElse c a b)) = (+) <$> go c <*> (arms <$> go a <*> go b)
     go (Expr _ f) = sum <$> traverse go (foldr (:) [] f)
+
+-- | Does an expression draw fresh randomness itself: a primitive
+-- distribution or a neural read anywhere in it? A part with none can only be
+-- random through the variables and calls it reads.
+hasRandomLeaf :: Expr -> Bool
+hasRandomLeaf (Expr _ (Var n)) = n == normalName || n == uniformName
+hasRandomLeaf (Expr _ (ReadNN _ _)) = True
+hasRandomLeaf e = any hasRandomLeaf (getSubExprs e)
+
+-- | The declarations whose evaluation may draw, by themselves or through one
+-- they name.
+drawingDecls :: [FnDecl] -> Set.Set String
+drawingDecls decls = grow (Set.fromList [ f | (f, b) <- decls, hasRandomLeaf b ])
+  where
+    named = [ (f, freeVarsExpr b) | (f, b) <- decls ]
+    grow known
+      | Set.size more == Set.size known = known
+      | otherwise = grow more
+      where more = Set.union known (Set.fromList [ f | (f, vs) <- named, not (Set.disjoint vs known) ])
 
 -- | Can the inner binding @let y = e in b@ be entered in place, as
 -- @b[y := e]@? Where @b@ reads @y@ once with no binder on the way

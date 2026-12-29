@@ -1,0 +1,3 @@
+n = Normal
+f x y z = (x, y)
+main = draw v = n in f Normal n v
