@@ -35,9 +35,11 @@ import SPLL.IR.PResult (resultImpossible, pattern VProbDim, pattern VProbDimBC)
 import SPLL.CompilerConfig
 import SPLL.Semiring (semiringSuffix, prunedDim)
 import SPLL.IRGatherPass (gatherPassExpr)
+import SPLL.IRUtil (irEnvNodeCount)
+import SPLL.OptimizerProjection (optimizerConfig)
 import IRInterpreter (valueConformsTo)
 import SPLL.IRLeafTablePass (leafTablePassExpr)
-import SPLL.IROptimizer (defaultOptimizerConfig, postProcess, optimizeEnv, shareNetworkCallsCounted, deterministicGens, distributeIf, headHash, OptEnv(..), emptyOptEnv, optEnvFromADTs, simplify, propagateCondition)
+import SPLL.IROptimizer (defaultOptimizerConfig, postProcess, optimizeEnv, optimizeIREnv, shareNetworkCallsCounted, deterministicGens, distributeIf, headHash, OptEnv(..), emptyOptEnv, optEnvFromADTs, simplify, propagateCondition)
 import SPLL.CodeGenPyTorchBatched (adtEnv, adtEnvWith, batchedGuard, enumAdtNames, generateFunctionsBatched, prepBatchedBody, structural)
 import SPLL.IR.ADT (accessorMismatchMessage, implicitFunctionNames, implicitFunctionImpl, implicitFunctionApplicable)
 import SPLL.IRCompiler (injFLatentVerdicts, materializationVerdicts, planFactorExternals, enumeratedCount)
@@ -2257,13 +2259,27 @@ test_gaussianChainIRNotExponential = testGroup "gaussianChainIRNotExponential"
 --     solving forward chaining for each binding's point inverse each time
 --     (K=14 took 14 s, K=20 over 120 s; now K=20 takes 0.8 s).
 --
--- Pinned as a compile within 10 s at a length the old compiler could not
--- reach in minutes.
+-- Pinned as a compile within an allocation cap at a length the old compiler
+-- could not reach in minutes.
+--
+-- Task ir-optimizer-let-chain-scope-walks-cubic: the optimizer then took about
+-- K^3 on the pruned trajectory, an extra fixed-point pass per step, each
+-- walking every let's whole scope. It is linear now in the IR it is handed,
+-- which itself grows about K^2.4 here (the guards that @--pruneAnyChecks@ then
+-- drops, task unpruned-gaussian-trajectory-module-quadratic). Pinned as the
+-- bytes the optimizer allocates per node of its input, which must not grow
+-- with K: 2.6, 1.9 and 1.4 KB at these lengths, against 6.2, 6.9 and 8.8 before.
 test_drawChainCompileTimePolynomial :: TestTree
 test_drawChainCompileTimePolynomial = testGroup "drawChainCompileTimePolynomial"
   [ testCase "endpoint, K=40" $ compilesWithin defaultCompilerConfig (chain 40 endpoint)
   , testCase "pruned trajectory, K=16" $
       compilesWithin defaultCompilerConfig{pruneAnyChecks = True} (chain 16 trajectory)
+  , testCase "pruned trajectory, the optimizer's cost per node" $ do
+      verdict <- climb 0.1 [8, 16, 32] optimizerAllocPerNode
+      case verdict of
+        WithinBound _ -> return ()
+        Exceeds why -> assertFailure ("the optimizer allocates more per input node on a longer pruned trajectory: " ++ why)
+        Unmeasurable why -> assertFailure why
   ]
   where
     chain k body = unlines $
@@ -2277,10 +2293,23 @@ test_drawChainCompileTimePolynomial = testGroup "drawChainCompileTimePolynomial"
     compilesWithin cfg src = case tryParseProgram "drawChain" src of
       Left err -> assertFailure ("parse error: " ++ show err)
       Right prog -> do
-        result <- timeout (10 * 1000000) (evaluate (either (const 0) (length . show) (compile cfg prog)))
+        result <- allocFirst (3 * 10 ^ (9 :: Int)) (evaluate (either (const 0) (length . show) (compile cfg prog)))
         case result of
-          Nothing -> assertFailure "the draw chain did not compile within 10 s"
-          Just n -> assertBool "the draw chain did not compile" (n > 0)
+          Left why -> assertFailure ("compiling the draw chain " ++ why)
+          Right n -> assertBool "the draw chain did not compile" (n > 0)
+    optimizerAllocPerNode k = do
+      let cfg = defaultCompilerConfig{pruneAnyChecks = True}
+      env <- case tryParseProgram "drawChain" (chain k trajectory) of
+        Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
+        Right prog -> either (\e -> assertFailure ("compile error: " ++ show e) >> error "unreachable") return
+                        (compileUnoptimized cfg prog)
+      nodes <- evaluate (irEnvNodeCount env)
+      let cap = 4 * 10 ^ (9 :: Int) :: Integer
+      result <- allocFirst cap $ do
+        _ <- evaluate (irEnvNodeCount (optimizeIREnv (optimizerConfig cfg) Set.empty env))
+        remaining <- getAllocationCounter
+        return (cap - toInteger remaining)
+      return (either Capped (\bytes -> Measured (fromInteger bytes / fromIntegral nodes)) result)
 
 -- | Task short-gaussian-trajectory-module-larger-than-long: a function with at
 -- most @--marginalSlots@ correlated slots gets a probability variant per mask,

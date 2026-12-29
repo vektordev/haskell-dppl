@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=680K/41G b0=650K/43G
+# total O2=670K/40G b0=670K/43G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -236,7 +236,7 @@ countFoldFieldTestedInTwoBranches O2=7.2K/430M b0=3.1K/140M eval-O2=6.9G eval-O0
 countFoldFieldTestedInTwoBranchesHelper O2=2.6K/120M b0=2.3K/83M eval-O2=630M eval-O0=4.9G
 countFoldRelateDigitEncoded O2=5.1K/430M b0=5.1K/430M eval-O2=420K eval-O0=1.1M
 crossLatentSideOperandJacobian O2=200/8.8M b0=200/8.8M eval-O2=15K eval-O0=17K
-crossSlotConditionalSceneEditExceedsParserNesting O2=6.5K/310M b0=capped@2.0G eval-O2=22G eval-O0=89G
+crossSlotConditionalSceneEditExceedsParserNesting O2=6.5K/250M b0=30K/1.7G eval-O2=22G eval-O0=89G
 crossSlotIntFieldSwapPassThroughSlot O2=capped@2.0G b0=capped@2.0G eval-O2=130M eval-O0=910M
 crossSlotIntFieldSwapSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=69M eval-O0=540M
 ctorRebuildUnderIntFieldComparison O2=380/16M b0=520/38M eval-O2=150K eval-O0=210K
