@@ -455,10 +455,11 @@ wildcardOf :: RType -> IRExpr
 wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
 wildcardOf _ = IRConst VAny
 
--- | The deconstructing InjFs, as the steps of a field path.
+-- | The deconstructing InjFs, as the steps of a field path. A total read
+-- (@head@) reads the field its partial one (@headPartial@) does.
 deconstructionStep :: [ADTDecl] -> String -> Maybe String
 deconstructionStep adtDs n = case lookup n (globalFEnv adtDs) of
-  Just (FPair fwd [_]) | deconstructing fwd -> Just n
+  Just (FPair fwd [_]) | deconstructing fwd -> Just (fromMaybe n (partialRead n))
   _ -> Nothing
 
 -- | A function bound by a @draw@ is called like a top-level one ('fieldReads').

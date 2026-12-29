@@ -169,20 +169,25 @@ knownDivergences =
   -- whole-tuple helper and a projecting helper beside a sibling read are
   -- fixed (tasks structured-draw-reread-through-binder-drops-field,
   -- fst-of-pair-wrapper-loses-structured-draw-constraint).
-  [ Known "setWitnessTupleDisjointFields" HelperExtract "extract (TCons (fst e) (snd e))" helperReread
-  , Known "structuredDrawHelperProjectsField" HelperExtract "" helperReread
+  [ Known "structuredDrawHelperProjectsField" HelperExtract "" helperReread
   , Known "structuredDrawHelperReadsWholeTuple" HelperExtract "" helperReread
   , Known "aliasInsideWholeTupleHelper" HelperExtract "" helperReread
   , Known "aliasedParameterOfRandomTupleArgument" HelperExtract "" helperReread
   , Known "aliasedParameterOfNestedTupleArgument" HelperExtract "" helperReread
   , Known "recordReadThroughParameterAndAlias" HelperExtract "" helperReread
-  , Known "tupleCtorTestOfSharedDraw" HelperExtract "" helperReread
-  , Known "ctorTestBesideFstOfPairedDraw" HelperExtract "" helperReread
-  , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
+  , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (TCons" helperReread
+  , Known "recordFieldTestThroughPairWrapper" TupleLaw "pair-fst" helperReread
+  -- A list pattern's empty-list test behind a helper, a pair or a negation: the arm of
+  -- the other constructor loses its mass.
+  , Known "constructorTestOfListElement" HelperExtract "extract (isNull p)" componentTest
+  , Known "constructorTestOfListElement" IfFlip "if-flip (if (isNull p)" componentTest
+  , Known "constructorTestOfListElement" TupleLaw "pair-fst" componentTest
   -- A field compared beside reads of the others.
   , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
   , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
+  , Known "aliasedTupleDrawFieldEquality" HelperExtract "extract (" equalityLosesField
+  , Known "aliasedTupleDrawFieldEquality" TupleLaw "pair-fst r" equalityLosesField
   -- The draw makes the slot @snd e + snd e@ part of a call's result, and the
   -- factor 1/2 of @snd e * 2.0@ is lost.
   , Known "tupleDrawFieldReadInItsOwnSum" DrawIntro "draw-intro (fst e)" "field-read-twice-in-a-nested-draw-loses-the-jacobian"
@@ -205,38 +210,24 @@ knownDivergences =
   -- `x < 0.5` rewritten to a negation inside an if condition over a
   -- continuous arm: p(f x) 1/3 becomes 2/3 at the fifth row.
   , Known "rewriteProbeHelperIfGate" CompareFlip "compare-negate" "compare-negate-in-if-condition-over-continuous-arm-doubles-density"
-  -- Two Bool field tests of one draw of a record with a Float field: a read
-  -- moved behind a helper or into `fst (h, 0.0)` loses its constraint in the
-  -- set-witness engine (0.3 for 0.15), in the `if` spelling as in `&&`/`||`.
-  -- Pinned by known-issues/recordFieldTestThroughHelperDropsField and
-  -- recordFieldTestThroughPairWrapperDropsField (task
-  -- connective-over-record-with-continuous-field-refused found them).
   -- A product with an infinite factor whose random operand is a named
   -- helper's parameter (`rwh0 z = z / 0.0`): the call's binding is point
   -- inverted through c / inf = 0, as a helper's zero divisor is (0.0 at dim 1
   -- for 0.25). Pinned by known-issues/helperNumeratorZeroDivisor.
   , Known "zeroDivisorBoundNumerator" HelperExtract "extract (mult z (recip 0.0))" "runtime-zero-divisor-probability-disagrees-with-generate"
-  ] ++ concat
-  [ [ Known prog HelperExtract "extract (" helperReread, Known prog TupleLaw "pair-fst h" helperReread ]
-  | prog <- [ "connectiveOverRecordWithContinuousField", "connectiveOverRecordWithContinuousFieldIf"
-            , "connectiveOverRecordWithContinuousFieldOr", "connectiveOverRecordWithContinuousFieldInline" ] ] ++
+  ] ++
   -- `v < 1.0` flipped to `not ((1.0 < v) || (1.0 == v))` beside `v == 1.0`:
   -- the strict half keeps the atom at 1.0 as a member (1.4207 for 0.9207).
   -- Refused until `||` of two untagged operands took the if rule; pinned by
   -- known-issues/strictComparisonMeetsItsAtom.
   [ Known "closedBoundFloatAtomDisjunction" CompareFlip "compare-negate (lt v 1.0)" nullSetBoundary
-  ] ++
-  -- The field read of an Obj arm behind the test of its constructor, moved into
-  -- a helper or through a pair wrapper (shape 2, "a guarded field read through a
-  -- helper"; pinned by known-issues/guardedFieldReadThroughHelperDropsDensity).
-  [ Known prog fam site helperReread
-  | prog <- [ "caseTupleOfDraws", "caseTupleUnreadComponent", "caseListOfDraws" ]
-  , (fam, site) <- [ (HelperExtract, "main: extract (px p_d0)"), (TupleLaw, "main: pair-fst p_d0") ] ]
+  ]
   where
     nullSetBoundary = "set-witness-null-set-boundary-conventions"
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
     equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
+    componentTest = "constructor-test-on-component-of-drawn-tuple-drops-density"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
@@ -260,7 +251,6 @@ knownSequenceDivergences =
   -- reached by seeds 20261016 and 20261017 once the single-step entries of
   -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
   , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
-  , KnownSeq "sndOfPairWrapperStructuredDraw" [HelperExtract, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The same shape, reached by seeds 20261015 and 20261017 once the programs
   -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
   -- draw.
@@ -286,8 +276,6 @@ fixedSequences :: [(String, [(Family, String)])]
 fixedSequences =
   [ ("ctorTestOfAliasedAdtDraw", [ (HelperExtract, "main: extract (draw heard = rwv0 in")
                                  , (HelperExtract, "rwh0: extract (TCons (isFace heard) heard)") ])
-  , ("sndOfPairWrapperStructuredDraw", [ (HelperExtract, "main: extract (TCons (fst e) (snd (snd")
-                                       , (HelperExtract, "main: extract (rwh0 e)") ])
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known

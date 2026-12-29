@@ -1,0 +1,2 @@
+h q = (head q, (tail q, (isNull q, head q)))
+main = draw e = [Uniform, Normal] in h e

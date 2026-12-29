@@ -21,6 +21,7 @@ import SPLL.Parser (pValue, tryParseProgram)
 import SPLL.Prelude (compile, runGen)
 import SPLL.Typing.RInfer (addRTypeInfo)
 import SPLL.Validator (validateProgram)
+import TestSupport (partialReads)
 
 patternTests :: TestTree
 patternTests = testGroup "Patterns"
@@ -77,7 +78,8 @@ parsed :: String -> IO Program
 parsed src = either (assertFailure . errorBundlePretty) return (tryParseProgram "prog.spll" src)
 
 -- | A program with a @case@, and the same program written with the constructor
--- tests and field reads.
+-- tests and field reads. A @head@ or @tail@ in the second is the partial read
+-- ('partialReads').
 guardedSpellings :: [(String, String, String)]
 guardedSpellings =
   [ ( "list recursion"
@@ -144,12 +146,12 @@ maybeSpellings =
 sameProgram, sameIR :: (String, String, String) -> TestTree
 sameProgram (name, caseSrc, guardedSrc) = testCase name $ do
   a <- parsed caseSrc
-  b <- parsed guardedSrc
+  b <- partialReads <$> parsed guardedSrc
   assertBool ("the programs differ:\n" ++ show a ++ "\n" ++ show b) (a ~= b)
 sameIR (name, caseSrc, guardedSrc) = testCase name $
   forM_ [defaultCompilerConfig, defaultCompilerConfig { batched = True }] $ \conf -> do
     a <- parsed caseSrc
-    b <- parsed guardedSrc
+    b <- partialReads <$> parsed guardedSrc
     let ir = fmap (show . checkedEnv) . compile conf
     case ir a of
       Left e -> assertFailure ("does not compile: " ++ e)
@@ -286,6 +288,7 @@ parseRefusals =
   , ("Just declared", "data M = Just v::Float\nmain = 0", ["'Just' is built in"])
   , ("fromMaybe as a name", "fromMaybe = 1\nmain = 0", ["fromMaybe"])
   , ("the internal Either reads", "f e = if isLeft e then fromLeftPartial e else 0.0", ["reserved identifier 'fromLeftPartial'"])
+  , ("the internal list reads", "f xs = if isNull xs then 0.0 else headPartial xs", ["reserved identifier 'headPartial'"])
   ]
 
 -- | Patterns that turn into neither a test nor a read, whose type only the
@@ -308,6 +311,8 @@ typeRefusals =
 acceptedPrograms :: [(String, String)]
 acceptedPrograms =
   [ ("a trailing semicolon", "f x = case x of { Nil -> 1; _ -> 2; }\nmain = f Nil")
+  , ("a value ruled out by an arm of several tests, then a test that only it would fail",
+      "f x = case x of { (_, _ : (_ : _)) -> 0; (_, [_]) -> 1; (Nil, _) -> 2; (Obj Red _, []) -> 3; (_, []) -> 4 }\nmain = f (Nil, [1])")
   , ("a closing brace in the first column", "f x = case x of {\n  Nil -> 1;\n  _ -> 2\n}\nmain = f Nil")
   , ("a comment between arms", "f x = case x of {\n  -- nothing there\n  Nil -> 1; {- the rest -} _ -> 2 }\nmain = f Nil")
   , ("a case as an operand", "f x = 1 ++ case x of { Nil -> 1; _ -> 2 } ++ 3\nmain = f Nil")

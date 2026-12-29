@@ -209,9 +209,9 @@ preludePrograms =
   , ("normalTailBatched", True, "main = Normal > 3.7")
   , ("headOfAdtListBatched", True,
       "data Pt = MkPt x::Float, b::Bool\n\
-      \main = head (if Uniform > 0.88 then [MkPt 0.05 True, MkPt 6.2 False] else [MkPt 1.0 (Uniform < 0.86)])")
+      \main = case (if Uniform > 0.88 then [MkPt 0.05 True, MkPt 6.2 False] else [MkPt 1.0 (Uniform < 0.86)]) of { p : _ -> p; [] -> MkPt 0.0 False }")
   , ("headOfEitherListBatched", True,
-      "main = head (if Uniform < 0.5 then [left True, right False] else [left (Uniform < 0.5)])")
+      "main = case (if Uniform < 0.5 then [left True, right False] else [left (Uniform < 0.5)]) of { e : _ -> e; [] -> right False }")
   ]
 
 -- | The fixtures whose replayed queries a text backend is known to answer
@@ -257,6 +257,16 @@ knownFixtureFailures =
   , ("mapMultList", textBackends consOrder [6])
   , ("neuralReadAtRecursiveListWalk", textBackends consOrder [3])
   , ("partialInjFMapPlus", textBackends consOrder [11])
+  -- A drawn list of two Normals or records: 0.527 and -0.384, the first normals of the
+  -- stream, swapped.
+  , ("constructorTestOfListElement", textBackends consOrder [2])
+  , ("headAndTailOfArgumentField", textBackends consOrder [2])
+  , ("headBesideBranchOnItsField", textBackends consOrder [4])
+  , ("headAndTailOfFieldThroughHelper", textBackends consOrder [2])
+  , ("headAndTailOfDestructuredDraw", textBackends consOrder [3])
+  , ("headAndTailOfMatchedTail", textBackends consOrder [3])
+  , ("headAndTailOfTupleField", textBackends consOrder [5])
+  , ("isNullAndHeadOfTupleField", textBackends consOrder [5])
   , ("mapPartialApplicationOverDrawnRandomList", textBackends uncurried [3])
   , ("mapPartialApplicationOverSharedDraw", textBackends uncurried [0, 1, 2, 3])
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])

@@ -29,7 +29,7 @@ own):
   This is what makes a probabilistic function value a real capability
   (`test/cases/higher-order/arrowApplyRandomFunction`) instead of a runtime crash.
 - **A callee denoting a lambda literal is replaced by it**: `fst`/`snd` of a
-  tuple literal, `head`/`tail` of a list literal, and `let`-bound names standing
+  tuple literal, the field a `case` reads of a list literal (`headPartial`/`tailPartial`), and `let`-bound names standing
   for either, reduced until a `Lambda` falls out. Only a reduction that bottoms
   out at a lambda is taken, so nothing else is ever moved.
 
@@ -119,7 +119,7 @@ variant rather than the `error` it used to be.
 
 A function value outside callee position that no rewrite reaches is refused
 the same way when an InjF with no probabilistic operand computes it --
-`head ((\v3 -> [\v4 -> Uniform]) 1.0)` as an `if` arm passed as an argument,
+`case (\v3 -> [\v4 -> Uniform]) 1.0 of { f : _ -> f; .. }` as an `if` arm passed as an argument,
 or `left (\r1 -> ..)` as a helper's result. Those leaves were compiled by
 generating the value and comparing it with the sample: an integrate variant
 reached `compareValueExpr`'s arrow invariant, and a probability variant

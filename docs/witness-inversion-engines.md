@@ -1095,8 +1095,32 @@ time (`recoversReads`). Corpus:
 `parameterAndAliasTriangularReads`, `listDrawReadAtTwoPositions`,
 `tupleDrawBesideItsAliasInArgument`, `distributions/helperDrawnSumOfPairFields`; and, for what is no recovery,
 `tupleDrawFieldReadInItsOwnSum`, `parameterAndAliasFieldDifference`,
-`tupleDrawFieldBesideItsSquare`, `discreteFieldComparedBesideReadFields`, and
-`TestInternals`, "constructor test beside a field of a paired record".
+`tupleDrawFieldBesideItsSquare`, `constructorTestBesideFieldOfPairedRecord`,
+`discreteFieldComparedBesideReadFields`.
+
+### Total reads
+
+`head`, `tail`, `fromLeft` and `fromRight` answer a `Maybe`, so the inverse of one is
+an `if`: `head xs` recovers `xs` as `h : ANY` where it answered `Just h` and as `[]`
+where it answered `Nothing`. The merge looks through the `if`s:
+
+- `uniteWitnesses` puts two such witnesses together arm by arm and says which of them
+  knew a field the other did not. Only where both did are both Jacobians taken. Arms
+  that name different constructors contradict each other, and the guard turns them away.
+- The witness stands only if it has what every read needs in every arm (`feedsReads`):
+  `head` its field where there is a cell, `isNull` the constructor, any other read all
+  that is under it. Otherwise point inversion declines and the set-witness engine is
+  asked, or the program is refused; keeping one read's witness dropped a density.
+- A slot the query leaves open recovers nothing. Where another read knows the same or
+  less, `mergeExpr` also compiles the merge without the open read, and picks at run
+  time. The candidates sit side by side at the top; merging into a choice instead
+  multiplied the code by the number of reads.
+
+The set-witness engine transports a binding through a single read only
+(`Worlds.transportDirect`); `missesARead` tells it when the inverse behind an alias or a
+helper went through one read of several. Corpus: `data-structures/headAndTailOf*`,
+`headAndTailThroughHelper`, `fourReadsOfListThroughHelper`, `isNullAndHeadOfTupleField`,
+`either-maybe/fromLeftAndFromRightOfAlias`.
 
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 

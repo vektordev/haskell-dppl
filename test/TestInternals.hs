@@ -647,7 +647,7 @@ test_repeatedNeuralReadShared = testGroup "repeatedNeuralReadShared"
             (not (nnCallInsideEnumSum "see" probExpr))
 
 -- | Task neural-read-arg-hoisted-out-of-guard: in an enumerated draw on a
--- recursive walk, @if isNull ys then f (head xs) else g (head ys)@ compiles
+-- recursive walk, @case ys of { [] -> f x; y : _ -> g y }@ compiles
 -- each arm under an if on a let-bound condition weight (@l_condF@), which
 -- reads @ys@ only through its binding. The network sharing pass took that
 -- condition for one that does not read the argument and bound @g(ys[0])@
@@ -660,7 +660,7 @@ test_neuralReadArgStaysUnderGuard = testCase "neuralReadArgStaysUnderGuard" $ do
   let src = unlines
         [ "neural f :: (Symbol -> Int) of [0, 1]"
         , "neural g :: (Symbol -> Int) of [0, 1]"
-        , "walk xs ys = if isNull xs then True else (draw t = (if isNull ys then f (head xs) else g (head ys)) in (if t == 1 then walk (tail xs) ys else False))"
+        , "walk xs ys = case xs of { [] -> True; x : rest -> draw t = (case ys of { [] -> f x; y : _ -> g y }) in (if t == 1 then walk rest ys else False) }"
         , "main xs ys = walk xs ys" ]
   prog <- either (\e -> assertFailure ("parse error: " ++ show e) >> error "unreachable") return
             (tryParseProgram "<guardedRead>" src)
@@ -1790,25 +1790,6 @@ expectMarginalAnswer conf src sample p0 d0 =
       assertBool ("probability " ++ show p ++ ", expected " ++ show p0) (abs (p - p0) < 1e-9)
       assertEqual "dim" d0 d
     other -> assertFailure ("expected the marginal, got " ++ show other)
-
--- | A constructor test of a field beside a read of that constructor's field: the
--- test knows the constructor alone, and merged first it dropped the density of
--- the field @a@ (task alias-inside-whole-tuple-helper-marginal-drops-density).
--- Not a corpus program, because its marginal at @(ANY, (True, 0.5))@ is wrong, and
--- the corpus sweeps ask for it: known-issues/constructorTestBesideFieldOfPairedRecordMarginal
--- (docs task constructor-test-on-component-of-drawn-tuple-drops-density). Both
--- levels, as a corpus program is run.
-constructorTestBesideFieldTest :: TestTree
-constructorTestBesideFieldTest = testCase "constructor test beside a field of a paired record: its points" $
-  forM_ [defaultCompilerConfig, defaultCompilerConfig { optimizerLevel = 0 }] $ \conf -> do
-    let at x = VTuple (VFloat x) (VTuple (VBool True) (VFloat 0.5))
-        src = unlines
-          [ "data T = L a::Float, b::Float | M c::Float"
-          , "main = draw e = (Uniform, L Normal Uniform) in draw r = e in (fst r, (isL (snd e), a (snd r)))" ]
-    expectMarginalAnswer conf src (at 0.5) 0.3520653267642995 2
-    case runProb conf (either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)) [] (at 1.5) of
-      Right r -> assertEqual "(1.5, (True, 0.5)) is impossible" (Just True) (resultImpossible r)
-      other -> assertFailure ("expected an answer, got " ++ show other)
 
 -- | Enum annotation must not offer enumeration for a MultiValue containing a
 -- continuous (Real) leaf: enumerating it would walk only the discrete residue
@@ -5339,16 +5320,16 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
       withJulia "Internals julia arm" () (check . runJuliaBatchWith)
   , testCase "a backend raising at a generate query is no disagreement where the interpreter's generate also fails on some path" $ do
       -- Task slow-fuzz-seed-findings-2026-10-06, BackendsAgree seed 194375:
-      -- @head@ of an empty list on a 5% arm slipped past the interpreter's
+      -- a raise (there @head@ of an empty list) on a 5% arm slipped past the interpreter's
       -- ten reference draws, and a backend's seed then took it (Julia raises,
       -- Python returns None).
       let caseOf src = do
             prog <- parseOrFail src
             env <- either (\e -> assertFailure (src ++ ": " ++ show e)) return (compile defaultCompilerConfig prog)
             return (AgreementCase prog env [] [] [ (QGen k TInt [], Generates) | k <- [1 .. 4] ])
-      rare <- caseOf "main = head (if Uniform < 0.95 then [1] else tail [1])"
+      rare <- caseOf "main = if Uniform < 0.95 then 1 else error \"mine\""
       total <- caseOf "main = if Uniform < 0.5 then 1 else 2"
-      always <- caseOf "main = head (tail [1])"
+      always <- caseOf "main = if Uniform < 2.0 then error \"mine\" else 1"
       rareFails <- interpreterGenerateFails rare []
       assertBool "a 5% failing arm is found" rareFails
       totalFails <- interpreterGenerateFails total []
@@ -6598,9 +6579,9 @@ test_productReadSplitConditions = testGroup "productReadSplitConditions"
       let sunk = sinkSrc (face ["x0", "x1"] ++ unlines
                    [ "neural see :: (Symbol -> Face)"
                    , "tells truth = if truth then Uniform < 0.9 else Uniform < 0.2"
-                   , "main imgs = draw t = see (head imgs) in Face (tells (x0 t)) (tells (x1 t))" ])
+                   , "main imgs = draw t = see (fst imgs) in Face (tells (x0 t)) (tells (x1 t))" ])
       readCount sunk @?= 2
-      length [ () | Expr _ (InjF (Named "head") _) <- allNodes sunk ] @?= 1
+      length [ () | Expr _ (InjF (Named "fst") _) <- allNodes sunk ] @?= 1
     -- A constructor application is a product too (task
     -- draw-bound-scene-intermediate-loses-probability): the edit-chain shape
     -- draw s = Face (tells (x0 t)) .. in Face (tells (x0 s)) ..
@@ -7668,7 +7649,6 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , engineApplicabilityTests
   , sweepBypassTests
   , anyRefusalTests
-  , constructorTestBesideFieldTest
   , testGroup "writeLogits"
       [ test_writeLogitsTupleGaussianParams
       , test_writeLogitsDiscreteSumsToOne
@@ -7996,16 +7976,17 @@ gatherPassTests = testGroup "one-hot read as a gather (batched-mask-variant-neur
 -- Partial destructors out of their domain (fuzz-structured-type-bugs, item 1)
 -- ===========================================================================
 
--- @head (tail [x])@ is well-typed -- @head@ is total in the type system -- so
--- nothing upstream rejects it. At run time the sampling interpreter answers it
+-- The surface has no such destructor on a list: @head@ and @tail@ are
+-- @Maybe@-valued, and a @case@ reads behind its test. The internal
+-- @headPartial (tailPartial [x])@ is well-typed, so nothing upstream rejects it. At run time the sampling interpreter answers it
 -- with a 'VError' value; it used to kill the process with a Haskell 'error'.
 -- An ill-*shaped* operand (head of a float) is a different thing, a compiler
 -- inconsistency, and must keep failing loudly rather than pass for a program's
 -- own run-time failure.
 partialDestructorTests :: TestTree
 partialDestructorTests = testGroup "partial destructors out of their domain"
-  [ testCase "sampling head (tail [Uniform]) yields a VError, not an exception" $ do
-      p <- parseOrFail "main = head (tail [Uniform])"
+  [ testCase "sampling the partial head of an empty list yields a VError, not an exception" $ do
+      let p = makeMain (lheadPartial (ltailPartial (cons uniform nul)))
       env <- either (assertFailure . ("compile failed: " ++) . show) return (compile defaultCompilerConfig p)
       r <- try (evaluate (forceSampleOf p env))
       case r of
@@ -8290,7 +8271,7 @@ reservedExamples =
   [ "sample", "acc_prob", "TOP_K_CUTOFF", "top_k_cutoff", "ACC_PROB_INIT"
   , "l_tmp", "cse_0", "_r0", "ast12", "p_d0", "p_ob3", "p_eta1"
   , "x_gen", "x_prob", "x_integ", "x_writeLogits", "x_normal", "x_prob_deriv"
-  , "fromLeftPartial", "fromRightPartial"
+  , "fromLeftPartial", "fromRightPartial", "headPartial", "tailPartial"
   ]
 
 -- | Names that share a stem with a reserved one and must stay legal: the

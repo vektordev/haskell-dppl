@@ -1,7 +1,7 @@
 -- A per-cell neural read on a structural walk down a list of Symbols, split
 -- over two mutually recursive functions (wantA reads a 1, then wantB reads a
 -- 2, alternating): the shape of a recursive-descent parser with one function
--- per nonterminal. Every call on the cycle passes `tail xs`, so no chain of
+-- per nonterminal. Every call on the cycle passes `rest`, so no chain of
 -- calls re-enters a function with its own arguments, and each probability
 -- function measures the other's call through its _prob instead of refusing it
 -- as a generate-backed fallback (docs task neural-read-mutual-recursion-refused).

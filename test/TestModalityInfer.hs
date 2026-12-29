@@ -38,6 +38,7 @@ import SPLL.CompilerConfig (defaultCompilerConfig)
 import SPLL.IntermediateRepresentation (IREnv(..), IRFunGroup(..))
 import Data.Maybe (isJust, isNothing)
 import CorpusSweep
+import TestSupport (partialReads)
 import SPLL.IRTypeCheck (pattern CheckedEnv)
 
 -- | Run the modality pipeline on a source string and return the typed program.
@@ -45,11 +46,18 @@ import SPLL.IRTypeCheck (pattern CheckedEnv)
 -- engine sees the same witnessed-binding verdicts as the production pipeline
 -- (witnessed-inference milestone 2).
 typeProg :: String -> Program
-typeProg src =
+typeProg = typeProgWith id
+
+-- | The type of @main@ with its @head@s the partial list read.
+mainPTypePartial :: String -> PType
+mainPTypePartial src = maybe (error "no main") (pType . getTypeInfo) (lookup "main" (functions (typeProgWith partialReads src)))
+
+typeProgWith :: (Program -> Program) -> String -> Program
+typeProgWith change src =
   case tryParseProgram "<test>" src of
     Left e  -> error ("parse error: " ++ show e)
     Right p ->
-      let pre = annotateProg (annotateEnumsProg p)
+      let pre = annotateProg (annotateEnumsProg (change p))
       in case addTypeInfo pre of
            Left e2 -> error ("typing error: " ++ show e2)
            Right (p2, _) -> p2
@@ -263,7 +271,7 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
           -- which is just @Normal + Uniform@ -- got a closed density from
           -- 'keepD' that IRCompiler has no equation for ("found no way to
           -- convert to IR"). It must type like @Uniform + Normal@: 'Bottom'.
-          assertEqual "" Bottom (mainPType "main = Normal + head([Uniform])")
+          assertEqual "" Bottom (mainPTypePartial "main = Normal + head([Uniform])")
       , testCase "the fuzz repro: a projection out of a list of tuples is Bottom" $
           -- The shrunk typed-fuzz draw the task was filed from (pinned until
           -- now as known-issues/toIRInferenceFallthroughNormalPlusProjection).
@@ -273,13 +281,13 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
           -- @modality-tuple-projection@'s territory, not this fix's. Declining
           -- (generate-only) is the honest answer until then.
           assertEqual "" Bottom
-            (mainPType "main = Normal + fst (head [(-4.159874869840349, [Uniform])])")
+            (mainPTypePartial "main = Normal + fst (head [(-4.159874869840349, [Uniform])])")
       , testCase "a list of finite parts stays finite (Integrate)" $
           -- The control for the two cases above: joining the parts' 'Fin'
           -- must keep a composite finite when every part is, so a finite
           -- mixture reached through @head@ still convolves with a Normal.
           assertEqual "" Integrate
-            (mainPType "main = head([if Uniform < 0.5 then 1.0 else 2.0, 3.0]) + Normal")
+            (mainPTypePartial "main = head([if Uniform < 0.5 then 1.0 else 2.0, 3.0]) + Normal")
       , testCase "a finite mixture plus a Normal keeps its closed density (Integrate)" $
           -- Task @marginalize-keepd-overclaims-density-for-generic-plus-mult@.
           -- The counterpart to the case above, and the reason that one is about
@@ -680,7 +688,7 @@ modalityInferGroup corpusPartialSet = testGroup "ModalityInfer"
             mainPType "main = draw p = (\\x -> x + 1.0, 2.0) in (fst p) Normal"
       , testCase "row 5: a lambda taken from a list is PNormal" $
           assertEqual "" PNormal $
-            mainPType "main = (head [\\x -> x + 1.0]) Normal"
+            mainPTypePartial "main = (head [\\x -> x + 1.0]) Normal"
       , testCase "row 6: a deterministically selected lambda is PNormal" $
           assertEqual "" PNormal $
             mainPType "main = (if 0.1 < 0.5 then (\\x -> x + 1.0) else (\\x -> x * 2.0)) Normal"

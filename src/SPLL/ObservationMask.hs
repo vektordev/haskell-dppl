@@ -438,15 +438,17 @@ namedLatentsOf decls fenv env seen via e = case node e of
 chainNameOf :: Expr -> ChainName
 chainNameOf = chainName . getTypeInfo
 
--- | The accessor step a named unary @InjF@ performs, if it is a deconstructor.
+-- | The accessor step a named unary @InjF@ performs, if it reads one field and
+-- nothing else. The total @head@ and @fromLeft@ are none: which side of the @Maybe@
+-- they answer is the constructor, which the other fields' reads depend on too.
 accessorStep :: [ADTDecl] -> String -> Maybe Accessor
 accessorStep decls f = case f of
   "fst"       -> Just (Accessor "TCons" 0)
   "snd"       -> Just (Accessor "TCons" 1)
-  "head"      -> Just (Accessor "Cons" 0)
-  "tail"      -> Just (Accessor "Cons" 1)
-  "fromLeft"  -> Just (Accessor "left" 0)
-  "fromRight" -> Just (Accessor "right" 0)
+  "headPartial"      -> Just (Accessor "Cons" 0)
+  "tailPartial"      -> Just (Accessor "Cons" 1)
+  "fromLeftPartial"  -> Just (Accessor "left" 0)
+  "fromRightPartial" -> Just (Accessor "right" 0)
   _ | f `elem` map fst (fieldAccessorOwners (map irADTDecl decls)) ->
         let (c, i) = findField (map irADTDecl decls) f in Just (Accessor c i)
     | otherwise -> Nothing

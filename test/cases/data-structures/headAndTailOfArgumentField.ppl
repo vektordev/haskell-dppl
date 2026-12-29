@@ -1,0 +1,2 @@
+f e = (head (snd e), tail (snd e))
+main = f (1, [Normal, Normal])

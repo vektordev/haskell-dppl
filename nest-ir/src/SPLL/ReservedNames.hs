@@ -166,7 +166,7 @@ reservedExactNames =
   , (accProbInitName,  "it is the constant holding a topK compile's initial accumulated probability")
   ] ++
   [ (name, "it reads the field of a constructor without testing for it; match with 'case' instead")
-  | name <- ["fromLeftPartial", "fromRightPartial"] ]
+  | name <- ["fromLeftPartial", "fromRightPartial", "headPartial", "tailPartial"] ]
 
 -- | Name prefixes, each with the reason it is claimed.
 --

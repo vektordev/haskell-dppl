@@ -759,8 +759,8 @@ prop_defineNonDeterministicStaysSubstituted = once $ conjoin
                 "c = Uniform\nmain = (c + 1.0) * (c + 1.0)"
   , sameProgram "g y = y\nmain x = define r = g x + 1.0 in r * r"
                 "g y = y\nmain x = (g x + 1.0) * (g x + 1.0)"
-  , sameProgram "main xs = define h = head xs in if isNull xs then 0 else h + h"
-                "main xs = if isNull xs then 0 else head xs + head xs"
+  , sameProgram "main p = define h = fst p in if snd p then 0 else h + h"
+                "main p = if snd p then 0 else fst p + fst p"
   , sameProgram "main x = define r = x in r * r"
                 "main x = x * x"
   ]

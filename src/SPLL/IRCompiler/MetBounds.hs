@@ -171,14 +171,24 @@ waivedInWitness adtsDecls waived = go
       Built c os | Just (steps, _) <- lookup c (constructions adtsDecls) -> [ st : r | (st, f) <- zip steps os, r <- go f ]
       _ -> []
 
--- | A sample with a wildcard in the slots at these paths. Read only where the
--- sample has the constructors on them, as it does inside the inverse's domain.
+-- | A sample with a wildcard in the slots at these paths, where it has the
+-- constructors on them. It need not: the inverse of a total read (@fromLeft@)
+-- takes its field from one side of the observed @Maybe@ and has none for the
+-- other.
 waiveBounds :: [ADTDecl] -> [SlotPath] -> IRExpr -> IRExpr
 waiveBounds adtsDecls paths s
   | [] `elem` paths = IRConst VAny
   | (st : _) : _ <- paths
   , Just (c, _) <- ownerOf adtsDecls st
   , Just (steps, build) <- lookup c (constructions adtsDecls) =
-      IRIf (IRUnaryOp OpIsAny s) s
+      IRIf (IRUnaryOp OpIsAny s) s $ whereBuiltBy c
         (build [ waiveBounds adtsDecls [ r | st' : r <- paths, st' == f ] (project f s) | f <- steps ])
   | otherwise = s
+  where
+    whereBuiltBy c waived = case c of
+      _ | c == show TgTuple -> waived
+        | c == show TgLeft -> IRIf (IRDestruct AcIsLeft s) waived s
+        | c == show TgRight -> IRIf (IRDestruct AcIsRight s) waived s
+        | c == show TgCons -> IRIf (IROp OpEq s (IRConst (VList EmptyList))) s waived
+        | [ cs ] <- [ constructors d | d <- adtsDecls, c `elem` map fst (constructors d) ], length cs == 1 -> waived
+        | otherwise -> IRIf (IRApply (IRVar ("is" ++ c)) s) waived s

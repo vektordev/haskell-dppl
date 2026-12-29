@@ -1,0 +1,1 @@
+main = draw xs = [Normal, Normal, Normal] in case tail xs of { Just t -> (head t, tail t); Nothing -> (Nothing, Nothing) }

@@ -34,6 +34,8 @@ module SPLL.Prelude
   , isNull
   , lhead
   , ltail
+  , lheadPartial
+  , ltailPartial
   , tuple
   , tfst
   , tsnd
@@ -282,11 +284,20 @@ nul = mkExpr (Constant (constructVList []))
 isNull :: Expr -> Expr
 isNull e = injF "isNull" [e]
 
+-- | @Maybe@-valued, like the surface's @head@.
 lhead :: Expr -> Expr
 lhead x = injF "head" [x]
 
 ltail :: Expr -> Expr
 ltail x = injF "tail" [x]
+
+-- | The head of a list that is not empty: the field read of a @case@ arm,
+-- behind its test. Source cannot name it.
+lheadPartial :: Expr -> Expr
+lheadPartial x = injF "headPartial" [x]
+
+ltailPartial :: Expr -> Expr
+ltailPartial x = injF "tailPartial" [x]
 
 tuple :: Expr -> Expr -> Expr
 tuple a b = injF "TCons" [a, b]

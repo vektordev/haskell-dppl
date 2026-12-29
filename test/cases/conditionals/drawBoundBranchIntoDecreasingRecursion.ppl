@@ -1,2 +1,2 @@
-walk xs = if isNull xs then True else (if Uniform < 0.5 then walk (tail xs) else False)
+walk xs = case xs of { [] -> True; _ : rest -> if Uniform < 0.5 then walk rest else False }
 main = draw r = Uniform < 0.5 in (if r then walk [1, 2] else False)
