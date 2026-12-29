@@ -288,6 +288,7 @@ parseRefusals =
   , ("Just declared", "data M = Just v::Float\nmain = 0", ["'Just' is built in"])
   , ("fromMaybe as a name", "fromMaybe = 1\nmain = 0", ["fromMaybe"])
   , ("the internal Either reads", "f e = if isLeft e then fromLeftPartial e else 0.0", ["reserved identifier 'fromLeftPartial'"])
+  , ("the internal field reads", "f o = if isObj o then px! o else 0.0", ["unexpected"])
   , ("the internal list reads", "f xs = if isNull xs then 0.0 else headPartial xs", ["reserved identifier 'headPartial'"])
   ]
 
@@ -296,6 +297,7 @@ parseRefusals =
 typeRefusals :: [(String, String, [String])]
 typeRefusals =
   [ ("unit against a number", "main = case 3.0 of { () -> 1 }", ["'()'", "'Float'", "In the pattern: ()"])
+  , ("a Maybe-valued accessor for the field", "f o = if isObj o then Obj Red (px o) else o\nmain = f Nil", ["'Float'", "Either ()", "In the function 'px'"])
   , ("a sole constructor against a number", "main = case 3.0 of { Box _ -> 1 }", ["'Box'", "'Float'"])
   , ("the same through a parameter", "f x = case x of { Box _ -> 1 }\nmain = f 3.0", ["'Box'", "'Float'"])
   , ("the same in a draw", "main = draw Box _ = 3.0 in 1", ["'Box'", "'Float'"])

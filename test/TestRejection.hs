@@ -1,3 +1,4 @@
+{-# LANGUAGE ViewPatterns #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE PatternSynonyms #-}
 module TestRejection (rejectionTests) where
@@ -662,11 +663,10 @@ symbolCumulativeTests = testGroup "SymbolCumulative"
 -- Field accessor applied to the wrong constructor
 -- ----------------------------------------------------------------------------
 
--- `color` is a field of `Obj` only, so `color Nil` is undefined -- yet it
--- typechecks, because the accessor's RType is `TADT "Object" -> TFloat` and
--- `Nil` is an `Object`. The type system is not being changed (see
--- 'accessorMismatchMessage'); what is pinned here is that all four runtimes
--- fail the same way, and say what went wrong.
+-- In source `color Nil` is `Nothing`. The read a `case` makes behind its test is
+-- partial, and what is pinned here is that where the compiler gets it wrong, all
+-- four runtimes fail the same way, and say what went wrong
+-- ('accessorMismatchMessage').
 accessorMismatchProgSrc :: String
 accessorMismatchProgSrc = unlines
   [ "data Object = Nil | Obj color::Float"
@@ -676,7 +676,7 @@ accessorMismatchProgSrc = unlines
 accessorMismatchTests :: TestTree
 accessorMismatchTests = testGroup "AccessorMismatch"
   [ testCase "the interpreter names the accessor and its owning constructor" $
-      withParsed accessorMismatchProgSrc $ \prog -> do
+      withParsed accessorMismatchProgSrc $ \(partialReads -> prog) -> do
         res <- forced (runProb defaultCompilerConfig prog [] (VFloat 0.5))
         case res of
           Left e  -> assertBool ("expected the accessor-mismatch refusal, got: " ++ show e)
@@ -688,7 +688,7 @@ accessorMismatchTests = testGroup "AccessorMismatch"
       assertBool "the diagnostic does not name the accessor" ("color" `isInfixOf` msg)
       assertBool "the diagnostic does not name the owning constructor" ("Obj" `isInfixOf` msg)
   , testCase "emitted Python guards the accessor rather than raising AttributeError" $
-      withParsed accessorMismatchProgSrc $ \prog ->
+      withParsed accessorMismatchProgSrc $ \(partialReads -> prog) ->
         case compile defaultCompilerConfig prog of
           Left err -> assertFailure ("compile failed: " ++ show err)
           Right env -> do
@@ -698,7 +698,7 @@ accessorMismatchTests = testGroup "AccessorMismatch"
             assertBool "emitted color() carries no accessor-mismatch diagnostic"
                        (accessorMismatchMessage "color" "Obj" `isInfixOf` src)
   , testCase "emitted Julia guards the accessor rather than relying on MethodError" $
-      withParsed accessorMismatchProgSrc $ \prog ->
+      withParsed accessorMismatchProgSrc $ \(partialReads -> prog) ->
         case compile defaultCompilerConfig prog of
           Left err -> assertFailure ("compile failed: " ++ show err)
           Right env -> do

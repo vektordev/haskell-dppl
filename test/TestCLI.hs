@@ -119,7 +119,7 @@ cliTests = testGroup "CLI"
                              -- The runtime groups the values by their shape, and a column has to fit its group.
                              , (,) ["densities"] "data Scene = Scene img::Symbol\nneural net :: (Symbol -> Int) of [0, 1, 2]\nmain o = if Uniform < 0.5 then left (net (img o)) else right Normal"
                              , (,) ["densities", "draws"] "data Scene = Empty | Scene img::Symbol, w::Float, rest::Scene\nneural net :: (Symbol -> Int) of [0, 1, 2]\n\
-                               \main :: Scene -> (Int, Float)\nmain o = if isEmpty o then (0, Normal) else (net (img o), Normal + w o)" ] ]
+                               \main :: Scene -> (Int, Float)\nmain o = case o of { Empty -> (0, Normal); Scene i v _ -> (net i, Normal + v) }" ] ]
       , testCase "2: at a topK tie only an answer from beside the cutoff passes" $ do
           let tie = "main = if Uniform < 0.1 then 1 else 2"
           withSpoiled tie ["-k", "0.1"] ["-t", "1"] [] "_f = main.forward\nmain.forward = lambda x, *a: T(0.77, T(0, False)) if x == 1 else _f(x, *a)" $ \code out ->
@@ -164,7 +164,7 @@ cliTests = testGroup "CLI"
           withSpoiled src [] ["-t", "1"] [] "def _f(*a): raise IndexError('list index out of range')\nmain.forward = _f" $ \code out ->
             assertBool out (code == ExitFailure 1 && "FAILED (check 3 (Python))" `isInfixOf` out)
       , testCase "a program that a backend refuses exits 0, and the headline names the check" $
-          withSanityCheck "data PR = Fail | Ok pos::Int\nmain = finish (if Uniform < 0.5 then Ok 1 else Ok 2)\nfinish a = if isFail a then Fail else (if pos a == 1 then a else Fail)" ["-t", "1", "-I"] $ \code out ->
+          withSanityCheck "data PR = Fail | Ok pos::Int\nmain = finish (if Uniform < 0.5 then Ok 1 else Ok 2)\nfinish a = case a of { Fail -> Fail; Ok p -> if p == 1 then a else Fail }" ["-t", "1", "-I"] $ \code out ->
             assertBool out (code == ExitSuccess && "ok; no verdict: check 3 (--batched)" `isInfixOf` out && "outside the tensor fragment" `isInfixOf` out)
       , testCase "a Python that cannot run the module exits 2" $
           withPython "exit 1" $ \code out ->
@@ -174,7 +174,7 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("NOT RUN" `isInfixOf` out)
       , testCase "a program that raises fails check 6, and --mayFail allows it" $ do
-          let src = "data Obj = Nil | Obj size :: Float\nmain = size (if Uniform < 0.5 then Nil else Obj Uniform)"
+          let src = "main = if Uniform < 0.5 then error \"mine\" else Uniform"
           withSanityCheck src ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("FAILED (check 6)" `isInfixOf` out)
@@ -419,6 +419,6 @@ overBudgetTuple = unlines
   , "data Object = NoObj | Obj color::Color"
   , "data Scene = Empty | SCons obj::Object, rest::Scene depth 7"
   , "neural readScene :: (Symbol -> Scene) of 7x.{Empty | SCons {NoObj | Obj {Red|Green|Blue}} x}"
-  , "numRed s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then 1.0 else 0.0) else 0.0) + numRed (rest s)"
+  , "numRed s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then 1.0 else 0.0; NoObj -> 0.0 }) + numRed r }"
   , "main sym = draw scene = readScene sym in (numRed scene, 0.0)"
   ]

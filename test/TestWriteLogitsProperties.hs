@@ -324,7 +324,7 @@ adtRemapSrc = unlines
   [ "data Color = Red | Green | Blue"
   , "data Object = Nil | Obj color::Color"
   , "neural readObj :: (Symbol -> Object) of _"
-  , "main sym = draw o = readObj sym in if isNil o then Obj Red else (if isRed (color o) then Nil else o)"
+  , "main sym = draw o = readObj sym in case o of { Nil -> Obj Red; Obj c -> if isRed c then Nil else o }"
   ]
 
 writeLogitsProps_adtRemapThroughNetwork :: TestTree
@@ -1041,25 +1041,23 @@ readPassthroughTests = testGroup "readPassthrough"
   [ wrote "drawIdentity" "draw sc = readScene sym in sc" (ob1 ++ ob2)
   , wrote "accessorRebuild" "Scene (ob1 (readScene sym)) (ob2 (readScene sym))" (ob1 ++ ob2)
   , wrote "drawSwap" "draw sc = readScene sym in Scene (ob2 sc) (ob1 sc)" (ob2 ++ ob1)
-  -- px of Nil has no law, so this program's own mass is P(ob1 = Obj); the written
-  -- vector is its law normalised, with ob1 certainly an Obj.
-  , wrote "recolourKeepsPosition" "draw sc = readScene sym in Scene (Obj Red (px (ob1 sc))) (ob2 sc)"
-      ([0.0, 1.0, 1.0, 0.0, 1.5, 0.5] ++ ob2)
+  , wrote "recolourKeepsPosition" "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Red x; Nil -> Nil }) (ob2 sc)"
+      ([0.3, 0.7, 1.0, 0.0, 1.5, 0.5] ++ ob2)
   , wrote "constructorTestGuard"
-      "draw sc = readScene sym in Scene (if isObj (ob1 sc) then Obj Green (px (ob1 sc)) else Nil) (ob2 sc)"
+      "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Green x; Nil -> Nil }) (ob2 sc)"
       ([0.3, 0.7, 0.0, 1.0, 1.5, 0.5] ++ ob2)
-  , wrote "drawOfAccessor" "draw sc = readScene sym in draw o = ob2 sc in Scene o (Obj Red (px o))"
-      (ob2 ++ [0.0, 1.0, 1.0, 0.0, -2.0, 3.0])
+  , wrote "drawOfAccessor" "draw sc = readScene sym in draw o = ob2 sc in Scene o (case o of { Obj _ x -> Obj Red x; Nil -> Nil })"
+      (ob2 ++ [0.2, 0.8, 1.0, 0.0, -2.0, 3.0])
   , testCase "tupleProjections" $ do
       prog  <- parseOrFail (unlines [ "neural readP :: (Symbol -> (Float, Float))"
                                     , "main sym = draw p = readP sym in (snd p, fst p)" ])
       slots <- writeLogitsSlots prog [mockLiteral [1.0, 2.0, 3.0, 4.0]]
       checkVector "tupleProjections" [3.0, 4.0, 1.0, 2.0] slots
-  , refused "transformedLeaf" "draw sc = readScene sym in Scene (Obj Red (px (ob1 sc) - 1.0)) (ob2 sc)"
+  , refused "transformedLeaf" "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Red (x - 1.0); Nil -> Nil }) (ob2 sc)"
   , refused "conditionOnTheSlot"
-      "draw sc = readScene sym in Scene (if px (ob1 sc) > 0.0 then Obj Red (px (ob1 sc)) else Nil) (ob2 sc)"
+      "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> if x > 0.0 then Obj Red x else Nil; Nil -> Nil }) (ob2 sc)"
   , refused "slotMixedAcrossArms"
-      "draw sc = readScene sym in Scene (if Uniform < 0.5 then Obj Red (px (ob1 sc)) else Obj Red (px (ob2 sc))) (ob2 sc)"
+      "draw sc = readScene sym in Scene (if Uniform < 0.5 then (case ob1 sc of { Obj _ x -> Obj Red x; Nil -> Nil }) else (case ob2 sc of { Obj _ x -> Obj Red x; Nil -> Nil })) (ob2 sc)"
   ]
   where
     ob1 = [0.3, 0.7, 0.4, 0.6, 1.5, 0.5]

@@ -55,7 +55,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertEqual, assertFailure, (@?=))
 import SPLL.IR.Neural (noNeurals, neuralOracle, NeuralPrimitive(..), oracleSignatures)
 import SPLL.IR.Type (IRType(..), IRADTDecl(..))
-import SPLL.Typing.AlgebraicDataTypes (irADTDecl)
+import SPLL.Typing.AlgebraicDataTypes (irADTDecl, fieldReads)
 import Data.Either (isLeft)
 import IRInterpreter (generateDet, generateRand)
 import TestCaseParser (Backend(..), TestCase(..), ExpectFailure(..), CodeVariant(..), expectationProb, expectationDim, defaultBackends,
@@ -71,7 +71,7 @@ import Control.Monad (forM, forM_, replicateM, when)
 import Data.Number.Erf (erf)
 import Utils (splitByString, reflexiveEq)
 import Data.Maybe (isJust)
-import TestSupport (expectVariantRefused, mustCheck)
+import TestSupport (expectVariantRefused, mustCheck, partialReads)
 import Data.Functor.Identity (runIdentity)
 import qualified PredefinedFunctions as PF
 import SPLL.Validator (validateProgram)
@@ -1988,13 +1988,11 @@ planEnumStructuralADTTests = testGroup "planEnumStructuralADT"
       -- support, so a filter that reads `tl old` before testing emptiness --
       -- as the program this feature came from does -- crashes there rather than
       -- yielding a comparison. See planEnumStructuralPartialTests for that case.
-      , "filterGreen old = if isEmpty old"
-      , "    then Empty"
-      , "    else if isNil (hd old)"
-      , "        then List Nil (filterGreen (tl old))"
-      , "        else if isGreen (color (hd old))"
-      , "            then List (hd old) (filterGreen (tl old))"
-      , "            else List Nil (filterGreen (tl old))"
+      , "filterGreen old = case old of"
+      , "  { Empty -> Empty"
+      , "  ; List o r -> case o of"
+      , "    { Nil -> List Nil (filterGreen r)"
+      , "    ; Obj c -> if isGreen c then List o (filterGreen r) else List Nil (filterGreen r) } }"
       ]
     -- Verbatim mock logits (mode 2), so both paths read one fixed distribution.
     sym = VTuple (VInt 2) (constructVList (map VFloat logits))
@@ -2040,7 +2038,8 @@ planEnumStructuralADTTests = testGroup "planEnumStructuralADT"
 planEnumStructuralPartialTests :: TestTree
 planEnumStructuralPartialTests = testGroup "planEnumStructuralPartial"
   [ testCase "partial filter's outputs carry exactly the defined inputs' mass" $ do
-      prog <- parseOrFailSrc src
+      -- The reads are the internal partial ones: source has no way left to write them.
+      prog <- partialReads <$> parseOrFailSrc src
       let c = either (error . show) id (compile noMaterializationConfig prog)
       let ps = [ fst (probDimOf (either (error . show) id (runProbC prog c [sym] q))) | q <- queries ]
       -- pSceneIsList is logit slot 0: every defined input has a List at the root.
@@ -2097,13 +2096,11 @@ test_planEnumStructuralGrouped = testCase "planEnumStructuralGrouped" $ do
         , "data Scene = List hd::Object, tl::Scene | Empty depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
         , "main symbol = draw scene = readScene symbol in filterGreen scene"
-        , "filterGreen old = if isEmpty old"
-        , "    then Empty"
-        , "    else if isNil (hd old)"
-        , "        then List Nil (filterGreen (tl old))"
-        , "        else if isGreen (color (hd old))"
-        , "            then List (hd old) (filterGreen (tl old))"
-        , "            else List Nil (filterGreen (tl old))"
+        , "filterGreen old = case old of"
+        , "  { Empty -> Empty"
+        , "  ; List o r -> case o of"
+        , "    { Nil -> List Nil (filterGreen r)"
+        , "    ; Obj c -> if isGreen c then List o (filterGreen r) else List Nil (filterGreen r) } }"
         ]
   let sizeAt :: Int -> IO Int
       sizeAt d = do
@@ -2726,7 +2723,7 @@ wideScenePrelude = unlines
   [ "data Color = Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple"
   , "data Shape = Cube | Sphere | Cylinder"
   , "data Object = Nil | Obj shape::Shape, color::Color" ]
-wideSceneIsR = "isR o = if isObj o then (if isRed (color o) then 1 else 0) else 0"
+wideSceneIsR = "isR o = case o of { Obj _ c -> if isRed c then 1 else 0; Nil -> 0 }"
 
 wideProductSceneSrc :: Int -> String
 wideProductSceneSrc n = wideScenePrelude ++ unlines
@@ -3208,7 +3205,7 @@ test_productSceneDiscreteCountPolynomial = testCase "productSceneDiscreteCountPo
       , "data Object = Nil | Obj color::Color"
       , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n] ]
       , "neural readScene :: (Symbol -> Scene)"
-      , "hit o = if isNil o then 0 else (if isRed (color o) then 1 else 0)"
+      , "hit o = case o of { Nil -> 0; Obj _ _ c _ -> if isRed c then 1 else 0 }"
       , "main s = draw sc = readScene s in " ++ intercalate " + " [ "hit (o" ++ show i ++ " sc)" | i <- [1 .. n] ] ]
     -- Per slot: [Nil, Obj, Red, Blue].
     logits n = VTuple (VInt 2) (VList (foldr (ListCont . VFloat) EmptyList
@@ -3351,7 +3348,7 @@ test_planEnumM4Polynomial = testCase "planEnumM4Polynomial" $ do
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "numRed s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then 1.0 else 0.0) else 0.0) + numRed (rest s)"
+        , "numRed s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then 1.0 else 0.0; NoObj -> 0.0 }) + numRed r }"
         , "main sym = draw scene = readScene sym in if numRed scene > 1.5 then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -3410,7 +3407,7 @@ test_planFlatSumOverProductPolynomial = testCase "planFlatSumOverProductPolynomi
         [ "data Object = NoObj | Obj x::Float"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "g o = if isNoObj o then 0 else (if x o > 0.5 then 1 else 0)"
+        , "g o = case o of { NoObj -> 0; Obj p -> if p > 0.5 then 1 else 0 }"
         , "main s = draw sc = readScene s in " ++ intercalate " + " [ "g (o" ++ show i ++ " sc)" | i <- [1 .. n] ]
         ]
   let sizeAt :: Int -> IO Int
@@ -3445,8 +3442,8 @@ test_sceneCountConditionalEditPolynomial = testCase "sceneCountConditionalEditPo
         , "data Object = Nil | Obj mat::Mat, size::Size"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "metal o = if isObj o then (if isMetal (mat o) then 1 else 0) else 0"
-        , "soften o = if isObj o then (if isMetal (mat o) then Obj Rubber (size o) else o) else o"
+        , "metal o = case o of { MOBJ -> if isMetal m then 1 else 0; Nil -> 0 }"
+        , "soften o = case o of { Obj m z -> if isMetal m then Obj Rubber z else o; Nil -> o }"
         , "main sym = draw sc = readScene sym in if (" ++ intercalate " + " [ "metal (o" ++ show i ++ " sc)" | i <- [1 .. n] ]
             ++ ") > 1 then Scene" ++ concat [ " (soften (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
         ]
@@ -3481,12 +3478,12 @@ test_sceneCountComposedHelperEditPolynomial = testCase "sceneCountComposedHelper
         , "data Object = Nil | Obj shape::Shape, size::Size, mat::Mat"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "withSize s o = Obj (shape o) s (mat o)"
-        , "withMat m o = Obj (shape o) (size o) m"
-        , "isMetalObj o = if isObj o then isMetal (mat o) else False"
+        , "withSize s o = case o of { Obj h _ m -> Obj h s m; Nil -> Nil }"
+        , "withMat m o = case o of { Obj h z _ -> Obj h z m; Nil -> Nil }"
+        , "isMetalObj o = case o of { MOBJ -> isMetal m; Nil -> False }"
         , "metal o = if isMetalObj o then 1 else 0"
-        , "soften o = if isMetalObj o then (if isLarge (size o) then withMat Rubber o else o) else o"
-        , "shrink o = if isObj o then (if isSphere (shape o) then (if isLarge (size o) then withSize Small o else o) else o) else o"
+        , "soften o = case o of { Obj _ z _ -> if isMetalObj o then (if isLarge z then withMat Rubber o else o) else o; Nil -> o }"
+        , "shrink o = case o of { Obj h z _ -> if isSphere h then (if isLarge z then withSize Small o else o) else o; Nil -> o }"
         , "step o = shrink (soften o)"
         , "main sym = draw sc = readScene sym in if (" ++ intercalate " + " [ "metal (o" ++ show i ++ " sc)" | i <- [1 .. n] ]
             ++ ") > 1 then Scene" ++ concat [ " (step (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
@@ -3543,9 +3540,9 @@ test_sceneProductDomainCodeSizeLinear = testCase "sceneProductDomainCodeSizeLine
       , "data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
       , "data Scene = Scene ob1::Object, ob2::Object"
       , "neural extractCLEVR :: (Symbol -> Scene)"
-      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (if isObj (ob1 sc) then (if isMetal (material (ob1 sc)) \
-        \then (if isObj (ob2 sc) then Obj (shape (ob2 sc)) (size (ob2 sc)) (color (ob2 sc)) Rubber else (ob2 sc)) \
-        \else (ob2 sc)) else (ob2 sc)))" ]
+      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (case ob1 sc of { Obj _ _ _ m -> if isMetal m \
+        \then (case ob2 sc of { Obj s z c _ -> Obj s z c Rubber; Nil -> ob2 sc }) \
+        \else ob2 sc; Nil -> ob2 sc }))" ]
 
 -- | The same drawn 2-slot scene: the inner draw's measure, tabulated ahead of
 -- its loop inside the enumeration over the first object
@@ -3576,9 +3573,9 @@ test_objectMeasureTableReadByGather = testCase "objectMeasureTableReadByGather" 
       , "data Object = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
       , "data Scene = Scene ob1::Object, ob2::Object"
       , "neural extractCLEVR :: (Symbol -> Scene)"
-      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (if isObj (ob1 sc) then (if isMetal (material (ob1 sc)) \
-        \then (if isObj (ob2 sc) then Obj (shape (ob2 sc)) (size (ob2 sc)) (color (ob2 sc)) Rubber else (ob2 sc)) \
-        \else (ob2 sc)) else (ob2 sc)))" ]
+      , "main sym = draw sc = extractCLEVR sym in (Scene (ob1 sc) (case ob1 sc of { Obj _ _ _ m -> if isMetal m \
+        \then (case ob2 sc of { Obj s z c _ -> Obj s z c Rubber; Nil -> ob2 sc }) \
+        \else ob2 sc; Nil -> ob2 sc }))" ]
 
 -- | 'test_sceneCountConditionalEditPolynomial' with the count threaded
 -- through a saturating accumulator, @bump (bump 0 (o1 sc)) (o2 sc) .. > 1@
@@ -3597,9 +3594,9 @@ test_sceneSaturatingCountEditPolynomial = testCase "sceneSaturatingCountEditPoly
         , "data Object = Nil | Obj mat::Mat, size::Size"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "isMetalObj o = if isObj o then isMetal (mat o) else False"
+        , "isMetalObj o = case o of { MOBJ -> isMetal m; Nil -> False }"
         , "bump c o = if isMetalObj o then (if c > 1 then 2 else c + 1) else c"
-        , "soften o = if isObj o then (if isMetal (mat o) then Obj Rubber (size o) else o) else o"
+        , "soften o = case o of { Obj m z -> if isMetal m then Obj Rubber z else o; Nil -> o }"
         , "main sym = draw sc = readScene sym in if ("
             ++ foldl (\acc i -> "bump (" ++ acc ++ ") (o" ++ show i ++ " sc)") "0" [1 .. n]
             ++ ") > 1 then Scene" ++ concat [ " (soften (o" ++ show i ++ " sc))" | i <- [1 .. n] ] ++ " else sc"
@@ -3635,8 +3632,8 @@ test_countFoldFieldTestedInTwoBranchesPolynomial = testCase "countFoldFieldTeste
         , "data Object = Nil | Obj color::Color, xb::XB"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show (n :: Int)
         , "neural readScene :: (Symbol -> Scene)"
-        , "hit o = if isNil o then 0 else (if isBlue (color o) then (if isX2 (xb o) then 1 else 0) else (if isRed (color o) then (if isX0 (xb o) then 1 else 0) else 0))"
-        , "num s = if isEmpty s then 0 else hit (obj s) + num (rest s)"
+        , "hit o = case o of { Nil -> 0; Obj c x -> if isBlue c then (if isX2 x then 1 else 0) else (if isRed c then (if isX0 x then 1 else 0) else 0) }"
+        , "num s = case s of { Empty -> 0; SCons o r -> hit o + num r }"
         , "main sym = draw sc = readScene sym in num sc"
         ]
       helpers n = unlines
@@ -3645,10 +3642,10 @@ test_countFoldFieldTestedInTwoBranchesPolynomial = testCase "countFoldFieldTeste
         , "data Object = Nil | Obj color::Color, shape::Shape"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show (n :: Int)
         , "neural readScene :: (Symbol -> Scene)"
-        , "isA o = if isBlue (color o) then isCube (shape o) else False"
-        , "isT o = isRed (color o)"
+        , "isA o = case o of { Obj c s -> if isBlue c then isCube s else False; Nil -> False }"
+        , "isT o = case o of { Obj c _ -> isRed c; Nil -> False }"
         , "hit o = if isNil o then 0 else (if isA o then 1 else 0) + (if isT o then 1 else 0)"
-        , "num s = if isEmpty s then 0 else hit (obj s) + num (rest s)"
+        , "num s = case s of { Empty -> 0; SCons o r -> hit o + num r }"
         , "main sym = draw sc = readScene sym in num sc"
         ]
   let sizeAt :: String -> (Int -> String) -> Int -> IO Int
@@ -3679,7 +3676,7 @@ test_planSceneFloatPassthroughPolynomial = testCase "planSceneFloatPassthroughPo
         , "data Object = Nil | Obj color::Color, px::Float"
         , "data Scene = Scene " ++ intercalate ", " [ "o" ++ show i ++ "::Object" | i <- [1 .. n :: Int] ]
         , "neural readScene :: (Symbol -> Scene)"
-        , "recolor o = if isObj o then (if isRed (color o) then Obj Green (px o) else o) else o"
+        , "recolor o = case o of { Obj c x -> if isRed c then Obj Green x else o; Nil -> o }"
         , "main sym = draw sc = readScene sym in Scene" ++ concat [ " (recolor (o" ++ show i ++ " sc))" | i <- [1 .. n] ]
         ]
   let sizeAt :: Int -> IO Int
@@ -3723,7 +3720,7 @@ test_planEnumBoolCtorPolynomial = testCase "planEnumBoolCtorPolynomial" $ do
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "existsRed s = if isEmpty s then False else (if isObj (obj s) then (if isRed (color (obj s)) then True else existsRed (rest s)) else existsRed (rest s))"
+        , "existsRed s = case s of { Empty -> False; SCons o r -> case o of { OBJ -> if isRed c then True else existsRed r; NoObj -> existsRed r } }"
         , "main sym = draw scene = readScene sym in if existsRed scene then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -3756,7 +3753,7 @@ test_planEnumAccumulatorFoldPolynomial = testCase "planEnumAccumulatorFoldPolyno
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "weightedRed w s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then w else 0.0) else 0.0) + weightedRed (w + 1.0) (rest s)"
+        , "weightedRed w s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then w else 0.0; NoObj -> 0.0 }) + weightedRed (w + 1.0) r }"
         , "main sym = draw scene = readScene sym in if weightedRed 1.0 scene > 2.5 then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -3796,8 +3793,8 @@ test_planHelperOnFoldResultMatchesDense = testCase "planHelperOnFoldResultMatche
   let header d =
         [ "data DigitList = DEnd | DCons dig::Int, rest::DigitList depth " ++ show d
         , "neural readDigits :: (Symbol -> DigitList) of " ++ show d ++ "x.{DEnd | DCons [0,1,2,3,4,5,6,7,8,9] x}"
-        , "checksumSum w ds = if isDEnd ds then 0 else w*(dig ds) + checksumSum (w + 1) (rest ds)"
-        , "digitSum ds = if isDEnd ds then 0 else dig ds + digitSum (rest ds)"
+        , "checksumSum w ds = case ds of { DEnd -> 0; DCons d r -> w*d + checksumSum (w + 1) r }"
+        , "digitSum ds = case ds of { DEnd -> 0; DCons d r -> d + digitSum r }"
         , "isValid s = if (s == 0) || (s == 10) then 1 else 0"
         , "isValidB s = (s == 0) || (s == 10)"
         ]
@@ -3846,8 +3843,8 @@ test_planSharedFoldValueMatchesDense = testCase "planSharedFoldValueMatchesDense
   let header d =
         [ "data DigitList = DEnd | DCons dig::Int, rest::DigitList depth " ++ show d
         , "neural readDigits :: (Symbol -> DigitList) of " ++ show d ++ "x.{DEnd | DCons [0,1,2,3,4,5,6,7,8,9] x}"
-        , "checksumSum w ds = if isDEnd ds then 0 else w*(dig ds) + checksumSum (w + 1) (rest ds)"
-        , "digitSum ds = if isDEnd ds then 0 else dig ds + digitSum (rest ds)"
+        , "checksumSum w ds = case ds of { DEnd -> 0; DCons d r -> w*d + checksumSum (w + 1) r }"
+        , "digitSum ds = case ds of { DEnd -> 0; DCons d r -> d + digitSum r }"
         , "isValidB s = (s == 0) || (s == 10)"
         ]
       shapes :: [(String, Int, String)]
@@ -3895,7 +3892,7 @@ test_planFoldDisjunctionPolynomial = testCase "planFoldDisjunctionPolynomial" $ 
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "weightedRed w s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then w else 0.0) else 0.0) + weightedRed (w + 1.0) (rest s)"
+        , "weightedRed w s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then w else 0.0; NoObj -> 0.0 }) + weightedRed (w + 1.0) r }"
         , "main sym = draw scene = readScene sym in if ((weightedRed 1.0 scene) == 0.0) || ((weightedRed 1.0 scene) == 3.0) then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -3928,7 +3925,7 @@ test_planEnumSubtractionAccumulatorFoldPolynomial = testCase "planEnumSubtractio
         , "data Object = NoObj | Obj color::Color"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "weightedRed w s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then w else 0.0) else 0.0) + weightedRed (4.0 - w) (rest s)"
+        , "weightedRed w s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then w else 0.0; NoObj -> 0.0 }) + weightedRed (4.0 - w) r }"
         , "main sym = draw scene = readScene sym in if weightedRed 1.0 scene > 2.5 then 1 else 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -3963,17 +3960,17 @@ test_planEnumFusedJointStatePolynomial = testCase "planEnumFusedJointStatePolyno
         , "data Object = Nil | Obj color::Color, size::Size"
         , "data Scene = Empty | SCons obj::Object, rest::Scene depth " ++ show d
         , "neural readScene :: (Symbol -> Scene)"
-        , "go s red lg = if isEmpty s"
-        , "  then (if red then 1 else (if lg == 1 then 2 else 0))"
-        , "  else (if isNil (obj s)"
-        , "    then go (rest s) red lg"
-        , "    else (if isRed (color (obj s))"
-        , "      then (if isLarge (size (obj s))"
-        , "              then (if lg == 0 then go (rest s) True 1 else go (rest s) True 2)"
-        , "              else go (rest s) True lg)"
-        , "      else (if isLarge (size (obj s))"
-        , "              then (if lg == 0 then go (rest s) red 1 else go (rest s) red 2)"
-        , "              else go (rest s) red lg)))"
+        , "go s red lg = case s of"
+        , "  { Empty -> if red then 1 else (if lg == 1 then 2 else 0)"
+        , "  ; SCons o r -> case o of"
+        , "    { Nil -> go r red lg"
+        , "    ; Obj c z -> if isRed c"
+        , "      then (if isLarge z"
+        , "              then (if lg == 0 then go r True 1 else go r True 2)"
+        , "              else go r True lg)"
+        , "      else (if isLarge z"
+        , "              then (if lg == 0 then go r red 1 else go r red 2)"
+        , "              else go r red lg) } }"
         , "main sym = draw scene = readScene sym in go scene False 0"
         ]
   let sizeAt :: Int -> IO Int
@@ -5530,7 +5527,7 @@ materializationTests = testGroup "Tier 0 marginal materialization"
       , "data Attrs = Nil | Obj shape::Shape, size::Size, color::Color, material::Material"
       , "neural readAttrs :: (Symbol -> Attrs) of {Nil | Obj {Cube | Sphere | Cylinder} {Small | Large} "
           ++ "{Red | Blue | Green | Yellow | Grey | Brown | Cyan | Purple} {Rubber | Metal}}"
-      , "match o = if isNil o then 0 else (if isGreen (color o) then 1 else 0)"
+      , "match o = case o of { Nil -> 0; Obj c _ -> if isGreen c then 1 else 0 }"
       , "main " ++ unwords [ "s" ++ show i | i <- [1 .. n] ] ++ " = "
           ++ intercalate " ++ " [ "(match (readAttrs s" ++ show i ++ "))" | i <- [1 .. n] ]
       ]
@@ -6594,7 +6591,8 @@ test_productReadSplitConditions = testGroup "productReadSplitConditions"
     readCount prog = length [ () | e <- universeE (snd (head [ f | f@("main", _) <- functions prog ]))
                                  , Expr _ (ReadNN _ _) <- [e] ]
     sinkSrc src =
-      let parsed = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "split" src)
+      -- The fields of a type with several constructors are read as a `case` reads them.
+      let parsed = either (\e -> error ("parse failed: " ++ show e)) partialReads (tryParseProgram "split" src)
           rtyped = either (\e -> error ("rtype inference failed: " ++ show e)) id (tryAddRTypeInfo parsed)
           annotated = annotateEnumsProg rtyped
       in fromMaybe annotated (sinkEnumerableDraws defaultMaterializationCardinality annotated)
@@ -7249,7 +7247,7 @@ annotationSpellingTests = testGroup "neural annotation spellings compile identic
                 , "data Object = NoObj | Obj color::Color"
                 , "data Scene = Empty | SCons obj::Object, rest::Scene depth 3"
                 , "neural readScene :: (Symbol -> " ++ decl
-                , "numRed s = if isEmpty s then 0.0 else (if isObj (obj s) then (if isRed (color (obj s)) then 1.0 else 0.0) else 0.0) + numRed (rest s)"
+                , "numRed s = case s of { Empty -> 0.0; SCons o r -> (case o of { Obj c -> if isRed c then 1.0 else 0.0; NoObj -> 0.0 }) + numRed r }"
                 , "main sym = draw scene = readScene sym in if numRed scene > 1.5 then 1 else 0" ])
   , spelling "a continuous leaf beside a discrete one"
       ["Either Bool Float)", "Either Bool Float) of _", "Either Bool Float) of ([True, False] | Real)", "Either Bool Float) of (_ | Real)", "Either Bool Float) of ([True, False] | _)"]
@@ -7336,16 +7334,27 @@ structuralListingCeiling = 2 ^ (22 :: Int)
 -- 'listedTag' at every corpus node within the bound where it answers.
 directListing :: [ADTDecl] -> String -> [MultiValue] -> Maybe (Maybe MultiValue)
 directListing ds name operands
-  | name `elem` implicitFunctionNames (map irADTDecl ds) = Just $
+  | isImplicit = Just $
       -- Without the whole-value 'nubValues' 'listedTag' applies first: it
       -- cannot change 'valueListToMultiValue''s answer, which de-duplicates
       -- every leaf, and over 2^20 values it would be most of the cost.
-      case [ implicitFunctionImpl (map irADTDecl ds) name t
-           | t <- mapM multiValueToValueList operands
-           , implicitFunctionApplicable (map irADTDecl ds) name t ] of
+      case concatMap evalAt (mapM multiValueToValueList operands) of
         [] -> Nothing
         vals -> Just (valueListToMultiValue vals)
   | otherwise = Nothing
+  where
+    -- The IR's accessor of a field reads it where the constructor has it. A total
+    -- accessor answers that in a Just and Nothing elsewhere; the internal read
+    -- ('fieldReads') is it as such.
+    isTotal = isJust (PF.partialRead ds name)
+    irName = case [ fst (fs !! i) | Just (c, i) <- [lookup name (fieldReads ds)], d <- ds, (c', fs) <- constructors d, c' == c ] of
+      f : _ -> f
+      [] -> name
+    isImplicit = irName `elem` implicitFunctionNames (map irADTDecl ds)
+    evalAt t
+      | implicitFunctionApplicable (map irADTDecl ds) irName t =
+          let v = implicitFunctionImpl (map irADTDecl ds) irName t in [ if isTotal then VEither (Right v) else v ]
+      | otherwise = [ VEither (Left VUnit) | isTotal ]
 
 -- | Compare each structural rule against listing at every corpus InjF node
 -- whose operands are listable. The reference is 'listedTag' within
@@ -7405,8 +7414,8 @@ compareStructuralWithListing entries = do
 mutualFoldSrc :: String
 mutualFoldSrc = unlines
   [ "data DigitList = DEnd | DCons dig::Int, rest::DigitList"
-  , "evenSum ds = if isDEnd ds then 0 else 3*(dig ds) + oddSum (rest ds)"
-  , "oddSum ds = if isDEnd ds then 0 else (dig ds) + evenSum (rest ds)"
+  , "evenSum ds = case ds of { DEnd -> 0; DCons d r -> 3*d + oddSum r }"
+  , "oddSum ds = case ds of { DEnd -> 0; DCons d r -> d + evenSum r }"
   , "main ds = oddSum ds == 0"
   ]
 
@@ -8043,7 +8052,7 @@ fdeclNamespaceTests = testGroup "FDecl namespaces (adt-field-name-collides-with-
       p <- parseOrFail $ unlines
         [ "data Pair = Pair a::Bool, sndB::Bool | NoPair"
         , "neural readPair :: (Symbol -> Pair)"
-        , "main sym = draw w = readPair sym in if isPair w then a w else False" ]
+        , "main sym = draw w = readPair sym in case w of { Pair x _ -> x; NoPair -> False }" ]
       env <- either (assertFailure . ("compile failed: " ++) . show) return (compile defaultCompilerConfig p)
       forM_ [0 .. 49 :: Int] $ \seed -> do
         r <- try (evaluate (let v = evalRand (runGenC p env [VTuple (VInt 0) (VInt 3)]) (mkStdGen seed) in length (show v) `seq` v))

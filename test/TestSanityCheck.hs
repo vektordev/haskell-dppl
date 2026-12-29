@@ -390,7 +390,7 @@ everyCheckTests = testGroup "every check"
                 \big :: Obj -> Bool\n\
                 \big o = size o == 1\n\
                 \main = if Uniform < 0.3 then big (Obj 1) else False"
-      r <- run id src
+      r <- checkPartial featureConfig id src
       assertBool (renderSanityReport r) (sanityStatus r /= Violated)
   , testCase "a density that does not finish: nothing is ok on its account, and the run is incomplete" $ do
       r <- check' defaultCompilerConfig id "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0"
@@ -435,6 +435,11 @@ featureConfig = defaultCompilerConfig { topKThreshold = Just 0.1, countBranches 
 
 check' :: CompilerConfig -> (SanityOpts -> SanityOpts) -> String -> IO SanityReport
 check' conf f src = parsed src >>= sanityCheck (f (testOpts conf))
+
+-- | 'check'' with the field accessors and list reads of the source made the internal
+-- partial ones ('partialReads'), for a program that raises other than by an @error@.
+checkPartial :: CompilerConfig -> (SanityOpts -> SanityOpts) -> String -> IO SanityReport
+checkPartial conf f src = parsed src >>= sanityCheck (f (testOpts conf)) . partialReads
 
 fails :: SanityReport -> [Check] -> Assertion
 fails r cs = assertEqual (renderSanityReport r) (sort cs) (sort (failedChecks r)) >> assertBool "fails" (sanityStatus r == Violated)
@@ -589,9 +594,9 @@ verdictTests = testGroup "honest verdicts"
       r <- check' defaultCompilerConfig id src
       case outcomeOf PerValueAgrees Whole r of { Just (NotChecked NoEvidence _) -> return (); o -> assertFailure (show o) }
   , testCase "4: a helper without parameters has no argument to blame" $ do
-      r <- check' defaultCompilerConfig id (obj ++ "helper = if Uniform < 0.5 then size Nil == 1 else False\nmain = Uniform < 0.3")
+      r <- checkPartial defaultCompilerConfig id (obj ++ "helper = if Uniform < 0.5 then size Nil == 1 else False\nmain = Uniform < 0.3")
       fails r [AdmissionHolds]
-      allowed <- check' defaultCompilerConfig (\o -> o { soMayFail = True }) (obj ++ "helper = if Uniform < 0.5 then size Nil == 1 else False\nmain = Uniform < 0.3")
+      allowed <- checkPartial defaultCompilerConfig (\o -> o { soMayFail = True }) (obj ++ "helper = if Uniform < 0.5 then size Nil == 1 else False\nmain = Uniform < 0.3")
       assertEqual (renderSanityReport allowed) Passed (sanityStatus allowed)
   , testCase "4: a helper that does not end at an argument made up for it says nothing" $ do
       -- It is asked at 1, and is only used where it ends.
@@ -600,13 +605,13 @@ verdictTests = testGroup "honest verdicts"
   , testCase "5: main raises at an argument the command picked: no violation, and no pass" $ do
       let src = obj ++ "main :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
           nil = VADT "Nil" []
-      rs <- mapM (\seed -> check' defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 1 }) src) [1 .. 8]
+      rs <- mapM (\seed -> checkPartial defaultCompilerConfig (\o -> o { soSeed = seed, soSeconds = 1 }) src) [1 .. 8]
       sequence_ [ assertEqual (renderSanityReport r) (if srArgs r == [nil] then Incomplete else Passed) (sanityStatus r) | r <- rs ]
       let raising = [ last (lines (renderSanityReport r)) | r <- rs, srArgs r == [nil] ]
       assertBool "both are picked" (not (null raising) && length raising < length rs)
       sequence_ [ assertBool l (all (`isInfixOf` l) ["VADT \"Nil\"", "-p"]) | l <- raising ]
       -- The same argument from the user is real.
-      real <- check' defaultCompilerConfig (\o -> o { soArgs = Just [nil] }) src
+      real <- checkPartial defaultCompilerConfig (\o -> o { soArgs = Just [nil] }) src
       fails real [SamplesInSupport, SamplerNeverRaises, AdmissionHolds]
   , testCase "5: a parameter that no argument can be picked for" $ do
       r <- check' defaultCompilerConfig id "main :: (Float -> Float) -> Float\nmain f = f 1.0 + Normal"
@@ -661,9 +666,9 @@ verdictTests = testGroup "honest verdicts"
       crash <- parsed src >>= \p -> sanityCheck (may (testOpts defaultCompilerConfig)) { soCompile = \conf _ -> tamper (onProb "main" (const (IRVar "nowhere"))) (compileStagesChecked conf p) } p
       assertBool (renderSanityReport crash) (sanityStatus crash == Violated)
   , testCase "6: every way for a program to raise is known by its text" $
-      sequence_ [ do r <- check' defaultCompilerConfig (\o -> o { soMayFail = True, soSeconds = 0.3 }) (obj ++ "main = " ++ body)
+      sequence_ [ do r <- checkPartial defaultCompilerConfig (\o -> o { soMayFail = True, soSeconds = 0.3 }) (obj ++ "main = " ++ body)
                      assertEqual (body ++ "\n" ++ renderSanityReport r) [] (failedChecks r)
-                     p <- parsed (obj ++ "main = " ++ body)
+                     p <- partialReads <$> parsed (obj ++ "main = " ++ body)
                      c <- either assertFailure (\env -> surveyDraws 60 (programSubject p env []) 1 50) (compile defaultCompilerConfig p)
                      assertBool (body ++ show c) (drawsRaised c > 0 && drawsCrashed c == 0)
                 | body <- [ "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
@@ -720,9 +725,9 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
       assertEqual (renderSanityReport negative) Violated (sanityStatus negative)
   , testCase "2: a helper without parameters that raises, in every way there is" $
       sequence_ [ do let src = "data Obj = Nil | Obj size :: Int\nhelper = " ++ body ++ "\nmain = Uniform < 0.3"
-                     r <- check' defaultCompilerConfig id src
+                     r <- checkPartial defaultCompilerConfig id src
                      fails r [AdmissionHolds]
-                     r' <- check' defaultCompilerConfig (\o -> o { soMayFail = True }) src
+                     r' <- checkPartial defaultCompilerConfig (\o -> o { soMayFail = True }) src
                      assertEqual (body ++ "\n" ++ renderSanityReport r') Passed (sanityStatus r')
                 | body <- [ "size Nil == 1", "if Uniform < 0.5 then size Nil else 1" ] ]
   , testCase "2: an error written into a helper is meant, unless it reaches main" $ do
@@ -893,7 +898,7 @@ pythonTests = testGroup "the emitted Python"
       assertBool (renderSanityReport r) ("the code generator for Python: allocated" `isInfixOf` renderSanityReport r)
   , testCase "main raises at a picked argument: the module is not judged at it" $ do
       let src = "data Obj = Nil | Obj size :: Int\nmain :: Obj -> Bool\nmain o = if Uniform < 0.5 then size o == 1 else False"
-      r <- check' defaultCompilerConfig (\o -> o { soArgs = Nothing, soEmit = realEmit, soPythons = return [], soTorchPythons = return [] }) src
+      r <- checkPartial defaultCompilerConfig (\o -> o { soArgs = Nothing, soEmit = realEmit, soPythons = return [], soTorchPythons = return [] }) src
       if srArgs r /= [VADT "Nil" []] then assertFailure "take another seed" else sequence_
         [ case outcomeOf c Whole r of { Just (NotChecked NoValue _) -> return (); o -> assertFailure (show (c, o)) } | c <- [PythonAgrees, BatchedAgrees] ]
   , testCase "two answers agree in all but rounding, and only where that is evidence" $ do
@@ -1239,7 +1244,7 @@ admissionTests :: TestTree
 admissionTests = testGroup "admission"
   [ testCase "a helper that raises at the argument made up for it, in any mode, is no crash" $ do
       -- isBig is run at Nil, where it raises or not by the toss of its coin.
-      p <- parsed "data Obj = Nil | Obj size :: Int\nisBig :: Obj -> Bool\n\
+      p <- partialReads <$> parsed "data Obj = Nil | Obj size :: Int\nisBig :: Obj -> Bool\n\
                   \isBig o = if Uniform < 0.5 then size o == 1 else False\nmain = isBig (Obj 1)"
       let at seed = admissionCheck defaultCompilerConfig seed p []
       reports <- mapM at [1 .. 10]
@@ -1255,7 +1260,7 @@ admissionTests = testGroup "admission"
       assertEqual "raises" ["helper"] (nub (map Admission.ckFunction (ownRaises r)))
       assertBool "names it" (all (("raises, with no made-up argument to blame: head of an empty list" `isInfixOf`) . renderViolation) (ownRaises r))
   , testCase "main's arguments are real: an accessor that raises there is a crash, unless main may fail" $ do
-      p <- parsed "data Obj = Nil | Obj size :: Int\nmain = size (if Uniform < 0.5 then Nil else Obj 1)"
+      p <- partialReads <$> parsed "data Obj = Nil | Obj size :: Int\nmain = size (if Uniform < 0.5 then Nil else Obj 1)"
       reports <- mapM (\seed -> admissionCheck defaultCompilerConfig seed p []) [1 .. 10]
       assertBool "some crash" (any (not . null . violations) reports)
       tp <- admissionVerdicts defaultCompilerConfig p >>= either assertFailure return
