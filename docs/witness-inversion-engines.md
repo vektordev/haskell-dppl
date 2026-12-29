@@ -349,6 +349,29 @@ nested, two-sided and always-false `exp` shapes),
 `test/cases/set-witness/piecewise{FoldingTransform,DivideByNegative}Cdf` and
 `test/cases/plan-enumeration/planEnumContExp*`.
 
+### A zero factor on the way to the variable
+
+A step that inverts `a * y` divides by `a`. Where `a` is 0 at run time and the
+product observed is 0 too (for a CDF: 0 lies within the bound), the observation
+holds for every `y`; where it is not, the point is impossible. Only the second
+is what a failed domain guard says.
+
+- **The variable is read there only** (`invFree` / `invCumFree`, built by
+  `ForwardChaining.freeChain`): it integrates out to 1, and the body has the
+  same value at any witness, so the fold takes the body factor at an arbitrary
+  one (`anyScalar`). A point transport answers `WFull` there. This is for a
+  Float or Int variable.
+- **Another read recovers it** (`(0.0 * y, y)`): `mergeExpr` takes that one.
+- **Otherwise** the value is undetermined and the answer may hang on it:
+  `invGuard` answers `singularError`, which `splitGuard` turns into a condition
+  of its own, and the result is a run-time refusal, flagged possible. It is
+  raised also where another slot alone rules the point out.
+
+A factor statically known not to be zero (`possibleZeroDivisor`) adds no test.
+Measuring the degenerate law is the docs task
+`affine-gaussian-rank-deficient-joint-law`. Corpus:
+`test/cases/distributions/zeroScaled*`.
+
 ### A point transport that reads a wildcard
 
 A point transported through an arithmetic step (`x + 0.0`, `log x`) at a

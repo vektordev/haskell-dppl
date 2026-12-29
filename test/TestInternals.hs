@@ -1707,6 +1707,22 @@ anyRefusalTests = testGroup "witnessed-inference ANY refusal"
            , ( "f y x = ((y * x, Uniform < 0.4), 1.0)\nmain = draw a = Normal in draw k = (if Uniform < 0.7 then 0 else 2) in f a (-2.0)"
              , VTuple (VTuple VAny (VBool False)) (VFloat 1.0)) ]
     , level <- [0, 2] ]
+  -- A value read through a zero factor and in another place: the points on the
+  -- support were reported impossible (task
+  -- zero-coefficient-of-a-draw-makes-support-points-impossible).
+  , testGroup "a zero factor that leaves a needed value undetermined is an error, at every level"
+    [ testCase (src ++ " at -O" ++ show level) $ do
+        msg <- expectRefusalBy runProb defaultCompilerConfig { optimizerLevel = level } src sample
+        assertBool ("expected the zero-factor refusal, got: " ++ msg) ("product with a factor that is 0" `isInfixOf` msg)
+    | (src, sample) <-
+        [ ( "f a x1 x2 x3 = draw u1 = x1 + x2 + x3 in draw u2 = x2 + x3 in (u2 + a*x3, (u1, a*u1 + u2))\n"
+            ++ "main = draw x1 = Normal in draw x2 = Normal in draw x3 = Normal in f 0.0 x1 x2 x3"
+          , VTuple (VFloat 0.4) (VTuple (VFloat 0.8) (VFloat 0.4)) )
+        , ( "main = draw k = (if Uniform < 0.4 then 2.0 else 3.0) in draw x = Uniform in draw y = Uniform in (k, (0.0 * y, x + y))"
+          , VTuple (VFloat 2.0) (VTuple (VFloat 0.0) (VFloat 0.4)) )
+        , ( "main = draw p = (Normal, Normal) in (fst p, fst p + 0.0 * snd p)"
+          , VTuple (VFloat 0.4) (VFloat 0.4) ) ]
+    , level <- [0, 2] ]
   , testGroup "the per-mask dispatcher (default budget)"
     [ testCase "W (ANY, 1.0): a convolution, refused naming the mask and the viable masks" $
         expectMaskRefusal

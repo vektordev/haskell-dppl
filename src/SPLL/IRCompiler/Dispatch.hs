@@ -246,9 +246,10 @@ bindIfConditions meta binding chain = case used of
             return (Just chain { invValue = wrap (invValue chain), invCoV = wrap (invCoV chain)
                                , invDerivs = mapDerivs wrap (invDerivs chain)
                                , invGuard = wrap (invGuard chain), invReadsAny = wrap (invReadsAny chain)
-                               , invCumValue = wrap (invCumValue chain), invCumGuard = wrap (invCumGuard chain) })
+                               , invCumValue = wrap (invCumValue chain), invCumGuard = wrap (invCumGuard chain)
+                               , invFree = wrap (invFree chain), invCumFree = wrap (invCumFree chain) })
   where
-    fields = [invValue chain, invCoV chain, invGuard chain, invReadsAny chain, invCumValue chain, invCumGuard chain]
+    fields = [invValue chain, invCoV chain, invGuard chain, invReadsAny chain, invCumValue chain, invCumGuard chain, invFree chain, invCumFree chain]
     used = [ vc | vc@(v, _) <- ifConditionVars (fcData meta) (bindTag binding), any (freeInIR v) fields ]
     -- The condition, under the @let@s on the way to it whose variables it
     -- reads: a split reached through a @let@ ('toInvExprMaybeWith') has a
@@ -389,9 +390,9 @@ applyBinding meta cumulative rt binding sample = do
    let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invDerivs = invFieldDerivs, invReadsAny = invExprReadsAny0} = do
         -- A cumulative query transports a bound, rounded at integer quotients
         -- (task cdf-through-discrete-inverse-wrong); a point query the point.
-        let (invExprP0, invExprGuard0)
-              | cumulative = (invCumValue chain, invCumGuard chain)
-              | otherwise  = (invValue chain, invGuard chain)
+        let (invExprP0, (invExprGuard0, invExprSingular0))
+              | cumulative = (invCumValue chain, splitGuard (invCumGuard chain))
+              | otherwise  = (invValue chain, splitGuard (invGuard chain))
         -- A CUMULATIVE query transports a bound through each step, and an '=='
         -- or constructor-test step has none to transport. Observed True, the
         -- bound @<= True@ holds for either outcome, so it constrains nothing --
@@ -428,12 +429,56 @@ applyBinding meta cumulative rt binding sample = do
         let enclosingWaived | cumulative = waivedBelow localAdts [ (n, ps) | (n, (_, ps)) <- waivedSamples meta ] sample
                             | otherwise = []
         let origin = witnessOrigin localAdts (boundVar ++ tag) invExprPoint
-        let appliedCoV = IRApply (IRLambda (boundVar ++ tag) invExprCoV) observed
+        -- The occurrence count is forward chaining's, syntactic, and does not
+        -- see through a @draw@: in @draw y = x in (y, y + 1.0)@ the one
+        -- occurrence of @x@ reaches two slots through @y@. Re-inference types
+        -- @y@ Deterministic there, so 'containsRandomSource' no longer
+        -- vetoes it, and the uses are counted through binders as well
+        -- ('usesThroughBinders').
+        let occurrences = bindOccs binding
+        let singleUse = not (bindLeadingArg binding) && length occurrences == 1
+              && usesThroughBinders toInvCN (bindBody binding) <= 1
+        -- The reads are followed into the functions drawn around this binding as
+        -- into the top-level ones.
+        let prog = compilingProgram meta
+        let readable = prog { functions = functions prog ++ drawnFunctions meta (chainName (getTypeInfo v)) }
+        let readsBody reads' = reads' readable (adtDecls meta) toInvCN (underOuterVars (bindBody binding))
+        -- A call's parameter is read apart where no two of its reads meet, each
+        -- field of a pair in one place: the body of a leading argument's binding
+        -- is the call itself, whose reads are followed into the function. A pair
+        -- with a field that is not recovered is refused: the body would compute
+        -- with the hole (task helper-coefficient-from-caller-parameter-crashes).
+        let readApart = singleUse || (bindLeadingArg binding || isJust namedCall)
+              && readsBody readsFieldsApart && recoversReads clauses localAdts lChainName chain
+        let readTwice = not readApart || readsBody readsAFieldTwice
+        -- Where the variable is read through a product with a factor that is zero
+        -- at run time, and nowhere else, the slot says nothing about it: it
+        -- integrates out to 1, and the body has the same value at any witness
+        -- ('invFree'; task zero-coefficient-of-a-draw-makes-support-points-impossible).
+        let bodyIsMeasured = isJust namedCall || isJust drawnBody || inlineBody && not arrowRT
+        invExprFree <- if readTwice || not bodyIsMeasured then return constFalseIR
+                         else pruneDeadLetIns <$> materialize (if cumulative then invCumFree chain else invFree chain)
+        let atObserved e = IRApply (IRLambda (boundVar ++ tag) e) observed
+        let unlessAny e = IRIf (atObserved invExprReadsAny) constTrueIR (atObserved e)
+        free <- case (invExprFree, lookup (rType (getTypeInfo v)) anyScalar) of
+          (IRConst (VBool False), _) -> return Nothing
+          (_, Nothing) -> return Nothing
+          (_, Just w) -> do
+            constrainedVar <- mkVariable "constrained"
+            setVariables [(constrainedVar, unlessAny invExprGuard)]
+            return (Just (IRVar constrainedVar, w))
+        -- Read only where the point is in the domain or the variable is free.
+        let whereFree e e' = maybe e' (\(c, _) -> IRIf c e' e) free
+        -- Elsewhere a zero factor leaves the variable undetermined where the
+        -- answer needs it: a refusal, and not an impossible event.
+        singular <- mapM (fmap pruneDeadLetIns . materialize) invExprSingular0
+        let outsideDomain = maybe id (\s -> zipResult (IRIf (atObserved s)) (constantResult singularError)) singular (impossibleP (semiringOf meta))
+        let appliedCoV = whereFree (IRConst (VFloat 1)) (atObserved invExprCoV)
         -- 'witnessOf' is 'id' except under 'pointInvert''s enumeration of a
         -- wildcard leaf, which reads the inverse as a parameter instead.
         let lInv = witnessOf (IRLambda (boundVar ++ tag) invExprP)
         -- Apply the sample to the inverse
-        let appliedSample = IRApply lInv observed
+        let appliedSample = whereFree (maybe (IRConst VAny) snd free) (IRApply lInv observed)
         -- The inversion chain may pass through a deconstructing InjF whose inverse
         -- (e.g. fromLeft/fromRight) is only applicable on one arm (isLeft/isRight):
         -- 'guard' is False exactly when `sample` falls outside that domain, in which
@@ -452,7 +497,9 @@ applyBinding meta cumulative rt binding sample = do
         -- (fuzz-admission-oracle-bugs item 8). Every arm below answers a reading
         -- wildcard before it evaluates the inverse.
         let readsAnyW = IRApply (IRLambda (boundVar ++ tag) invExprReadsAny) observed
-        let guard = IRIf readsAnyW (IRConst (VBool True)) (IRApply (IRLambda (boundVar ++ tag) invExprGuard) observed)
+        let guard = case free of
+              Nothing -> unlessAny invExprGuard
+              Just (c, _) -> IRIf c constTrueIR (atObserved invExprFree)
         let userVar = case l of Expr _ (Lambda n _) -> n; _ -> toInvCN
         -- Query-dependent (the wildcard is in the query value), so a runtime
         -- IRError rather than a static 'refuse'.
@@ -509,17 +556,19 @@ applyBinding meta cumulative rt binding sample = do
         -- Change of variables for the inverse the observation was pushed through;
         -- a decreasing CDF flip adds the operand's mass at the bound back. Where
         -- several fields were recovered, each has its own ('inferWitnessed').
-        scaled <- if length (knownDerivs invFieldDerivs) > 1
+        constrained <- if length (knownDerivs invFieldDerivs) > 1
           then do
             fieldDerivs <- traverseDerivs (fmap (\d -> IRApply (IRLambda (boundVar ++ tag) (pruneDeadLetIns d)) observed) . materialize) invFieldDerivs
             operandBy (\m -> inferWitnessed (m { accProb = accProb meta }) cumulative fieldDerivs)
           else do
             res <- operandAt cumulative
             pointInverseCoV meta cumulative appliedCoV res (operandAt False)
+        let scaled = maybe constrained (\(c, _) -> zipResult (IRIf c) constrained (mass (srOne sr))) free
         let guarded e zero = IRIf guard e zero
         -- Guarded-to-zero: outside the inverse's domain the whole result is zero,
         -- and must not be evaluated (short-circuit, see 'guard' above).
-        let guardedZero = guardP sr [guard]
+        let guardedZero res | isNothing singular = guardP sr [guard] res
+                            | otherwise = zipResult (IRIf guard) res outsideDomain
         -- The recovered variable (and any recovered by enclosing folds) is
         -- Deterministic for the body's dispatch; re-typing happens after the
         -- fetch because the fetch always returns original annotations.
@@ -539,28 +588,6 @@ applyBinding meta cumulative rt binding sample = do
         -- arithmetic / observed-slot comparisons), so refuse at runtime rather
         -- than crash or return a silently wrong density.
         --
-        -- The occurrence count is forward chaining's, syntactic, and does not
-        -- see through a @draw@: in @draw y = x in (y, y + 1.0)@ the one
-        -- occurrence of @x@ reaches two slots through @y@. Re-inference types
-        -- @y@ Deterministic there, so 'containsRandomSource' no longer
-        -- vetoes it, and the uses are counted through binders as well
-        -- ('usesThroughBinders').
-        let occurrences = bindOccs binding
-        let singleUse = not (bindLeadingArg binding) && length occurrences == 1
-              && usesThroughBinders toInvCN (bindBody binding) <= 1
-        -- The reads are followed into the functions drawn around this binding as
-        -- into the top-level ones.
-        let prog = compilingProgram meta
-        let readable = prog { functions = functions prog ++ drawnFunctions meta (chainName (getTypeInfo v)) }
-        let readsBody reads' = reads' readable (adtDecls meta) toInvCN (underOuterVars (bindBody binding))
-        -- A call's parameter is read apart where no two of its reads meet, each
-        -- field of a pair in one place: the body of a leading argument's binding
-        -- is the call itself, whose reads are followed into the function. A pair
-        -- with a field that is not recovered is refused: the body would compute
-        -- with the hole (task helper-coefficient-from-caller-parameter-crashes).
-        let readApart = singleUse || (bindLeadingArg binding || isJust namedCall)
-              && readsBody readsFieldsApart && recoversReads clauses localAdts lChainName chain
-        let readTwice = not readApart || readsBody readsAFieldTwice
         let bindingIsSink = singleUse && not (containsRandomSource bodyExpr)
         let anyW = IRIf readsAnyW (IRConst (VBool True)) (IRUnaryOp OpIsAny appliedSample)
         -- A callee's parameter that its body hands on unchanged to one slot,
@@ -698,7 +725,7 @@ applyBinding meta cumulative rt binding sample = do
                   -- binding cannot float out: it is let-bound in place, under the
                   -- same two guards 'closeResult' would have put on it.
                   TArrow _ _ -> do
-                    let impossible = packResult (impossibleP sr)
+                    let impossible = packResult outsideDomain
                     let guardedCall = IRIf guard (IRIf bodyReadable call (packResult unread)) impossible
                     -- Outside the inverse's domain the closure answers an
                     -- impossible event, flagged, as 'guardedZero' does for a
@@ -713,7 +740,7 @@ applyBinding meta cumulative rt binding sample = do
                                  (openWith [(callVar, call)] (unpackResult callVar))
                     return (withBody bodyRes)
           TArrow _ _ -> return (detP (IRIf readsAnyW anyRefusal
-                                       (guarded (wrapInLambdas (packResult scaled)) (wrapInLambdas (packResult (impossibleP sr))))))
+                                       (guarded (wrapInLambdas (packResult scaled)) (wrapInLambdas (packResult outsideDomain)))))
           _ | not inlineBody ->
                 -- The single witness, where the body cannot be folded in inline
                 -- ('bindInline'): a top-level callee's body (folded by the
@@ -897,7 +924,7 @@ applyBinding meta cumulative rt binding sample = do
          | otherwise = do
             let sr = semiringOf meta
             invExprP <- asValue chain . pruneDeadLetIns =<< materializeAnchors meta (invValue chain)
-            invExprGuard <- pruneDeadLetIns <$> materializeAnchors meta (invGuard chain)
+            invExprGuard <- pruneDeadLetIns <$> materializeAnchors meta (fst (splitGuard (invGuard chain)))
             invExprReadsAny <- pruneDeadLetIns <$> materializeAnchors meta (invReadsAny chain)
             let lInv = IRLambda (boundVar ++ tag) invExprP
             let atSample e = IRApply (IRLambda (boundVar ++ tag) e) sample

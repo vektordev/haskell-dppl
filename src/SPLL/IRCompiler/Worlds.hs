@@ -1596,10 +1596,12 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
       -- is read more than once there: the binding is entered instead
       -- ('invertThroughBinding'), which intersects its reads.
       Just _ | any (missesARead (fcData meta) (adtDecls meta) bodyCN) (boundValuesOn occ) -> return Nothing
-      Just InvChain{invValue = g0, invCoV = cov0, invGuard = guard0, invReadsAny = ra0} -> do
+      Just InvChain{invValue = g0, invCoV = cov0, invGuard = guard0, invReadsAny = ra0, invFree = free0} -> do
         g     <- pruneDeadLetIns <$> materializeAnchors meta g0
         cov   <- pruneDeadLetIns <$> materializeAnchors meta cov0
-        guard <- pruneDeadLetIns <$> materializeAnchors meta guard0
+        let (plainGuard, singular0) = splitGuard guard0
+        guard <- pruneDeadLetIns <$> materializeAnchors meta plainGuard
+        singular <- mapM (fmap pruneDeadLetIns . materializeAnchors meta) singular0
         ra    <- pruneDeadLetIns <$> materializeAnchors meta ra0
         let applyTo e arg = IRApply (IRLambda bodyCN e) arg
         -- A step of the chain reading a marginal wildcard ('invReadsAny'):
@@ -1621,6 +1623,14 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
             unlessAny e = maybe e (\r -> IRIf r constTrueIR e) readsAny
             wildcardSide set = maybe set (\r -> WChoice r WFull set) readsAny
             wildValue rt v = maybe v (\r -> IRIf r (IRConst (anyOfType rt)) v) readsAny
+        -- Nor does the observation say anything through a product with a zero
+        -- factor ('invFree'): the set is everything there too, and the residue
+        -- is the same at any value.
+        free1 <- pruneDeadLetIns <$> materializeAnchors meta free0
+        let free = case (lookup (occRType occ) anyScalar, free1) of
+              (Just w, f) | f /= constFalseIR -> Just (w, applyTo f s)
+              _ -> Nothing
+            whereFree e e' = maybe e' (\(w, f) -> IRIf f (e w) e') free
         -- The inversion may pass through a deconstructing InjF (e.g.
         -- fromLeft/fromRight) only applicable on one arm; fold that as an
         -- extra world guard so measureWorlds zeroes this world instead of
@@ -1633,7 +1643,11 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
         -- application -- for 'mergeWitnessValue' (see 'intersectSet') to
         -- pattern-match on directly when this witness is later intersected
         -- with another occurrence's.
-        let value = substIRVar bodyCN s g
+        -- Undetermined for want of a factor other than zero ('splitGuard'),
+        -- the value is the refusal, and the world stands for it to be read.
+        let undetermined e e' = maybe e' (\t -> IRIf (applyTo t s) e e') singular
+            point = undetermined singularError (substIRVar bodyCN s g)
+            value = whereFree id point
         factors <- case pathToCN occ exprBody of
           Just spine@(_:_)
             | any (\n -> isFieldCtorNode meta n || isNamedCallNode n || letHidesField meta n) (init spine)
@@ -1657,10 +1671,11 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
         -- task slow-fuzz-seed-findings-2026-10-06, BackendsAgree seed 801831).
         -- Measuring the set against a residue would take the complement of a
         -- product, which 'equalityWorlds' declines for the same reason.
-        case witnessSet value (IROp OpMult c0 (applyTo cov s)) of
+        case witnessSet point (IROp OpMult c0 (applyTo cov s)) of
           WPoint v _ | hasAnyExceptExpr v -> return Nothing
           _ | not (null factors), hasAnyExceptExpr value -> return Nothing
-          set -> return (Just [DrawWorld [unlessAny (applyTo guard s)] (wildcardSide set) factors])
+          set -> return (Just [DrawWorld [unlessAny (whereFree (const constTrueIR) (undetermined constTrueIR (applyTo guard s)))]
+                                         (wildcardSide (maybe set (\(_, f) -> WChoice f WFull set) free)) factors])
     WInterval lo hi -> transportInterval occ lo hi (const id)
     -- The strict half of a comparison on a Float side ('comparisonWorlds'):
     -- an interval minus its own bound. The removed point is transported by
@@ -1671,6 +1686,7 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
   _ -> return Nothing
   where
     bodyCN = chainName (getTypeInfo exprBody)
+    occRType occ = maybe TUnit (rType . getTypeInfo . last) (pathToCN occ exprBody)
     -- The arguments of the applications on the way to the occurrence, where it is in them.
     boundValuesOn occ = case pathToCN occ exprBody of
       Just spine -> [ chainName (getTypeInfo arg) | (Expr _ (Apply _ arg), next) <- zip spine (drop 1 spine), chainName (getTypeInfo arg) == chainName (getTypeInfo next) ]

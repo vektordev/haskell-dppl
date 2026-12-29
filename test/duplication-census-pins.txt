@@ -50,7 +50,7 @@ caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
 caseTupleOfMaybes main.prob=6
 caseTupleWholeInOneArm main.prob=18
-cdfCoefficientFromCallerParameter g.integ=5 g.prob=5
+cdfCoefficientFromCallerParameter g.integ=9 g.prob=9
 cdfCoefficientFromEnumeratedDraw main.integ=12 main.prob=9
 cdfDrawChainBesideOtherSlots main.integ=34 main.prob=38 main__m01.integ=11 main__m01.prob=8
 cdfDrawChainInCalledTuple main.integ=9 main.prob=10
@@ -88,7 +88,7 @@ cdfPairMadeInGuardedCallNegative h.integ=3 h.prob=6 main.integ=26 main.prob=32
 cdfPairMadeUnderCoinNegative main.integ=26 main.prob=32
 cdfScalarBesideUnreadDraw main.integ=7 main.prob=5
 cdfThroughDecreasingDrawChain main.integ=10 main.prob=8
-cdfThroughDrawChainInHelper main.integ=14 main.prob=11
+cdfThroughDrawChainInHelper main.integ=10 main.prob=8
 cdfThroughSquareAndRootChain main.integ=13 main.prob=10
 cdfThroughTwoStepDrawChain main.integ=11 main.prob=8
 cdfTotalReadBesideTrailingArgument main.integ=3 main.prob=3
@@ -152,7 +152,7 @@ drawProductReadUnderBinding main.integ=8 main.prob=4
 drawSingleConstructor main.prob=20 main__m01.prob=20 main__m10.prob=20
 drawSingleReadInPlaceMap main.prob=3
 drawnFunctionLeadingAndTrailingArgument main.integ=4 main.prob=4
-drawnFunctionTrailingArgument main.integ=5 main.prob=5
+drawnFunctionTrailingArgument main.integ=9 main.prob=3
 eitherDeconstruction main.integ=4 main.prob=4
 eitherIfDeconstructObserve main.prob=3
 eitherIntegral main.integ=8 main.prob=8
@@ -416,3 +416,7 @@ writeLogits_dead_arm side.integ=3 side.prob=6
 writeLogits_read_passthrough guarded.prob=18 main.prob=18 swap.prob=18
 zeroDivisorStaticSet main.integ=4 main.prob=4
 zeroDivisorStaticSetFinite main.integ=4 main.prob=4
+zeroScaledArgumentsOfHelper main.integ=9 main.prob=9
+zeroScaledDrawBesideSharedSlot main.prob=10
+zeroScaledReadFirst main.prob=5
+zeroScaledSlotInOneArm main.prob=8
