@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=660K/40G b0=640K/42G
+# total O2=660K/40G b0=630K/41G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -209,7 +209,6 @@ consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
 constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
 constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
-constructorTestBesideFieldOfPairedRecord O2=1.4K/170M b0=1.4K/170M eval-O2=64K eval-O0=510K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
 correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M
 countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=9.1M eval-O0=100M
