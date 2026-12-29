@@ -949,6 +949,32 @@ program reaches that fallback. Corpus: `crossLatentSideOperandJacobian`,
 `aliasedDrawScaledChain`, `aliasedDrawThroughScalingHelper`,
 `doubleAliasedDrawParameterScaledSibling`.
 
+### Each field of a structured witness has its own
+
+A witness recovered from several slots, `p` in `f p = (-2.0 * fst p, snd p +
+1.0)`, is several coordinates. Its chain keeps their derivatives apart
+(`invDerivs`, a `FieldDerivs` tree in the shape of the value; `invCoV` is their
+product). Both uses of the product were wrong (task
+cdf-of-negatively-scaled-field-complements-the-sibling):
+
+- **Continuing from it.** With `draw x .. draw y .. in f (x, y)`, `x` is
+  recovered as a field of `p`. `composeChain` multiplied in the whole of `p`'s
+  Jacobian for each draw: the density counted every factor once per draw, and
+  the CDF turned both bounds around where one slot was decreasing. The steps of
+  the spine (`DerivStep`) now pick the field's own.
+- **Measuring it.** With `draw p = (Normal, Uniform) in f p`, the argument is
+  measured at the witness by `IRCompiler/Witnessed`: a constructor
+  application field by field, each with its own scale and its own turned bound
+  (a field that is a point mass has no scale). An argument that does not show
+  its fields (an `if` between tuples, a call) turns a field's bound around by
+  `P(X >= a, E) = P(X <= inf, E) - P(X < a, E)`, both CDFs of the argument
+  (`decreasingFields`). The density of such an
+  argument still takes the product (known issue
+  `densityOfScaledPairMixtureScalesPointMass`).
+
+Corpus: `let-bindings/cdfPairHelper*Negative*`, `cdfDrawnPair*NegativeScale*`,
+`cdfDrawnRecordNegativeScale`, `tupleDrawWrappedTwice`.
+
 ## Several reads of a structured variable merge field by field
 
 A variable read more than once has one inverse chain per read, and

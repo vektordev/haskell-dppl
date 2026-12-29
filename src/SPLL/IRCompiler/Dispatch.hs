@@ -28,6 +28,7 @@ import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.MetBounds
+import SPLL.IRCompiler.Witnessed
 import SPLL.IRCompiler.Gaussian
 import SPLL.IRCompiler.Worlds
 import SPLL.IRCompiler.Plan
@@ -184,6 +185,7 @@ bindIfConditions meta binding chain = case used of
               return (v, closeExpr (scopeO *> cO) id)
             let wrap e = foldr (\(v, cIR) acc -> if freeInIR v acc then IRLetIn v cIR acc else acc) e binds
             return (Just chain { invValue = wrap (invValue chain), invCoV = wrap (invCoV chain)
+                               , invDerivs = mapDerivs wrap (invDerivs chain)
                                , invGuard = wrap (invGuard chain), invReadsAny = wrap (invReadsAny chain)
                                , invCumValue = wrap (invCumValue chain), invCumGuard = wrap (invCumGuard chain) })
   where
@@ -312,7 +314,7 @@ applyBinding meta cumulative rt binding sample = do
              ++ (case l of Expr _ (Lambda n _) -> n; _ -> toInvCN) ++ "' is not recovered from the observation")
    -- Point inversion: the witness recovered by the inverse chain, the
    -- change of variables, and the body factor at the witness.
-   let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invReadsAny = invExprReadsAny0} = do
+   let pointInvertWith witnessOf chain@InvChain{invCoV = invExprCoV0, invDerivs = invFieldDerivs, invReadsAny = invExprReadsAny0} = do
         -- A cumulative query transports a bound, rounded at integer quotients
         -- (task cdf-through-discrete-inverse-wrong); a point query the point.
         let (invExprP0, invExprGuard0)
@@ -419,21 +421,29 @@ applyBinding meta cumulative rt binding sample = do
         -- its variable's recovery was not carried this far, e.g. past an unread
         -- @draw@).
         let argWaived = waivedInWitness localAdts enclosingWaived origin
-        let operandAt _ | [] `elem` argWaived = return (mass (srOne sr))
-            operandAt c = do
+        let argMeta0 = covOperandMeta cumulative appliedCoV meta
+        let operandBy _ | [] `elem` argWaived = return (mass (srOne sr))
+            operandBy infer = do
               resO <- scoped $
-                if null argWaived then toIRInference (covOperandMeta cumulative appliedCoV meta) c v appliedSample else do
+                if null argWaived then infer argMeta0 v appliedSample else do
                   witnessVar <- mkVariable "witness"
                   waivedVar <- mkVariable "unwitnessed"
                   setVariables [(witnessVar, appliedSample), (waivedVar, waiveBounds localAdts argWaived (IRVar witnessVar))]
-                  let argMeta = meta { waivedSamples = (waivedVar, (IRVar witnessVar, argWaived)) : waivedSamples meta }
-                  toIRInference (covOperandMeta cumulative appliedCoV argMeta) c v (IRVar waivedVar)
+                  let argMeta = argMeta0 { waivedSamples = (waivedVar, (IRVar witnessVar, argWaived)) : waivedSamples meta }
+                  infer argMeta v (IRVar waivedVar)
               wildcardSafe <$> if openIsEmpty resO then return (openValue resO)
                 else closeResult sr "inverted" [guard, resReadable] resO
-        res <- operandAt cumulative
+        let operandAt c = operandBy (`toIRInference` c)
         -- Change of variables for the inverse the observation was pushed through;
-        -- a decreasing CDF flip adds the operand's mass at the bound back.
-        scaled <- pointInverseCoV meta cumulative appliedCoV res (operandAt False)
+        -- a decreasing CDF flip adds the operand's mass at the bound back. Where
+        -- several fields were recovered, each has its own ('inferWitnessed').
+        scaled <- if length (knownDerivs invFieldDerivs) > 1
+          then do
+            fieldDerivs <- traverseDerivs (fmap (\d -> IRApply (IRLambda (boundVar ++ tag) (pruneDeadLetIns d)) observed) . materializeAnchors meta) invFieldDerivs
+            operandBy (\m -> inferWitnessed (m { accProb = accProb meta }) cumulative fieldDerivs)
+          else do
+            res <- operandAt cumulative
+            pointInverseCoV meta cumulative appliedCoV res (operandAt False)
         let guarded e zero = IRIf guard e zero
         -- Guarded-to-zero: outside the inverse's domain the whole result is zero,
         -- and must not be evaluated (short-circuit, see 'guard' above).
@@ -530,10 +540,8 @@ applyBinding meta cumulative rt binding sample = do
           -- @f x a = (x, x + a)@ called as @f Normal 0.7@ answered P(x + 0.7
           -- <= s1) at (s0, s1). The occurrences counted here are the callee's
           -- own ('singleUse'), so a tuple parameter is refused also where each
-          -- field is read once: @f p a = (fst p + a, snd p)@ on @(Normal,
-          -- Normal) 0.5@ was answered right, but the same path complements
-          -- both fields' factors for a decreasing slot (@(a * fst p, snd p)@
-          -- at a = -2.0).
+          -- field is read once (@f p a = (fst p + a, snd p)@ on @(Normal,
+          -- Normal) 0.5@).
           _ | cumulative && (not arrowRT || underField) && readTwice ->
                 refuse lChainName ("cannot compute a cumulative distribution through binding '" ++ userVar
                   ++ "': it is read more than once, so the slots it reaches are correlated and"

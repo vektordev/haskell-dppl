@@ -1,0 +1,2 @@
+f p = ((-2.0) * (fst p), snd p + 1.0)
+main = draw p = ((if Uniform < 0.4 then 1.0 else 2.0), Uniform) in f p

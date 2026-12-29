@@ -8,10 +8,12 @@ module SPLL.IRCompiler.Monad (
   Recur(..),
   toIRInference,
   toIRInferenceSave,
+  inferConstruction,
   toIRGenerate,
   semiringOf,
   unpruned, prunes,
   inferenceCall,
+  staticallyIncreasing,
   covOperandMeta,
   pointInverseCoV,
   generateLetInBlock,
@@ -228,6 +230,8 @@ data CompilerMetadata = CompilerMetadata {
 data Recur = Recur
   { recInference     :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
   , recInferenceSave :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
+  , recConstruction  :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                     -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
   , recGenerate      :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
   }
 
@@ -238,6 +242,11 @@ toIRInference meta = recInference (recur meta) meta
 -- | 'SPLL.IRCompiler.Inference.toIRInferenceSave', through 'recur'.
 toIRInferenceSave :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
 toIRInferenceSave meta = recInferenceSave (recur meta) meta
+
+-- | 'SPLL.IRCompiler.Inference.inferConstruction', through 'recur'.
+inferConstruction :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                  -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+inferConstruction meta = recConstruction (recur meta) meta
 
 -- | 'SPLL.IRCompiler.Generate.toIRGenerate', through 'recur'.
 toIRGenerate :: CompilerMetadata -> Expr -> CompilerMonad IRExpr

@@ -6,6 +6,10 @@ module SPLL.Typing.ForwardChaining
   , annotateProg
   , progToFCData
   , InvChain(..)
+  , FieldDerivs(..)
+  , mapDerivs
+  , traverseDerivs
+  , knownDerivs
   , constructorSpine
   , exposeConstructIR
   , toInvExpr
@@ -54,6 +58,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
+import Data.Functor.Identity (Identity(..))
 import Data.List (inits, intercalate, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Set (Set)
@@ -557,7 +562,10 @@ data InvChain = InvChain
   { invValue :: IRExpr
     -- ^ The recovered value of the witnessed variable, free in the seed.
   , invCoV :: IRExpr
-    -- ^ The derivative of that inverse, for the change of variables.
+    -- ^ The derivative of that inverse, for the change of variables: the
+    -- product of 'invDerivs'.
+  , invDerivs :: FieldDerivs
+    -- ^ The same, field by field of the value.
   , invGuard :: IRExpr
     -- ^ See 'guardChain': False exactly when a step is out of its domain, in
     -- which case 'invValue' must not be evaluated at all.
@@ -577,8 +585,96 @@ data InvChain = InvChain
 
 -- | A chain whose cumulative form is its point form -- a merge of several
 -- occurrences (see 'mergeExpr'), which keeps the point inverse it always had.
-pointChain :: IRExpr -> IRExpr -> IRExpr -> IRExpr -> InvChain
-pointChain v cov g ra = InvChain v cov g ra v g
+pointChain :: IRExpr -> IRExpr -> FieldDerivs -> IRExpr -> IRExpr -> InvChain
+pointChain v cov ds g ra = InvChain v cov ds g ra v g
+
+-- | The derivative of a point inverse, field by field of the value it
+-- recovers. Each field is one coordinate, computed along a spine of its own,
+-- so its density scales, and its bound turns around, by its own derivative
+-- and not by a sibling's (task
+-- cdf-of-negatively-scaled-field-complements-the-sibling).
+data FieldDerivs
+  = Unrecovered
+    -- ^ A hole of the value: no coordinate.
+  | DerivOf IRExpr
+    -- ^ One coordinate, or several whose derivatives are not told apart.
+  | DerivFields String [FieldDerivs]
+    -- ^ A construction, by its tag or constructor name, as in 'Knowledge'.
+  deriving (Eq)
+
+mapDerivs :: (IRExpr -> IRExpr) -> FieldDerivs -> FieldDerivs
+mapDerivs f = runIdentity . traverseDerivs (Identity . f)
+
+traverseDerivs :: Applicative f => (IRExpr -> f IRExpr) -> FieldDerivs -> f FieldDerivs
+traverseDerivs f ds = case ds of
+  Unrecovered -> pure Unrecovered
+  DerivOf d -> DerivOf <$> f d
+  DerivFields c fs -> DerivFields c <$> traverse (traverseDerivs f) fs
+
+-- | The derivatives of the recovered fields.
+knownDerivs :: FieldDerivs -> [IRExpr]
+knownDerivs ds = case ds of
+  Unrecovered -> []
+  DerivOf d -> [d]
+  DerivFields _ fs -> concatMap knownDerivs fs
+
+productDerivs :: FieldDerivs -> IRExpr
+productDerivs ds = case knownDerivs ds of
+  [] -> IRConst (VFloat 1.0)
+  es -> foldr1 (IROp OpMult) es
+
+-- | One field's derivatives, of a value whose own are given.
+derivsAt :: String -> Int -> FieldDerivs -> FieldDerivs
+derivsAt c i ds = case ds of
+  DerivFields c' fs | c == c', (f : _) <- drop i fs -> f
+  DerivFields _ _ -> DerivOf (productDerivs ds)
+  _ -> ds
+
+-- | The derivatives of a value put together from two that know disjoint
+-- fields of it.
+joinDerivs :: FieldDerivs -> FieldDerivs -> FieldDerivs
+joinDerivs a b = case (a, b) of
+  (Unrecovered, _) -> b
+  (_, Unrecovered) -> a
+  (DerivFields c fs, DerivFields c' gs) | c == c', length fs == length gs -> DerivFields c (zipWith joinDerivs fs gs)
+  _ -> DerivOf (IROp OpMult (productDerivs a) (productDerivs b))
+
+-- | A step along a chain's spine, for its derivatives.
+data DerivStep
+  = IntoField String Int
+    -- ^ To this field of a construction.
+  | OutOfField String Int Int
+    -- ^ To a construction of this many fields, holes but for one.
+  | Scaling
+    -- ^ Arithmetic.
+
+-- | The derivatives after a chain, from those before it: its arithmetic, of
+-- this total derivative, acts on the one coordinate its steps lead to.
+derivsAlong :: IRExpr -> [DerivStep] -> FieldDerivs -> FieldDerivs
+derivsAlong total = go False
+  where
+    go _ [] ds = ds
+    go scaled (st : rest) ds = case st of
+      IntoField c i -> go scaled rest (derivsAt c i ds)
+      OutOfField c n i -> go scaled rest (DerivFields c [ if j == i then ds else Unrecovered | j <- [0 .. n - 1] ])
+      Scaling | scaled -> go scaled rest ds
+              | otherwise -> go True rest (DerivOf (case knownDerivs ds of
+                  [IRConst (VFloat 1.0)] -> total
+                  _ -> IROp OpMult (productDerivs ds) total))
+
+derivStep :: [ADTDecl] -> HornClause -> Maybe DerivStep
+derivStep adtsDecls c = case c of
+  ExprHornClause _ _ (InjFInfo name) inv
+    | inv > 0, isObsConstructor adtsDecls name, Just (con, _) <- built name -> Just (IntoField con (inv - 1))
+    | Just (_, con, i, holes) <- projectionField adtsDecls name ->
+        Just (if inv > 0 then OutOfField con (length holes) i else IntoField con i)
+    | otherwise -> Just Scaling
+  _ -> Nothing
+  where
+    built name = case knowledgeOf adtsDecls [] (body fwd) of
+      KnowsFields _ con fs -> Just (con, length fs)
+      _ -> Nothing
+      where FPair fwd _ = lookupFPair adtsDecls name
 
 -- Takes the chainName of a function (May be a lambda, a variable, an Apply ...) and returns the inverse function of that lambda together with the derivative of the inverse
 toInvExpr :: FCData -> [ADTDecl] -> ChainName -> InvChain
@@ -714,6 +810,7 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
                 c <- seeded occs (lsBody ls ++ tag)
                 let at field = IRLetIn (lsBody ls ++ tag) (IRVar seed) (field c)
                 Just InvChain { invValue = at invValue, invCoV = at invCoV, invGuard = at invGuard
+                              , invDerivs = mapDerivs (IRLetIn (lsBody ls ++ tag) (IRVar seed)) (invDerivs c)
                               , invReadsAny = at invReadsAny, invCumValue = at invCumValue
                               , invCumGuard = at invCumGuard }
           splitIf occs seed = do
@@ -725,10 +822,17 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
               else do
                 ct <- seeded (inside (icThenNodes ic)) (icThen ic ++ tag)
                 cf <- seeded (inside (icElseNodes ic)) (icElse ic ++ tag)
-                let sel field = IRIf (IRVar (icCond ic ++ tag))
-                                     (IRLetIn (icThen ic ++ tag) (IRVar seed) (field ct))
-                                     (IRLetIn (icElse ic ++ tag) (IRVar seed) (field cf))
+                let inThen = IRLetIn (icThen ic ++ tag) (IRVar seed)
+                    inElse = IRLetIn (icElse ic ++ tag) (IRVar seed)
+                    byArm a b = case (a, b) of
+                      (Unrecovered, Unrecovered) -> Unrecovered
+                      (DerivFields con fs, DerivFields con' gs) | con == con', length fs == length gs -> DerivFields con (zipWith byArm fs gs)
+                      _ -> DerivOf (IRIf (IRVar (icCond ic ++ tag)) (inThen (productDerivs a)) (inElse (productDerivs b)))
+                    sel field = IRIf (IRVar (icCond ic ++ tag))
+                                     (inThen (field ct))
+                                     (inElse (field cf))
                 Just InvChain { invValue = sel invValue, invCoV = sel invCoV, invGuard = sel invGuard
+                              , invDerivs = byArm (invDerivs ct) (invDerivs cf)
                               , invReadsAny = sel invReadsAny, invCumValue = sel invCumValue
                               , invCumGuard = sel invCumGuard }
       seeded toInvCNs (conclusion paramClause)
@@ -826,7 +930,7 @@ occurrenceValueExprs fcData seeds adtsDecls
         [ (n, rest) | EquivalenceHornClause [_] n (VariableEquivalence _) 0 <- neededClauses path
                     , n `Set.notMember` seen, branches (Set.insert n seen) n
                     , rest <- if n == o then [Nothing]
-                              else maybeToList (Just <$> toValueExpr clauses [ParameterHornClause n] adtsDecls o) ]
+                              else maybeToList (Just <$> toValueSteps clauses [ParameterHornClause n] adtsDecls o) ]
       merged <- expandAt (Set.insert n seen) clauses n
       Just (maybe merged (composeChain n merged) rest)
     expandAt seen clauses n =
@@ -1032,13 +1136,14 @@ solveReads fcData seeds adtsDecls FieldNodes{fnNodes = nodes, fnReads = fieldRea
   require (all (fromSeed seed) spines && pairwise apartAfterFork (map reverse spines) && oneAtATime sides (map reverse spines))
   known <- join' [ foldr unproject (KnowsAll (IRVar n)) p | (p, n) <- chosen ]
   let derivs = [ derivativeOfPath adtsDecls (filter (`elem` spine) path) | spine <- spines ]
+      fieldDerivs = foldr joinDerivs Unrecovered [ foldr placed (DerivOf (block d)) p | ((p, _), d) <- zip chosen derivs ]
       block = wrapInLetInBlockWith (const id) fieldClauses adtsDecls path
       -- A step whose domain turns on a side operand (a product's other factor
       -- being zero) recovers nothing outside it, which is no impossibility.
       undetermined = foldr (\c rest -> IRIf (clauseApplicability adtsDecls c) rest (IRConst (VBool True)))
                            (IRConst (VBool False)) [ c | c <- concat spines, not (null (sides c)) ]
       readsHole = readsAnyChain fieldClauses adtsDecls (path ++ fillIns)
-      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) (guardChain [] fieldClauses adtsDecls path)
+      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) fieldDerivs (guardChain [] fieldClauses adtsDecls path)
                          (IRIf readsHole (IRConst (VBool True)) (blockUnder undetermined))
       blockUnder e = if any (not . null . sides) (concat spines) then block e else IRConst (VBool False)
   Just point{ invCumValue = noCumulative }
@@ -1116,6 +1221,9 @@ solveReads fcData seeds adtsDecls FieldNodes{fnNodes = nodes, fnReads = fieldRea
     unproject step k = case projectionField adtsDecls step of
       Just (build, c, i, holes) -> KnowsFields build c [ if j == i then k else KnowsNothing h | (j, h) <- zip [0 ..] holes ]
       Nothing -> k
+    placed step ds = case projectionField adtsDecls step of
+      Just (_, c, i, holes) -> DerivFields c [ if j == i then ds else Unrecovered | (j, _) <- zip [0 ..] holes ]
+      Nothing -> ds
     join' ks = case ks of
       [] -> Nothing
       k : rest -> foldl' (\acc k' -> acc >>= (`joinDisjoint` k')) (Just k) rest
@@ -1177,16 +1285,20 @@ projectionField adtsDecls name = case lookupFPair adtsDecls name of
     isHole k = case k of { KnowsNothing _ -> True; _ -> False }
 
 -- | A chain to the node @n@ followed by a chain from @n@ (its free variable)
--- on to an occurrence: the second runs on the first's value, its Jacobian
--- multiplies, and it is evaluated only where the first is ('pointChain').
+-- on to an occurrence, with the steps of its spine: the second runs on the
+-- first's value, its Jacobian multiplies that of the field of @n@ it reads
+-- ('derivsAlong'), and it is evaluated only where the first is ('pointChain').
 -- The first's let prefix is hoisted, so 'exposeConstructIR' still sees
 -- through the result.
-composeChain :: ChainName -> InvChain -> InvChain -> InvChain
-composeChain n outer inner = pointChain (at invValue)
-  (IROp OpMult (invCoV outer) (at invCoV))
+composeChain :: ChainName -> InvChain -> (InvChain, Maybe [DerivStep]) -> InvChain
+composeChain n outer (inner, steps) = pointChain (at invValue)
+  (productDerivs derivs) derivs
   (IRIf (invGuard outer) (at invGuard) (IRConst (VBool False)))
   (IRIf (invReadsAny outer) (IRConst (VBool True)) (at invReadsAny))
   where
+    derivs = case steps of
+      Just sts -> derivsAlong (at invCoV) sts (invDerivs outer)
+      Nothing -> DerivOf (IROp OpMult (invCoV outer) (at invCoV))
     at field = bindAs (invValue outer) (field inner)
     bindAs (IRLetIn a v b) e = IRLetIn a v (bindAs b e)
     bindAs v e = IRLetIn n v e
@@ -1212,7 +1324,12 @@ toSeededInvExpr fcData adtsDecls seedCN occCN =
 toValueExpr :: [[HornClause]] -> [HornClause] -> [ADTDecl] -> ChainName -> Maybe InvChain
 -- Partially applied up to the ADTs, it solves the clause set once and is
 -- shared by every start it is then asked about ('toValuePath').
-toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses paramClauses in \startCN -> do
+toValueExpr clauses paramClauses adtsDecls = let steps = toValueSteps clauses paramClauses adtsDecls in fmap fst . steps
+
+-- | 'toValueExpr', with the steps of its spine from the seed on ('Nothing'
+-- where the spine cannot be traced).
+toValueSteps :: [[HornClause]] -> [HornClause] -> [ADTDecl] -> ChainName -> Maybe (InvChain, Maybe [DerivStep])
+toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses paramClauses in \startCN -> do
   relevantSortedClauses <- pathTo startCN
   -- The change of variables is the derivative along the spine alone: a
   -- side computation recovering another latent (the divisor of a @mult@
@@ -1220,15 +1337,18 @@ toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses pa
   -- derivative ('jacobianClauses').
   let jac = jacobianClauses clauses (map conclusion paramClauses) relevantSortedClauses startCN
   let deriv = derivativeOfPath adtsDecls jac
+  let steps = mapMaybe (derivStep adtsDecls) . reverse <$> spineFrom clauses relevantSortedClauses (map conclusion paramClauses) startCN
   let cumStep = cumulativeStep adtsDecls relevantSortedClauses jac
   -- A wildcard a step of the chain itself introduces is passed on, not read
   -- ('injectedWildcards').
   let wild = injectedWildcards adtsDecls relevantSortedClauses
   let passWild = passInjectedWildcard adtsDecls wild
+  let cov = wrapInLetInBlockWith passWild clauses adtsDecls relevantSortedClauses deriv
   -- Generate code
-  Just InvChain
+  Just (InvChain
     { invValue    = toLetInBlockWith passWild clauses adtsDecls relevantSortedClauses
-    , invCoV    = wrapInLetInBlockWith passWild clauses adtsDecls relevantSortedClauses deriv
+    , invCoV    = cov
+    , invDerivs = maybe (DerivOf cov) (\sts -> derivsAlong cov sts (DerivOf (IRConst (VFloat 1.0)))) steps
     , invGuard    = guardChain wild clauses adtsDecls relevantSortedClauses
     -- Over the needed steps only, as 'computesOnCertainWildcard' is: the
     -- path may hold steps toward other occurrences ('neededClauses'), which
@@ -1245,7 +1365,7 @@ toValueExpr clauses paramClauses adtsDecls = let pathTo = toValuePath clauses pa
                       else readsAnyChain clauses adtsDecls (neededClauses relevantSortedClauses)
     , invCumValue = toLetInBlockWith (\c e -> passWild c (maybe e fst (cumStep c))) clauses adtsDecls relevantSortedClauses
     , invCumGuard = guardChainWith cumStep wild clauses adtsDecls relevantSortedClauses
-    }
+    }, steps)
 
 -- | The chain names of a path whose runtime value may BE a wildcard that the
 -- chain itself introduced, with whether it certainly is one.
@@ -1936,7 +2056,7 @@ mergeExpr varName lambdaCN candidateCNs [] = error $ unlines
 mergeExpr _ _ _ [x] = x
 mergeExpr varName lambdaCN candidateCNs (x:xs) =
   let m = mergeExpr2 id (exposeConstruct x) (exposeConstruct (mergeExpr varName lambdaCN candidateCNs xs))
-  in pointChain (invValue m) (invCoV m) (invGuard m) (invReadsAny m)
+  in pointChain (invValue m) (invCoV m) (invDerivs m) (invGuard m) (invReadsAny m)
 
 -- | Make a chain's value syntactically the construction it is, so 'mergeExpr2' can
 -- merge it field by field. An occurrence read through a wrapper the chain
@@ -1987,8 +2107,8 @@ exposeConstructIR = go Map.empty
 mergeExpr2 :: (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
 mergeExpr2 bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
 mergeExpr2 bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 ds1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 ds2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 ds2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
 -- The same, field by field, for a user-ADT constructor: one path knows the
 -- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
 -- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
@@ -1996,13 +2116,13 @@ mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra
 -- digit never constrained (a silent wrong result once that inverse compiled,
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
-mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
+mergeExpr2 bindings (InvChain e1 cov1 ds1 g1 ra1 _ _) (InvChain e2 cov2 ds2 g2 ra2 _ _)
   | Just (c1, fs1) <- constructorSpine e1, Just (c2, fs2) <- constructorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
   , any (not . isAnyConst) fs2
   = pointChain (bindings $ foldl IRApply (IRVar c1) (zipWith (\a b -> if isAnyConst a then b else a) fs1 fs2))
-             (IROp OpMult cov1 cov2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+             (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
   where
     isAnyConst (IRConst VAny) = True
     isAnyConst _ = False
@@ -2109,10 +2229,10 @@ derivativeOfHornClause adtsDecls (ExprHornClause pre _ (InjFInfo name) inv) | in
   let FPair injFFwdDecl injFInvDecls = lookupFPair adtsDecls name
   let correctDecl = injFInvDecls !! (inv - 1)
   -- The premises of the of the HornClause are the input of the inverse InjF
-  let FDecl {derivatives=invDerivs} = foldr (\(old, new) decl -> renameDecl old new decl) correctDecl (zip (inputVars correctDecl) pre)
+  let FDecl {derivatives=stepDerivs} = foldr (\(old, new) decl -> renameDecl old new decl) correctDecl (zip (inputVars correctDecl) pre)
   -- We need to find out which variable is the output of the forward InjF. For this take the fwd InjF and do the same renaming as for the inverse
   let invVar = soleOutputVar (foldr (\(old, new) decl -> renameDecl old new decl) injFFwdDecl (zip (inputVars correctDecl) pre))
-  fromJust $ lookup invVar invDerivs
+  fromJust $ lookup invVar stepDerivs
 derivativeOfHornClause _ _ = IRConst (VFloat 1.0)
 
 -- | Build the forward-chaining certificate for a whole program. The 'Set'

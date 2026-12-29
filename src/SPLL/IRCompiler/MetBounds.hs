@@ -19,15 +19,19 @@ module SPLL.IRCompiler.MetBounds (
   metSlots,
   waivedBelow,
   waivedInWitness,
-  waiveBounds
+  waiveBounds,
+  projectSlot,
+  setSlot,
+  slotType,
+  fieldDerivPaths
 ) where
 
 import SPLL.IntermediateRepresentation
 import SPLL.Lang.Types
 import SPLL.Typing.RType
-import SPLL.Typing.ForwardChaining (constructorSpine)
+import SPLL.Typing.ForwardChaining (FieldDerivs(..), constructorSpine)
 import Data.List (elemIndex, isPrefixOf, nub, stripPrefix)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import qualified Data.Map.Strict as Map
 
 -- | One projection on the way to a slot: of a built-in constructor, or a field
@@ -74,6 +78,16 @@ stepOf adtsDecls e = case e of
 project :: SlotStep -> IRExpr -> IRExpr
 project (Project a) = IRDestruct a
 project (ReadField f) = IRApply (IRVar f)
+
+projectSlot :: SlotPath -> IRExpr -> IRExpr
+projectSlot path e = foldl (flip project) e path
+
+-- | The recovered fields of a value, by path, each with its derivative.
+fieldDerivPaths :: [ADTDecl] -> FieldDerivs -> [(SlotPath, IRExpr)]
+fieldDerivPaths adtsDecls ds = case ds of
+  Unrecovered -> []
+  DerivOf d -> [([], d)]
+  DerivFields c fs -> [ (st : r, d) | (st, f) <- zip (maybe [] fst (lookup c (constructions adtsDecls))) fs, (r, d) <- fieldDerivPaths adtsDecls f ]
 
 -- | The origin of a point inverse's value, whose free variable @seed@ is the
 -- observation.
@@ -125,17 +139,21 @@ metSlots adtsDecls rt = nub . filter (isFloat rt) . computed
       ComputedFrom p -> [p]
       Built _ os -> concatMap computed os
       _ -> []
-    isFloat t path = case (t, path) of
-      (TFloat, []) -> True
-      (Tuple a _, Project AcFst : r) -> isFloat a r
-      (Tuple _ b, Project AcSnd : r) -> isFloat b r
-      (ListOf a, Project AcHead : r) -> isFloat a r
-      (ListOf _, Project AcTail : r) -> isFloat t r
-      (TEither a _, Project AcFromLeft : r) -> isFloat a r
-      (TEither _ b, Project AcFromRight : r) -> isFloat b r
-      (TADT d, ReadField f : r) ->
-        or [ isFloat ft r | decl <- adtsDecls, dataName decl == d, (_, fs) <- constructors decl, (f', ft) <- fs, f == f' ]
-      _ -> False
+    isFloat t path = slotType adtsDecls t path == Just TFloat
+
+-- | The type of the slot at this path of a value of a type.
+slotType :: [ADTDecl] -> RType -> SlotPath -> Maybe RType
+slotType adtsDecls t path = case (t, path) of
+  (_, []) -> Just t
+  (Tuple a _, Project AcFst : r) -> slotType adtsDecls a r
+  (Tuple _ b, Project AcSnd : r) -> slotType adtsDecls b r
+  (ListOf a, Project AcHead : r) -> slotType adtsDecls a r
+  (ListOf _, Project AcTail : r) -> slotType adtsDecls t r
+  (TEither a _, Project AcFromLeft : r) -> slotType adtsDecls a r
+  (TEither _ b, Project AcFromRight : r) -> slotType adtsDecls b r
+  (TADT d, ReadField f : r) -> listToMaybe
+    [ ft' | decl <- adtsDecls, dataName decl == d, (_, fs) <- constructors decl, (f', ft) <- fs, f == f', Just ft' <- [slotType adtsDecls ft r] ]
+  _ -> Nothing
 
 -- | The waived slots of a sample, given those of the variables it may project.
 waivedBelow :: [ADTDecl] -> [(Varname, [SlotPath])] -> IRExpr -> [SlotPath]
@@ -166,11 +184,18 @@ waivedInWitness adtsDecls waived = go
 -- | A sample with a wildcard in the slots at these paths. Read only where the
 -- sample has the constructors on them, as it does inside the inverse's domain.
 waiveBounds :: [ADTDecl] -> [SlotPath] -> IRExpr -> IRExpr
-waiveBounds adtsDecls paths s
-  | [] `elem` paths = IRConst VAny
+waiveBounds adtsDecls = setSlots adtsDecls (IRConst VAny)
+
+-- | A sample with another value in one slot, read as in 'waiveBounds'.
+setSlot :: [ADTDecl] -> SlotPath -> IRExpr -> IRExpr -> IRExpr
+setSlot adtsDecls path v = setSlots adtsDecls v [path]
+
+setSlots :: [ADTDecl] -> IRExpr -> [SlotPath] -> IRExpr -> IRExpr
+setSlots adtsDecls v paths s
+  | [] `elem` paths = v
   | (st : _) : _ <- paths
   , Just (c, _) <- ownerOf adtsDecls st
   , Just (steps, build) <- lookup c (constructions adtsDecls) =
       IRIf (IRUnaryOp OpIsAny s) s
-        (build [ waiveBounds adtsDecls [ r | st' : r <- paths, st' == f ] (project f s) | f <- steps ])
+        (build [ setSlots adtsDecls v [ r | st' : r <- paths, st' == f ] (project f s) | f <- steps ])
   | otherwise = s

@@ -25,7 +25,7 @@ import SPLL.Semiring
 import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (catchError)
 import qualified Data.Set as Set
-import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave)
+import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave, inferConstruction)
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.Materialize
 import SPLL.IRCompiler.Gaussian
@@ -1164,107 +1164,9 @@ toIRInference _ cumulative (Expr TypeInfo{rType=rt, chainName=cnApp} (Apply l v)
 -- the all-deterministic case is handled by the generate-and-compare branch below.
 toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
   | isFieldConstructor (adtDecls meta) name && countProbParams params >= 1 =
-  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
-  anyAtUserConstructor meta (resolveInjF rt name) sample $ do
-  let resolvedName = resolveInjF rt name
-  FPair fwd inversions <- instantiate mkVariable (adtDecls meta) resolvedName
-  let inVars = inputVars fwd
-  let outV = soleOutputVar fwd
-  -- Inline the sample directly into each inverse body (instead of binding it to
-  -- outV) so the optimizer can fold deconstructions like head(prepend(s, ANY))
-  -- back to s. A let-binding referenced by every field plus the guard would
-  -- survive optimization and force materialising the reconstructed container.
-  let inlineSample = irMap (\e -> case e of IRVar n | n == outV -> sample; _ -> e)
-  -- Fields are compiled LEFT TO RIGHT rather than independently, threading the
-  -- disjunction of the impossibility flags established so far, so that a field
-  -- whose predecessors have already ruled this construction out is never
-  -- evaluated (task recursive-list-prob-missed-cse, second half). The product
-  -- below is impossible as soon as any one factor is ('prodP' ORs the flags),
-  -- so a later factor's value cannot affect the answer once an earlier one has
-  -- set its flag -- but 'prodP' is an arithmetic combination of already-computed
-  -- results, so without this the later factor is computed regardless and only
-  -- then multiplied into a product known to be impossible.
-  --
-  -- This matters exactly where a cheap discriminating field precedes an
-  -- expensive one, which is the shape of every branching recursive list: an
-  -- 'A : rec' / 'B : rec' mixture compiles each arm as (head indicator, tail
-  -- recursion), and the head indicator rules its arm out for all but one
-  -- symbol. Unpruned, BOTH arms recurse at every level, doubling the work per
-  -- element -- measured at exactly 2.0x/element, i.e. 2^n in list length, on
-  -- 'rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else
-  -- B : rec)'. This is NOT the duplicate-evaluation bug the first half of that
-  -- task fixed (that was one call emitted twice); here the two recursive calls
-  -- are distinct and each emitted once, just not pruned by a sample that has
-  -- already ruled one out.
-  --
-  -- The guard joins the applicability test in 'closeResult', so it is baked
-  -- INTO the bound value rather than applied to the returned 'PResult'
-  -- afterwards.
-  -- That is what makes it prune rather than merely zero: a shared let-in block
-  -- is evaluated where it is bound, so a guard layered on top of the result
-  -- would come too late to stop the recursion.
-  --
-  -- 'rImposs' is taken AFTER guarding, so it already carries this field's own
-  -- applicability test and prune guard; a field is thus pruned if any
-  -- predecessor was impossible for any reason, not only an indicator mismatch.
-  -- An all-constant accumulator adds no guard at all. Cumulative mode prunes
-  -- too: a tuple's CDF is the product of its fields', so one field that cannot
-  -- lie at or below its bound makes it 0. That needs the flag to mean P = 0
-  -- there as well, which a flipped CDF has to see to ('scaleCoV').
-  --
-  -- A pruned field's dim is lost with the rest of it, and cannot be recovered:
-  -- a recursive call's dim is a projection off the call's own result. That is
-  -- no loss, for the product is impossible, and an impossible result's dim is
-  -- 0 whatever its factors' dims add up to ("SPLL.IR.Semiring", "The dim of an
-  -- impossible result"; task impossible-branch-dimension-semantics). Before
-  -- that rule no field with a Float in its type could be pruned.
-  --
-  -- A continuous field is pruned only where it loops or calls
-  -- ('openIterates'): a leaf's few operations cost less than the test, which
-  -- would also hide its constant flag from folding (+0.9% emitted IR over the
-  -- corpus). A discrete field is pruned always: the guard and the flag it
-  -- reads mark the product as a block, which the levels above share
-  -- ('blockNests'), and without it a constant tuple read off a large sample
-  -- copied that sample into every field of every level.
-  let pruneGuards fieldType accImposs fieldO
-        | accImposs == constFalseIR = []
-        | openIterates fieldO || discreteThroughout (adtDecls meta) fieldType = [notIR accImposs]
-        | otherwise = []
-  (revFieldResults, _) <- foldM
-    (\(acc, accImposs) (inV, p) -> do
-      let inv = inversionFor resolvedName inV inversions
-      let FDecl {body=invBody, applicability=appT, deconstructing=decons} = inv
-      -- Deconstructing inverses need the Any-safe inference variant.
-      let probF = if decons then toIRInferenceSave else toIRInference
-      let appTExpr = inlineSample appT
-      -- A field can be a self-recursive probability call -- the tail of a
-      -- recursive list, e.g. 'main = if Uniform>p then [] else X:main'
-      -- compiles its tail field exactly here -- so this field's own
-      -- computation is isolated and re-guarded on its own applicability test
-      -- rather than left in the ambient scope (as 'guardedSubInference' does).
-      fieldO <- scoped (probF meta cumulative p (inlineSample invBody))
-      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs fieldO) fieldO
-      -- Bind the accumulator: an inline field's flag already contains
-      -- 'accImposs' (through its prune guard), so the unbound OR would hold
-      -- it twice and N fields would copy the first flag 2^N times. Binding
-      -- eagerly is safe -- each flag carries its own applicability test, and
-      -- the product evaluates every field's flag anyway.
-      accV <- case orIR accImposs (rImposs fieldRes) of
-        c@(IRConst _) -> return c
-        v@(IRVar _)   -> return v
-        e             -> do
-          accName <- mkVariable "acc_imposs"
-          setVariables [(accName, e)]
-          return (IRVar accName)
-      return ((fieldRes, appTExpr) : acc, accV))
-    ([], constFalseIR) (zip inVars params)
-  let fieldResults = reverse revFieldResults
-  -- The fields are independent, so the whole construction is their product.
-  let combined = foldl1 (prodP (semiringOf meta)) (map fst fieldResults)
-  -- Guard the result by the conjunction of all field applicability tests (e.g.
-  -- the non-empty-list test carried by the Cons inverses).
-  let guardCond = foldr1 (IROp OpAnd) (map snd fieldResults)
-  return (guardP (semiringOf meta) [guardCond] combined)
+  inferConstruction meta rt name params sample $ \_ decons ->
+    -- Deconstructing inverses need the Any-safe inference variant.
+    if decons then toIRInferenceSave meta cumulative else toIRInference meta cumulative
 -- A higher-order InjF ('map') is inverted elementwise through its function
 -- argument's inverse ('createHOInverse'), which presupposes a deterministic
 -- function and a random data operand. Which clause answers is read off the
@@ -1383,7 +1285,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
   let detIdxs = [0..length params - 1] \\ [probIdx]
   -- Find the inversion with all deterministic input parameters
   let invDecl = inversionFor name (inVars !! probIdx) inversions
-  let FDecl {inputVars=invVars, body=invExpr, applicability=appTest, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {inputVars=invVars, body=invExpr, applicability=appTest, deconstructing=decons, derivatives=declDerivs} = invDecl
   -- All deterministic variable names
   let detVars = filter (v1 /=) invVars
   let detEs = map (params !!) detIdxs
@@ -1399,7 +1301,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
           _ -> refuse cnAE ("AnyExcept in InjF must be the first expression inside the if: " ++ name)
 
   -- Find the relevant derivative of the inversion
-  let invDeriv = inverseDerivative name v1 invDerivs
+  let invDeriv = inverseDerivative name v1 declDerivs
   -- Generate the probabilistic sub expressions
   mapM_ (\(eVar, e) -> toIRGenerate meta e >>= \x -> setVariables [(eVar, x)]) (zip detVars detEs)
   setVariables [(v1, sample)]
@@ -1549,13 +1451,13 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
   let detIdxs = [0..length params - 1] \\ [probIdx]
   -- Find the inversion with all deterministic input parameters
   let invDecl = inversionFor name (inVars !! probIdx) inversions
-  let FDecl {inputVars=invVars, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {inputVars=invVars, deconstructing=decons, derivatives=declDerivs} = invDecl
   -- All deterministic variable names
   let detVars = filter (v1 /=) invVars
   let detEs = map (params !!) detIdxs
 
   -- Find the relevant derivative of the inversion
-  let invDeriv = inverseDerivative name v1 invDerivs
+  let invDeriv = inverseDerivative name v1 declDerivs
   -- The bound to invert through, rounded for a cumulative integer quotient
   -- ('modeInverse').
   let (invExpr, appTest) = modeInverse cumulative invDecl invDeriv
@@ -1896,11 +1798,11 @@ toIRInference meta cumulative (Expr TypeInfo {rType=rt} (InjF (Named name) [left
   -- The inversion that solves for the CONTINUOUS operand; its two inputs are
   -- the enumerated operand's value and this node's observation.
   let invDecl = inversionFor resolvedName contVar inversions
-  let FDecl {body=invExpr, applicability=appTest, deconstructing=decons, derivatives=invDerivs} = invDecl
+  let FDecl {body=invExpr, applicability=appTest, deconstructing=decons, derivatives=declDerivs} = invDecl
   let (xEnum, xSample) = binaryInputVars resolvedName invDecl
   -- d(inverse)/d(observation), keyed by the forward declaration's output var
   -- (for `mult` this is the 1/e that makes the scaled mixture integrate to 1).
-  let invDeriv = inverseDerivative resolvedName (soleOutputVar fwd) invDerivs
+  let invDeriv = inverseDerivative resolvedName (soleOutputVar fwd) declDerivs
   let sr = semiringOf meta
   let probF = if decons then toIRInferenceSave else toIRInference
   let metaOp = covOperandMeta cumulative invDeriv meta
@@ -2059,6 +1961,112 @@ freeLocalOccurrences notLocal = go Set.empty
     go bound (Expr _ (Lambda x b)) = go (Set.insert x bound) b
     go bound e = concatMap (go bound) (getSubExprs e)
 
+-- | The inference of a multi-field constructor application (see its equation
+-- in 'toIRInference'), given that of a field: by its index, whether its
+-- inverse deconstructs the sample, the operand and its sample.
+inferConstruction :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
+                  -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+inferConstruction meta rt name params sample inferField =
+  -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
+  anyAtUserConstructor meta (resolveInjF rt name) sample $ do
+  let resolvedName = resolveInjF rt name
+  FPair fwd inversions <- instantiate mkVariable (adtDecls meta) resolvedName
+  let inVars = inputVars fwd
+  let outV = soleOutputVar fwd
+  -- Inline the sample directly into each inverse body (instead of binding it to
+  -- outV) so the optimizer can fold deconstructions like head(prepend(s, ANY))
+  -- back to s. A let-binding referenced by every field plus the guard would
+  -- survive optimization and force materialising the reconstructed container.
+  let inlineSample = irMap (\e -> case e of IRVar n | n == outV -> sample; _ -> e)
+  -- Fields are compiled LEFT TO RIGHT rather than independently, threading the
+  -- disjunction of the impossibility flags established so far, so that a field
+  -- whose predecessors have already ruled this construction out is never
+  -- evaluated (task recursive-list-prob-missed-cse, second half). The product
+  -- below is impossible as soon as any one factor is ('prodP' ORs the flags),
+  -- so a later factor's value cannot affect the answer once an earlier one has
+  -- set its flag -- but 'prodP' is an arithmetic combination of already-computed
+  -- results, so without this the later factor is computed regardless and only
+  -- then multiplied into a product known to be impossible.
+  --
+  -- This matters exactly where a cheap discriminating field precedes an
+  -- expensive one, which is the shape of every branching recursive list: an
+  -- 'A : rec' / 'B : rec' mixture compiles each arm as (head indicator, tail
+  -- recursion), and the head indicator rules its arm out for all but one
+  -- symbol. Unpruned, BOTH arms recurse at every level, doubling the work per
+  -- element -- measured at exactly 2.0x/element, i.e. 2^n in list length, on
+  -- 'rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else
+  -- B : rec)'. This is NOT the duplicate-evaluation bug the first half of that
+  -- task fixed (that was one call emitted twice); here the two recursive calls
+  -- are distinct and each emitted once, just not pruned by a sample that has
+  -- already ruled one out.
+  --
+  -- The guard joins the applicability test in 'closeResult', so it is baked
+  -- INTO the bound value rather than applied to the returned 'PResult'
+  -- afterwards.
+  -- That is what makes it prune rather than merely zero: a shared let-in block
+  -- is evaluated where it is bound, so a guard layered on top of the result
+  -- would come too late to stop the recursion.
+  --
+  -- 'rImposs' is taken AFTER guarding, so it already carries this field's own
+  -- applicability test and prune guard; a field is thus pruned if any
+  -- predecessor was impossible for any reason, not only an indicator mismatch.
+  -- An all-constant accumulator adds no guard at all. Cumulative mode prunes
+  -- too: a tuple's CDF is the product of its fields', so one field that cannot
+  -- lie at or below its bound makes it 0. That needs the flag to mean P = 0
+  -- there as well, which a flipped CDF has to see to ('scaleCoV').
+  --
+  -- A pruned field's dim is lost with the rest of it, and cannot be recovered:
+  -- a recursive call's dim is a projection off the call's own result. That is
+  -- no loss, for the product is impossible, and an impossible result's dim is
+  -- 0 whatever its factors' dims add up to ("SPLL.IR.Semiring", "The dim of an
+  -- impossible result"; task impossible-branch-dimension-semantics). Before
+  -- that rule no field with a Float in its type could be pruned.
+  --
+  -- A continuous field is pruned only where it loops or calls
+  -- ('openIterates'): a leaf's few operations cost less than the test, which
+  -- would also hide its constant flag from folding (+0.9% emitted IR over the
+  -- corpus). A discrete field is pruned always: the guard and the flag it
+  -- reads mark the product as a block, which the levels above share
+  -- ('blockNests'), and without it a constant tuple read off a large sample
+  -- copied that sample into every field of every level.
+  let pruneGuards fieldType accImposs fieldO
+        | accImposs == constFalseIR = []
+        | openIterates fieldO || discreteThroughout (adtDecls meta) fieldType = [notIR accImposs]
+        | otherwise = []
+  (revFieldResults, _) <- foldM
+    (\(acc, accImposs) (i, inV, p) -> do
+      let inv = inversionFor resolvedName inV inversions
+      let FDecl {body=invBody, applicability=appT, deconstructing=decons} = inv
+      let appTExpr = inlineSample appT
+      -- A field can be a self-recursive probability call -- the tail of a
+      -- recursive list, e.g. 'main = if Uniform>p then [] else X:main'
+      -- compiles its tail field exactly here -- so this field's own
+      -- computation is isolated and re-guarded on its own applicability test
+      -- rather than left in the ambient scope (as 'guardedSubInference' does).
+      fieldO <- scoped (inferField i decons p (inlineSample invBody))
+      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs fieldO) fieldO
+      -- Bind the accumulator: an inline field's flag already contains
+      -- 'accImposs' (through its prune guard), so the unbound OR would hold
+      -- it twice and N fields would copy the first flag 2^N times. Binding
+      -- eagerly is safe -- each flag carries its own applicability test, and
+      -- the product evaluates every field's flag anyway.
+      accV <- case orIR accImposs (rImposs fieldRes) of
+        c@(IRConst _) -> return c
+        v@(IRVar _)   -> return v
+        e             -> do
+          accName <- mkVariable "acc_imposs"
+          setVariables [(accName, e)]
+          return (IRVar accName)
+      return ((fieldRes, appTExpr) : acc, accV))
+    ([], constFalseIR) (zip3 [0 ..] inVars params)
+  let fieldResults = reverse revFieldResults
+  -- The fields are independent, so the whole construction is their product.
+  let combined = foldl1 (prodP (semiringOf meta)) (map fst fieldResults)
+  -- Guard the result by the conjunction of all field applicability tests (e.g.
+  -- the non-empty-list test carried by the Cons inverses).
+  let guardCond = foldr1 (IROp OpAnd) (map snd fieldResults)
+  return (guardP (semiringOf meta) [guardCond] combined)
+
 countProbParams :: [Expr] -> Int
 countProbParams es = length probParams
   where
@@ -2178,6 +2186,7 @@ knot :: Recur
 knot = Recur
   { recInference     = toIRInference
   , recInferenceSave = toIRInferenceSave
+  , recConstruction  = inferConstruction
   , recGenerate      = Generate.toIRGenerate
   }
 
