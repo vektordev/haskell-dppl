@@ -1,0 +1,3 @@
+mk a z = (a * z, a + Uniform)
+f p = (1.0 - fst p, 3.0 * snd p)
+main = draw a = 5.0 in draw p = mk (-2.0) Normal in f p

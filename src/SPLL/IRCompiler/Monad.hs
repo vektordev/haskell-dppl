@@ -9,6 +9,7 @@ module SPLL.IRCompiler.Monad (
   toIRInference,
   toIRInferenceSave,
   inferConstruction,
+  inferConditional,
   toIRGenerate,
   semiringOf,
   unpruned, prunes,
@@ -216,6 +217,9 @@ data CompilerMetadata = CompilerMetadata {
   -- outside that engine and for an atomless variable, where the bound is a
   -- null set and the closed interval measures the same.
   boundMayHaveAtoms :: Bool,
+  -- | How many callees' bodies are entered around this point to measure a
+  -- value field by field ('SPLL.IRCompiler.Witnessed'), which caps the copies.
+  enteredCallees :: Int,
   -- | The translators' recursive entry points ('Recur'), so an engine
   -- module calls back into them without importing the module that
   -- defines them. Always 'SPLL.IRCompiler.Inference.knot'.
@@ -232,6 +236,8 @@ data Recur = Recur
   , recInferenceSave :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
   , recConstruction  :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
                      -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
+  , recConditional   :: CompilerMetadata -> (CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult)
+                     -> Expr -> Expr -> Expr -> IRExpr -> CompilerMonad PResult
   , recGenerate      :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
   }
 
@@ -247,6 +253,11 @@ toIRInferenceSave meta = recInferenceSave (recur meta) meta
 inferConstruction :: CompilerMetadata -> RType -> String -> [Expr] -> IRExpr
                   -> (Int -> Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> CompilerMonad PResult
 inferConstruction meta = recConstruction (recur meta) meta
+
+-- | 'SPLL.IRCompiler.Inference.inferConditional', through 'recur'.
+inferConditional :: CompilerMetadata -> (CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult)
+                 -> Expr -> Expr -> Expr -> IRExpr -> CompilerMonad PResult
+inferConditional meta = recConditional (recur meta) meta
 
 -- | 'SPLL.IRCompiler.Generate.toIRGenerate', through 'recur'.
 toIRGenerate :: CompilerMetadata -> Expr -> CompilerMonad IRExpr

@@ -55,20 +55,29 @@ cdfDrawChainPastUnreadFunction main.integ=7 main.prob=6
 cdfDrawChainThroughDrawnFunction main.integ=26 main.prob=20
 cdfDrawChainThroughRecordField main.integ=26 main.prob=13
 cdfDrawChainsThroughPairHelper main.integ=38 main.prob=87
+cdfDrawnExpFieldNegative main.integ=28 main.prob=32
 cdfDrawnListBesideRandomField main.integ=19 main.prob=12
 cdfDrawnPairBesideRandomField main.integ=14 main.prob=14
 cdfDrawnPairMixtureNegativeScale main.integ=26 main.prob=32
 cdfDrawnPairNegativeScaleArgument main.integ=30 main.prob=26
-cdfDrawnPairNegativeScaleOfAtoms main.integ=26 main.prob=30
+cdfDrawnPairNegativeScaleOfAtoms main.integ=28 main.prob=30
 cdfDrawnRecordBesideRandomField main.integ=26 main.prob=37
 cdfDrawnRecordNegativeScale main.integ=52 main.prob=52
 cdfFieldOfPairHelper main.integ=6 main.prob=10
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 cdfHeadOfListHelper main.integ=16 main.prob=23
+cdfHelperNegativeStepsOfAtoms g.integ=4 g.prob=4 main.integ=28 main.prob=30
+cdfMadePairDecreasingIntField main.integ=28 main.prob=32
+cdfMadePairLogSqrtFieldsNegative main.integ=26 main.prob=30
 cdfMadePairNegativeScaleWithAtom main.integ=26 main.prob=32
+cdfMadePairWithExpFieldNegative main.integ=28 main.prob=30
+cdfMadePairWithLeadingParameterNegative main.integ=26 main.prob=32
+cdfMixtureArmNegativeStepsOfAtoms main.integ=26 main.prob=32
+cdfNestedIncreasingHelpersRuntimeSign rec.integ=26 rec.prob=22
 cdfPairHelperBothFieldsNegative main.integ=24 main.prob=48
 cdfPairHelperNegativeScale main.integ=24 main.prob=48
+cdfPairMadeUnderCoinNegative main.integ=26 main.prob=32
 cdfScalarBesideUnreadDraw main.integ=7 main.prob=5
 cdfThroughDecreasingDrawChain main.integ=10 main.prob=8
 cdfThroughDrawChainInHelper main.integ=14 main.prob=11
@@ -108,6 +117,7 @@ curriedHelperEnumArg match.integ=3 match.prob=3
 decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
+densityOfScaledPairMixtureWithAtoms main.integ=26 main.prob=30
 diffusionToy1D main.prob=9 step.prob=18
 discreteFieldComparedBesideReadFields main.prob=13 main__m001.prob=6 main__m010.prob=61 main__m011.prob=4 main__m101.prob=4 main__m110.prob=14
 discreteFloatStrictAtAtomLetFree main.integ=4 main.prob=4

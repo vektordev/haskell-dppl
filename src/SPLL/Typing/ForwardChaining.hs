@@ -9,6 +9,7 @@ module SPLL.Typing.ForwardChaining
   , FieldDerivs(..)
   , mapDerivs
   , traverseDerivs
+  , productDerivs
   , knownDerivs
   , constructorSpine
   , exposeConstructIR

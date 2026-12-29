@@ -1,5 +1,5 @@
--- | The inference of a binding's argument at the value a point inverse
--- recovered, with the change of variables taken field by field (task
+-- | The inference of a value at a sample a point inverse recovered, with the
+-- change of variables taken field by field (task
 -- cdf-of-negatively-scaled-field-complements-the-sibling).
 --
 -- A structured value is recovered from several observed slots, each field by a
@@ -8,6 +8,12 @@
 -- @(a, b)@ asks for @P(x >= a / -2.0, y <= b - 1.0)@, where the sign of the
 -- product complemented both factors. The scale of a density is per field for
 -- the same reason: a field that is a point mass has none.
+--
+-- The derivatives are handed down to where a constructor shows the fields:
+-- through the arms of an @if@ and into the body of a binding or a called
+-- function. Each field is then a scalar, measured with its one derivative. A
+-- value whose fields never show (a recursive function's result, a draw two
+-- fields read) has no CDF where a bound is turned around, and is refused.
 module SPLL.IRCompiler.Witnessed (inferWitnessed) where
 
 import SPLL.IntermediateRepresentation
@@ -16,38 +22,127 @@ import SPLL.Lang.Lang
 import SPLL.Lang.Types
 import SPLL.Typing.RType
 import SPLL.Typing.PType
-import SPLL.Typing.ForwardChaining (FieldDerivs(..), knownDerivs, mapDerivs)
+import SPLL.Typing.ForwardChaining (FieldDerivs(..), knownDerivs, mapDerivs, traverseDerivs, productDerivs)
+import SPLL.Typing.ModalityInfer (reinferGiven)
+import SPLL.Analysis (isEnumerable)
 import SPLL.Semiring
 import SPLL.IRCompiler.Monad
-import SPLL.IRCompiler.MetBounds
 import PredefinedFunctions (isFieldConstructor)
-import Control.Monad (forM)
+import Control.Monad (forM, when)
+import Control.Monad.Except (catchError)
+import Data.Maybe (isJust)
+import qualified Data.Map.Strict as Map
+import qualified Data.Set as Set
 
 -- | The probability or CDF of an expression at a sample recovered with these
 -- derivatives, the change of variables included.
 inferWitnessed :: CompilerMetadata -> Bool -> FieldDerivs -> Expr -> IRExpr -> CompilerMonad PResult
-inferWitnessed meta cumulative ds0 = go (mapDerivs literal ds0)
+inferWitnessed meta0 cumulative ds0 = go meta0 (mapDerivs literal ds0)
   where
-    sr = semiringOf meta
+    sr = semiringOf meta0
     unscaled ds = all (== IRConst (VFloat 1)) (knownDerivs ds)
     decreasing ds = cumulative && not (all staticallyIncreasing (knownDerivs ds))
-    go ds e sample
+    pt = pType . getTypeInfo
+    go meta ds e sample
       | unscaled ds = toIRInference meta cumulative e sample
       | DerivFields _ fs <- ds, Expr ti (InjF (Named name) params) <- e
       , isFieldConstructor (adtDecls meta) name, length params == length fs =
           inferConstruction meta (rType ti) name params sample $ \i _ p s ->
-            anySafeShared sr s =<< scoped (go (fs !! i) p s)
-      | decreasing ds, pType (getTypeInfo e) == Deterministic, Just compared <- pointCompared (rType (getTypeInfo e)) ds = do
+            anySafeShared sr s =<< scoped (go meta (fs !! i) p s)
+      | decreasing ds, pt e == Deterministic, Just compared <- pointCompared (rType (getTypeInfo e)) ds = do
           v <- mkVariable "field_point"
           x <- toIRGenerate meta e
           setVariables [(v, x)]
           return (mass (compared (IRVar v) sample))
-      | decreasing ds, length (knownDerivs ds) > 1 = decreasingFields meta (fieldDerivPaths (adtDecls meta) ds) e sample
+      | [_] <- knownDerivs ds = byProduct meta ds e sample
+      -- Increasing bounds are the plain CDF's, and a mass has no scale.
+      | cumulative && not (decreasing ds) || not cumulative && isEnumerable (tags (getTypeInfo e)) =
+          toIRInference meta cumulative e sample
       | otherwise = do
-          let deriv = foldr1 (IROp OpMult) (knownDerivs ds)
-              at c = toIRInference (covOperandMeta cumulative deriv meta) c e sample
-          res <- at cumulative
-          pointInverseCoV meta cumulative deriv res (at False)
+          inside <- (Just <$> scoped (do
+            -- Named here, for they and the sample are read under binders of
+            -- the value's own.
+            ds' <- traverseDerivs (named "deriv") ds
+            s' <- named "field_sample" sample
+            goInside meta ds' e s')) `catchError` (\_ -> return Nothing)
+          case inside of
+            Just o -> inline o
+            Nothing | cumulative -> unturned meta ds e sample
+                    | otherwise -> byProduct meta ds e sample
+    -- Where the fields of a value come from, when it is no constructor.
+    goInside meta ds e sample = case e of
+      Expr ti (IfThenElse (Expr _ (InjF (Named "not") [c])) a b) -> goInside meta ds (Expr ti (IfThenElse c b a)) sample
+      Expr _ (IfThenElse c a b) -> inferConditional meta (`go` ds) c a b sample
+      _ | Just (params, args, body, m) <- opened meta e -> do
+            -- An argument the body reads once stands at its read, where it has
+            -- its own law; a known one is bound.
+            let known = [ (p, a) | ((_, p), a) <- zip params args, pt a == Deterministic ]
+                random = [ (p, a) | ((_, p), a) <- zip params args, pt a /= Deterministic, p `Set.member` freeVarsExpr body ]
+            when (or [ p `Set.member` freeVarsExpr a | (_, p) <- params, a <- args ]
+                  || not (all (\(p, a) -> readOnceInPlace p a body && all (isKnown m) (Set.toList (freeVarsExpr a))) random)) $
+              noFields e
+            vals <- forM known $ \(_, a) -> named "arg" =<< toIRGenerate meta a
+            setVariables (zip (map fst known) vals)
+            let inPlace b = foldr (uncurry substituteVar) b random
+                names = map fst known
+                m' = recoverVars names m { typeEnv = [ (p, (rType (getTypeInfo a), False)) | (p, a) <- known ] ++ typeEnv m
+                                         , inPlaceArgs = [ (p, a, nodeChainNames body) | (p, a) <- random ] ++ inPlaceArgs m }
+            -- Annotated anew: a function's body was, with its parameters known.
+            go m' ds (reinferGiven (reinferContext m') (recoveredVars m') (inPlace body)) sample
+      _ -> noFields e
+    -- A name that is no local, or one whose value is fixed here.
+    isKnown m n = Map.notMember n (lawEnv m) || n `elem` recoveredVars m
+    noFields e = refuse (chainName (getTypeInfo e)) "the fields of the value do not show"
+    -- A binding, or a saturated call of a top-level function or its bare name:
+    -- the parameters, their arguments, the body and the scope to compile it in.
+    opened meta e = case flattenApplySpine e of
+      (Expr _ (Var f), args) | Just (params, body) <- parametersOf (length args) =<< callee meta f ->
+        Just (params, args, body, meta { enteredCallees = enteredCallees meta + 1 })
+      (l@(Expr _ (Lambda _ _)), args) | Just (params, body) <- parametersOf (length args) l -> Just (params, args, body, meta)
+      _ -> Nothing
+    -- A top-level function's definition, where it can be compiled here.
+    callee meta f = case lookup f fns of
+      Just body | enteredCallees meta < 6, Map.notMember f (lawEnv meta), not (recursive f)
+                , all (`Map.notMember` lawEnv meta) (filter (isJust . (`lookup` fns)) (Set.toList (freeVarsExpr body))) -> Just body
+      _ -> Nothing
+      where
+        fns = functions (compilingProgram meta)
+        calls g = maybe [] (filter (isJust . (`lookup` fns)) . Set.toList . freeVarsExpr) (lookup g fns)
+        recursive g = g `Set.member` reach Set.empty (calls g)
+        reach seen [] = seen
+        reach seen (g : gs) | g `Set.member` seen = reach seen gs
+                            | otherwise = reach (Set.insert g seen) (calls g ++ gs)
+    parametersOf :: Int -> Expr -> Maybe ([(RType, String)], Expr)
+    parametersOf 0 body = if isTArrowType (rType (getTypeInfo body)) then Nothing else Just ([], body)
+    parametersOf n (Expr ti (Lambda p b)) | TArrow t _ <- rType ti, not (isTArrowType t) =
+      (\(ps, body) -> ((t, p) : ps, body)) <$> parametersOf (n - 1) b
+    parametersOf _ _ = Nothing
+    named n x = case x of
+      IRConst _ -> return x
+      _ -> do
+        v <- mkVariable n
+        setVariables [(v, x)]
+        return (IRVar v)
+    -- One derivative for the whole value: exact where one field was recovered.
+    byProduct meta ds e sample = do
+      let deriv = productDerivs ds
+          at c = toIRInference (covOperandMeta cumulative deriv meta) c e sample
+      res <- at cumulative
+      pointInverseCoV meta cumulative deriv res (at False)
+    -- The CDF, where no bound turns out to be turned around.
+    unturned meta ds e sample
+      | any staticallyDecreasing (knownDerivs ds) = refuse (chainName (getTypeInfo e)) noCdf
+      | otherwise = do
+          let increasing = foldr (\d acc -> andIR (IROp OpGreaterThan d (IRConst (VFloat 0))) acc) (IRConst (VBool True)) (knownDerivs ds)
+          plainO <- scoped (toIRInference meta True e sample)
+          plain <- closeResult sr "increasing" [increasing] plainO
+          return (zipResult (IRIf increasing) plain (mkPResult (sealP (IRError noCdf)) dim0 const0 constFalseIR))
+    staticallyDecreasing d = case d of
+      IRConst (VFloat x) -> x < 0
+      _ -> False
+    noCdf = "cannot compute a cumulative distribution through a structured value a field of which is read with a"
+      ++ " decreasing step (a negative factor, a subtraction from a constant, ...): the value is made where its"
+      ++ " fields do not show, so the bound of that one field cannot be turned around"
     -- A point against its bounds, each the way its field's derivative points.
     -- Compared here and not through the complement: the two tests of a value
     -- a rounding error off its bound would not add up.
@@ -63,86 +158,30 @@ inferWitnessed meta cumulative ds0 = go (mapDerivs literal ds0)
                           (maskSR sr (IRIf (IROp OpGreaterThan s v) (equalityGuard rt v s) (IRConst (VBool True))))))
       _ -> Nothing
 
--- | A derivative folded where it is a product of literals, so that a chain of
--- shifts reads as the unit it is.
+-- | A derivative folded where it is made of literals, so that a chain of
+-- shifts reads as the unit it is, and a literal factor as its sign.
 literal :: IRExpr -> IRExpr
-literal d0 = case fold (pruneDeadLetIns d0) of
-  Just x -> IRConst (VFloat x)
-  Nothing -> d0
+literal d0 = maybe d0 (IRConst . VFloat) (number =<< fold Map.empty (pruneDeadLetIns d0))
   where
-    fold d = case d of
-      IRConst (VFloat x) -> Just x
-      IROp OpMult a b -> (*) <$> fold a <*> fold b
-      IRUnaryOp OpNeg a -> negate <$> fold a
-      IRLetIn _ _ b -> fold b
-      IRApply (IRLambda _ b) _ -> fold b
+    number v = case v of
+      VFloat x | not (isNaN x || isInfinite x) -> Just x
       _ -> Nothing
-
--- | The CDF of a value whose fields are not told apart by its expression (an
--- @if@ between tuples, a call), where some of their bounds are turned around:
---
--- > P(X >= a, E) = P(X <= inf, E) - P(X < a, E)
---
--- field by field, both terms CDFs of the value. A Float is below @a@ where it
--- is at most a hair less: the bound is itself recovered in floats, and a mass
--- at it, off by a rounding error, belongs to the event.
-decreasingFields :: CompilerMetadata -> [(SlotPath, IRExpr)] -> Expr -> IRExpr -> CompilerMonad PResult
-decreasingFields meta0 fields e sample = do
-  signs <- forM turning $ \(p, d) -> do
-    down <- mkVariable "turned"
-    setVariables [(down, notIR (IROp OpGreaterThan d (IRConst (VFloat 0))))]
-    return (p, IRVar down)
-  let anyTurned = foldr (orIR . snd) constFalseIR signs
-  plainO <- scoped (toIRInference meta True e sample)
-  plain <- closeResult sr "bounded" [notIR anyTurned] plainO
-  turnedO <- scoped (someTurned signs)
-  turnedRes <- closeResult sr "turned" [anyTurned] turnedO
-  return (zipResult (IRIf anyTurned) turnedRes plain)
-  where
-    -- One call of the CDF per subset of these fields.
-    someTurned signs
-      | length turning > 6 = return (refusal "too many of its fields are scaled")
-      | Just ends <- mapM (fieldEnds . slotType localAdts (rType (getTypeInfo e)) . fst) signs = do
-          x <- mkVariable "witness"
-          f <- mkVariable "cdf_at"
-          s <- mkVariable "at"
-          o <- scoped (toIRInference meta True e (IRVar s))
-          setVariables [(x, sample), (f, IRLambda s (closeExpr o packResult))]
-          r <- turned (IRVar f) (zip signs ends) (IRVar x)
-          return r { rImposs = constFalseIR }
-      | otherwise = return (refusal "one of its fields has no order")
-    meta = unpruned meta0
-    sr = semiringOf meta
-    localAdts = adtDecls meta
-    turning = filter (not . staticallyIncreasing . snd) fields
-    refusal why = mkPResult (sealP (IRError ("cannot compute a cumulative distribution through a structured value"
-      ++ " read with a decreasing step: " ++ why))) dim0 const0 constFalseIR
-    turned f [] x = do
-      r <- mkVariable "at_field"
-      setVariables [(r, IRApply f x)]
-      return (unpackResult r)
-    turned f (((p, down), (top, below)) : rest) x = do
-      let at = projectSlot p x
-          turnsHere = andIR down (notIR (unobserved p x))
-      turns <- bind "turns" turnsHere
-      lower <- bind "below" (IRIf turns (setSlot localAdts p (below at) x) x)
-      low <- turned f rest lower
-      highO <- scoped (turned f rest =<< bind "above" (setSlot localAdts p top x))
-      high <- closeResult sr "high" [turns] highO
-      highV <- bind "unbounded" (unP (rProb high))
-      lowV <- bind "bounded" (unP (rProb low))
-      v <- bind "turned_cdf" (IRIf turns (IRIf (IROp OpGreaterThan highV lowV) (measureDiffSR sr highV lowV) (srZero sr)) lowV)
-      return (onProb (const v) low)
-    -- What every value of the field is at most, and what those below a value
-    -- are. A Float's is a number and not a wildcard, which a binding inside
-    -- the value may have no answer to.
-    fieldEnds rt = case rt of
-      Just TFloat -> Just (IRConst (VFloat (1 / 0)), \a -> IROp OpSub a (IROp OpMult (IRConst (VFloat 1e-12)) (IROp OpPlus (IRConst (VFloat 1)) (IRUnaryOp OpAbs a))))
-      Just TInt -> Just (IRConst VAny, \a -> IROp OpSub a (IRConst (VInt 1)))
+    fold env d = case d of
+      IRConst v -> Just v
+      IRVar n -> Map.lookup n env
+      IRLetIn n v b -> fold (maybe (Map.delete n env) (\x -> Map.insert n x env) (fold env v)) b
+      IRApply (IRLambda n b) v -> fold env (IRLetIn n v b)
+      IRUnaryOp OpNeg a -> float negate <$> fold env a
+      IROp op a b -> do
+        x <- number =<< fold env a
+        y <- number =<< fold env b
+        case op of
+          OpMult -> Just (VFloat (x * y))
+          OpDiv | y /= 0 -> Just (VFloat (x / y))
+          OpPlus -> Just (VFloat (x + y))
+          OpSub -> Just (VFloat (x - y))
+          _ -> Nothing
       _ -> Nothing
-    bind n x = do
-      v <- mkVariable n
-      setVariables [(v, x)]
-      return (IRVar v)
-    unobserved p x = foldr (\q acc -> IRIf (IRUnaryOp OpIsAny (projectSlot q x)) (IRConst (VBool True)) acc) (IRConst (VBool False))
-                       [ take k p | k <- [0 .. length p] ]
+    float f v = case v of
+      VFloat x -> VFloat (f x)
+      _ -> v

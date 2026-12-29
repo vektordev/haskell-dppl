@@ -963,17 +963,25 @@ cdf-of-negatively-scaled-field-complements-the-sibling):
   the CDF turned both bounds around where one slot was decreasing. The steps of
   the spine (`DerivStep`) now pick the field's own.
 - **Measuring it.** With `draw p = (Normal, Uniform) in f p`, the argument is
-  measured at the witness by `IRCompiler/Witnessed`: a constructor
-  application field by field, each with its own scale and its own turned bound
-  (a field that is a point mass has no scale). An argument that does not show
-  its fields (an `if` between tuples, a call) turns a field's bound around by
-  `P(X >= a, E) = P(X <= inf, E) - P(X < a, E)`, both CDFs of the argument
-  (`decreasingFields`). The density of such an
-  argument still takes the product (known issue
-  `densityOfScaledPairMixtureScalesPointMass`).
+  measured at the witness by `IRCompiler/Witnessed`. The derivatives are handed
+  down to where a constructor shows the fields: through the arms of an `if`,
+  into a binding's or a non-recursive function's body, with an argument the
+  body reads once standing at its read. Each field is then a scalar with its
+  own scale and its own turned bound (a point mass has no scale).
 
-Corpus: `let-bindings/cdfPairHelper*Negative*`, `cdfDrawnPair*NegativeScale*`,
-`cdfDrawnRecordNegativeScale`, `tupleDrawWrappedTwice`.
+Where no constructor shows (a recursive function's result, a draw two fields
+read, a helper taking the pair apart again), a turned bound is refused:
+statically where the derivative is a negative literal, else at run time. With
+no bound turned around, the value's own CDF is the answer. There is no way
+around it through the whole value's CDF: `P(X >= a, E) = P(E) - P(X < a, E)`
+needs an unbounded and a strict query, and neither survives the inverses inside
+the value (`exp` at infinity, a hair below an atom). The density of such a value
+still takes the product, which is wrong only where a scaled field is a point mass
+(task cdf-of-nested-pair-helpers-with-negative-factor-refused).
+
+Corpus: `let-bindings/cdfPairHelper*Negative*`, `cdfDrawn*Negative*`,
+`cdfMade*Negative*`, `cdfHelperNegativeStepsOfAtoms`, `tupleDrawWrappedTwice`,
+`densityOfScaledPairMixtureWithAtoms`.
 
 ## Several reads of a structured variable merge field by field
 
