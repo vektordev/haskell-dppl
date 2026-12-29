@@ -349,11 +349,13 @@ harnessRoutingError backend tc =
 -- "skip the dim check because the actual probability happened to be zero"
 -- special case (see docs/testing.md, "`.tst` expectations", task
 -- tst-dim-unasserted-at-zero-probability). 'Impossible' asserts prob=0, dim=0
--- and imposs=True.
+-- and imposs=True. A row that states no flag still refuses one on a non-zero
+-- probability: a product prunes by the flag, a mixture drops by it.
 checkExpectation :: String -> String -> Expectation -> Double -> Int -> IRValue -> Property
 checkExpectation probLabel name (Possible (VFloat expectedProb) expectedDim mImp) outProb outDim res =
   counterexample (probLabel ++ " differs for test case " ++ name ++ ". Expected: " ++ show expectedProb ++ " Got: " ++ show outProb) ((abs (outProb - expectedProb)) < probTolerance) .&&.
     counterexample ("Dimensionality differs for test case " ++ name ++ ". Expected: " ++ show expectedDim ++ " Got: " ++ show outDim) (outDim === expectedDim) .&&.
+    counterexample ("A probability of " ++ show outProb ++ " is flagged impossible for test case " ++ name) (outProb == 0 || resultImpossible res /= Just True) .&&.
     checkImposs name mImp res
 checkExpectation _ name (Possible other _ _) _ _ _ =
   counterexample ("malformed expected result in test case " ++ name ++ ": the probability must be a float, got " ++ show other) False

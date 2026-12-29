@@ -150,7 +150,7 @@ query's elements. Inside a function body the dim of an impossible `PResult` is
 unspecified, and a combinator that reads a dim tests the flag first or only
 scales a zero with it. That keeps the flag out of every product's dim
 expression, and lets the field-constructor product skip a field with a loop or
-a call once an earlier field has ruled the construction out: `A x : rec` beside
+a call, whatever its type, once an earlier field has ruled the construction out: `A x : rec` beside
 `B y : rec` recurses once per element, not twice. A producer that builds
 result tuples by hand has to obey the rule itself; `AutoNeural.makeProb` does,
 since it sets the flag only at dim 0.
@@ -178,7 +178,14 @@ Leaves are possible; `indicatorP`/`guardP` set it on failure; `prodP` ORs;
 spells that as an `IRIf` rather than an `OpOr`: both operands of an IR
 boolean op are evaluated, and the guarded-against condition is often what
 makes evaluating the other side safe or terminating. Combining two
-already-computed flags (`prodP`, `mixWith`) uses plain `orIR`/`andIR`. The
+already-computed flags (`prodP`, `mixWith`) uses plain `orIR`/`andIR`.
+
+A flagged result must have probability zero, in cumulative mode too: products
+prune by the flag and mixtures drop by it. So a site that complements a CDF
+clears the flag (`flippedImposs`, in `scaleCoV` and `scaleCoVAtom`): under
+`10.0 - exp Normal` at `cdf(12.0)` the operand's event `exp Normal <= -2` is
+impossible, which makes the answer 1. The interpreter rows fail on any non-zero
+probability flagged impossible. The
 compiled result shape is
 `(prob, (dim, imposs))`, or with `countBranches`, `(prob, (dim, (bc,
 imposs)))`. That layout is IR contract and has one definition,

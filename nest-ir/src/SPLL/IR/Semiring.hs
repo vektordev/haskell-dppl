@@ -885,8 +885,12 @@ zip3Result f (PResult aP aDim aBC aImp) (PResult bP bDim bBC bImp) (PResult cP c
 -- probability mode multiply by |d(inverse)/d(observation)| unless the result is
 -- discrete (dim 0); in cumulative mode a decreasing transform flips the CDF.
 -- Reads the result's own dim, so call sites never name it.
+--
+-- A flipped CDF is never impossible ('flippedImposs').
 scaleCoV :: Semiring -> Bool -> IRExpr -> PResult -> PResult
-scaleCoV sr cumulative deriv r = onProb scale r
+scaleCoV sr cumulative deriv r
+  | cumulative = (onProb scale r) { rImposs = flippedImposs deriv (rImposs r) }
+  | otherwise  = onProb scale r
   where
     -- |deriv| is always a plain linearly-computed Jacobian factor (never
     -- itself a log-space value), so it needs its own log before 'srTimes'
@@ -910,12 +914,27 @@ scaleCoV sr cumulative deriv r = onProb scale r
 -- probability where it is a mass (dim 0) and possible, zero where it is a
 -- density or impossible.
 scaleCoVAtom :: Semiring -> IRExpr -> PResult -> PResult -> PResult
-scaleCoVAtom sr deriv atom = onProb flipped
+scaleCoVAtom sr deriv atom r = (onProb flipped r) { rImposs = flippedImposs deriv (rImposs r) }
   where
     atomMass = IRIf (rImposs atom) (srZero sr)
                  (IRIf (IROp OpEq (rDim atom) dim0) (unP (rProb atom)) (srZero sr))
     flipped x = IRIf (IROp OpGreaterThan deriv const0) x
                   (srPlus sr (srComplement sr x) atomMass)
+
+-- | The impossibility flag of a CDF read through an inverse with this
+-- derivative, from the operand's. Only an increasing inverse passes it on. A
+-- decreasing one complements the CDF, so where the operand cannot lie at or
+-- below the bound the answer is 1 (@10.0 - exp Normal@ at @cdf(12.0)@): the
+-- complement of an impossible event is certain. Its own zero, an operand
+-- wholly below the bound, stays a possible zero mass, as it always was. The
+-- flag of a certain event used to survive the flip and dropped the arm from a
+-- mixture and pruned its product to 0 (task
+-- impossible-branch-dimension-semantics).
+flippedImposs :: IRExpr -> IRExpr -> IRExpr
+flippedImposs deriv imposs
+  | imposs == constFalseIR = imposs
+  | IRConst (VFloat d) <- deriv = if d > 0 then imposs else constFalseIR
+  | otherwise = IRIf (IROp OpGreaterThan deriv const0) imposs constFalseIR
 
 -- | The ANY-safe wrapper of 'toIRInferenceSave': a marginal query over this
 -- expression contributes mass 1, dim 0, no branches, without evaluating the body.

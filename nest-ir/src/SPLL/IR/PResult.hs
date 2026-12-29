@@ -160,15 +160,24 @@ zeroImpossibleDim layout closure fresh = go Set.empty
       IRIf c t f    -> IRIf c (go known t) (go known f)
       _ | Just fields <- literalFields layout e -> literal known e fields
         | closure || obeys known e -> e
-        | otherwise -> bound known e
+        | otherwise -> bound e
     -- The flag is copied into the dim only where the copy is small; otherwise
-    -- the whole result is bound, so that nothing in it is computed twice.
-    literal known e fields = case (lookup FieldDim fields, lookup FieldImpossible fields) of
-      (Just dim, Just flag)
-        | Just dim' <- guardDim known flag dim ->
-            packFields layout (\f -> if f == FieldDim then dim' else fromMaybe dim (lookup f fields))
-      _ -> bound known e
-    bound known e = IRLetIn fresh e (literal known (IRVar fresh) [(f, fieldOf layout f (IRVar fresh)) | f <- layoutFields layout])
+    -- the fields are bound first, so that nothing in them is computed twice.
+    -- The branch count stays out of that binding: nothing here reads it, and
+    -- 'stripBranchCount' drops it off the result but not off a bound tuple.
+    literal known e fields = case guardDim known (get FieldImpossible) (get FieldDim) of
+      Just dim -> with (\f -> if f == FieldDim then dim else get f)
+      Nothing  -> IRLetIn fresh (packFields WithoutBranchCount get)
+        (with (\f -> if f == FieldBranches then get f else guarded WithoutBranchCount f))
+      where
+        get f = fromMaybe (error ("zeroImpossibleDim: no " ++ show f ++ " in " ++ show e)) (lookup f fields)
+        with = packFields layout
+    bound e = IRLetIn fresh e (packFields layout (guarded layout))
+    -- The fields of the result @fresh@ is bound to.
+    guarded l f = case f of
+      FieldDim -> IRIf (read' FieldImpossible) zero (read' FieldDim)
+      _        -> read' f
+      where read' g = fieldOf l g (IRVar fresh)
 
     -- @if flag then 0 else dim@, with the test pushed into the arms and the
     -- let-block the two share (an @ANY@ test guards every field, and a leaf

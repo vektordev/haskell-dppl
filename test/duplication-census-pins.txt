@@ -27,7 +27,7 @@ aliasedParameterOfNestedTupleArgument h.integ=3 main.prob=18
 aliasedParameterOfRandomTupleArgument main.prob=9
 aliasInLambdaPassedToNestedLambda main.integ=3 main.prob=3
 aliasInOwnDrawSlotsSelfContained main.integ=3 main.prob=3
-aliasInTupleRoundtrip main.prob=25 main__m01.prob=6 main__m10.prob=6
+aliasInTupleRoundtrip main.prob=25 main__m01.prob=6 main__m10.prob=5
 aliasInWitnessedChainAnyMarginal main__m011.prob=4
 aliasReadTwice main__m10.prob=6
 aliasedTupleBothFields main.prob=7 main__m01.prob=6 main__m10.prob=6
@@ -116,6 +116,13 @@ enumNeuralDeadBranchFreshDraw main.prob=4
 equals oneOfThree.integ=4 oneOfThree.prob=4
 equalsCoin main.prob=3
 fieldDiscardsComparedDraw main.integ=11 main.prob=8
+flippedCdfCertain main.prob=3
+flippedCdfCertainBothCalls cost.prob=3
+flippedCdfCertainDiscreteSibling main.prob=4
+flippedCdfCertainList main.prob=4
+flippedCdfCertainSqrtFirst main.integ=3 main.prob=5
+flippedCdfCertainTupleFirst main.prob=4
+flippedCdfCertainTupleSecond main.integ=3 main.prob=5
 fourLeafTupleDrawReadLeafByLeaf main.prob=52 main__m0001.prob=20 main__m0010.prob=20 main__m0011.prob=6 main__m0100.prob=20 main__m0101.prob=10 main__m0110.prob=10 main__m0111.prob=4 main__m1000.prob=20 main__m1001.prob=10 main__m1010.prob=10 main__m1011.prob=4 main__m1100.prob=10 main__m1101.prob=4 main__m1110.prob=4
 fstOfPairWrapperNestedStructuredDraw main.prob=10 main__m01.prob=4
 fstOfPairWrapperStructuredDraw main.prob=10 main__m01.prob=4
@@ -169,7 +176,7 @@ maybeFromRightNormalization main.integ=5 main.prob=5
 multExp main.integ=10 main.prob=7
 namedHelperReturnsSelectedLambda main.prob=7
 nanConstantMixture main.integ=3 main.prob=4
-negDiscreteAtomCdf main.integ=4 main.prob=4
+negDiscreteAtomCdf main.integ=3 main.prob=4
 negativeScaledLogNormalParam h.integ=3 h.prob=3
 nestedTupleAccessorCompilesFast main.integ=4 main.prob=4
 nestedTupleAnyUnderHeadOfIf main.prob=4
@@ -239,7 +246,7 @@ planSlicePartialAny main.prob=18
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
-recipAcrossPoleAtoms main.integ=4 main.prob=4
+recipAcrossPoleAtoms main.integ=3 main.prob=4
 recipPositiveSupportCdf main.integ=5 main.prob=4
 recordReadThroughParameterAndAlias main.prob=27
 recordSharedFieldGroups main__c1m010.prob=4 main__c2m10.prob=3
@@ -286,7 +293,7 @@ structuredDrawHelperReadsWholeTuple main.integ=17 main.prob=17
 symbolSelectedByHelper nth.integ=3
 tensorDiffusionTrajectory main.prob=12 step.prob=13
 topKComplementAnyExcept main.prob=3
-topKComplementCdfFlip main.integ=4 main.prob=4
+topKComplementCdfFlip main.integ=3 main.prob=4
 topKComplementCondition main.integ=4 main.prob=4
 topKPrunesInsideCondition main.integ=4 main.prob=4
 trajectoryTailBoundAsTuple main.prob=5 main__m10.prob=5

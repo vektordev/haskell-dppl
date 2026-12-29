@@ -17,7 +17,7 @@ import PredefinedFunctions
 import SPLL.Analysis (isEnumerable, enumerableDomain)
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List ((\\))
+import Data.List ((\\), find)
 import Data.Functor ((<&>))
 import Control.Applicative ((<|>))
 import SPLL.Typing.ForwardChaining
@@ -216,8 +216,9 @@ toIRInferenceSave meta cumulative expr sample = do
 -- @P(v >= 0)@ is the same flip at the fixed bound 0, the operand's mass at 0
 -- included through the same atom rule. The caller's @meta@ is
 -- 'covOperandMeta''s, so both CDFs are compiled unpruned, as the complement
--- and the difference require. A sum or difference is impossible only where
--- both parts are.
+-- and the difference require. No answer here is flagged impossible: each is a
+-- complement or a difference of flipped CDFs ('scaleCoV'), whose zero is a
+-- possible zero mass.
 recipAcrossPole :: CompilerMetadata -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
                 -> CompilerMonad PResult
 recipAcrossPole meta operandAt sample flipped = do
@@ -233,8 +234,8 @@ recipAcrossPole meta operandAt sample flipped = do
                   (measureDiffSR sr pFlip pGe0)
       across = mkPResult (sealP nonZero) (rDim flipped)
                  (IROp OpPlus (rBranches flipped) (rBranches geZero))
-                 (andIR (rImposs flipped) (rImposs geZero))
-      atZero = onProb (srComplement sr) geZero
+                 constFalseIR
+      atZero = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
   return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
 
 anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
@@ -243,6 +244,35 @@ anyAtUserConstructor meta name sample act
       o <- scoped act
       anySafeShared (semiringOf meta) sample o
   | otherwise = act
+
+-- | Is this type discrete through and through? The field-constructor equation
+-- prunes a field of such a type whatever it costs, and a continuous one only
+-- where it loops or calls (see there). This is a choice about cost, not about
+-- the answer, so 'False' for an unknown or open type is safe.
+discreteThroughout :: [ADTDecl] -> RType -> Bool
+discreteThroughout decls = go []
+  where
+    go seen ty = case ty of
+      TBool        -> True
+      TInt         -> True
+      TSymbol      -> True
+      TUnit        -> True
+      NullList     -> True
+      ListOf t     -> go seen t
+      TTensor _ t  -> go seen t
+      Tuple a b    -> go seen a && go seen b
+      TEither a b  -> go seen a && go seen b
+      -- A recursive ADT is discrete as long as no reachable field is
+      -- continuous; revisiting a name already on the stack adds no new
+      -- field types, so it answers 'True' and lets the other arms decide.
+      TADT n
+        | n `elem` seen -> True
+        | otherwise     -> case find ((== n) . dataName) decls of
+            Nothing -> False
+            Just d  -> all (go (n : seen) . snd) (concatMap snd (constructors d))
+      -- TFloat, TVarR (may be instantiated continuous), TThetaTree, TArrow,
+      -- BottomTuple, GreaterType, NotSetYet.
+      _            -> False
 
 toIRInference :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
 --toIRInference meta cumulative expr sample | trace (show expr) False = undefined
@@ -1177,23 +1207,29 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
   -- 'rImposs' is taken AFTER guarding, so it already carries this field's own
   -- applicability test and prune guard; a field is thus pruned if any
   -- predecessor was impossible for any reason, not only an indicator mismatch.
-  -- An all-constant accumulator adds no guard at all, which is what keeps
-  -- cumulative mode untouched: its deterministic fields are 'mass'es with no
-  -- impossibility flag, so nothing ever accumulates there.
+  -- An all-constant accumulator adds no guard at all. Cumulative mode prunes
+  -- too: a tuple's CDF is the product of its fields', so one field that cannot
+  -- lie at or below its bound makes it 0. That needs the flag to mean P = 0
+  -- there as well, which a flipped CDF has to see to ('scaleCoV').
   --
   -- A pruned field's dim is lost with the rest of it, and cannot be recovered:
   -- a recursive call's dim is a projection off the call's own result. That is
   -- no loss, for the product is impossible, and an impossible result's dim is
   -- 0 whatever its factors' dims add up to ("SPLL.IR.Semiring", "The dim of an
   -- impossible result"; task impossible-branch-dimension-semantics). Before
-  -- that rule only a field without a Float in its type was pruned.
+  -- that rule no field with a Float in its type could be pruned.
   --
-  -- Only a field that loops or calls ('openIterates') is worth the guard. A
-  -- leaf's few operations cost less than the test, which would also hide its
-  -- constant dim and flag from folding.
-  let pruneGuards accImposs fieldO
-        | accImposs == constFalseIR || not (openIterates fieldO) = []
-        | otherwise = [notIR accImposs]
+  -- A continuous field is pruned only where it loops or calls
+  -- ('openIterates'): a leaf's few operations cost less than the test, which
+  -- would also hide its constant flag from folding (+0.9% emitted IR over the
+  -- corpus). A discrete field is pruned always: the guard and the flag it
+  -- reads mark the product as a block, which the levels above share
+  -- ('blockNests'), and without it a constant tuple read off a large sample
+  -- copied that sample into every field of every level.
+  let pruneGuards fieldType accImposs fieldO
+        | accImposs == constFalseIR = []
+        | openIterates fieldO || discreteThroughout (adtDecls meta) fieldType = [notIR accImposs]
+        | otherwise = []
   (revFieldResults, _) <- foldM
     (\(acc, accImposs) (inV, p) -> do
       let inv = inversionFor resolvedName inV inversions
@@ -1207,7 +1243,7 @@ toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params
       -- computation is isolated and re-guarded on its own applicability test
       -- rather than left in the ambient scope (as 'guardedSubInference' does).
       fieldO <- scoped (probF meta cumulative p (inlineSample invBody))
-      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards accImposs fieldO) fieldO
+      fieldRes <- closeResult (semiringOf meta) "guarded" (appTExpr : pruneGuards (rType (getTypeInfo p)) accImposs fieldO) fieldO
       -- Bind the accumulator: an inline field's flag already contains
       -- 'accImposs' (through its prune guard), so the unbound OR would hold
       -- it twice and N fields would copy the first flag 2^N times. Binding
