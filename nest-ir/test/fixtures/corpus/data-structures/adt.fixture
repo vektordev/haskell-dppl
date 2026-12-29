@@ -596,6 +596,11 @@ IRFixture
             (IROp OpPlus (IRVar "l_78_pA") (IRVar "l_79_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_76_armT"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_77_armF")))))
+            (IRConst (VInt 0))
+            (IRIf
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_76_armT"))))
             (IRVar "l_81_dimB")
             (IRIf
@@ -607,7 +612,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_81_dimB") (IRVar "l_80_dimA"))
             (IRVar "l_81_dimB")
-            (IRVar "l_80_dimA")))),
+            (IRVar "l_80_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf
@@ -1091,6 +1096,11 @@ IRFixture
             (IROp OpPlus (IRVar "l_78_pA") (IRVar "l_79_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_76_armT"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_77_armF")))))
+            (IRConst (VInt 0))
+            (IRIf
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_76_armT"))))
             (IRVar "l_81_dimB")
             (IRIf
@@ -1102,7 +1112,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_81_dimB") (IRVar "l_80_dimA"))
             (IRVar "l_81_dimB")
-            (IRVar "l_80_dimA")))),
+            (IRVar "l_80_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf

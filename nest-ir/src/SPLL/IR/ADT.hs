@@ -146,12 +146,12 @@ anyCtorTestMessage ctor =
 -- by a constructor that has no such field -- @color Nil@, where @color@ is a
 -- field of @Obj@.
 --
--- An accessor's generated type is @ADT ty -> fieldType@: it accepts *any*
--- value of the ADT, so 'RInfer' cannot reject this. Refining the type per
--- constructor was considered and declined -- the constructor of a value is a
--- runtime property, and encoding it in the type is not something Haskell itself
--- solves in a principled way either. So the accessor stays partial and the
--- failure stays at run time; what this fixes is that the failure used to be
+-- This is the partial read, of type @ADT ty -> fieldType@, which accepts any
+-- value of the ADT. Source can't write it for a type with several constructors:
+-- there an accessor answers a @Maybe@, and a @case@ makes this read behind the
+-- constructor's test (@AlgebraicDataTypes.fieldRead@). It stays the primitive of
+-- the IR and the runtimes, so code that reads past its test, or a hand-written
+-- call of the emitted module, meets this message. What it fixed is that the failure used to be
 -- unreadable and different everywhere: a bare @AttributeError: \'Nil\' object
 -- has no attribute \'color\'@ in Python, a @MethodError@ in Julia, and an
 -- interpreter message that named the *field* where it said "type"

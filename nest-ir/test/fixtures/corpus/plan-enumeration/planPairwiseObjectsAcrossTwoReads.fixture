@@ -233,11 +233,10 @@ IRFixture
             (IRApply
             (IRLambda "b"
             (IRIf
-            (IRLetIn "l_2_l_0_a" (IRVar "a") (IRApply (IRVar "isNoObj") (IRVar "l_2_l_0_a")))
-            (IRConst (VBool False))
             (IRIf
-            (IRLetIn "l_5_l_3_a" (IRVar "b") (IRApply (IRVar "isNoObj") (IRVar "l_5_l_3_a")))
-            (IRConst (VBool False))
+            (IRLetIn "l_2_l_0_a" (IRVar "a") (IRApply (IRVar "isObj") (IRVar "l_2_l_0_a")))
+            (IRLetIn "l_5_l_3_a" (IRVar "b") (IRApply (IRVar "isObj") (IRVar "l_5_l_3_a")))
+            (IRConst (VBool False)))
             (IRLetIn "l_9_l_6_a"
             (IRLetIn "l_12_l_10_a"
             (IRLetIn "l_15_l_13_a" (IRVar "a") (IRApply (IRVar "position") (IRVar "l_15_l_13_a")))
@@ -246,7 +245,8 @@ IRFixture
             (IRLetIn "l_18_l_16_a"
             (IRLetIn "l_21_l_19_a" (IRVar "b") (IRApply (IRVar "position") (IRVar "l_21_l_19_a")))
             (IRApply (IRVar "x") (IRVar "l_18_l_16_a")))
-            (IROp OpLessThan (IRVar "l_9_l_6_a") (IRVar "l_9_l_7_b")))))))
+            (IROp OpLessThan (IRVar "l_9_l_6_a") (IRVar "l_9_l_7_b"))))
+            (IRConst (VBool False))))
             (IRApply (IRVar "readObj_auto_gen") (IRVar "s2"))))
             (IRApply (IRVar "readObj_auto_gen") (IRVar "s1")))),
             "Generates a random sample of the main function"),
@@ -265,18 +265,6 @@ IRFixture
             (IRLetIn "l_1_nn_raw"
             (IRApply (IRVar "readObj") (IRVar "s2"))
             (IRLetIn "l_2_enum_mass"
-            (IROp OpPlus
-            (IRIf
-            (IROp OpEq (IRConst (VBool False)) (IRVar "sample"))
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
-            (IRConst (VFloat 0.0)))
-            (IROp OpPlus
-            (IRIf
-            (IROp OpEq (IRConst (VBool False)) (IRVar "sample"))
-            (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
-            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 0)]))
-            (IRConst (VFloat 0.0)))
             (IROp OpPlus
             (IRIf
             (IROp OpEq (IRConst (VBool True)) (IRVar "sample"))
@@ -301,6 +289,7 @@ IRFixture
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 6)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 6)]))))))))))
             (IRConst (VFloat 0.0)))
+            (IROp OpPlus
             (IRIf
             (IROp OpEq (IRConst (VBool False)) (IRVar "sample"))
             (IROp OpMult
@@ -323,6 +312,20 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 6)])
             (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 6)]))))))))))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 0)]))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRVar "sample"))
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
+            (IRConst (VFloat 0.0)))
             (IRConst (VFloat 0.0))))))
             (IRConstruct TgTuple
             [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 1.0)) (IRVar "l_2_enum_mass"),
@@ -334,9 +337,12 @@ IRFixture
             [IRDestruct AcFst (IRVar "l_3_any_shared"),
             IRConstruct TgTuple
             [IRIf
+            (IRDestruct AcSnd (IRVar "l_3_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VInt 0))
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)))),
             IRDestruct AcSnd (IRVar "l_3_any_shared")]]))
             (IRError "p(main): query value does not conform to return type TBool")))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
@@ -356,17 +362,6 @@ IRFixture
             (IRApply (IRVar "readObj") (IRVar "s2"))
             (IRLetIn "l_2_enum_mass"
             (IROp OpPlus
-            (IRIf
-            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
-            (IRConst (VFloat 0.0)))
-            (IROp OpPlus
-            (IRIf
-            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
-            (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
-            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 0)]))
-            (IRConst (VFloat 0.0)))
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
             (IROp OpMult
@@ -386,7 +381,21 @@ IRFixture
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 6)]))
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 6)])
-            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 6)]))))))))))))
+            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 6)]))))))))))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IRBuiltin BListIndex [IRVar "l_1_nn_raw", IRConst (VInt 0)]))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))))
             (IRConstruct TgTuple
             [IRIf
             (IRVar "sample")
@@ -405,7 +414,10 @@ IRFixture
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_3_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRVar "l_3_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
             IRDestruct AcSnd (IRVar "l_3_any_shared")]]))
             (IRError "cdf(main): query value does not conform to return type TBool")))),
             "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
@@ -427,7 +439,7 @@ IRFixture
           normalFun = Nothing,
           groupDoc = "Function group main",
           refusedVariants = [],
-          sampleDomain = Just (MultiDiscretes [VBool False, VBool True]),
+          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
           maskVariantOf = Nothing}]
     [IRADTDecl {irDataName = "Color", irConstructors = [("Red", []), ("Green", []), ("Blue", [])]},
       IRADTDecl
@@ -580,7 +592,7 @@ IRFixture
             (VFloat 1.0)
             (ListCont (VFloat 2.0) (ListCont (VFloat 0.0) (ListCont (VFloat 1.0) EmptyList))))))))))],
           fqDraws = ([], []),
-          fqAnswer = VTuple (VFloat 0.6771330030444587) (VTuple (VInt 0) (VBool False))},
+          fqAnswer = VTuple (VFloat 0.6771330030444586) (VTuple (VInt 0) (VBool False))},
       FixtureQuery
         {fqGroup = "main",
           fqKind = QProbability,

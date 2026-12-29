@@ -9,7 +9,12 @@ IRFixture
             (IRLambda "v3"
             (IRApply
             (IRLambda "v2"
-            (IRLetIn "l_2_l_0_a" (IRVar "v2") (IRApply (IRVar "rhs94") (IRVar "l_2_l_0_a"))))
+            (IRLetIn "l_2_l_0_a"
+            (IRVar "v2")
+            (IRIf
+            (IRApply (IRVar "isOpt99") (IRVar "l_2_l_0_a"))
+            (IRConstruct TgRight [IRApply (IRVar "rhs94") (IRVar "l_2_l_0_a")])
+            (IRConstruct TgLeft [IRConst VUnit]))))
             (IRIf
             (IRLetIn "l_5_l_3_a" (IRVar "v3") (IRApply (IRVar "isOpt99") (IRVar "l_5_l_3_a")))
             (IRVar "v3")
@@ -25,15 +30,15 @@ IRFixture
           probFun = Just
             (IRLambda "sample"
             (IRIf
-            (IRConformsTo ITBool (IRVar "sample"))
-            (IRLetIn "l_40_any_shared"
+            (IRConformsTo (ITEither ITUnit ITBool) (IRVar "sample"))
+            (IRLetIn "l_78_any_shared"
             (IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConstruct TgTuple
             [IRConst (VFloat 1.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_7_world"
+            (IRLetIn "l_12_world"
             (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
@@ -43,33 +48,30 @@ IRFixture
             (IRUnaryOp OpNot
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
             (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
             (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
             (IRIf
             (IRApply
             (IRLambda "ast9" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
-            (IRConst (VBool True))
             (IROp OpEq
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))))
-            (IRLetIn "l_6_b"
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
+            (IRLetIn "l_11_b"
             (IRApply
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
@@ -78,32 +80,29 @@ IRFixture
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny)))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_6_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_11_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -111,14 +110,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -134,29 +133,26 @@ IRFixture
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny)))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -170,7 +166,9 @@ IRFixture
             (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
             (IRApply
             (IRLambda "ast9" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))))),
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny
@@ -178,29 +176,26 @@ IRFixture
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny)))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -212,21 +207,18 @@ IRFixture
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny)))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_11_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
@@ -236,24 +228,21 @@ IRFixture
             (IRApply
             (IRVar "Opt99")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRUnaryOp OpIsAny (IRDestruct AcFromRight (IRVar "sample")))
             (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
+            (IRDestruct AcFromRight (IRVar "sample"))))
+            (IRConst VAny)))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_11_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_11_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]]))
@@ -277,7 +266,11 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_29_world"
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_34_world"
             (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
@@ -287,19 +280,29 @@ IRFixture
             (IRUnaryOp OpNot
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
             (IRIf
+            (IRDestruct AcIsRight (IRVar "sample"))
+            (IRIf
             (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool False)))
             (IRIf
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRApply
             (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst (VBool True))
@@ -312,19 +315,29 @@ IRFixture
             (IRApply (IRVar "isOpt99") (IRVar "ast10")))
             (IRConst (VBool True))
             (IRConst (VBool False))))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRIf
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRApply
             (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst (VBool True))
@@ -333,38 +346,50 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool True))
             (IRUnaryOp OpNot
             (IROp OpEq
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VBool True))
             (IRConst (VBool False))))
-            (IRLetIn "l_28_choice"
+            (IRLetIn "l_33_choice"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRApply
             (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
-            (IRLetIn "l_10_any_shared"
+            (IRLetIn "l_15_any_shared"
             (IRIf
             (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
             (IRConstruct TgTuple
             [IRConst (VFloat 1.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_9_b"
+            (IRLetIn "l_14_b"
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
             (IRConstruct TgTuple
             [IRIf
@@ -372,22 +397,22 @@ IRFixture
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_9_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_14_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -395,14 +420,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -416,19 +441,19 @@ IRFixture
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -439,11 +464,11 @@ IRFixture
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_14_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
@@ -452,87 +477,93 @@ IRFixture
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_14_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_14_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]])))
-            (IRLetIn "l_11_pA"
+            (IRLetIn "l_16_pA"
             (IRConst (VFloat 1.0))
-            (IRLetIn "l_12_pB"
-            (IRDestruct AcFst (IRVar "l_10_any_shared"))
-            (IRLetIn "l_13_dimA"
+            (IRLetIn "l_17_pB"
+            (IRDestruct AcFst (IRVar "l_15_any_shared"))
+            (IRLetIn "l_18_dimA"
             (IRConst (VInt 0))
-            (IRLetIn "l_14_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_10_any_shared")))
+            (IRLetIn "l_19_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_15_any_shared")))
             (IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))))
-            (IRVar "l_11_pA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_15_any_shared"))))
+            (IRVar "l_16_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_13_dimA") (IRVar "l_14_dimB"))
-            (IRVar "l_11_pA")
+            (IROp OpLessThan (IRVar "l_18_dimA") (IRVar "l_19_dimB"))
+            (IRVar "l_16_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_14_dimB") (IRVar "l_13_dimA"))
-            (IRVar "l_12_pB")
-            (IROp OpSub (IRVar "l_11_pA") (IRVar "l_12_pB")))),
+            (IROp OpLessThan (IRVar "l_19_dimB") (IRVar "l_18_dimA"))
+            (IRVar "l_17_pB")
+            (IROp OpSub (IRVar "l_16_pA") (IRVar "l_17_pB")))),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))))
-            (IRVar "l_13_dimA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_15_any_shared"))))
+            (IRVar "l_18_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_13_dimA") (IRVar "l_14_dimB"))
-            (IRVar "l_13_dimA")
+            (IROp OpLessThan (IRVar "l_18_dimA") (IRVar "l_19_dimB"))
+            (IRVar "l_18_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_14_dimB") (IRVar "l_13_dimA"))
-            (IRVar "l_14_dimB")
-            (IRVar "l_13_dimA"))),
+            (IROp OpLessThan (IRVar "l_19_dimB") (IRVar "l_18_dimA"))
+            (IRVar "l_19_dimB")
+            (IRVar "l_18_dimA"))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_15_any_shared"))),
             IRConst (VBool False)]]]))))))
-            (IRLetIn "l_27_choice"
+            (IRLetIn "l_32_choice"
             (IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
-            (IRLetIn "l_17_scoped_set"
-            (IRLetIn "l_16_b"
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRLetIn "l_22_scoped_set"
+            (IRLetIn "l_21_b"
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_16_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_21_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -540,14 +571,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -561,23 +592,25 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -589,29 +622,33 @@ IRFixture
             (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
             (IRApply
             (IRLambda "ast10" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))))),
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -621,15 +658,17 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_21_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
@@ -637,62 +676,132 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_21_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_21_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]]))
-            (IRLetIn "l_20_except_pt"
+            (IRLetIn "l_25_except_pt"
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool True))
             (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))))
-            (IRLetIn "l_19_b"
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))))
+            (IRLetIn "l_24_b"
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_19_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_24_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -700,14 +809,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -718,80 +827,225 @@ IRFixture
             (IRIf
             (IROp OpEq
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))))
             (IRConst (VInt 0)))
             (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IROp OpMult
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
+            (IRApply
+            (IRLambda "ast10" (IRConst (VFloat 1.0)))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRConst (VFloat 1.0))))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_24_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
             IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply
+            (IRVar "rhs94")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRVar "rhs")
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_24_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_24_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]]))
@@ -799,77 +1053,81 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_21_pA"
-            (IRDestruct AcFst (IRVar "l_17_scoped_set"))
-            (IRLetIn "l_22_pB"
-            (IRDestruct AcFst (IRVar "l_20_except_pt"))
-            (IRLetIn "l_23_dimA"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_17_scoped_set")))
-            (IRLetIn "l_24_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_20_except_pt")))
+            (IRLetIn "l_26_pA"
+            (IRDestruct AcFst (IRVar "l_22_scoped_set"))
+            (IRLetIn "l_27_pB"
+            (IRDestruct AcFst (IRVar "l_25_except_pt"))
+            (IRLetIn "l_28_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_22_scoped_set")))
+            (IRLetIn "l_29_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_25_except_pt")))
             (IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRVar "l_22_pB")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_22_scoped_set"))))
+            (IRVar "l_27_pB")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))
-            (IRVar "l_21_pA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_except_pt"))))
+            (IRVar "l_26_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_23_dimA") (IRVar "l_24_dimB"))
-            (IRVar "l_21_pA")
+            (IROp OpLessThan (IRVar "l_28_dimA") (IRVar "l_29_dimB"))
+            (IRVar "l_26_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_24_dimB") (IRVar "l_23_dimA"))
-            (IRVar "l_22_pB")
-            (IROp OpSub (IRVar "l_21_pA") (IRVar "l_22_pB"))))),
+            (IROp OpLessThan (IRVar "l_29_dimB") (IRVar "l_28_dimA"))
+            (IRVar "l_27_pB")
+            (IROp OpSub (IRVar "l_26_pA") (IRVar "l_27_pB"))))),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRVar "l_24_dimB")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_22_scoped_set"))))
+            (IRVar "l_29_dimB")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))
-            (IRVar "l_23_dimA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_except_pt"))))
+            (IRVar "l_28_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_23_dimA") (IRVar "l_24_dimB"))
-            (IRVar "l_23_dimA")
+            (IROp OpLessThan (IRVar "l_28_dimA") (IRVar "l_29_dimB"))
+            (IRVar "l_28_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_24_dimB") (IRVar "l_23_dimA"))
-            (IRVar "l_24_dimB")
-            (IRVar "l_23_dimA")))),
+            (IROp OpLessThan (IRVar "l_29_dimB") (IRVar "l_28_dimA"))
+            (IRVar "l_29_dimB")
+            (IRVar "l_28_dimA")))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_22_scoped_set"))),
             IROp OpAnd
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))]]])))))))
-            (IRLetIn "l_26_b"
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_22_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_except_pt"))))]]])))))))
+            (IRLetIn "l_31_b"
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_26_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_31_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -877,14 +1135,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -898,23 +1156,25 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -926,29 +1186,33 @@ IRFixture
             (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
             (IRApply
             (IRLambda "ast10" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))))),
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -958,15 +1222,17 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_31_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
@@ -974,51 +1240,66 @@ IRFixture
             (IRUnaryOp OpIsAny
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_31_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_31_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]])))
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_27_choice"),
+            [IRDestruct AcFst (IRVar "l_32_choice"),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_27_choice")),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_32_choice")),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_27_choice"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_27_choice")))]]])))
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_choice")))]]])))
             (IRLetIn "l_4_residue_factor"
             (IRLetIn "v3"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRApply
             (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst VAny)
             (IRApply
             (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))))
             (IRConstruct TgTuple
             [IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny
@@ -1029,7 +1310,9 @@ IRFixture
             (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))
             (IRConst (VBool True))
             (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))
             (IRLetIn "l_3_l_0_f_rhs94"
             (IRConst (VBool False))
             (IRLetIn "l_3_l_1_f_rhs"
@@ -1043,7 +1326,10 @@ IRFixture
             [IRConst (VFloat 1.0),
             IRUnaryOp OpNot
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny
@@ -1054,7 +1340,9 @@ IRFixture
             (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))
             (IRConst (VBool True))
             (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "sample")) (IRConst VAny))
+            (IRApply
+            (IRApply (IRVar "Opt99") (IRDestruct AcFromRight (IRVar "sample")))
+            (IRConst VAny))
             (IRLetIn "l_3_l_0_f_rhs94"
             (IRConst (VBool False))
             (IRLetIn "l_3_l_1_f_rhs"
@@ -1062,18 +1350,18 @@ IRFixture
             (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))))]]]))
             (IRConstruct TgTuple
             [IROp OpMult
-            (IRDestruct AcFst (IRVar "l_28_choice"))
+            (IRDestruct AcFst (IRVar "l_33_choice"))
             (IRDestruct AcFst (IRVar "l_4_residue_factor")),
             IRConstruct TgTuple
             [IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_28_choice")))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_33_choice")))
             (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_residue_factor"))),
             IRConstruct TgTuple
             [IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_choice"))))
             (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_residue_factor")))),
             IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_choice"))))
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_residue_factor"))))]]])))
             (IRConstruct TgTuple
             [IRConst (VFloat 0.0),
@@ -1095,416 +1383,33 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_30_pA"
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_56_world"
             (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
             (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
             (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))
-            (IRLetIn "l_31_pB"
-            (IRDestruct AcFst (IRVar "l_7_world"))
-            (IRLetIn "l_32_dimA"
+            (IRUnaryOp OpNot
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
             (IRIf
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRLetIn "l_33_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_7_world")))
-            (IRLetIn "l_34_impA"
-            (IRIf
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True)))
-            (IRLetIn "l_35_pA"
-            (IRIf
-            (IRVar "l_34_impA")
-            (IRVar "l_31_pB")
-            (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
-            (IRVar "l_30_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_32_dimA") (IRVar "l_33_dimB"))
-            (IRVar "l_30_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_33_dimB") (IRVar "l_32_dimA"))
-            (IRVar "l_31_pB")
-            (IROp OpPlus (IRVar "l_30_pA") (IRVar "l_31_pB"))))))
-            (IRLetIn "l_36_pB"
-            (IRDestruct AcFst (IRVar "l_29_world"))
-            (IRLetIn "l_37_dimA"
-            (IRIf
-            (IRVar "l_34_impA")
-            (IRVar "l_33_dimB")
-            (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
-            (IRVar "l_32_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_32_dimA") (IRVar "l_33_dimB"))
-            (IRVar "l_32_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_33_dimB") (IRVar "l_32_dimA"))
-            (IRVar "l_33_dimB")
-            (IRVar "l_32_dimA")))))
-            (IRLetIn "l_38_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_29_world")))
-            (IRLetIn "l_39_impA"
-            (IROp OpAnd
-            (IRVar "l_34_impA")
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world")))))
-            (IRConstruct TgTuple
-            [IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VFloat 1.0))
-            (IRIf
-            (IRVar "l_39_impA")
-            (IRVar "l_36_pB")
-            (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))
-            (IRVar "l_35_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
-            (IRVar "l_35_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
-            (IRVar "l_36_pB")
-            (IROp OpPlus (IRVar "l_35_pA") (IRVar "l_36_pB")))))),
-            IRConstruct TgTuple
-            [IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRVar "l_39_impA")
-            (IRVar "l_38_dimB")
-            (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))
-            (IRVar "l_37_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_37_dimA") (IRVar "l_38_dimB"))
-            (IRVar "l_37_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
-            (IRVar "l_38_dimB")
-            (IRVar "l_37_dimA"))))),
-            IRConstruct TgTuple
-            [IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VFloat 1.0))
-            (IROp OpPlus
-            (IROp OpPlus
-            (IRIf
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
-            (IRIf
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world")))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool False))
-            (IROp OpAnd
-            (IRVar "l_39_impA")
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world")))))]]]))))))))))))))
-            (IRLetIn "l_r"
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_40_any_shared"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_40_any_shared")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_40_any_shared")))]]])
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_r"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
-            (IRError "p(main): query value does not conform to return type TBool")),
-            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
-          integFun = Just
-            (IRLambda "sample"
-            (IRIf
-            (IRConformsTo ITBool (IRVar "sample"))
-            (IRLetIn "l_34_any_shared"
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]])
-            (IRLetIn "l_7_world"
-            (IRIf
-            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRConst (VBool False)))
-            (IRIf
-            (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
-            (IRIf
-            (IRApply
-            (IRLambda "ast9" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))))
-            (IRLetIn "l_6_b"
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRConstruct TgTuple
-            [IROp OpMult
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
-            (IRConst (VFloat 1.0))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IROp OpMult
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VFloat 1.0))
-            (IROp OpDiv
-            (IRDensity IRNormal Linear
-            (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_6_b")) (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 0.0)))
-            (IRIf
-            (IROp OpEq
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRConst (VInt 1))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))))
-            (IRConst (VFloat 0.0))))
-            (IRIf
-            (IROp OpEq
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRConst (VInt 1))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)))
-            (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs
-            (IROp OpMult
-            (IRApply (IRLambda "ast7" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
-            (IROp OpMult
-            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRConst (VBool False)))
-            (IRApply
-            (IRLambda "ast9" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))))),
-            IRConstruct TgTuple
-            [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VInt 0))
-            (IRConst (VInt 1))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))),
-            IRConstruct TgTuple
-            [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
-            (IRConst (VFloat 0.0))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_6_b")))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 1.0)))
-            (IRConst (VFloat 0.0))),
-            IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRApply
-            (IRVar "Opt99")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst (VBool False)) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))
-            (IRConst (VBool False))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_6_b"))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_6_b")))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True)))]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_29_world"
-            (IRIf
-            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRConst (VBool False)))
+            (IRUnaryOp OpNot (IRDestruct AcIsRight (IRVar "sample")))
             (IRIf
             (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool False)))
             (IRIf
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
-            (IRApply
-            (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "isOpt99") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst (VBool True))
@@ -1517,63 +1422,50 @@ IRFixture
             (IRApply (IRVar "isOpt99") (IRVar "ast10")))
             (IRConst (VBool True))
             (IRConst (VBool False))))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRIf
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
-            (IRApply
-            (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "isOpt99") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool True))
             (IRUnaryOp OpNot
             (IROp OpEq
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VBool True))
             (IRConst (VBool False))))
-            (IRLetIn "l_28_choice"
+            (IRLetIn "l_55_choice"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
-            (IRApply
-            (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "isOpt99") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
-            (IRLetIn "l_10_any_shared"
+            (IRLetIn "l_37_any_shared"
             (IRIf
             (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
             (IRConstruct TgTuple
             [IRConst (VFloat 1.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_9_b"
+            (IRLetIn "l_36_b"
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
             (IRConstruct TgTuple
             [IRIf
@@ -1581,22 +1473,22 @@ IRFixture
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_9_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_36_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -1604,14 +1496,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -1625,19 +1517,19 @@ IRFixture
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -1648,11 +1540,11 @@ IRFixture
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_9_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_36_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
@@ -1661,87 +1553,79 @@ IRFixture
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_9_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_36_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_9_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_36_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]])))
-            (IRLetIn "l_11_pA"
+            (IRLetIn "l_38_pA"
             (IRConst (VFloat 1.0))
-            (IRLetIn "l_12_pB"
-            (IRDestruct AcFst (IRVar "l_10_any_shared"))
-            (IRLetIn "l_13_dimA"
+            (IRLetIn "l_39_pB"
+            (IRDestruct AcFst (IRVar "l_37_any_shared"))
+            (IRLetIn "l_40_dimA"
             (IRConst (VInt 0))
-            (IRLetIn "l_14_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_10_any_shared")))
+            (IRLetIn "l_41_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_37_any_shared")))
             (IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))))
-            (IRVar "l_11_pA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_37_any_shared"))))
+            (IRVar "l_38_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_13_dimA") (IRVar "l_14_dimB"))
-            (IRVar "l_11_pA")
+            (IROp OpLessThan (IRVar "l_40_dimA") (IRVar "l_41_dimB"))
+            (IRVar "l_38_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_14_dimB") (IRVar "l_13_dimA"))
-            (IRVar "l_12_pB")
-            (IROp OpSub (IRVar "l_11_pA") (IRVar "l_12_pB")))),
+            (IROp OpLessThan (IRVar "l_41_dimB") (IRVar "l_40_dimA"))
+            (IRVar "l_39_pB")
+            (IROp OpSub (IRVar "l_38_pA") (IRVar "l_39_pB")))),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))))
-            (IRVar "l_13_dimA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_37_any_shared"))))
+            (IRVar "l_40_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_13_dimA") (IRVar "l_14_dimB"))
-            (IRVar "l_13_dimA")
+            (IROp OpLessThan (IRVar "l_40_dimA") (IRVar "l_41_dimB"))
+            (IRVar "l_40_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_14_dimB") (IRVar "l_13_dimA"))
-            (IRVar "l_14_dimB")
-            (IRVar "l_13_dimA"))),
+            (IROp OpLessThan (IRVar "l_41_dimB") (IRVar "l_40_dimA"))
+            (IRVar "l_41_dimB")
+            (IRVar "l_40_dimA"))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_any_shared"))),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_37_any_shared"))),
             IRConst (VBool False)]]]))))))
-            (IRLetIn "l_27_choice"
+            (IRLetIn "l_54_choice"
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
-            (IRLetIn "l_17_scoped_set"
-            (IRLetIn "l_16_b"
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRLetIn "l_44_scoped_set"
+            (IRLetIn "l_43_b"
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_16_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_43_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -1749,14 +1633,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -1767,26 +1651,23 @@ IRFixture
             (IRIf
             (IROp OpEq
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -1795,113 +1676,121 @@ IRFixture
             (IRConst (VFloat 1.0))
             (IRUnaryOp OpAbs
             (IROp OpMult
-            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRConst (VBool False)))
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
             (IRApply
             (IRLambda "ast10" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))))),
+            (IRApply (IRVar "Slot") (IRConst VAny)))))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_16_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_43_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
             IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_16_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_43_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_16_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_43_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]]))
-            (IRLetIn "l_20_except_pt"
+            (IRLetIn "l_47_except_pt"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool True))
             (IROp OpEq
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))))
+            (IRLetIn "l_46_b"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
             (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))))
-            (IRLetIn "l_19_b"
-            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_19_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_46_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -1909,14 +1798,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -1927,80 +1816,139 @@ IRFixture
             (IRIf
             (IROp OpEq
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))))
             (IRConst (VInt 0)))
             (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IROp OpMult
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
+            (IRApply
+            (IRLambda "ast10" (IRConst (VFloat 1.0)))
+            (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRConst (VFloat 1.0))))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_19_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_46_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
             IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))
+            (IRUnaryOp OpIsAny
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny))
+            (IRIf
+            (IRApply
+            (IRVar "isOpt99")
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
+            (IRApply
+            (IRApply
+            (IRVar "Opt99")
+            (IRApply (IRVar "rhs94") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "Opt99") (IRConst VAny)) (IRConst VAny)))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_19_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_46_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_19_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_46_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]]))
@@ -2008,77 +1956,72 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_21_pA"
-            (IRDestruct AcFst (IRVar "l_17_scoped_set"))
-            (IRLetIn "l_22_pB"
-            (IRDestruct AcFst (IRVar "l_20_except_pt"))
-            (IRLetIn "l_23_dimA"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_17_scoped_set")))
-            (IRLetIn "l_24_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_20_except_pt")))
+            (IRLetIn "l_48_pA"
+            (IRDestruct AcFst (IRVar "l_44_scoped_set"))
+            (IRLetIn "l_49_pB"
+            (IRDestruct AcFst (IRVar "l_47_except_pt"))
+            (IRLetIn "l_50_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_44_scoped_set")))
+            (IRLetIn "l_51_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_47_except_pt")))
             (IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRVar "l_22_pB")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_scoped_set"))))
+            (IRVar "l_49_pB")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))
-            (IRVar "l_21_pA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_except_pt"))))
+            (IRVar "l_48_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_23_dimA") (IRVar "l_24_dimB"))
-            (IRVar "l_21_pA")
+            (IROp OpLessThan (IRVar "l_50_dimA") (IRVar "l_51_dimB"))
+            (IRVar "l_48_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_24_dimB") (IRVar "l_23_dimA"))
-            (IRVar "l_22_pB")
-            (IROp OpSub (IRVar "l_21_pA") (IRVar "l_22_pB"))))),
+            (IROp OpLessThan (IRVar "l_51_dimB") (IRVar "l_50_dimA"))
+            (IRVar "l_49_pB")
+            (IROp OpSub (IRVar "l_48_pA") (IRVar "l_49_pB"))))),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRVar "l_24_dimB")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_scoped_set"))))
+            (IRVar "l_51_dimB")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))
-            (IRVar "l_23_dimA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_except_pt"))))
+            (IRVar "l_50_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_23_dimA") (IRVar "l_24_dimB"))
-            (IRVar "l_23_dimA")
+            (IROp OpLessThan (IRVar "l_50_dimA") (IRVar "l_51_dimB"))
+            (IRVar "l_50_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_24_dimB") (IRVar "l_23_dimA"))
-            (IRVar "l_24_dimB")
-            (IRVar "l_23_dimA")))),
+            (IROp OpLessThan (IRVar "l_51_dimB") (IRVar "l_50_dimA"))
+            (IRVar "l_51_dimB")
+            (IRVar "l_50_dimA")))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_scoped_set"))),
             IROp OpAnd
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_20_except_pt"))))]]])))))))
-            (IRLetIn "l_26_b"
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_47_except_pt"))))]]])))))))
+            (IRLetIn "l_53_b"
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VFloat 1.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IROp OpMult
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VFloat 1.0))
             (IROp OpDiv
             (IRDensity IRNormal Linear
             (IROp OpDiv
-            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_26_b")) (IRConst (VFloat 0.0)))
+            (IROp OpSub (IRApply (IRVar "pos") (IRVar "l_53_b")) (IRConst (VFloat 0.0)))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 1.0))))
             (IRConst (VFloat 0.0)))
@@ -2086,14 +2029,14 @@ IRFixture
             (IROp OpEq
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -2104,26 +2047,23 @@ IRFixture
             (IRIf
             (IROp OpEq
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
@@ -2132,121 +2072,105 @@ IRFixture
             (IRConst (VFloat 1.0))
             (IRUnaryOp OpAbs
             (IROp OpMult
-            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRConst (VBool False)))
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRVar "sample"))
             (IRApply
             (IRLambda "ast10" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))))),
+            (IRApply (IRVar "Slot") (IRConst VAny)))))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VInt 0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VInt 0))
             (IRConst (VInt 1))))
             (IRConst (VInt 0)))
             (IRConst (VInt 0))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VFloat 0.0))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_26_b")))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "pos") (IRVar "l_53_b")))
             (IRConst (VFloat 0.0))
             (IRConst (VFloat 1.0)))
             (IRConst (VFloat 0.0))),
             IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "l_26_b"))
+            (IRUnaryOp OpIsAny (IRVar "l_53_b"))
             (IRConst (VBool True))
-            (IRApply (IRVar "isSlot") (IRVar "l_26_b")))
+            (IRApply (IRVar "isSlot") (IRVar "l_53_b")))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))]]])))
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_27_choice"),
+            [IRDestruct AcFst (IRVar "l_54_choice"),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_27_choice")),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_54_choice")),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_27_choice"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_27_choice")))]]])))
-            (IRLetIn "l_4_residue_factor"
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_54_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_54_choice")))]]])))
+            (IRLetIn "l_9_residue_factor"
             (IRLetIn "v3"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
-            (IRApply
-            (IRVar "isOpt99")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "isOpt99") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConst (VBool False))
             (IRConst (VBool False))))
             (IRConst VAny)
-            (IRApply
-            (IRVar "rhs")
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))))
+            (IRApply (IRVar "rhs") (IRApply (IRVar "Slot") (IRConst VAny))))
             (IRConstruct TgTuple
             [IRIf
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny
-            (IRLetIn "l_3_l_0_f_rhs94"
+            (IRLetIn "l_8_l_5_f_rhs94"
             (IRConst (VBool False))
-            (IRLetIn "l_3_l_1_f_rhs"
+            (IRLetIn "l_8_l_6_f_rhs"
             (IRVar "v3")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))
+            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_8_l_5_f_rhs94")) (IRVar "l_8_l_6_f_rhs")))))
             (IRConst (VBool True))
             (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))
-            (IRLetIn "l_3_l_0_f_rhs94"
+            (IRApply (IRVar "Slot") (IRConst VAny))
+            (IRLetIn "l_8_l_5_f_rhs94"
             (IRConst (VBool False))
-            (IRLetIn "l_3_l_1_f_rhs"
+            (IRLetIn "l_8_l_6_f_rhs"
             (IRVar "v3")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))))
+            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_8_l_5_f_rhs94")) (IRVar "l_8_l_6_f_rhs")))))))
             (IRConst (VFloat 1.0))
             (IRConst (VFloat 0.0)),
             IRConstruct TgTuple
@@ -2255,39 +2179,38 @@ IRFixture
             [IRConst (VFloat 1.0),
             IRUnaryOp OpNot
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny)))
+            (IRUnaryOp OpIsAny (IRApply (IRVar "Slot") (IRConst VAny)))
             (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny
-            (IRLetIn "l_3_l_0_f_rhs94"
+            (IRLetIn "l_8_l_5_f_rhs94"
             (IRConst (VBool False))
-            (IRLetIn "l_3_l_1_f_rhs"
+            (IRLetIn "l_8_l_6_f_rhs"
             (IRVar "v3")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))
+            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_8_l_5_f_rhs94")) (IRVar "l_8_l_6_f_rhs")))))
             (IRConst (VBool True))
             (IROp OpEq
-            (IRApply (IRApply (IRVar "Opt99") (IRConst (VBool False))) (IRConst VAny))
-            (IRLetIn "l_3_l_0_f_rhs94"
+            (IRApply (IRVar "Slot") (IRConst VAny))
+            (IRLetIn "l_8_l_5_f_rhs94"
             (IRConst (VBool False))
-            (IRLetIn "l_3_l_1_f_rhs"
+            (IRLetIn "l_8_l_6_f_rhs"
             (IRVar "v3")
-            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_3_l_0_f_rhs94")) (IRVar "l_3_l_1_f_rhs")))))))]]]))
+            (IRApply (IRApply (IRVar "Opt99") (IRVar "l_8_l_5_f_rhs94")) (IRVar "l_8_l_6_f_rhs")))))))]]]))
             (IRConstruct TgTuple
             [IROp OpMult
-            (IRDestruct AcFst (IRVar "l_28_choice"))
-            (IRDestruct AcFst (IRVar "l_4_residue_factor")),
+            (IRDestruct AcFst (IRVar "l_55_choice"))
+            (IRDestruct AcFst (IRVar "l_9_residue_factor")),
             IRConstruct TgTuple
             [IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_28_choice")))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_residue_factor"))),
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_55_choice")))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_9_residue_factor"))),
             IRConstruct TgTuple
             [IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice"))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_residue_factor")))),
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_choice"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_residue_factor")))),
             IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice"))))
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_residue_factor"))))]]])))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_choice"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_residue_factor"))))]]])))
             (IRConstruct TgTuple
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
@@ -2304,76 +2227,325 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_30_pA"
-            (IRDestruct AcFst (IRVar "l_7_world"))
-            (IRLetIn "l_31_pB"
-            (IRDestruct AcFst (IRVar "l_29_world"))
-            (IRLetIn "l_32_dimA"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_7_world")))
-            (IRLetIn "l_33_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_29_world")))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_57_pA"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_58_pB"
+            (IRDestruct AcFst (IRVar "l_12_world"))
+            (IRLetIn "l_59_dimA"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_60_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_12_world")))
+            (IRLetIn "l_61_impA"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool False))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))
+            (IRLetIn "l_62_pA"
+            (IRIf
+            (IRVar "l_61_impA")
+            (IRVar "l_58_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_world"))))
+            (IRVar "l_57_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_59_dimA") (IRVar "l_60_dimB"))
+            (IRVar "l_57_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_60_dimB") (IRVar "l_59_dimA"))
+            (IRVar "l_58_pB")
+            (IROp OpPlus (IRVar "l_57_pA") (IRVar "l_58_pB"))))))
+            (IRLetIn "l_63_pB"
+            (IRDestruct AcFst (IRVar "l_34_world"))
+            (IRLetIn "l_64_dimA"
+            (IRIf
+            (IRVar "l_61_impA")
+            (IRVar "l_60_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_world"))))
+            (IRVar "l_59_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_59_dimA") (IRVar "l_60_dimB"))
+            (IRVar "l_59_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_60_dimB") (IRVar "l_59_dimA"))
+            (IRVar "l_60_dimB")
+            (IRVar "l_59_dimA")))))
+            (IRLetIn "l_65_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_34_world")))
+            (IRLetIn "l_66_impA"
+            (IROp OpAnd
+            (IRVar "l_61_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_world")))))
+            (IRLetIn "l_67_pA"
+            (IRIf
+            (IRVar "l_66_impA")
+            (IRVar "l_63_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_world"))))
+            (IRVar "l_62_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_64_dimA") (IRVar "l_65_dimB"))
+            (IRVar "l_62_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_65_dimB") (IRVar "l_64_dimA"))
+            (IRVar "l_63_pB")
+            (IROp OpPlus (IRVar "l_62_pA") (IRVar "l_63_pB"))))))
+            (IRLetIn "l_68_pB"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
+            (IRIf
+            (IRUnaryOp OpNot (IRDestruct AcIsRight (IRVar "sample")))
+            (IRIf
+            (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
+            (IRIf
+            (IRApply (IRLambda "ast9" (IRConst (VBool True))) (IRApply (IRVar "Slot") (IRConst VAny)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRLetIn "l_69_dimA"
+            (IRIf
+            (IRVar "l_66_impA")
+            (IRVar "l_65_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_world"))))
+            (IRVar "l_64_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_64_dimA") (IRVar "l_65_dimB"))
+            (IRVar "l_64_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_65_dimB") (IRVar "l_64_dimA"))
+            (IRVar "l_65_dimB")
+            (IRVar "l_64_dimA")))))
+            (IRLetIn "l_70_dimB"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
+            (IRIf
+            (IRUnaryOp OpNot (IRDestruct AcIsRight (IRVar "sample")))
+            (IRIf
+            (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
+            (IRIf
+            (IRApply (IRLambda "ast9" (IRConst (VBool True))) (IRApply (IRVar "Slot") (IRConst VAny)))
+            (IRConst (VInt 0))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRConst (VInt 0)))
+            (IRLetIn "l_71_impA"
+            (IROp OpAnd
+            (IRVar "l_66_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_world")))))
+            (IRLetIn "l_72_impB"
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
+            (IRIf
+            (IRUnaryOp OpNot (IRDestruct AcIsRight (IRVar "sample")))
+            (IRIf
+            (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
+            (IRIf
+            (IRApply (IRLambda "ast9" (IRConst (VBool True))) (IRApply (IRVar "Slot") (IRConst VAny)))
+            (IRConst (VBool True))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))
+            (IRConst (VBool True)))
+            (IRLetIn "l_73_pA"
+            (IRIf
+            (IRVar "l_71_impA")
+            (IRVar "l_68_pB")
+            (IRIf
+            (IRVar "l_72_impB")
+            (IRVar "l_67_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_69_dimA") (IRVar "l_70_dimB"))
+            (IRVar "l_67_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_70_dimB") (IRVar "l_69_dimA"))
+            (IRVar "l_68_pB")
+            (IROp OpPlus (IRVar "l_67_pA") (IRVar "l_68_pB"))))))
+            (IRLetIn "l_74_pB"
+            (IRDestruct AcFst (IRVar "l_56_world"))
+            (IRLetIn "l_75_dimA"
+            (IRIf
+            (IRVar "l_71_impA")
+            (IRVar "l_70_dimB")
+            (IRIf
+            (IRVar "l_72_impB")
+            (IRVar "l_69_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_69_dimA") (IRVar "l_70_dimB"))
+            (IRVar "l_69_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_70_dimB") (IRVar "l_69_dimA"))
+            (IRVar "l_70_dimB")
+            (IRVar "l_69_dimA")))))
+            (IRLetIn "l_76_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_56_world")))
+            (IRLetIn "l_77_impA"
+            (IROp OpAnd (IRVar "l_71_impA") (IRVar "l_72_impB"))
             (IRConstruct TgTuple
             [IRIf
-            (IRVar "sample")
+            (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VFloat 1.0))
             (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
-            (IRConst (VFloat 1.0))
+            (IRVar "l_77_impA")
+            (IRVar "l_74_pB")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
-            (IRVar "l_31_pB")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_world"))))
+            (IRVar "l_73_pA")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))
-            (IRVar "l_30_pA")
+            (IROp OpLessThan (IRVar "l_75_dimA") (IRVar "l_76_dimB"))
+            (IRVar "l_73_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_32_dimA") (IRVar "l_33_dimB"))
-            (IRVar "l_30_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_33_dimB") (IRVar "l_32_dimA"))
-            (IRVar "l_31_pB")
-            (IROp OpPlus (IRVar "l_30_pA") (IRVar "l_31_pB"))))))),
+            (IROp OpLessThan (IRVar "l_76_dimB") (IRVar "l_75_dimA"))
+            (IRVar "l_74_pB")
+            (IROp OpPlus (IRVar "l_73_pA") (IRVar "l_74_pB")))))),
             IRConstruct TgTuple
             [IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VInt 0))
+            (IRIf
+            (IRVar "l_77_impA")
+            (IRVar "l_76_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_world"))))
+            (IRVar "l_75_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_75_dimA") (IRVar "l_76_dimB"))
+            (IRVar "l_75_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_76_dimB") (IRVar "l_75_dimA"))
+            (IRVar "l_76_dimB")
+            (IRVar "l_75_dimA"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VFloat 1.0))
             (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))),
-            IRIf
-            (IRVar "sample")
-            (IRConst (VBool False))
+            (IROp OpPlus
+            (IROp OpPlus
+            (IROp OpPlus
             (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VBool False)))
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VFloat 1.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_12_world")))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_world")))))
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast4" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRUnaryOp OpNot
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False))))
+            (IRIf
+            (IRUnaryOp OpNot (IRDestruct AcIsRight (IRVar "sample")))
+            (IRIf
+            (IRApply (IRLambda "ast7" (IRConst (VBool True))) (IRConst (VBool True)))
+            (IRIf
+            (IRApply (IRLambda "ast9" (IRConst (VBool True))) (IRApply (IRVar "Slot") (IRConst VAny)))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_world"))))),
+            IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VBool False))
             (IROp OpAnd
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))))]]))))))))
+            (IRVar "l_77_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_world")))))]]]))))))))))))))))))))))))))
             (IRLetIn "l_r"
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_34_any_shared"),
+            [IRDestruct AcFst (IRVar "l_78_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_78_any_shared"))))
+            (IRConst (VInt 0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_78_any_shared"))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_34_any_shared")),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_34_any_shared"))]]])
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_78_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_78_any_shared")))]]])
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_r"),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_r")),
             IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_r")))]])))
-            (IRError "cdf(main): query value does not conform to return type TBool")),
-            "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TBool (disable with --noTypeCheck)."),
-          writeLogitsFun = Just
-            (IRConstruct TgCons
-            [IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VBool True))),
-            IRConstruct TgCons
-            [IRDestruct AcFst (IRApply (IRVar "main_prob") (IRConst (VBool False))),
-            IRConst (VList EmptyList)]],
-            "WriteLogits function for main's own output type; PartitionPlan layout (2 logits)\nidx   constraint  meaning\n----  ----------  -------\n0..1  softmax     enum TBool {True,False}"),
+            (IRError "p(main): query value does not conform to return type TEither TUnit TBool")),
+            "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TEither TUnit TBool (disable with --noTypeCheck)."),
+          integFun = Nothing,
+          writeLogitsFun = Nothing,
           normalFun = Nothing,
           groupDoc = "Function group main",
-          refusedVariants = [],
-          sampleDomain = Just (MultiDiscretes [VBool True, VBool False]),
+          refusedVariants =
+            [("integ",
+            VariantRefusal
+            {refusalReason = "set-valued witness construction failed for the binding of 'v3' (lambda at ast1):\nthe observation has no set-valued inverse in cumulative mode (e.g. the multivariate CDF of a correlated tuple).\nNo occurrence of the bound variable is point-invertible either (forward\nchaining found no inversion path). See design set-valued-witnesses.",
+            refusalChainName = "ast1"})],
+          sampleDomain = Nothing,
           maskVariantOf = Nothing}]
     [IRADTDecl
         {irDataName = "Some",
@@ -2385,13 +2557,13 @@ IRFixture
     [FixtureQuery
         {fqGroup = "main",
           fqKind = QProbability,
-          fqArgs = [VBool False],
+          fqArgs = [VEither (Right (VBool False))],
           fqDraws = ([], []),
           fqAnswer = VTuple (VFloat 1.0) (VTuple (VInt 0) (VBool False))},
       FixtureQuery
         {fqGroup = "main",
           fqKind = QProbability,
-          fqArgs = [VBool True],
+          fqArgs = [VEither (Right (VBool True))],
           fqDraws = ([], []),
           fqAnswer = VTuple (VFloat 0.0) (VTuple (VInt 0) (VBool True))},
       FixtureQuery
@@ -2911,5 +3083,5 @@ IRFixture
             1.681675420232229,
             -1.0106154685587374,
             2.1338948169304826]),
-          fqAnswer = VTuple (VInt 1) (VBool False)}],
+          fqAnswer = VTuple (VInt 1) (VEither (Right (VBool False)))}],
   fxExpectedFailures = []}

@@ -591,6 +591,11 @@ IRFixture
             (IROp OpPlus (IRVar "l_33_pA") (IRVar "l_34_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd
+            (IRVar "l_37_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_armF")))))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_37_impA")
             (IRVar "l_36_dimB")
             (IRIf
@@ -602,7 +607,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_36_dimB") (IRVar "l_35_dimA"))
             (IRVar "l_36_dimB")
-            (IRVar "l_35_dimA")))),
+            (IRVar "l_35_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf
@@ -935,6 +940,11 @@ IRFixture
             (IROp OpPlus (IRVar "l_33_pA") (IRVar "l_34_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd
+            (IRVar "l_37_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_armF")))))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_37_impA")
             (IRVar "l_36_dimB")
             (IRIf
@@ -946,7 +956,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_36_dimB") (IRVar "l_35_dimA"))
             (IRVar "l_36_dimB")
-            (IRVar "l_35_dimA")))),
+            (IRVar "l_35_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf
@@ -1157,7 +1167,10 @@ IRFixture
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_22_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRVar "l_22_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
             IRDestruct AcSnd (IRVar "l_22_any_shared")]]))
             (IRError "p(main): query value does not conform to return type TInt"))))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
@@ -1297,7 +1310,10 @@ IRFixture
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_21_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRVar "l_21_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
             IRDestruct AcSnd (IRVar "l_21_any_shared")]]))
             (IRError "cdf(main): query value does not conform to return type TInt"))))),
             "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),

@@ -1040,30 +1040,50 @@ IRFixture
             (IRApply
             (IRLambda "sc"
             (IRIf
-            (IRLetIn "l_3_l_0_a"
-            (IRLetIn "l_6_l_4_a"
-            (IRLetIn "l_9_l_7_a"
-            (IRLetIn "l_12_l_10_a" (IRVar "sc") (IRApply (IRVar "rest") (IRVar "l_12_l_10_a")))
-            (IRApply (IRVar "obj") (IRVar "l_9_l_7_a")))
-            (IRApply (IRVar "xb") (IRVar "l_6_l_4_a")))
-            (IRLetIn "l_3_l_1_b"
-            (IRLetIn "l_15_l_13_a"
-            (IRLetIn "l_18_l_16_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_18_l_16_a")))
-            (IRApply (IRVar "xb") (IRVar "l_15_l_13_a")))
-            (IROp OpGreaterThan (IRVar "l_3_l_0_a") (IRVar "l_3_l_1_b"))))
+            (IRIf
+            (IRLetIn "l_2_l_0_a" (IRVar "sc") (IRApply (IRVar "isSCons") (IRVar "l_2_l_0_a")))
+            (IRIf
+            (IRLetIn "l_5_l_3_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_8_l_6_a")))
+            (IRApply (IRVar "isObj") (IRVar "l_5_l_3_a")))
+            (IRIf
+            (IRLetIn "l_11_l_9_a"
+            (IRLetIn "l_14_l_12_a" (IRVar "sc") (IRApply (IRVar "rest") (IRVar "l_14_l_12_a")))
+            (IRApply (IRVar "isSCons") (IRVar "l_11_l_9_a")))
+            (IRLetIn "l_17_l_15_a"
+            (IRLetIn "l_20_l_18_a"
+            (IRLetIn "l_23_l_21_a" (IRVar "sc") (IRApply (IRVar "rest") (IRVar "l_23_l_21_a")))
+            (IRApply (IRVar "obj") (IRVar "l_20_l_18_a")))
+            (IRApply (IRVar "isObj") (IRVar "l_17_l_15_a")))
+            (IRConst (VBool False)))
+            (IRConst (VBool False)))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRLetIn "l_27_l_24_a"
+            (IRLetIn "l_30_l_28_a"
+            (IRLetIn "l_33_l_31_a"
+            (IRLetIn "l_36_l_34_a" (IRVar "sc") (IRApply (IRVar "rest") (IRVar "l_36_l_34_a")))
+            (IRApply (IRVar "obj") (IRVar "l_33_l_31_a")))
+            (IRApply (IRVar "xb") (IRVar "l_30_l_28_a")))
+            (IRLetIn "l_27_l_25_b"
+            (IRLetIn "l_39_l_37_a"
+            (IRLetIn "l_42_l_40_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_42_l_40_a")))
+            (IRApply (IRVar "xb") (IRVar "l_39_l_37_a")))
+            (IROp OpGreaterThan (IRVar "l_27_l_24_a") (IRVar "l_27_l_25_b"))))
             (IRConst (VInt 1))
             (IRIf
-            (IRLetIn "l_22_l_19_a"
-            (IRLetIn "l_25_l_23_a"
-            (IRLetIn "l_28_l_26_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_28_l_26_a")))
-            (IRApply (IRVar "xb") (IRVar "l_25_l_23_a")))
-            (IRLetIn "l_22_l_20_b"
-            (IRLetIn "l_31_l_29_a"
-            (IRLetIn "l_34_l_32_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_34_l_32_a")))
-            (IRApply (IRVar "xb") (IRVar "l_31_l_29_a")))
-            (IROp OpLessThan (IRVar "l_22_l_19_a") (IRVar "l_22_l_20_b"))))
+            (IRLetIn "l_46_l_43_a"
+            (IRLetIn "l_49_l_47_a"
+            (IRLetIn "l_52_l_50_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_52_l_50_a")))
+            (IRApply (IRVar "xb") (IRVar "l_49_l_47_a")))
+            (IRLetIn "l_46_l_44_b"
+            (IRLetIn "l_55_l_53_a"
+            (IRLetIn "l_58_l_56_a" (IRVar "sc") (IRApply (IRVar "obj") (IRVar "l_58_l_56_a")))
+            (IRApply (IRVar "xb") (IRVar "l_55_l_53_a")))
+            (IROp OpLessThan (IRVar "l_46_l_43_a") (IRVar "l_46_l_44_b"))))
             (IRConst (VInt 2))
-            (IRConst (VInt 0)))))
+            (IRConst (VInt 0))))
+            (IRConst (VInt 3))))
             (IRApply (IRVar "extractCLEVR_auto_gen") (IRVar "sym"))),
             "Generates a random sample of the main function"),
           probFun = Just
@@ -1086,9 +1106,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 9)]))))))
@@ -1101,9 +1121,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IROp OpPlus
@@ -1118,9 +1138,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 25)])
             (IROp OpPlus
@@ -1137,9 +1157,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 9)]))))))
@@ -1152,9 +1172,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 10)]))))))
@@ -1167,9 +1187,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1182,9 +1202,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
@@ -1197,9 +1217,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 10)]))))))
@@ -1212,9 +1232,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1227,9 +1247,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
@@ -1242,9 +1262,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1257,13 +1277,14 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
             (IRConst (VFloat 0.0)))
+            (IROp OpPlus
             (IRIf
             (IROp OpEq (IRConst (VInt 0)) (IRVar "sample"))
             (IROp OpMult
@@ -1271,13 +1292,53 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 25)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
-            (IRConst (VFloat 0.0)))))))))))))))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VInt 3)) (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 15)]))))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq (IRConst (VInt 3)) (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 13)])))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq (IRConst (VInt 3)) (IRVar "sample"))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 2)]))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq (IRConst (VInt 3)) (IRVar "sample"))
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))))))))))))))))))
             (IRConstruct TgTuple
             [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VFloat 1.0)) (IRVar "l_1_enum_mass"),
             IRIf
@@ -1288,9 +1349,12 @@ IRFixture
             [IRDestruct AcFst (IRVar "l_2_any_shared"),
             IRConstruct TgTuple
             [IRIf
+            (IRDestruct AcSnd (IRVar "l_2_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VInt 0))
-            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)))),
             IRDestruct AcSnd (IRVar "l_2_any_shared")]]))
             (IRError "p(main): query value does not conform to return type TInt"))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
@@ -1314,9 +1378,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 9)]))))))
@@ -1329,9 +1393,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IROp OpPlus
@@ -1346,9 +1410,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 25)])
             (IROp OpPlus
@@ -1365,9 +1429,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 9)]))))))
@@ -1380,9 +1444,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 10)]))))))
@@ -1395,9 +1459,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1410,9 +1474,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 22)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
@@ -1425,9 +1489,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 10)]))))))
@@ -1440,9 +1504,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1455,9 +1519,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 23)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
@@ -1470,9 +1534,9 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 11)]))))))
@@ -1485,13 +1549,14 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 24)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
             (IRConst (VFloat 0.0)))
+            (IROp OpPlus
             (IRIf
             (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 0)) (IRVar "sample")))
             (IROp OpMult
@@ -1499,19 +1564,62 @@ IRFixture
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
             (IROp OpMult
-            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
-            (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 16)])
             (IROp OpMult
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 25)])
             (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 12)]))))))
-            (IRConst (VFloat 0.0)))))))))))))))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 3)) (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 14)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 15)]))))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 3)) (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 3)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 13)])))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IROp OpPlus
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 3)) (IRVar "sample")))
+            (IROp OpMult
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 1)])
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 2)]))
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))
+            (IRIf
+            (IROp OpEq (IRConst (VBool False)) (IRConst (VBool False)))
+            (IRIf
+            (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 3)) (IRVar "sample")))
+            (IRBuiltin BListIndex [IRVar "l_0_nn_raw", IRConst (VInt 0)])
+            (IRConst (VFloat 0.0)))
+            (IRConst (VFloat 0.0)))))))))))))))))))
             (IRConstruct TgTuple
             [IRVar "l_1_enum_mass", IROp OpEq (IRVar "l_1_enum_mass") (IRConst (VFloat 0.0))]))))
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_2_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRVar "l_2_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
             IRDestruct AcSnd (IRVar "l_2_any_shared")]]))
             (IRError "cdf(main): query value does not conform to return type TInt"))),
             "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TInt (disable with --noTypeCheck)."),
@@ -1519,7 +1627,7 @@ IRFixture
           normalFun = Nothing,
           groupDoc = "Function group main",
           refusedVariants = [],
-          sampleDomain = Just (MultiDiscretes [VInt 1, VInt 2, VInt 0]),
+          sampleDomain = Just (MultiDiscretes [VInt 1, VInt 2, VInt 0, VInt 3]),
           maskVariantOf = Nothing}]
     [IRADTDecl
         {irDataName = "Shape", irConstructors = [("Cube", []), ("Sphere", []), ("Cylinder", [])]},
@@ -1939,6 +2047,89 @@ IRFixture
             (ListCont (VFloat 0.25) (ListCont (VFloat 0.25) (ListCont (VFloat 0.25) EmptyList))))))))))))))))))))))))))))))))))))))))],
           fqDraws = ([], []),
           fqAnswer = VTuple (VFloat 0.34272) (VTuple (VInt 0) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs =
+            [VInt 3,
+            VTuple
+            (VInt 2)
+            (VList
+            (ListCont
+            (VFloat 0.2)
+            (ListCont
+            (VFloat 0.8)
+            (ListCont
+            (VFloat 0.1)
+            (ListCont
+            (VFloat 0.9)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.2)
+            (ListCont
+            (VFloat 0.6)
+            (ListCont
+            (VFloat 0.4)
+            (ListCont
+            (VFloat 0.1)
+            (ListCont
+            (VFloat 0.2)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.4)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.7)
+            (ListCont
+            (VFloat 0.2)
+            (ListCont
+            (VFloat 0.8)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.4)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.4)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.2)
+            (ListCont
+            (VFloat 0.1)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.3)
+            (ListCont
+            (VFloat 0.4)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.5)
+            (ListCont
+            (VFloat 0.25)
+            (ListCont (VFloat 0.25) (ListCont (VFloat 0.25) (ListCont (VFloat 0.25) EmptyList))))))))))))))))))))))))))))))))))))))))],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.5968) (VTuple (VInt 0) (VBool False))},
       FixtureQuery
         {fqGroup = "main",
           fqKind = QGenerate,

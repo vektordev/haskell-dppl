@@ -552,24 +552,13 @@ IRFixture
             (IRConst (VBool True))
             (IROp OpEq (IRConst (VInt 1)) (IRVar "sample")))
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRLetIn "ast11"
-            (IRConst (VInt 3))
-            (IRLetIn "ast9"
-            (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
-            (IRConst (VBool True))
             (IROp OpEq
             (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny))
             (IRLetIn "ast11"
             (IRConst (VInt 3))
             (IRLetIn "ast9"
             (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))))
+            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
             (IRLetIn "l_1_nn_raw"
             (IRApply (IRVar "readDigits") (IRVar "sym"))
             (IRLetIn "l_2_callNN"
@@ -582,14 +571,8 @@ IRFixture
             (IRApply
             (IRApply
             (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast9")) (IRConst VAny) (IRVar "ast9")))
+            (IRConst VAny)))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRDestruct AcFst (IRVar "l_2_callNN"))
@@ -675,44 +658,13 @@ IRFixture
             [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_callNN"))]]])))
             (IRLetIn "l_9_except_pt"
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRLetIn "ast11"
-            (IRConst (VInt 3))
-            (IRLetIn "ast9"
-            (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply
-            (IRApply
-            (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
             (IROp OpEq
+            (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny))
             (IRLetIn "ast11"
             (IRConst (VInt 3))
             (IRLetIn "ast9"
             (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply
-            (IRApply
-            (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))))
-            (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
             (IRLetIn "l_7_nn_raw"
             (IRApply (IRVar "readDigits") (IRVar "sym"))
             (IRLetIn "l_8_callNN"
@@ -725,21 +677,18 @@ IRFixture
             (IRApply
             (IRApply
             (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast9")) (IRConst VAny) (IRVar "ast9")))
+            (IRConst VAny)))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRDestruct AcFst (IRVar "l_8_callNN"))
             (IRIf
             (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_callNN"))) (IRConst (VInt 0)))
             (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRConst (VFloat 1.0))))),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_callNN")),
             IRConstruct TgTuple
@@ -1037,6 +986,9 @@ IRFixture
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VInt 0))
             (IRIf
+            (IROp OpAnd (IRVar "l_39_impA") (IRVar "l_40_impB"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_39_impA")
             (IRVar "l_38_dimB")
             (IRIf
@@ -1048,7 +1000,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
             (IRVar "l_38_dimB")
-            (IRVar "l_37_dimA"))))),
+            (IRVar "l_37_dimA")))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
@@ -1104,24 +1056,13 @@ IRFixture
             (IRIf
             (IRUnaryOp OpNot (IROp OpGreaterThan (IRConst (VInt 1)) (IRVar "sample")))
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRLetIn "ast11"
-            (IRConst (VInt 3))
-            (IRLetIn "ast9"
-            (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
-            (IRConst (VBool True))
             (IROp OpEq
             (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny))
             (IRLetIn "ast11"
             (IRConst (VInt 3))
             (IRLetIn "ast9"
             (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))))
+            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
             (IRLetIn "l_1_nn_raw"
             (IRApply (IRVar "readDigits") (IRVar "sym"))
             (IRLetIn "l_2_callNN"
@@ -1134,14 +1075,8 @@ IRFixture
             (IRApply
             (IRApply
             (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast9")) (IRConst VAny) (IRVar "ast9")))
+            (IRConst VAny)))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRDestruct AcFst (IRVar "l_2_callNN"))
@@ -1224,44 +1159,13 @@ IRFixture
             [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_callNN"))]]])))
             (IRLetIn "l_9_except_pt"
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRLetIn "ast11"
-            (IRConst (VInt 3))
-            (IRLetIn "ast9"
-            (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply
-            (IRApply
-            (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
             (IROp OpEq
+            (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny))
             (IRLetIn "ast11"
             (IRConst (VInt 3))
             (IRLetIn "ast9"
             (IROp OpIntDiv (IRConst (VInt 21)) (IRVar "ast11"))
-            (IRApply
-            (IRApply
-            (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))))
-            (IRApply (IRApply (IRVar "DCons") (IRConst VAny)) (IRConst VAny)))))
+            (IRApply (IRApply (IRVar "DCons") (IRVar "ast9")) (IRConst VAny)))))
             (IRLetIn "l_7_nn_raw"
             (IRApply (IRVar "readDigits") (IRVar "sym"))
             (IRLetIn "l_8_callNN"
@@ -1274,21 +1178,18 @@ IRFixture
             (IRApply
             (IRApply
             (IRVar "DCons")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "ast9"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "ast9") (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny)))))))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast9")) (IRConst VAny) (IRVar "ast9")))
+            (IRConst VAny)))))
             (IRConstruct TgTuple
             [IROp OpMult
             (IRDestruct AcFst (IRVar "l_8_callNN"))
             (IRIf
             (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_callNN"))) (IRConst (VInt 0)))
             (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs (IRConst (VFloat 1.0)))),
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast4" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRConst (VFloat 1.0))))),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_callNN")),
             IRConstruct TgTuple
@@ -1571,6 +1472,9 @@ IRFixture
             (IROp OpPlus (IRVar "l_35_pA") (IRVar "l_36_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd (IRVar "l_39_impA") (IRVar "l_40_impB"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_39_impA")
             (IRVar "l_38_dimB")
             (IRIf
@@ -1582,7 +1486,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_38_dimB") (IRVar "l_37_dimA"))
             (IRVar "l_38_dimB")
-            (IRVar "l_37_dimA")))),
+            (IRVar "l_37_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IROp OpPlus

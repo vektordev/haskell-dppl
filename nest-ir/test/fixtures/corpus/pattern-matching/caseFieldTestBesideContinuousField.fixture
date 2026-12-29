@@ -1,6 +1,6 @@
 nest-ir fixture v2
 IRFixture
-{fxName = "constructorTestOfTupleComponent",
+{fxName = "caseFieldTestBesideContinuousField",
   fxEnv = IREnv
     [IRFunGroup
         {groupName = "obj",
@@ -544,885 +544,637 @@ IRFixture
         {groupName = "main",
           genFun = Just
             (IRApply
-            (IRLambda "p"
+            (IRLambda "p_d0"
             (IRIf
-            (IRLetIn "l_2_l_0_a"
-            (IRLetIn "l_5_l_3_a" (IRVar "p") (IRDestruct AcFst (IRVar "l_5_l_3_a")))
-            (IRApply (IRVar "isObj") (IRVar "l_2_l_0_a")))
-            (IRLetIn "l_8_l_6_a"
-            (IRLetIn "l_11_l_9_a" (IRVar "p") (IRDestruct AcFst (IRVar "l_11_l_9_a")))
-            (IRApply (IRVar "px") (IRVar "l_8_l_6_a")))
-            (IRConst (VFloat 5.0))))
-            (IRLetIn "l_15_l_12_x"
-            (IRVar "obj_gen")
-            (IRLetIn "l_15_l_13_y"
-            (IRLetIn "l_19_l_16_a"
-            (IRSample IRUniform)
-            (IRLetIn "l_19_l_17_b"
-            (IRConst (VFloat 0.5))
-            (IROp OpLessThan (IRVar "l_19_l_16_a") (IRVar "l_19_l_17_b"))))
-            (IRConstruct TgTuple [IRVar "l_15_l_12_x", IRVar "l_15_l_13_y"]))),
+            (IRLetIn "l_2_l_0_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_2_l_0_a")))
+            (IRIf
+            (IRLetIn "l_5_l_3_a"
+            (IRLetIn "l_8_l_6_a" (IRVar "p_d0") (IRApply (IRVar "color") (IRVar "l_8_l_6_a")))
+            (IRApply (IRVar "isRed") (IRVar "l_5_l_3_a")))
+            (IRLetIn "l_11_l_9_a" (IRVar "p_d0") (IRApply (IRVar "px") (IRVar "l_11_l_9_a")))
+            (IRLetIn "l_15_l_12_a"
+            (IRLetIn "l_18_l_16_a" (IRVar "p_d0") (IRApply (IRVar "px") (IRVar "l_18_l_16_a")))
+            (IRLetIn "l_15_l_13_b"
+            (IRConst (VFloat 10.0))
+            (IROp OpPlus (IRVar "l_15_l_12_a") (IRVar "l_15_l_13_b")))))
+            (IRConst (VFloat 20.0))))
+            (IRVar "obj_gen"),
             "Generates a random sample of the main function"),
           probFun = Just
             (IRLambda "sample"
             (IRIf
             (IRConformsTo ITFloat (IRVar "sample"))
-            (IRLetIn "l_61_any_shared"
+            (IRLetIn "l_52_any_shared"
             (IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConstruct TgTuple
             [IRConst (VFloat 1.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_33_world"
+            (IRLetIn "l_7_world"
+            (IRIf
+            (IRApply (IRLambda "ast16" (IRConst (VBool True))) (IRConst (VBool True)))
             (IRIf
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
+            (IRApply (IRLambda "ast20" (IRConst (VBool True))) (IRVar "Red")))
             (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
-            (IRApply (IRLambda "ast19" (IRConst (VBool True))) (IRVar "sample")))
+            (IRApply (IRLambda "ast22" (IRConst (VBool True))) (IRVar "sample")))
             (IRIf
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
             (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny]))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny])))
-            (IRConst (VBool True))
             (IROp OpEq
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny])))))
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny))
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample")))
             (IRConst (VBool True))
             (IRConst (VBool False))))
             (IRConst (VBool True))
             (IRConst (VBool False))))
-            (IRLetIn "l_32_choice"
             (IRIf
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRLetIn "l_10_choice"
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]])
-            (IRLetIn "l_5_guarded"
-            (IRIf
             (IRConst (VBool True))
-            (IRLetIn "l_4_any_shared"
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcFst
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
+            (IROp OpEq
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample")))
+            (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRConst (VBool True))
+            (IRConst (VBool False)))
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny)))
+            (IRConst (VBool True))
+            (IRConst (VBool False)))
+            (IRIf
+            (IROp OpEq
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRApply
+            (IRApply (IRVar "Obj") (IRVar "Red"))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst VAny) (IRVar "sample"))))
+            (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRLetIn "l_6_choice"
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRLetIn "l_2_choice"
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRLetIn "l_0_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
             (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_0_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_0_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True))))),
             IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_0_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_0_call"))]]]))
+            (IRLetIn "l_1_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRApply
+            (IRApply (IRVar "Obj") (IRConst VAny))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst VAny) (IRVar "sample"))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_1_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_1_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRApply (IRLambda "ast22" (IRConst (VFloat 1.0))) (IRVar "sample"))))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_1_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_1_call"))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_2_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_2_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_2_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_2_choice")))]]]))
+            (IRLetIn "l_5_choice"
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRLetIn "l_3_call"
             (IRApply
             (IRVar "obj_prob")
-            (IRDestruct AcFst
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny)))
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_3_call"),
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_3_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_3_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRApply (IRLambda "ast20" (IRConst (VFloat 1.0))) (IRVar "Red"))))),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_3_call")),
             IRConstruct TgTuple
-            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_3_call"))]]])))
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_3_call"))]]]))
+            (IRLetIn "l_4_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRApply
+            (IRApply (IRVar "Obj") (IRVar "Red"))
+            (IRIf
+            (IRUnaryOp OpIsAny
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst VAny) (IRVar "sample")))
+            (IRConst VAny)
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst VAny) (IRVar "sample")))))
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_4_any_shared"),
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_4_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IROp OpMult
+            (IRApply (IRLambda "ast20" (IRConst (VFloat 1.0))) (IRVar "Red"))
+            (IRApply (IRLambda "ast22" (IRConst (VFloat 1.0))) (IRVar "sample")))))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_any_shared")),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_4_call")),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_any_shared")))]]]))
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_4_call"))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_5_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_5_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_choice")))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_6_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_6_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_6_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_6_choice")))]]]))
             (IRConstruct TgTuple
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_6_acc_imposs"
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_guarded"))))
-            (IRLetIn "l_9_acc_imposs"
-            (IROp OpOr
-            (IRVar "l_6_acc_imposs")
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_6_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
             (IRConstruct TgTuple
-            [IROp OpMult
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpMult
-            (IRDestruct AcFst (IRVar "l_5_guarded"))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_6_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
-            (IRConst (VFloat 1.0))
-            (IRLetIn "l_7_fixed_bound"
-            (IRConst (VFloat 0.5))
-            (IRLetIn "l_8_cdf"
-            (IRCumulative IRUniform Linear (IRVar "l_7_fixed_bound"))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
-            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_8_cdf"))
-            (IRVar "l_8_cdf")))))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
-            (IRConst (VFloat 0.0)))
-            (IRIf
-            (IROp OpEq
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_5_guarded")))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_6_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs
-            (IRApply
-            (IRLambda "ast19" (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0))))
-            (IRVar "sample")))),
+            [IRConst (VFloat 0.0),
             IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_5_guarded")))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_6_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_guarded"))))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple [IRVar "ast20", IRConst VAny]))))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 0.0)),
-            IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_5_guarded"))))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_6_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConst (VBool True))]]])))))
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_10_choice"),
+            [IRConst (VFloat 0.0),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_10_choice")),
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_choice"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_choice")))]]]))
-            (IRLetIn "l_31_choice"
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_25_world"
+            (IRIf
+            (IRApply (IRLambda "ast16" (IRConst (VBool True))) (IRConst (VBool True)))
+            (IRIf
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast20" (IRConst (VBool True))) (IRVar "Red")))
+            (IRConst (VBool True))
+            (IRConst (VBool False)))
+            (IRIf
             (IRIf
             (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
-            (IRLetIn "l_16_guarded"
-            (IRIf
             (IRConst (VBool True))
-            (IRLetIn "l_15_any_shared"
+            (IRApply (IRLambda "ast24" (IRConst (VBool True))) (IRVar "sample")))
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcFst
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_14_call"
-            (IRApply
-            (IRVar "obj_prob")
-            (IRDestruct AcFst
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_14_call"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_14_call")),
-            IRConstruct TgTuple
-            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_14_call"))]]])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_15_any_shared"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_15_any_shared")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_15_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_15_any_shared")))]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_17_acc_imposs"
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_16_guarded"))))
-            (IRLetIn "l_20_acc_imposs"
-            (IROp OpOr
-            (IRVar "l_17_acc_imposs")
             (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_17_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConstruct TgTuple
-            [IROp OpMult
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpMult
-            (IRDestruct AcFst (IRVar "l_16_guarded"))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_17_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VFloat 1.0))
-            (IRLetIn "l_18_fixed_bound"
-            (IRConst (VFloat 0.5))
-            (IRLetIn "l_19_cdf"
-            (IRCumulative IRUniform Linear (IRVar "l_18_fixed_bound"))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_19_cdf"))
-            (IRVar "l_19_cdf")))))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
-            (IRConst (VFloat 0.0)))
             (IRIf
             (IROp OpEq
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_16_guarded")))
-            (IRIf
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "ast25")))))
             (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRLetIn "l_24_choice"
             (IRIf
-            (IRUnaryOp OpNot (IRVar "l_17_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs
-            (IRApply
-            (IRLambda "ast17" (IRConst (VFloat 1.0)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_16_guarded")))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_17_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_16_guarded"))))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 0.0)),
-            IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_16_guarded"))))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_17_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConst (VBool True))]]]))))
-            (IRLetIn "l_26_guarded"
-            (IRIf
-            (IRConst (VBool True))
-            (IRLetIn "l_25_any_shared"
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcFst
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_24_call"
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRLetIn "l_9_scoped_set"
+            (IRLetIn "l_8_call"
             (IRApply
             (IRVar "obj_prob")
-            (IRDestruct AcFst
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_24_call"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_24_call")),
-            IRConstruct TgTuple
-            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_24_call"))]]])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_25_any_shared"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_25_any_shared")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_any_shared")))]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_27_acc_imposs"
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_26_guarded"))))
-            (IRLetIn "l_30_acc_imposs"
-            (IROp OpOr
-            (IRVar "l_27_acc_imposs")
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_27_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConstruct TgTuple
-            [IROp OpMult
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpMult
-            (IRDestruct AcFst (IRVar "l_26_guarded"))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_27_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConst (VFloat 1.0))
-            (IRLetIn "l_28_fixed_bound"
-            (IRConst (VFloat 0.5))
-            (IRLetIn "l_29_cdf"
-            (IRCumulative IRUniform Linear (IRVar "l_28_fixed_bound"))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_29_cdf"))
-            (IRVar "l_29_cdf")))))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
-            (IRConst (VFloat 0.0)))
-            (IRIf
-            (IROp OpEq
-            (IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_26_guarded")))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_27_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VFloat 1.0))
-            (IRUnaryOp OpAbs
-            (IROp OpMult
-            (IRApply
-            (IRLambda "ast17" (IRConst (VFloat 1.0)))
             (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_8_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True))))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_8_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_8_call"))]]]))
+            (IRLetIn "l_11_except_pt"
+            (IRIf
+            (IROp OpEq
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny)))
+            (IRLetIn "l_10_call"
             (IRApply
-            (IRLambda "ast19" (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0))))
+            (IRVar "obj_prob")
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_10_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_10_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRConst (VFloat 1.0))))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_10_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_call"))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_12_pA"
+            (IRDestruct AcFst (IRVar "l_9_scoped_set"))
+            (IRLetIn "l_13_pB"
+            (IRDestruct AcFst (IRVar "l_11_except_pt"))
+            (IRLetIn "l_14_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_9_scoped_set")))
+            (IRLetIn "l_15_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_except_pt")))
+            (IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_scoped_set"))))
+            (IRVar "l_13_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_except_pt"))))
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_12_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_13_pB")
+            (IROp OpSub (IRVar "l_12_pA") (IRVar "l_13_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_scoped_set"))))
+            (IRVar "l_15_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_except_pt"))))
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_14_dimA") (IRVar "l_15_dimB"))
+            (IRVar "l_14_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_15_dimB") (IRVar "l_14_dimA"))
+            (IRVar "l_15_dimB")
+            (IRVar "l_14_dimA")))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_scoped_set"))),
+            IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_9_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_except_pt"))))]]])))))))
+            (IRLetIn "l_17_scoped_set"
+            (IRLetIn "l_16_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
+            (IRApply
+            (IRApply (IRVar "Obj") (IRConst VAny))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast25")) (IRConst VAny) (IRVar "ast25"))))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_16_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_16_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRApply
+            (IRLambda "ast24" (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0))))
             (IRVar "sample"))))),
             IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_26_guarded")))
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_16_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_16_call"))]]]))
+            (IRLetIn "l_19_except_pt"
             (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_27_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
+            (IROp OpEq
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
             (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_26_guarded"))))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRLetIn "ast20"
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "sample"))
-            (IRConstruct TgTuple
-            [IRApply
-            (IRApply
-            (IRVar "Obj")
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRVar "sample") (IRConst VAny))),
-            IRIf
-            (IRUnaryOp OpIsAny (IRConst VAny))
-            (IRConst VAny)
-            (IRIf (IRConst (VBool True)) (IRConst VAny) (IRConst VAny))]))))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 0.0)),
-            IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_26_guarded"))))
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_27_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConst (VBool True))]]])))))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_31_choice"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_31_choice")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_31_choice"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_31_choice")))]]])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_32_choice"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_32_choice")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_choice"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_32_choice")))]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 0.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_49_world"
-            (IRIf
-            (IRIf
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
-            (IRLetIn "l_44_any_shared"
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny]))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_39_guarded"
-            (IRIf
-            (IRConst (VBool True))
-            (IRLetIn "l_38_any_shared"
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcFst
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConstruct TgTuple
-            [IRConst (VFloat 1.0),
-            IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
-            (IRLetIn "l_37_call"
+            (IRApply (IRVar "Obj") (IRConst VAny))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast25")) (IRConst VAny) (IRVar "ast25")))))
+            (IRApply (IRApply (IRVar "Obj") (IRVar "Red")) (IRConst VAny)))
+            (IRLetIn "l_18_call"
             (IRApply
             (IRVar "obj_prob")
-            (IRDestruct AcFst
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
+            (IRApply
+            (IRApply (IRVar "Obj") (IRVar "Red"))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast25")) (IRConst VAny) (IRVar "ast25"))))))
             (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_37_call"),
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_18_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_18_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRApply
+            (IRLambda "ast24" (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0))))
+            (IRVar "sample")))
+            (IRConst (VFloat 1.0))))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_37_call")),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_18_call")),
             IRConstruct TgTuple
-            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_37_call"))]]])))
-            (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_38_any_shared"),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_38_any_shared")),
-            IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_38_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_38_any_shared")))]]]))
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_18_call"))]]]))
             (IRConstruct TgTuple
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_40_acc_imposs"
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_39_guarded"))))
-            (IRLetIn "l_43_acc_imposs"
-            (IROp OpOr
-            (IRVar "l_40_acc_imposs")
-            (IRIf
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpNot (IRVar "l_40_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
+            (IRLetIn "l_20_pA"
+            (IRDestruct AcFst (IRVar "l_17_scoped_set"))
+            (IRLetIn "l_21_pB"
+            (IRDestruct AcFst (IRVar "l_19_except_pt"))
+            (IRLetIn "l_22_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_17_scoped_set")))
+            (IRLetIn "l_23_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_19_except_pt")))
             (IRConstruct TgTuple
             [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpMult
-            (IRDestruct AcFst (IRVar "l_39_guarded"))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
+            (IRVar "l_21_pB")
             (IRIf
-            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_except_pt"))))
+            (IRVar "l_20_pA")
             (IRIf
-            (IRUnaryOp OpNot (IRVar "l_40_acc_imposs"))
+            (IROp OpLessThan (IRVar "l_22_dimA") (IRVar "l_23_dimB"))
+            (IRVar "l_20_pA")
             (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
+            (IROp OpLessThan (IRVar "l_23_dimB") (IRVar "l_22_dimA"))
+            (IRVar "l_21_pB")
+            (IROp OpSub (IRVar "l_20_pA") (IRVar "l_21_pB"))))),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
+            (IRVar "l_23_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_except_pt"))))
+            (IRVar "l_22_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_22_dimA") (IRVar "l_23_dimB"))
+            (IRVar "l_22_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_23_dimB") (IRVar "l_22_dimA"))
+            (IRVar "l_23_dimB")
+            (IRVar "l_22_dimA")))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))),
+            IROp OpAnd
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_17_scoped_set"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_except_pt"))))]]]))))))))
             (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VFloat 1.0))
-            (IRLetIn "l_41_fixed_bound"
-            (IRConst (VFloat 0.5))
-            (IRLetIn "l_42_cdf"
-            (IRCumulative IRUniform Linear (IRVar "l_41_fixed_bound"))
+            [IRDestruct AcFst (IRVar "l_24_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_24_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_24_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_24_choice")))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_29_world"
+            (IRIf
+            (IRApply (IRLambda "ast16" (IRConst (VBool True))) (IRConst (VBool True)))
             (IRIf
             (IRUnaryOp OpNot
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IROp OpSub (IRConst (VFloat 1.0)) (IRVar "l_42_cdf"))
-            (IRVar "l_42_cdf")))))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
-            (IRConst (VFloat 0.0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_39_guarded")))
             (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "Red")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast20" (IRConst (VBool True))) (IRVar "Red")))
+            (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRConst (VBool True))
+            (IRApply (IRLambda "ast24" (IRConst (VBool True))) (IRVar "sample")))
+            (IRIf
+            (IRIf
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
             (IRConst (VBool True))
             (IRIf
-            (IRUnaryOp OpNot (IRVar "l_40_acc_imposs"))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0))))
-            (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_39_guarded"))))
-            (IRIf
-            (IRUnaryOp OpIsAny
-            (IRDestruct AcSnd
-            (IRConstruct TgTuple
-            [IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny), IRConst VAny])))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 1.0))))
-            (IRConst (VFloat 0.0)),
-            IRIf
-            (IROp OpAnd (IRConst (VBool True)) (IRConst (VBool True)))
-            (IROp OpOr
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_39_guarded"))))
-            (IRIf
+            (IROp OpEq
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRVar "ast25")))))
             (IRConst (VBool True))
+            (IRConst (VBool False))))
+            (IRLetIn "l_28_choice"
             (IRIf
-            (IRUnaryOp OpNot (IRVar "l_40_acc_imposs"))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True))))
-            (IRConst (VBool True))]]])))))
-            (IRLetIn "l_45_pA"
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VBool True)) (IRConst (VBool False)))
+            (IRLetIn "l_26_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_26_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_26_call"))) (IRConst (VInt 0)))
             (IRConst (VFloat 1.0))
-            (IRLetIn "l_46_pB"
-            (IRDestruct AcFst (IRVar "l_44_any_shared"))
-            (IRLetIn "l_47_dimA"
+            (IRUnaryOp OpAbs
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True))))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_26_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_26_call"))]]]))
+            (IRLetIn "l_27_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRLetIn "ast27"
+            (IRConst (VFloat 10.0))
+            (IRLetIn "ast25"
+            (IROp OpSub (IRVar "sample") (IRVar "ast27"))
+            (IRApply
+            (IRApply (IRVar "Obj") (IRConst VAny))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "ast25")) (IRConst VAny) (IRVar "ast25"))))))
+            (IRConstruct TgTuple
+            [IROp OpMult
+            (IRDestruct AcFst (IRVar "l_27_call"))
+            (IRIf
+            (IROp OpEq (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_27_call"))) (IRConst (VInt 0)))
+            (IRConst (VFloat 1.0))
+            (IRUnaryOp OpAbs
+            (IROp OpMult
+            (IRApply (IRLambda "ast16" (IRConst (VFloat 1.0))) (IRConst (VBool True)))
+            (IRApply
+            (IRLambda "ast24" (IROp OpMult (IRConst (VFloat 1.0)) (IRConst (VFloat 1.0))))
+            (IRVar "sample"))))),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_27_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_27_call"))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_28_choice"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_28_choice")),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_28_choice")))]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 0.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
+            (IRLetIn "l_36_world"
+            (IRIf
+            (IRApply (IRLambda "ast16" (IRConst (VBool True))) (IRConst (VBool False)))
+            (IRIf
+            (IRIf
+            (IRUnaryOp OpIsAny (IRConst (VFloat 20.0)))
+            (IRConst (VBool True))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRVar "sample"))
+            (IRConst (VBool True))
+            (IROp OpApprox (IRConst (VFloat 20.0)) (IRVar "sample"))))
+            (IRLetIn "l_31_any_shared"
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
+            (IRLetIn "l_30_call"
+            (IRApply
+            (IRVar "obj_prob")
+            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_30_call"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_30_call")),
+            IRConstruct TgTuple
+            [IRConst (VFloat 0.0), IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_30_call"))]]])))
+            (IRLetIn "l_32_pA"
+            (IRConst (VFloat 1.0))
+            (IRLetIn "l_33_pB"
+            (IRDestruct AcFst (IRVar "l_31_any_shared"))
+            (IRLetIn "l_34_dimA"
             (IRConst (VInt 0))
-            (IRLetIn "l_48_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_44_any_shared")))
+            (IRLetIn "l_35_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_31_any_shared")))
             (IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_any_shared"))))
-            (IRVar "l_45_pA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_31_any_shared"))))
+            (IRVar "l_32_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_47_dimA") (IRVar "l_48_dimB"))
-            (IRVar "l_45_pA")
+            (IROp OpLessThan (IRVar "l_34_dimA") (IRVar "l_35_dimB"))
+            (IRVar "l_32_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_48_dimB") (IRVar "l_47_dimA"))
-            (IRVar "l_46_pB")
-            (IROp OpSub (IRVar "l_45_pA") (IRVar "l_46_pB")))),
+            (IROp OpLessThan (IRVar "l_35_dimB") (IRVar "l_34_dimA"))
+            (IRVar "l_33_pB")
+            (IROp OpSub (IRVar "l_32_pA") (IRVar "l_33_pB")))),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_any_shared"))))
-            (IRVar "l_47_dimA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_31_any_shared"))))
+            (IRVar "l_34_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_47_dimA") (IRVar "l_48_dimB"))
-            (IRVar "l_47_dimA")
+            (IROp OpLessThan (IRVar "l_34_dimA") (IRVar "l_35_dimB"))
+            (IRVar "l_34_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_48_dimB") (IRVar "l_47_dimA"))
-            (IRVar "l_48_dimB")
-            (IRVar "l_47_dimA"))),
+            (IROp OpLessThan (IRVar "l_35_dimB") (IRVar "l_34_dimA"))
+            (IRVar "l_35_dimB")
+            (IRVar "l_34_dimA"))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_44_any_shared"))),
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_31_any_shared"))),
             IRConst (VBool False)]]]))))))
             (IRConstruct TgTuple
             [IRConst (VFloat 0.0),
@@ -1432,146 +1184,97 @@ IRFixture
             [IRConst (VFloat 0.0),
             IRConstruct TgTuple
             [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool True)]]]))
-            (IRLetIn "l_50_pA"
-            (IRDestruct AcFst (IRVar "l_33_world"))
-            (IRLetIn "l_51_pB"
-            (IRDestruct AcFst (IRVar "l_49_world"))
-            (IRLetIn "l_52_dimA"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_33_world")))
-            (IRLetIn "l_53_dimB"
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_49_world")))
-            (IRLetIn "l_54_impB"
+            (IRLetIn "l_37_pA"
+            (IRDestruct AcFst (IRVar "l_7_world"))
+            (IRLetIn "l_38_pB"
+            (IRDestruct AcFst (IRVar "l_25_world"))
+            (IRLetIn "l_39_dimA"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_7_world")))
+            (IRLetIn "l_40_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_25_world")))
+            (IRLetIn "l_41_pA"
             (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
+            (IRVar "l_38_pB")
             (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_world"))))
+            (IRVar "l_37_pA")
             (IRIf
+            (IROp OpLessThan (IRVar "l_39_dimA") (IRVar "l_40_dimB"))
+            (IRVar "l_37_pA")
             (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
+            (IROp OpLessThan (IRVar "l_40_dimB") (IRVar "l_39_dimA"))
+            (IRVar "l_38_pB")
+            (IROp OpPlus (IRVar "l_37_pA") (IRVar "l_38_pB"))))))
+            (IRLetIn "l_42_pB"
+            (IRDestruct AcFst (IRVar "l_29_world"))
+            (IRLetIn "l_43_dimA"
             (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
+            (IRVar "l_40_dimB")
             (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
-            (IRConst (VBool True))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_world"))))
+            (IRVar "l_39_dimA")
             (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
-            (IRConst (VBool False))
-            (IRConst (VBool True)))
-            (IRConst (VBool True)))
-            (IRLetIn "l_55_pA"
+            (IROp OpLessThan (IRVar "l_39_dimA") (IRVar "l_40_dimB"))
+            (IRVar "l_39_dimA")
             (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_world"))))
-            (IRVar "l_51_pB")
-            (IRIf
-            (IRVar "l_54_impB")
-            (IRVar "l_50_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_52_dimA") (IRVar "l_53_dimB"))
-            (IRVar "l_50_pA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_53_dimB") (IRVar "l_52_dimA"))
-            (IRVar "l_51_pB")
-            (IROp OpPlus (IRVar "l_50_pA") (IRVar "l_51_pB"))))))
-            (IRLetIn "l_56_pB"
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRIf
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False))))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))
-            (IRLetIn "l_57_dimA"
-            (IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_world"))))
-            (IRVar "l_53_dimB")
-            (IRIf
-            (IRVar "l_54_impB")
-            (IRVar "l_52_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_52_dimA") (IRVar "l_53_dimB"))
-            (IRVar "l_52_dimA")
-            (IRIf
-            (IROp OpLessThan (IRVar "l_53_dimB") (IRVar "l_52_dimA"))
-            (IRVar "l_53_dimB")
-            (IRVar "l_52_dimA")))))
-            (IRLetIn "l_58_dimB"
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRIf
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False))))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
-            (IRConst (VInt 0))
-            (IRConst (VInt 0)))
-            (IRConst (VInt 0)))
-            (IRLetIn "l_59_impA"
+            (IROp OpLessThan (IRVar "l_40_dimB") (IRVar "l_39_dimA"))
+            (IRVar "l_40_dimB")
+            (IRVar "l_39_dimA")))))
+            (IRLetIn "l_44_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_29_world")))
+            (IRLetIn "l_45_impA"
             (IROp OpAnd
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_world"))))
-            (IRVar "l_54_impB"))
-            (IRLetIn "l_60_impB"
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_world")))))
+            (IRLetIn "l_46_pA"
             (IRIf
-            (IRUnaryOp OpNot
+            (IRVar "l_45_impA")
+            (IRVar "l_42_pB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))
+            (IRVar "l_41_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_43_dimA") (IRVar "l_44_dimB"))
+            (IRVar "l_41_pA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_44_dimB") (IRVar "l_43_dimA"))
+            (IRVar "l_42_pB")
+            (IROp OpPlus (IRVar "l_41_pA") (IRVar "l_42_pB"))))))
+            (IRLetIn "l_47_pB"
+            (IRDestruct AcFst (IRVar "l_36_world"))
+            (IRLetIn "l_48_dimA"
+            (IRIf
+            (IRVar "l_45_impA")
+            (IRVar "l_44_dimB")
+            (IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world"))))
+            (IRVar "l_43_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_43_dimA") (IRVar "l_44_dimB"))
+            (IRVar "l_43_dimA")
+            (IRIf
+            (IROp OpLessThan (IRVar "l_44_dimB") (IRVar "l_43_dimA"))
+            (IRVar "l_44_dimB")
+            (IRVar "l_43_dimA")))))
+            (IRLetIn "l_49_dimB"
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_36_world")))
+            (IRLetIn "l_50_impA"
+            (IROp OpAnd
+            (IRVar "l_45_impA")
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world")))))
+            (IRLetIn "l_51_impB"
+            (IRIf
+            (IRApply (IRLambda "ast16" (IRConst (VBool True))) (IRConst (VBool False)))
             (IRIf
             (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False))))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
+            (IRUnaryOp OpIsAny (IRConst (VFloat 20.0)))
             (IRConst (VBool True))
             (IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
+            (IROp OpApprox (IRConst (VFloat 20.0)) (IRVar "sample"))))
             (IRConst (VBool False))
             (IRConst (VBool True)))
             (IRConst (VBool True)))
@@ -1580,83 +1283,61 @@ IRFixture
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VFloat 1.0))
             (IRIf
-            (IRVar "l_59_impA")
-            (IRVar "l_56_pB")
+            (IRVar "l_50_impA")
+            (IRVar "l_47_pB")
             (IRIf
-            (IRVar "l_60_impB")
-            (IRVar "l_55_pA")
+            (IRVar "l_51_impB")
+            (IRVar "l_46_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_57_dimA") (IRVar "l_58_dimB"))
-            (IRVar "l_55_pA")
+            (IROp OpLessThan (IRVar "l_48_dimA") (IRVar "l_49_dimB"))
+            (IRVar "l_46_pA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_58_dimB") (IRVar "l_57_dimA"))
-            (IRVar "l_56_pB")
-            (IROp OpPlus (IRVar "l_55_pA") (IRVar "l_56_pB")))))),
+            (IROp OpLessThan (IRVar "l_49_dimB") (IRVar "l_48_dimA"))
+            (IRVar "l_47_pB")
+            (IROp OpPlus (IRVar "l_46_pA") (IRVar "l_47_pB")))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VInt 0))
             (IRIf
-            (IRVar "l_59_impA")
-            (IRVar "l_58_dimB")
+            (IRVar "l_50_impA")
+            (IRVar "l_49_dimB")
             (IRIf
-            (IRVar "l_60_impB")
-            (IRVar "l_57_dimA")
+            (IRVar "l_51_impB")
+            (IRVar "l_48_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_57_dimA") (IRVar "l_58_dimB"))
-            (IRVar "l_57_dimA")
+            (IROp OpLessThan (IRVar "l_48_dimA") (IRVar "l_49_dimB"))
+            (IRVar "l_48_dimA")
             (IRIf
-            (IROp OpLessThan (IRVar "l_58_dimB") (IRVar "l_57_dimA"))
-            (IRVar "l_58_dimB")
-            (IRVar "l_57_dimA"))))),
+            (IROp OpLessThan (IRVar "l_49_dimB") (IRVar "l_48_dimA"))
+            (IRVar "l_49_dimB")
+            (IRVar "l_48_dimA"))))),
             IRConstruct TgTuple
             [IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VFloat 1.0))
             (IROp OpPlus
             (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_33_world"))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_49_world")))))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRIf
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny)))
-            (IRConst (VBool True))
-            (IRConst (VBool False)))
-            (IRConst (VBool True))
-            (IRApply
-            (IRLambda "ast17" (IRConst (VBool True)))
-            (IRApply (IRApply (IRVar "Obj") (IRConst VAny)) (IRConst VAny))))
-            (IRConst (VBool True))
-            (IRConst (VBool False))))
-            (IRIf
-            (IRIf
-            (IRUnaryOp OpIsAny (IRConst (VFloat 5.0)))
-            (IRConst (VBool True))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRVar "sample"))
-            (IRConst (VBool True))
-            (IROp OpApprox (IRConst (VFloat 5.0)) (IRVar "sample"))))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))),
+            (IROp OpPlus
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_7_world"))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_25_world")))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_29_world")))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_36_world"))))),
             IRIf
             (IRUnaryOp OpIsAny (IRVar "sample"))
             (IRConst (VBool False))
-            (IROp OpAnd (IRVar "l_59_impA") (IRVar "l_60_impB"))]]])))))))))))))))
+            (IROp OpAnd (IRVar "l_50_impA") (IRVar "l_51_impB"))]]])))))))))))))))))))))
             (IRLetIn "l_r"
             (IRConstruct TgTuple
-            [IRDestruct AcFst (IRVar "l_61_any_shared"),
+            [IRDestruct AcFst (IRVar "l_52_any_shared"),
             IRConstruct TgTuple
             [IRIf
-            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_61_any_shared"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_52_any_shared"))))
             (IRConst (VInt 0))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_61_any_shared"))),
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_52_any_shared"))),
             IRConstruct TgTuple
-            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_61_any_shared"))),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_61_any_shared")))]]])
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_52_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_52_any_shared")))]]])
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_r"),
             IRConstruct TgTuple
@@ -1671,7 +1352,7 @@ IRFixture
           refusedVariants =
             [("integ",
             VariantRefusal
-            {refusalReason = "set-valued witness construction failed for the binding of 'p' (lambda at ast14):\nthe observation has no set-valued inverse in cumulative mode (e.g. the multivariate CDF of a correlated tuple).\nNo occurrence of the bound variable is point-invertible either (forward\nchaining found no inversion path). See design set-valued-witnesses.",
+            {refusalReason = "set-valued witness construction failed for the binding of 'p_d0' (lambda at ast14):\nthe observation has no set-valued inverse in cumulative mode (e.g. the multivariate CDF of a correlated tuple).\nNo occurrence of the bound variable is point-invertible either (forward\nchaining found no inversion path). See design set-valued-witnesses.",
             refusalChainName = "ast14"})],
           sampleDomain = Nothing,
           maskVariantOf = Nothing}]
@@ -1685,13 +1366,19 @@ IRFixture
     [FixtureQuery
         {fqGroup = "main",
           fqKind = QProbability,
-          fqArgs = [VFloat 0.0],
+          fqArgs = [VFloat 11.0],
           fqDraws = ([], []),
-          fqAnswer = VTuple (VFloat 0.2792595962810029) (VTuple (VInt 1) (VBool False))},
+          fqAnswer = VTuple (VFloat 0.10162770429804019) (VTuple (VInt 1) (VBool False))},
       FixtureQuery
         {fqGroup = "main",
           fqKind = QProbability,
-          fqArgs = [VFloat 5.0],
+          fqArgs = [VFloat 0.0],
+          fqDraws = ([], []),
+          fqAnswer = VTuple (VFloat 0.11170383851240116) (VTuple (VInt 1) (VBool False))},
+      FixtureQuery
+        {fqGroup = "main",
+          fqKind = QProbability,
+          fqArgs = [VFloat 20.0],
           fqDraws = ([], []),
           fqAnswer = VTuple (VFloat 0.30000000000000004) (VTuple (VInt 0) (VBool False))},
       FixtureQuery
@@ -2211,5 +1898,5 @@ IRFixture
             1.681675420232229,
             -1.0106154685587374,
             2.1338948169304826]),
-          fqAnswer = VTuple (VInt 4) (VFloat (-0.38437544380544325))}],
+          fqAnswer = VTuple (VInt 3) (VFloat 9.615624556194557)}],
   fxExpectedFailures = []}

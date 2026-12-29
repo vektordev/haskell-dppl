@@ -167,6 +167,9 @@ IRFixture
             (IROp OpPlus (IRVar "l_14_pA") (IRVar "l_15_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd (IRVar "l_18_impA") (IRVar "l_19_impB"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_18_impA")
             (IRVar "l_17_dimB")
             (IRIf
@@ -178,7 +181,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_17_dimB") (IRVar "l_16_dimA"))
             (IRVar "l_17_dimB")
-            (IRVar "l_16_dimA")))),
+            (IRVar "l_16_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf
@@ -333,6 +336,9 @@ IRFixture
             (IROp OpPlus (IRVar "l_14_pA") (IRVar "l_15_pB"))))),
             IRConstruct TgTuple
             [IRIf
+            (IROp OpAnd (IRVar "l_18_impA") (IRVar "l_19_impB"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRVar "l_18_impA")
             (IRVar "l_17_dimB")
             (IRIf
@@ -344,7 +350,7 @@ IRFixture
             (IRIf
             (IROp OpLessThan (IRVar "l_17_dimB") (IRVar "l_16_dimA"))
             (IRVar "l_17_dimB")
-            (IRVar "l_16_dimA")))),
+            (IRVar "l_16_dimA"))))),
             IRConstruct TgTuple
             [IROp OpPlus
             (IRIf

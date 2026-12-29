@@ -286,7 +286,10 @@ IRFixture
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_3_any_shared"),
             IRConstruct TgTuple
-            [IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0)),
+            [IRIf
+            (IRDestruct AcSnd (IRVar "l_3_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf (IRUnaryOp OpIsAny (IRVar "sample")) (IRConst (VInt 0)) (IRConst (VInt 0))),
             IRDestruct AcSnd (IRVar "l_3_any_shared")]]))
             (IRError "cdf(main): query value does not conform to return type TFloat"))),
             "Calculates the probability of the sample parameter being less than or equal to the main function\nQuery-type guard active: rejects a query value not matching return type TFloat (disable with --noTypeCheck)."),

@@ -31,7 +31,7 @@ import SPLL.Lang.Types (ADTDecl(..), CompilerError, Program(..))
 import SPLL.Parser (tryParseProgram)
 import SPLL.PartitionPlan (PartitionPlan(..))
 import SPLL.TestKit.PythonSession (Mode(..), parseValueTokens, valueTokens)
-import SPLL.Prelude (injF, uniform, StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
+import SPLL.Prelude (StageSnapshot(..), StageValue(..), compile, compileStagesChecked)
 import SPLL.SanityCheck
 import SPLL.SanityCheck.Backends (backendAgrees, backendArguments)
 import SPLL.SanityCheck.Admission
@@ -897,11 +897,11 @@ pythonTests = testGroup "the emitted Python"
       fails r [CompileCaps]
       assertBool (renderSanityReport r) ("the code generator for Python: allocated" `isInfixOf` renderSanityReport r)
   , testCase "a crash in the compile-time warnings is a finding, not a crash of the check" $ do
-      -- No source is known to crash them, so the program is one no parser builds, and
-      -- the compiles are another's.
-      good <- parsed "main = Uniform"
-      let bad = good { functions = [("main", injF "noSuchFunction" [uniform])] }
-      r <- sanityCheck ((testOpts defaultCompilerConfig) { soCompile = \conf _ -> compileStagesChecked conf good }) bad
+      -- No source is known to crash them, so a setting that they read does. The compile,
+      -- which reads it too, is a refusal.
+      p <- parsed "main = Uniform"
+      let conf = defaultCompilerConfig { noProbability = error "boom" }
+      r <- sanityCheck ((testOpts conf) { soCompile = \_ _ -> ([], Left "refused") }) p
       assertBool (renderSanityReport r) ("computing the compile-time warnings crashes" `isInfixOf` renderSanityReport r)
       assertEqual (renderSanityReport r) Violated (sanityStatus r)
   , testCase "main raises at a picked argument: the module is not judged at it" $ do

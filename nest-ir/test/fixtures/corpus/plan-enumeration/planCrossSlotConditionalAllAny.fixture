@@ -411,11 +411,13 @@ IRFixture
             (IRLetIn "l_4_l_1_f_o2"
             (IRApply
             (IRLambda "sc_o2"
+            (IRApply
+            (IRLambda "p_d0"
             (IRIf
-            (IRLetIn "l_7_l_5_a" (IRVar "sc_o1") (IRApply (IRVar "isObj") (IRVar "l_7_l_5_a")))
+            (IRLetIn "l_7_l_5_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_7_l_5_a")))
             (IRIf
             (IRLetIn "l_10_l_8_a"
-            (IRLetIn "l_13_l_11_a" (IRVar "sc_o1") (IRApply (IRVar "mat") (IRVar "l_13_l_11_a")))
+            (IRLetIn "l_13_l_11_a" (IRVar "p_d0") (IRApply (IRVar "mat") (IRVar "l_13_l_11_a")))
             (IRApply (IRVar "isMetal") (IRVar "l_10_l_8_a")))
             (IRIf
             (IRLetIn "l_16_l_14_a" (IRVar "sc_o2") (IRApply (IRVar "isObj") (IRVar "l_16_l_14_a")))
@@ -425,6 +427,7 @@ IRFixture
             (IRVar "sc_o2"))
             (IRVar "sc_o2"))
             (IRVar "sc_o2")))
+            (IRVar "sc_o1")))
             (IRLetIn "l_24_l_22_a"
             (IRApply (IRVar "readScene_auto_gen") (IRVar "sym"))
             (IRApply (IRVar "o2") (IRVar "l_24_l_22_a"))))
@@ -730,15 +733,16 @@ IRFixture
             (IRDestruct AcFst
             (IRConstruct TgTuple
             [IROp OpMult
-            (IROp OpPlus
-            (IRIf
-            (IRLetIn "l_37_l_35_a" (IRVar "sc_o1") (IRApply (IRVar "isObj") (IRVar "l_37_l_35_a")))
             (IRIf
             (IROp OpEq
             (IRApply (IRVar "o2") (IRVar "sample"))
+            (IRApply
+            (IRLambda "p_d0"
+            (IRIf
+            (IRLetIn "l_37_l_35_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_37_l_35_a")))
             (IRIf
             (IRLetIn "l_40_l_38_a"
-            (IRLetIn "l_43_l_41_a" (IRVar "sc_o1") (IRApply (IRVar "mat") (IRVar "l_43_l_41_a")))
+            (IRLetIn "l_43_l_41_a" (IRVar "p_d0") (IRApply (IRVar "mat") (IRVar "l_43_l_41_a")))
             (IRApply (IRVar "isMetal") (IRVar "l_40_l_38_a")))
             (IRIf
             (IRLetIn "l_46_l_44_a" (IRVar "sc_o2") (IRApply (IRVar "isObj") (IRVar "l_46_l_44_a")))
@@ -746,18 +750,11 @@ IRFixture
             (IRVar "Rubber")
             (IRApply (IRVar "Obj") (IRVar "l_49_l_47_f_mat")))
             (IRVar "sc_o2"))
+            (IRVar "sc_o2"))
             (IRVar "sc_o2")))
+            (IRVar "sc_o1")))
             (IRConst (VFloat 1.0))
             (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRLetIn "l_37_l_35_a" (IRVar "sc_o1") (IRApply (IRVar "isObj") (IRVar "l_37_l_35_a"))))
-            (IRIf
-            (IROp OpEq (IRApply (IRVar "o2") (IRVar "sample")) (IRVar "sc_o2"))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
             (IRIf
             (IROp OpEq (IRVar "sc_o2") (IRConst (VADT "Nil" [])))
             (IRVar "l_22_mat_leaf")
@@ -769,7 +766,29 @@ IRFixture
             (IRVar "l_34_mat_leaf")
             (IRConst (VFloat 0.0))))),
             IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]])),
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRApply (IRVar "o2") (IRVar "sample"))
+            (IRApply
+            (IRLambda "p_d0"
+            (IRIf
+            (IRLetIn "l_37_l_35_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_37_l_35_a")))
+            (IRIf
+            (IRLetIn "l_40_l_38_a"
+            (IRLetIn "l_43_l_41_a" (IRVar "p_d0") (IRApply (IRVar "mat") (IRVar "l_43_l_41_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_40_l_38_a")))
+            (IRIf
+            (IRLetIn "l_46_l_44_a" (IRVar "sc_o2") (IRApply (IRVar "isObj") (IRVar "l_46_l_44_a")))
+            (IRLetIn "l_49_l_47_f_mat"
+            (IRVar "Rubber")
+            (IRApply (IRVar "Obj") (IRVar "l_49_l_47_f_mat")))
+            (IRVar "sc_o2"))
+            (IRVar "sc_o2"))
+            (IRVar "sc_o2")))
+            (IRVar "sc_o1")))]]])),
             IRBuiltin
             (BTensor [EFixed 3])
             [IRConst (VADT "Nil" []),
@@ -876,9 +895,14 @@ IRFixture
             IRConstruct TgTuple
             [IRIf
             (IRVar "l_4_applicable")
+            (IRIf
+            (IROp OpOr
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_11_guarded"))))
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_55_guarded")))))
+            (IRConst (VInt 0))
             (IROp OpPlus
             (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_11_guarded")))
-            (IRIf (IRVar "l_4_applicable") (IRConst (VInt 0)) (IRConst (VInt 0))))
+            (IRIf (IRVar "l_4_applicable") (IRConst (VInt 0)) (IRConst (VInt 0)))))
             (IRConst (VInt 0)),
             IRConstruct TgTuple
             [IRIf
@@ -1236,6 +1260,13 @@ IRFixture
             (IRLambda "sym"
             (IRIf
             (IRConformsTo (ITADT "Scene") (IRVar "sample"))
+            (IRLetIn "l_59_any_shared"
+            (IRIf
+            (IRConst (VBool False))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
             (IRLetIn "l_58_any_shared"
             (IRIf
             (IRConst (VBool False))
@@ -1405,15 +1436,16 @@ IRFixture
             (IRDestruct AcFst
             (IRConstruct TgTuple
             [IROp OpMult
-            (IROp OpPlus
-            (IRIf
-            (IRLetIn "l_30_l_28_a" (IRVar "sc_o1") (IRApply (IRVar "isObj") (IRVar "l_30_l_28_a")))
             (IRIf
             (IROp OpEq
             (IRApply (IRVar "o2") (IRVar "sample"))
+            (IRApply
+            (IRLambda "p_d0"
+            (IRIf
+            (IRLetIn "l_30_l_28_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_30_l_28_a")))
             (IRIf
             (IRLetIn "l_33_l_31_a"
-            (IRLetIn "l_36_l_34_a" (IRVar "sc_o1") (IRApply (IRVar "mat") (IRVar "l_36_l_34_a")))
+            (IRLetIn "l_36_l_34_a" (IRVar "p_d0") (IRApply (IRVar "mat") (IRVar "l_36_l_34_a")))
             (IRApply (IRVar "isMetal") (IRVar "l_33_l_31_a")))
             (IRIf
             (IRLetIn "l_39_l_37_a" (IRVar "sc_o2") (IRApply (IRVar "isObj") (IRVar "l_39_l_37_a")))
@@ -1421,18 +1453,11 @@ IRFixture
             (IRVar "Rubber")
             (IRApply (IRVar "Obj") (IRVar "l_42_l_40_f_mat")))
             (IRVar "sc_o2"))
+            (IRVar "sc_o2"))
             (IRVar "sc_o2")))
+            (IRVar "sc_o1")))
             (IRConst (VFloat 1.0))
             (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0)))
-            (IRIf
-            (IRUnaryOp OpNot
-            (IRLetIn "l_30_l_28_a" (IRVar "sc_o1") (IRApply (IRVar "isObj") (IRVar "l_30_l_28_a"))))
-            (IRIf
-            (IROp OpEq (IRApply (IRVar "o2") (IRVar "sample")) (IRVar "sc_o2"))
-            (IRConst (VFloat 1.0))
-            (IRConst (VFloat 0.0)))
-            (IRConst (VFloat 0.0))))
             (IRIf
             (IROp OpEq (IRVar "sc_o1") (IRConst (VADT "Nil" [])))
             (IRVar "l_15_mat_leaf")
@@ -1444,7 +1469,29 @@ IRFixture
             (IRVar "l_27_mat_leaf")
             (IRConst (VFloat 0.0))))),
             IRConstruct TgTuple
-            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 1.0), IRConst (VBool False)]]])),
+            [IRConst (VInt 0),
+            IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRUnaryOp OpNot
+            (IROp OpEq
+            (IRApply (IRVar "o2") (IRVar "sample"))
+            (IRApply
+            (IRLambda "p_d0"
+            (IRIf
+            (IRLetIn "l_30_l_28_a" (IRVar "p_d0") (IRApply (IRVar "isObj") (IRVar "l_30_l_28_a")))
+            (IRIf
+            (IRLetIn "l_33_l_31_a"
+            (IRLetIn "l_36_l_34_a" (IRVar "p_d0") (IRApply (IRVar "mat") (IRVar "l_36_l_34_a")))
+            (IRApply (IRVar "isMetal") (IRVar "l_33_l_31_a")))
+            (IRIf
+            (IRLetIn "l_39_l_37_a" (IRVar "sc_o2") (IRApply (IRVar "isObj") (IRVar "l_39_l_37_a")))
+            (IRLetIn "l_42_l_40_f_mat"
+            (IRVar "Rubber")
+            (IRApply (IRVar "Obj") (IRVar "l_42_l_40_f_mat")))
+            (IRVar "sc_o2"))
+            (IRVar "sc_o2"))
+            (IRVar "sc_o2")))
+            (IRVar "sc_o1")))]]])),
             IRBuiltin
             (BTensor [EFixed 3])
             [IRConst (VADT "Nil" []),
@@ -1575,6 +1622,7 @@ IRFixture
             (IROp OpOr
             (IRVar "l_49_acc_imposs")
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_guarded")))))
+            (IRLetIn "l_result"
             (IRConstruct TgTuple
             [IRIf
             (IROp OpAnd
@@ -1646,31 +1694,6 @@ IRFixture
             (IRConst (VInt 0))))
             (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_56_guarded"))))
             (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))
-            (IROp OpAnd
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))))
-            (IROp OpPlus
-            (IROp OpPlus
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "o1") (IRVar "sample")))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 0.0)))
-            (IRIf (IRConst (VBool False)) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_guarded")))))
-            (IRConst (VFloat 0.0)),
             IRIf
             (IROp OpAnd
             (IRIf
@@ -1697,12 +1720,52 @@ IRFixture
             (IRConst (VBool True)))
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_48_guarded")))))
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_guarded")))))
-            (IRConst (VBool True))]]])))))))
+            (IRConst (VBool True))]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_result"),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_result")))
+            (IRConst (VInt 0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_result"))),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))
+            (IROp OpAnd
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))))
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "o1") (IRVar "sample")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 0.0)))
+            (IRIf (IRConst (VBool False)) (IRConst (VFloat 0.0)) (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_56_guarded")))))
+            (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_result"))]]]))))))))
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_58_any_shared"),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_58_any_shared")),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_58_any_shared")))]]))
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_58_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_58_any_shared")))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_59_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_59_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_59_any_shared")))]]))
             (IRError "p(main): query value does not conform to return type TADT \"Scene\""))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TADT \"Scene\" (disable with --noTypeCheck)."),
           integFun = Nothing,
@@ -1720,6 +1783,13 @@ IRFixture
             (IRLambda "sym"
             (IRIf
             (IRConformsTo (ITADT "Scene") (IRVar "sample"))
+            (IRLetIn "l_22_any_shared"
+            (IRIf
+            (IRConst (VBool False))
+            (IRConstruct TgTuple
+            [IRConst (VFloat 1.0),
+            IRConstruct TgTuple
+            [IRConst (VInt 0), IRConstruct TgTuple [IRConst (VFloat 0.0), IRConst (VBool False)]]])
             (IRLetIn "l_21_any_shared"
             (IRIf
             (IRConst (VBool False))
@@ -1896,6 +1966,7 @@ IRFixture
             (IROp OpOr
             (IRVar "l_12_acc_imposs")
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_guarded")))))
+            (IRLetIn "l_result"
             (IRConstruct TgTuple
             [IRIf
             (IROp OpAnd
@@ -1964,31 +2035,6 @@ IRFixture
             (IRConst (VInt 0))))
             (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_19_guarded"))))
             (IRConst (VInt 0)),
-            IRConstruct TgTuple
-            [IRIf
-            (IROp OpAnd
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))
-            (IROp OpAnd
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))
-            (IRIf
-            (IRConst (VBool False))
-            (IRConst (VBool True))
-            (IRApply (IRVar "isScene") (IRVar "sample")))))
-            (IROp OpPlus
-            (IROp OpPlus
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_guarded"))))
-            (IRIf
-            (IRUnaryOp OpIsAny (IRApply (IRVar "o2") (IRVar "sample")))
-            (IRConst (VFloat 0.0))
-            (IRConst (VFloat 0.0))))
-            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_guarded")))))
-            (IRConst (VFloat 0.0)),
             IRIf
             (IROp OpAnd
             (IRIf
@@ -2018,12 +2064,52 @@ IRFixture
             (IRConst (VBool True)))
             (IRConst (VBool True))))
             (IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_guarded")))))
-            (IRConst (VBool True))]]])))))))
+            (IRConst (VBool True))]])
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_result"),
+            IRConstruct TgTuple
+            [IRIf
+            (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_result")))
+            (IRConst (VInt 0))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_result"))),
+            IRConstruct TgTuple
+            [IRIf
+            (IROp OpAnd
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))
+            (IROp OpAnd
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))
+            (IRIf
+            (IRConst (VBool False))
+            (IRConst (VBool True))
+            (IRApply (IRVar "isScene") (IRVar "sample")))))
+            (IROp OpPlus
+            (IROp OpPlus
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_10_guarded"))))
+            (IRIf
+            (IRUnaryOp OpIsAny (IRApply (IRVar "o2") (IRVar "sample")))
+            (IRConst (VFloat 0.0))
+            (IRConst (VFloat 0.0))))
+            (IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_19_guarded")))))
+            (IRConst (VFloat 0.0)),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_result"))]]]))))))))
             (IRConstruct TgTuple
             [IRDestruct AcFst (IRVar "l_21_any_shared"),
             IRConstruct TgTuple
             [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_21_any_shared")),
-            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_21_any_shared")))]]))
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_21_any_shared"))),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_21_any_shared")))]]])))
+            (IRConstruct TgTuple
+            [IRDestruct AcFst (IRVar "l_22_any_shared"),
+            IRConstruct TgTuple
+            [IRDestruct AcFst (IRDestruct AcSnd (IRVar "l_22_any_shared")),
+            IRDestruct AcSnd (IRDestruct AcSnd (IRDestruct AcSnd (IRVar "l_22_any_shared")))]]))
             (IRError "p(main): query value does not conform to return type TADT \"Scene\""))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TADT \"Scene\" (disable with --noTypeCheck)."),
           integFun = Nothing,
@@ -2458,9 +2544,12 @@ IRFixture
             [IRDestruct AcFst (IRVar "l_5_any_shared"),
             IRConstruct TgTuple
             [IRIf
+            (IRDestruct AcSnd (IRVar "l_5_any_shared"))
+            (IRConst (VInt 0))
+            (IRIf
             (IRConst (VBool False))
             (IRConst (VInt 0))
-            (IRIf (IRConst (VBool False)) (IRConst (VInt 0)) (IRConst (VInt 0))),
+            (IRIf (IRConst (VBool False)) (IRConst (VInt 0)) (IRConst (VInt 0)))),
             IRDestruct AcSnd (IRVar "l_5_any_shared")]]))
             (IRError "p(main): query value does not conform to return type TADT \"Scene\""))),
             "Calculates the probability of the sample parameter being returned from the mainfunction\nQuery-type guard active: rejects a query value not matching return type TADT \"Scene\" (disable with --noTypeCheck)."),
