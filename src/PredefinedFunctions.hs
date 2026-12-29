@@ -18,6 +18,8 @@ hasAnyExceptExpr,
 isHigherOrder,
 isFieldConstructor,
 isObsConstructor,
+partialRead,
+isConstructorTest,
 getFunctionParamIdx,
 renameDecl,
 templateLocal,
@@ -718,6 +720,15 @@ isObsConstructor adtsDecl name =
       && length invs == length ins
       && all (\FDecl{inputVars=iv, deconstructing=d} -> length iv == 1 && d) invs
     _ -> False
+
+-- | The partial read a total one is, behind its test: @headPartial@ for @head@.
+partialRead :: String -> Maybe String
+partialRead name = if name `elem` ["head", "tail", "fromLeft", "fromRight"] then Just (name ++ "Partial") else Nothing
+
+-- | Whether an InjF asks a value for its constructor and nothing else.
+isConstructorTest :: [ADTDecl] -> String -> Bool
+isConstructorTest adtsDecl name =
+  name `elem` ["isNull", "isLeft", "isRight"] || name `elem` [ "is" ++ c | d <- adtsDecl, (c, _) <- constructors d ]
 
 -- | The number of fields of a constructor InjF (0 for anything else).
 constructorArity :: [ADTDecl] -> String -> Int

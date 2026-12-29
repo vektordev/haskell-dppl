@@ -138,10 +138,10 @@ them can fail:
 
 Each is one invertible function of its argument, not a `case`: `main = head [Normal]`
 has the density of `Just x` and a CDF. To read both parts of a list, or recurse over
-one, match it with `case xs of { [] -> ..; h : t -> .. }`. Two reads of one drawn
-list are merged cell by cell (`IRCompiler.Worlds.mergeWitnessValue`), so
-`(head xs, tail xs)` is measured in every element
-(`test/cases/data-structures/headAndTailOfDrawnList`).
+one, match it with `case xs of { [] -> ..; h : t -> .. }`. `(head xs, tail xs)` of a
+drawn list is measured in every element, also where the list is a field of the draw or
+read behind an alias or in a helper (`test/cases/data-structures/headAndTailOf*`;
+"Total reads" in `docs/witness-inversion-engines.md`).
 
 The sugar has the inference of its `Either` spelling in every mode. There is no
 `fromJust` (no partial functions).

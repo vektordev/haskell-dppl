@@ -1,0 +1,1 @@
+main = draw (n, xs) = (Uniform, [Normal, Normal]) in (n, (head xs, tail xs))

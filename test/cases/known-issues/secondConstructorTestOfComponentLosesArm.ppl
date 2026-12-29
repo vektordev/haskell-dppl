@@ -1,0 +1,4 @@
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+obj = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal
+main = draw p = (obj, obj) in if isNil (fst p) then 5.0 else (if isObj (fst p) then 3.0 else 2.0)

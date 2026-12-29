@@ -1,0 +1,1 @@
+main = draw p = (if Uniform < 0.6 then (Normal, 1) else (Normal, 2)) in (p, fst p)

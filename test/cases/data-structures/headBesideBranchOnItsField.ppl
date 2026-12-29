@@ -1,0 +1,1 @@
+main = draw y = [(Normal, (Uniform < 0.7)), (Normal, (Uniform < 0.7))] in ((case y of { h : t -> if snd h then t else []; [] -> [] }), head y)

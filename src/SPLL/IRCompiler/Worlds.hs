@@ -416,6 +416,9 @@ mergeWitnessFields (IRConstruct TgCons fs1) (IRConstruct TgCons fs2) =
     merge (IRConst VAny) b = b
     merge a (IRConst VAny) = a
     merge a b = mergeWitnessFields a b
+-- A side of an @Either@: two reads of the payload of one drawn @Maybe@.
+mergeWitnessFields (IRConstruct t [a]) (IRConstruct t' [b]) | t == t', t `elem` [TgLeft, TgRight] =
+  IRConstruct t [mergeWitnessFields a b]
 -- A failed @isNull@ witnesses a constant cell, @ANY : ANY@.
 mergeWitnessFields (IRConst (VList AnyList)) p2 = p2
 mergeWitnessFields p1 (IRConst (VList AnyList)) = p1
@@ -445,11 +448,22 @@ mergeWitnessFields p1 p2
   | Just (c1, fs1) <- ctorSpineIR p1, Just (c2, fs2) <- ctorSpineIR p2
   , c1 == c2, length fs1 == length fs2 =
   foldl IRApply (IRVar c1) (zipWith mergeWitnessFields fs1 fs2)
+-- A tuple with a hole against a value read off the observation, which may hold an @ANY@ of
+-- the query's in another field: @snd h == False@ beside @head y@ at @Just (1.651, False)@.
+-- Taken whole, the first dropped the 1.651.
+mergeWitnessFields p1@(IRConstruct TgTuple [_, _]) p2 | staticallyPartial p1, not (constructs p2) =
+  IRIf (IRUnaryOp OpIsAny p2) p1 (mergeWitnessFields p1 (projections p2))
+mergeWitnessFields p1 p2@(IRConstruct TgTuple [_, _]) | staticallyPartial p2, not (constructs p1) =
+  IRIf (IRUnaryOp OpIsAny p1) p2 (mergeWitnessFields (projections p1) p2)
 -- A bare wildcard on the second side is the least informative witness of all,
 -- so the first wins even when it is only partly known: @isRight m@ witnesses
 -- @Right ANY@, @right m@ at @Right ANY@ witnesses a bare @ANY@, and taking the
 -- latter measured the draw at a sentinel (a type error in its @isLeft@).
 mergeWitnessFields p1 p2 = IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf (irRuntimeContainsAny p1) p2 p1)
+
+-- | A pair, spelled as the pair of its fields.
+projections :: IRExpr -> IRExpr
+projections e = IRConstruct TgTuple [IRDestruct AcFst e, IRDestruct AcSnd e]
 
 -- | A construction or a constant, picked by an @if@ or not.
 constructs :: IRExpr -> Bool
@@ -1572,10 +1586,16 @@ callBindingAt meta occs callNode
 -- the inverse path already consumed every sibling and the indicator would
 -- be an always-true tautology on every transported subtree in the corpus.
 transportDirect :: CompilerMetadata -> [ChainName] -> Expr -> WSet -> CompilerMonad (Maybe [World])
-transportDirect meta occs exprBody target = case filter (`elem` subtreeCNs exprBody) occs of
+transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCNs exprBody) of
+  -- Listed as often as it is read: a binding entered in place ('enterInPlace') puts one
+  -- occurrence, under one name, at each of its reads.
   [occ] -> case target of
     WPoint s c0 -> case toSeededInvExpr (fcData meta) (adtDecls meta) bodyCN occ of
       Nothing -> return Nothing
+      -- One occurrence, but in the value of an alias or in a helper's argument, which
+      -- is read more than once there: the binding is entered instead
+      -- ('invertThroughBinding'), which intersects its reads.
+      Just _ | any (missesARead (fcData meta) (adtDecls meta) bodyCN) (boundValuesOn occ) -> return Nothing
       Just InvChain{invValue = g0, invCoV = cov0, invGuard = guard0, invReadsAny = ra0} -> do
         g     <- pruneDeadLetIns <$> materializeAnchors meta g0
         cov   <- pruneDeadLetIns <$> materializeAnchors meta cov0
@@ -1651,6 +1671,10 @@ transportDirect meta occs exprBody target = case filter (`elem` subtreeCNs exprB
   _ -> return Nothing
   where
     bodyCN = chainName (getTypeInfo exprBody)
+    -- The arguments of the applications on the way to the occurrence, where it is in them.
+    boundValuesOn occ = case pathToCN occ exprBody of
+      Just spine -> [ chainName (getTypeInfo arg) | (Expr _ (Apply _ arg), next) <- zip spine (drop 1 spine), chainName (getTypeInfo arg) == chainName (getTypeInfo next) ]
+      Nothing -> []
     transportInterval occ lo hi wrap = case toSeededMonotoneInvExpr (fcData meta) (adtDecls meta) bodyCN occ of
       Nothing -> return Nothing
       Just (g0, dir) -> do
