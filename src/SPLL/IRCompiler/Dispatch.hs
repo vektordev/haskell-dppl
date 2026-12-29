@@ -142,12 +142,6 @@ resultOf t = case t of
   TArrow _ r -> resultOf r
   _ -> t
 
--- | The lambdas drawn in the function around a node, by variable.
-drawnFunctions :: CompilerMetadata -> ChainName -> [(String, Expr)]
-drawnFunctions meta cn = concat (take 1
-  [ [ (f, lam) | Expr _ (Apply (Expr _ (Lambda f _)) lam@(Expr _ (Lambda _ _))) <- es ]
-  | (_, e) <- functions (compilingProgram meta), let es = subTerms e, any ((== cn) . chainName . getTypeInfo) es ])
-
 -- | The function a binding calls, where it is a lambda drawn around it, and
 -- the binding with its leading arguments to bind, where these are fixed here.
 drawnCallee :: CompilerMetadata -> Binding -> Maybe (Expr, Binding)
@@ -165,9 +159,6 @@ underOuterVars :: Expr -> Expr
 underOuterVars e = case e of
   Expr _ (Lambda _ inner) -> underOuterVars inner
   _ -> e
-
-subTerms :: Expr -> [Expr]
-subTerms e = e : concatMap subTerms (getSubExprs e)
 
 -- | Nodes whose value is known here though forward chaining has none for them,
 -- each with the invocation tag its value is resolved under ('materializeKnown').
@@ -220,16 +211,6 @@ readThrough fns name x0 = go Set.empty (Set.singleton x0)
       Expr _ (Lambda _ _) -> True
       _ -> False
     readsAny xs y = not (Set.null (Set.intersection xs (freeVarsExpr y)))
-
--- | Whether @e@ or a function it calls, of these, applies one of these names to
--- anything.
-appliesAnywhere :: [(String, Expr)] -> [String] -> Expr -> Bool
-appliesAnywhere fns names = go Set.empty . (: [])
-  where
-    go _ [] = False
-    go seen (e : es) = or [ name `elem` names | Expr _ (InjF (Named name) _) <- subTerms e ]
-      || go (Set.union seen new) ([ f | n <- Set.toList new, Just f <- [lookup n fns] ] ++ es)
-      where new = freeVarsExpr e `Set.difference` seen
 
 -- | The application a binding was resolved from. A call through a drawn lambda
 -- has that lambda for its head: names are not shadowed, so what it reads means
@@ -990,7 +971,8 @@ applyBinding meta cumulative rt binding sample = do
    -- as its body, the argument in place, whatever the callee: a @draw@, a named
    -- function, a drawn one ('enterCall'). Where that does not apply (the
    -- argument read twice, a recursive callee) the engines are asked, and point
-   -- inversion refuses such a chain.
+   -- inversion refuses such a chain. Inside a function entered this way every
+   -- application is ('inRecipCall').
    --
    -- A call with a square or a root in it is not entered: the node rules of
    -- these two answer some bounds wrong (tasks
@@ -1000,15 +982,15 @@ applyBinding meta cumulative rt binding sample = do
    -- @readThroughRecip@ is asked of the call and not of the resolved body, which
    -- an enclosing call of the same function has its own argument written into.
    let call = bindingCall meta rt binding
-       visible = drawnFunctions meta (chainName (getTypeInfo v)) ++ functions (compilingProgram meta)
+       visible = visibleFunctions meta v
        argument = toInvCN ++ " argument"
        readThroughRecip
          | bindLeadingArg binding = readThrough visible "recip" toInvCN (bindBody binding)
          | otherwise = readThrough visible "recip" argument (Expr (getTypeInfo l) (Apply l (Expr (getTypeInfo v) (Var argument))))
        isDraw = case l of { Expr _ (Lambda _ _) -> True; _ -> False }
-       recipCdf = cumulative && readThroughRecip && (isDraw || not (appliesAnywhere visible ["sq", "sqrt"] call))
+       recipCdf = cumulative && (readThroughRecip || inRecipCall meta) && (isDraw || not (any (`elem` ["sq", "sqrt"]) (appliedNames (reachedTerms visible call))))
    throughRecip <- if not recipCdf then return Nothing else do
-     o <- scoped (enterCall meta call >>= mapM (\(m, inner) -> toIRInference m cumulative inner sample))
+     o <- scoped (enterCall meta call >>= mapM (\(m, inner) -> toIRInference (if isDraw then m else m { inRecipCall = True }) cumulative inner sample))
      when (maybe False (\r -> not (isPureGiven (detGenNames meta) (closeExpr (r <$ o) packResult))) (openValue o)) $
        refuse lChainName "a cumulative distribution through recip would draw an argument nothing reads"
      inlineIfJust o

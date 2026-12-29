@@ -1,0 +1,2 @@
+h q = q + 0.5
+main = draw v = Normal in draw w = Normal in (h v, recip w)

@@ -220,9 +220,13 @@ toIRInferenceSave meta cumulative expr sample = do
 -- and the difference require. No answer here is flagged impossible: each is a
 -- complement or a difference of flipped CDFs ('scaleCoV'), whose zero is a
 -- possible zero mass.
-recipAcrossPole :: CompilerMetadata -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
+--
+-- At @s = 0@ an atom of @v@ at +inf (@recip@ of an atom at 0) belongs to the
+-- event too and is missed (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
+-- @infiniteAtom@: refuse that one bound.
+recipAcrossPole :: CompilerMetadata -> Bool -> (Bool -> IRExpr -> CompilerMonad PResult) -> IRExpr -> PResult
                 -> CompilerMonad PResult
-recipAcrossPole meta operandAt sample flipped = do
+recipAcrossPole meta infiniteAtom operandAt sample flipped = do
   let sr = semiringOf meta
   let zero = IRConst (VFloat 0)
   cdf0 <- guardedSubInference meta [] (operandAt True zero)
@@ -236,19 +240,49 @@ recipAcrossPole meta operandAt sample flipped = do
       across = mkPResult (sealP nonZero) (rDim flipped)
                  (IROp OpPlus (rBranches flipped) (rBranches geZero))
                  constFalseIR
-      atZero = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
+      atZero | infiniteAtom = mkPResult (sealP (IRError atomRefusal)) dim0 const0 constFalseIR
+             | otherwise = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
   return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
+
+-- | Why the CDF of @recip@ at 0 is refused where its operand may be infinite.
+atomRefusal :: String
+atomRefusal = "cannot compute the cumulative distribution of recip at 0: its operand may be infinite with a"
+  ++ " positive probability (a recip of a value that may be exactly 0), which is not counted there"
+
+-- | Whether the operand of a @recip@ may have an atom at infinity, where it is
+-- compiled only because functions are entered for the @recip@ in them: a
+-- @recip@ or @log@ in it and a source of atoms.
+mayHoldInfiniteAtom :: CompilerMetadata -> Expr -> Bool
+mayHoldInfiniteAtom meta operand =
+  (inRecipCall meta || "recip" `elem` appliedNames (drop (length (subTerms operand)) reached))
+    && any (`elem` ["recip", "log"]) (appliedNames reached)
+    && any atoms reached
+  where
+    reached = reachedTerms (visibleFunctions meta operand) operand
+    known e = pType (getTypeInfo e) == Deterministic
+    zero e = case e of { Expr _ (Constant (VFloat 0)) -> True; _ -> False }
+    atoms e = case e of
+      Expr _ (IfThenElse _ a b) -> known a || known b
+      Expr _ (InjF (Named "mult") ps) -> any zero ps
+      Expr _ (InjF (Named n) _) -> n `notElem` ["plus", "neg", "exp", "log", "recip", "double", "fst", "snd", "TCons", "lt", "gt", "and", "or", "not"]
+      Expr _ (ReadNN _ _) -> True
+      _ -> False
 
 -- | The operand's CDF or density as a function of the point, for
 -- 'recipAcrossPole', which reads each at two. An operand with a large CDF (a
 -- @recip@ of a @recip@) is compiled once and bound: compiled at each point, a
 -- chain of n of them would hold more than 2^n copies of the innermost. Batched
--- code has no functions, and a small operand folds better at a known point.
+-- code has no functions: it copies the operand of a @recip@ in place, and
+-- refuses one in a function entered for it ('inRecipCall'). A small operand is
+-- copied, for it folds better at a known point.
 recipOperand :: CompilerMetadata -> (Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> Expr
              -> CompilerMonad (Bool -> IRExpr -> CompilerMonad PResult)
 recipOperand meta infer operand = do
   cdf <- atPoint True
-  if batched (compilerConfig meta) || irNodeCount cdf <= maxCopiedNodes
+  let large = irNodeCount cdf > maxCopiedNodes
+  when (large && batched (compilerConfig meta) && inRecipCall meta) $
+    refuse (chainName (getTypeInfo operand)) "a cumulative distribution through nested calls of recip is too large for batched code"
+  if batched (compilerConfig meta) || not large
     then return (\c -> infer c operand)
     else do
       pdf <- atPoint False
@@ -1384,7 +1418,11 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
     -- applicable.
     scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
     if acrossPole
-      then recipAcrossPole metaOp operandP sample scaled
+      then do
+        let infiniteAtom = mayHoldInfiniteAtom metaOp (params !! probIdx)
+        -- Batched code evaluates every arm.
+        when (infiniteAtom && batched (compilerConfig meta)) $ refuse (chainName (getTypeInfo (params !! probIdx))) atomRefusal
+        recipAcrossPole metaOp infiniteAtom operandP sample scaled
       else return (guardP (semiringOf meta) [appTest] scaled)
 -- Enumerate-both discrete path for forward-only binary InjFs (and/or). No point
 -- inverse exists, so loop the |L|x|R| grid and keep cells where forward(l,r) == sample,

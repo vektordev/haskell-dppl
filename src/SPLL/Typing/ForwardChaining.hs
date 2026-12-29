@@ -1427,11 +1427,17 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
   let steps = mapMaybe (derivStep adtsDecls) . reverse <$> spine
   let cumStep = cumulativeStep adtsDecls relevantSortedClauses jac
   -- A division by a factor that may be zero on the way to another variable
-  -- only: a zero there says nothing about this one.
+  -- only: a zero there says nothing about this one. Nor does, for a bound, any
+  -- computing step to another variable: its result lies below a bound outside
+  -- the range of the function (@recip v2 <= 0@, @2.0 - exp v2 <= 3@) with a
+  -- probability its own factor measures.
   let needed = Set.fromList (map conclusion (neededClauses relevantSortedClauses))
-  let guarded = reverse (fst (foldl' (\(kept, dropped) c ->
-        if conclusion c `Set.notMember` needed && (isJust (possibleZeroDivisor clauses c) || any (`Set.member` dropped) (premises c))
+  let without leaves = reverse (fst (foldl' (\(kept, dropped) c ->
+        if conclusion c `Set.notMember` needed && (leaves c || any (`Set.member` dropped) (premises c))
           then (kept, Set.insert (conclusion c) dropped) else (c : kept, dropped)) ([], Set.empty) relevantSortedClauses))
+  let guarded = without (isJust . possibleZeroDivisor clauses)
+  let boundGuarded = without (\c -> isJust (possibleZeroDivisor clauses c)
+        || clauseApplicability adtsDecls c /= IRConst (VBool True) && isNothing (deconstructionDecl adtsDecls c))
   let atPoint = zeroAtPoint clauses
   let atBound = zeroAtBound clauses adtsDecls relevantSortedClauses jac
   -- A wildcard a step of the chain itself introduces is passed on, not read
@@ -1459,9 +1465,9 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
                       then IRConst (VBool True)
                       else readsAnyChain clauses adtsDecls (neededClauses relevantSortedClauses)
     , invCumValue = toLetInBlockWith (\c e -> passWild c (maybe e fst (cumStep c))) clauses adtsDecls relevantSortedClauses
-    , invCumGuard = guardChainWith atBound cumStep wild clauses adtsDecls guarded
+    , invCumGuard = guardChainWith atBound cumStep wild clauses adtsDecls boundGuarded
     , invFree     = freeChain atPoint spine (const Nothing) wild clauses adtsDecls guarded
-    , invCumFree  = freeChain atBound spine cumStep wild clauses adtsDecls guarded
+    , invCumFree  = freeChain atBound spine cumStep wild clauses adtsDecls boundGuarded
     }, steps)
 
 -- | The chain names of a path whose runtime value may BE a wildcard that the

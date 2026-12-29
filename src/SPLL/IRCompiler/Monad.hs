@@ -217,6 +217,12 @@ data CompilerMetadata = CompilerMetadata {
   -- outside that engine and for an atomless variable, where the bound is a
   -- null set and the closed interval measures the same.
   boundMayHaveAtoms :: Bool,
+  -- | Whether this is, in a cumulative query, the body of a function entered
+  -- for the @recip@ in it ('SPLL.IRCompiler.Dispatch', @throughRecip@). Every
+  -- application inside is then compiled as its body too: a point inverse there
+  -- answers 0 above the range of a decreasing chain (@2.0 - exp y@). And a large
+  -- operand of @recip@ is refused in batched code, which can only copy it.
+  inRecipCall :: Bool,
   -- | The translators' recursive entry points ('Recur'), so an engine
   -- module calls back into them without importing the module that
   -- defines them. Always 'SPLL.IRCompiler.Inference.knot'.

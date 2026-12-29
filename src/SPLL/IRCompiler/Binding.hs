@@ -36,7 +36,12 @@ module SPLL.IRCompiler.Binding (
   mkDeepAnyCheck,
   mkSafeInvExpr,
   enterCall,
-  inAnotherCall
+  inAnotherCall,
+  drawnFunctions,
+  visibleFunctions,
+  subTerms,
+  reachedTerms,
+  appliedNames
 ) where
 
 import SPLL.ReservedNames (distributionPrimitiveNames)
@@ -717,10 +722,12 @@ enterCall meta0 e = case opened of
     -- Whether an expression reads, of the local names, only ones whose value is
     -- fixed here. A binding in place also reads one marginalised into it; a
     -- function's body is inferred anew without the law of such a name.
-    readsKnown x = case x of
-      Expr ti (Var n) | Just bv <- Map.lookup n (lawEnv meta) ->
+    readsKnown = knownUnder Set.empty
+    knownUnder bound x = case x of
+      Expr ti (Var n) | n `Set.notMember` bound, Just bv <- Map.lookup n (lawEnv meta) ->
         bvRecovered bv || pType ti == Deterministic || isJust (bvForm bv) && inPlace
-      _ -> all readsKnown (getSubExprs x)
+      Expr _ (Lambda y b) -> knownUnder (Set.insert y bound) b
+      _ -> all (knownUnder bound) (getSubExprs x)
     inPlace = case e of
       Expr _ (Apply (Expr _ (Lambda _ _)) _) -> True
       _ -> False
@@ -775,3 +782,28 @@ inAnotherCall meta l
   , length placed < length (inPlaceArgs meta) || length entered < length (enteredScopes meta)
   = Just meta { inPlaceArgs = placed, enteredScopes = entered }
   | otherwise = Nothing
+
+-- | The lambdas drawn in the function around a node, by variable.
+drawnFunctions :: CompilerMetadata -> ChainName -> [(String, Expr)]
+drawnFunctions meta cn = concat (take 1
+  [ [ (f, lam) | Expr _ (Apply (Expr _ (Lambda f _)) lam@(Expr _ (Lambda _ _))) <- es ]
+  | (_, e) <- functions (compilingProgram meta), let es = subTerms e, any ((== cn) . chainName . getTypeInfo) es ])
+
+-- | The functions of the program and those drawn around an expression.
+visibleFunctions :: CompilerMetadata -> Expr -> [(String, Expr)]
+visibleFunctions meta e = drawnFunctions meta (chainName (getTypeInfo e)) ++ functions (compilingProgram meta)
+
+subTerms :: Expr -> [Expr]
+subTerms e = e : concatMap subTerms (getSubExprs e)
+
+-- | Every node of an expression and of the functions, of these, it calls.
+reachedTerms :: [(String, Expr)] -> Expr -> [Expr]
+reachedTerms fns = go Set.empty . (: [])
+  where
+    go _ [] = []
+    go seen (e : es) = subTerms e ++ go (Set.union seen new) ([ f | n <- Set.toList new, Just f <- [lookup n fns] ] ++ es)
+      where new = freeVarsExpr e `Set.difference` seen
+
+-- | The builtins these nodes apply.
+appliedNames :: [Expr] -> [String]
+appliedNames es = [ name | Expr _ (InjF (Named name) _) <- es ]

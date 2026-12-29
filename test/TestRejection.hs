@@ -1742,6 +1742,21 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
   , recipCdfRefused "a drawn function's leading argument" "main = draw f = (\\y a -> recip y + a) in f Normal 2.0" (VFloat 0.5)
   , recipCdfRefused "a helper that also squares" "g y = sq (recip y)\nmain = g Normal" (VFloat 0.5)
   , recipCdfRefused "a helper that also takes a root" "g y = recip (sqrt y)\nmain = g Uniform" (VFloat 0.5)
+  , testCase "a CDF through nested recips in a helper is refused at 0 where a value may be 0, and only there" $
+      -- cdf(0.0) = 0.4: recip of the atom at 0 is infinite, and 1 / inf = 0
+      -- (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
+      withParsed "g y = recip (recip y + 0.5)\nmain = g (if Uniform < 0.4 then 0.0 else Uniform)" $ \prog -> do
+        let at s = try (evaluate (length (show r)) >> return r) where r = runInteg defaultCompilerConfig prog [] (VFloat s)
+        zero <- at 0.0
+        case zero of
+          Left ex -> assertBool ("expected the refusal at 0, got: " ++ show ex)
+                       ("distribution of recip at 0" `isInfixOf` show (ex :: SomeException))
+          Right r -> assertFailure ("was answered: " ++ show r)
+        half <- at 0.5
+        case half of
+          Right (Right (VTuple (VFloat p) _)) -> assertBool ("expected 0.8, got " ++ show p) (abs (p - 0.8) < 1e-9)
+          Left ex -> assertFailure ("crashed: " ++ show (ex :: SomeException))
+          Right r -> assertFailure ("unexpected answer: " ++ show r)
   ]
   where
     -- Task recip-comparison-ignores-sign-change: point inversion transports a
