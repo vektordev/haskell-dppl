@@ -783,7 +783,11 @@ tries them as a declared list. The engines:
   the argument is handed on to that one slot. The cumulative variant is refused
   where an argument is read more than once. An argument the function never reads
   is replaced by a hole first (`withoutUnreadArguments`): it integrates out to
-  one, and generating the call would draw it. Where this refuses and the argument is the
+  one, and generating the call would draw it. An unread last argument is a dead
+  binding (`deadBinding`): the body is compiled with the leading parameters read
+  as the call's arguments. A known value whose computation still draws something
+  nothing reads (`drawsUnread`) is answered by the callee's inference function,
+  never generated and compared. Where the witness binding refuses and the argument is the
   call's only random one and enumerable, it is enumerated instead
   (`leadingEnumerableArgument`, `enumeration.md`).
 

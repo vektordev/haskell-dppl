@@ -346,12 +346,13 @@ toIRInference meta cumulative e sample
       return (zipResult ifSample subRes nonAnyRes)
 -- A known value is generated below, and that would draw a random argument no
 -- called function reads ('withoutUnreadArguments'). The last argument of a call
--- is left to the 'Apply' arms, which bind it.
+-- is left to the 'Apply' arms, which bind it. A binding only such arguments read
+-- is then one nothing reads (@draw v = Normal in (f v 2.0, 1.0)@), and goes too.
 toIRInference meta cumulative e sample
   | pType (getTypeInfo e) == Deterministic
   , Just e' <- case e of
-      Expr t (Apply l v) -> (\l' -> Expr t (Apply l' v)) <$> withoutUnreadArguments True meta l
-      _ -> withoutUnreadArguments True meta e =
+      Expr t (Apply l v) -> (\l' -> withoutUnreadBindings (Expr t (Apply l' v))) <$> withoutUnreadArguments True meta l
+      _ -> withoutUnreadBindings <$> withoutUnreadArguments True meta e =
   toIRInference meta cumulative (reinferGiven (reinferContext meta) (recoveredVars meta) e') sample
 -- CDFs on Booleans make little sense. We define that False < True. Therefor cdf(True) = 1 and cdf(False) = pdf(False)
 toIRInference meta True expr sample | rType (getTypeInfo expr) == TBool = do
@@ -721,7 +722,11 @@ toIRInference meta cumulative (Expr t (Lambda name subExpr)) sample = do
 -- (draw z = (2.0, \y -> 3.0) in snd z) in f True@, an IR contract violation;
 -- task draw-intro-wildcard-slot-interpreter-type-errors). The deterministic
 -- bound expression arm below compiles the callee's inference closure.
-toIRInference meta False (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt) = do
+-- Nor for a call that draws what nothing reads ('drawsUnread'): the callee's
+-- inference function answers it, below.
+toIRInference meta False e@(Expr TypeInfo{rType=rt} (Apply l v)) sample
+  | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt)
+  , not (drawsUnread meta e) = do
   vIR <- toIRGenerate meta v
   lIR <- toIRGenerate meta l -- Dim and BC are irrelevant here
   -- A leaf resolution: a deterministically-known value compared against the
@@ -749,7 +754,7 @@ toIRInference meta False (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (g
 -- it is built, so the callee's integrate function compares it (below).
 toIRInference meta True e@(Expr TypeInfo{rType=rt} (Apply l v)) sample
   | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt)
-  , not (listFromCall meta e) = do
+  , not (listFromCall meta e), not (drawsUnread meta e) = do
   vIR <- toIRGenerate meta v
   lIR <- toIRGenerate meta l -- Dim and BC are irrelevant here
   return (mass (compareValueExpr (semiringOf meta) rt (IRApply lIR vIR) sample))
@@ -836,7 +841,7 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply _ _)) sample
   | (Expr _ (Var n), args@(_:_)) <- flattenApplySpine expr
   , all ((== Deterministic) . pType . getTypeInfo) args
   , Just (TArrow _ _, hasInference) <- lookup n (typeEnv meta) = do
-      argIRs <- mapM (toIRGenerate meta) args
+      argIRs <- mapM (knownValue meta) args
       name <- if hasInference then calleeInferenceName meta cumulative n else return n
       let base = if hasInference
             then inferenceCall meta cumulative (IRVar name) sample
@@ -850,7 +855,7 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply _ _)) sample
           return (unpackResult retVal)
 -- A dead binding of a function value: the body never reads it, so it is
 -- compiled alone, exactly as the scalar arm below does at its own
--- 'deadBindingBodyCN' check. The arms next would generate the argument (the
+-- 'deadBinding' check. The arms next would generate the argument (the
 -- deterministic one) or the whole callee (the random one): @draw f = snd
 -- (Normal, \x -> Uniform) in (\x -> Uniform) c@ -- CalleeNormalize's rewrite
 -- of a projected callee, leaving @f@ unread -- generated the discarded Normal,
@@ -858,8 +863,9 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply _ _)) sample
 -- (fuzz-admission-oracle-bugs item 2).
 toIRInference meta cumulative (Expr _ (Apply l v)) sample
   | isTArrowType (rType (getTypeInfo v))
-  , Just deadBody <- deadBindingBody meta l =
-  toIRInference meta cumulative deadBody sample
+  , Just enter <- deadBinding meta l = do
+  (bodyMeta, deadBody) <- enter
+  toIRInference bodyMeta cumulative deadBody sample
 -- Deterministic bound expression
 toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo v) == Deterministic = do
   let viaCallee = do
@@ -975,18 +981,20 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt, chainName=_} (Apply 
   -- Dead binding: if the bound variable never appears in the body, the body is independent
   -- of the argument. In that case p(result = sample) = p(body = sample).
   -- Scoped to THIS lambda's body: a same-named variable bound elsewhere must not count.
-  -- 'deadBindingBodyCN' is the shared predicate; the Bottom-argument arm below asks it
+  -- 'deadBinding' is the shared predicate; the Bottom-argument arm below asks it
   -- too, so a dead binding compiles the same way whether or not its argument happens
   -- to have a measurable distribution. It returns this very 'lambdaBodyCN' -- both
   -- resolve l's chain name through 'findEquivalentExpression'.
-  let deadBinding = isJust (deadBindingBodyCN meta l)
-  if deadBinding then
-    toIRInference (withBindingLaw meta binding0 (bindVar binding0)) cumulative (bindBody binding0) sample
-  else do
-   -- A call whose body reads a leading parameter bound to a random argument
-   -- binds that argument first ('leadingArgBinding').
-   leading <- if isJust (bindScope binding0) then return Nothing else leadingArgBinding meta expr
-   applyBinding meta cumulative rt (fromMaybe binding0 leading) sample
+  case deadBinding meta l of
+   Just enter -> do
+    (bodyMeta, deadBody) <- enter
+    toIRInference (withBindingLaw bodyMeta binding0 (bindVar binding0)) cumulative
+      (if null (bindTag binding0) then reinferRecovered bodyMeta (recoveredVars bodyMeta) deadBody else deadBody) sample
+   Nothing -> do
+    -- A call whose body reads a leading parameter bound to a random argument
+    -- binds that argument first ('leadingArgBinding').
+    leading <- if isJust (bindScope binding0) then return Nothing else leadingArgBinding meta expr
+    applyBinding meta cumulative rt (fromMaybe binding0 leading) sample
 
 -- Dead binding over an *intractable* argument. The arms above all require the
 -- argument's own pType to be one the compiler can measure (Deterministic, or one
@@ -994,14 +1002,15 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt, chainName=_} (Apply 
 -- used to reach the catch-all below. But a dead binding never reads the value, so
 -- the argument's tractability is beside the point: p(result = sample) =
 -- p(body = sample), exactly the reduction the probabilistic arm makes at its own
--- `deadBinding` check -- and the same predicate ('deadBindingBodyCN') decides it, so
+-- `deadBinding` check -- and the same predicate ('deadBinding') decides it, so
 -- the two agree on branch counts as well as on probability. This is what makes
 -- `let x = Uniform * Uniform in Uniform` compile: the binding is unmeasurable and
 -- unread, and ModalityInfer types the application by the *body*, so the program as
 -- a whole is not Bottom and does get a probability function.
 toIRInference meta cumulative (Expr TypeInfo{rType=_} (Apply l _)) sample
-  | Just bodyExpr <- deadBindingBody meta l =
-  toIRInference meta cumulative bodyExpr sample
+  | Just enter <- deadBinding meta l = do
+  (bodyMeta, bodyExpr) <- enter
+  toIRInference bodyMeta cumulative bodyExpr sample
 -- What is left is an application whose argument has no measurable distribution and
 -- whose value the body actually reads. There is no probability to compute: the
 -- correct answer would be an integral over the argument's law, which is precisely
@@ -1024,7 +1033,7 @@ toIRInference _ cumulative (Expr TypeInfo{rType=rt, chainName=cnApp} (Apply l v)
 -- additive PlusConstraint) semantics. Fires for >= 1 probabilistic parameter;
 -- the all-deterministic case is handled by the generate-and-compare branch below.
 toIRInference meta cumulative e@(Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
-  | isFieldConstructor (adtDecls meta) name && (countProbParams params >= 1 || cumulative && listFromCall meta e) =
+  | isFieldConstructor (adtDecls meta) name && (countProbParams params >= 1 || cumulative && listFromCall meta e || drawsUnread meta e) =
   inferConstruction meta rt name params sample $ \_ decons ->
     -- Deconstructing inverses need the Any-safe inference variant.
     if decons then toIRInferenceSave meta cumulative else toIRInference meta cumulative
@@ -1119,7 +1128,7 @@ toIRInference meta False e@(Expr TypeInfo {tags=_, rType=rt} (InjF (Named _) par
   | countProbParams params == 0 && allParamsMeasurable params = do
   -- There is no probabilistic parameter
   -- Check whether the value of the function is equal to the sample
-  expr <- toIRGenerate meta e
+  expr <- knownValue meta e
   -- Leaf resolution, one branch -- see the leaf-anchor note on the
   -- 'Var'-is-a-local-variable case below.
   return (indicatorP (semiringOf meta) (equalityGuard rt expr sample))
@@ -1127,7 +1136,7 @@ toIRInference meta True e@(Expr TypeInfo {tags=_, rType=rt} (InjF (Named _) para
   | countProbParams params == 0 && allParamsMeasurable params = do
   -- There is no probabilistic parameter
   -- Check whether the value of the function is less than the sample
-  expr <- toIRGenerate meta e
+  expr <- knownValue meta e
   return (mass (compareValueExpr (semiringOf meta) rt expr sample))
 -- Exactly one probabilistic operand, as 'theProbIndex' presumes: a
 -- comparison of two random operands, or of a deterministic one against an

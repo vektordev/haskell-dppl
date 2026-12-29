@@ -8,12 +8,14 @@ module SPLL.IRCompiler.Binding (
   enterBindingScope,
   enteredScope,
   bindRenamed,
-  deadBindingBodyCN,
+  deadBinding,
+  drawsUnread,
+  knownValue,
   spineAbove,
   withoutUnreadArguments,
+  withoutUnreadBindings,
   readsOnlyScope,
   calleeBodyInScope,
-  deadBindingBody,
   equivalentChainName,
   inverseDerivative,
   theProbIndex,
@@ -46,9 +48,9 @@ import SPLL.Typing.PType
 import Data.Maybe
 import Data.List (nub, isPrefixOf)
 import SPLL.Typing.ForwardChaining
-import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
+import SPLL.Typing.ModalityInfer (reinferGiven, reinferGivenLaws, lambdaParamLaw)
 import SPLL.Semiring
-import Control.Monad (forM)
+import Control.Monad (forM, guard)
 import Data.Monoid (Any(..))
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -205,8 +207,18 @@ bindRenamed meta binds =
 -- crashing. A chain name that resolves to a lambda but carries no
 -- 'lambdaVarOccurrences' entry counts as dead, matching the @fromMaybe []@ the
 -- probabilistic arm's own check uses.
-deadBindingBodyCN :: CompilerMetadata -> Expr -> Maybe ChainName
-deadBindingBodyCN meta l = do
+--
+-- The body is compiled in the current scope, given with the metadata for it. It
+-- may read only names in scope here: a lambda reached through an application --
+-- @(\a -> \b -> a) 0.0 v@, where @l@ is @(\a -> ..) 0.0@ -- has a body reading
+-- @a@, which that inner application binds and this scope never entered
+-- (fuzz-admission-oracle-bugs item 7). Such a binding is left to the general
+-- arms. The leading parameters of a top-level function are read as the arguments
+-- of the call, not as what this scope has under their names (@f x y a = (a, x)@
+-- called as @f z Normal x@): a variable stands for itself, and any other known
+-- argument is bound to a fresh name. A random one has its own binding first.
+deadBinding :: CompilerMetadata -> Expr -> Maybe (CompilerMonad (CompilerMetadata, Expr))
+deadBinding meta l = do
   let fcd = fcData meta
   let cn = chainName (getTypeInfo l)
   _ <- Map.lookup cn (chainNameInfo fcd)
@@ -214,19 +226,63 @@ deadBindingBodyCN meta l = do
   bodyCN <- case info of
     LambdaInfo _ b -> Just b
     _ -> Nothing
-  -- The body is compiled in the CURRENT scope, so it may only read names in
-  -- scope here. A lambda reached through an application -- @(\a -> \b -> a)
-  -- 0.0 v@, where @l@ is @(\a -> ..) 0.0@ -- has a body reading @a@, which
-  -- that inner application binds and this scope never entered; compiling it
-  -- here died on an unbound name (fuzz-admission-oracle-bugs item 7). Such a
-  -- binding is left to the general arms. So is one of a top-level function
-  -- whose body reads its leading parameters: a variable of this scope may have
-  -- the same name (@f x y a = (a, x)@ called as @f Normal Normal x@).
-  let leading = concat (listToMaybe [ ps | (_, e) <- functions (compilingProgram meta), Just ps <- [spineAbove resolvedCN e] ])
-  let capturesNone = all (`Set.notMember` freeVarsExpr (exprWithCN meta bodyCN)) leading
-  if capturesNone && null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))) && readsOnlyScope meta [] (exprWithCN meta bodyCN)
-    then Just bodyCN
-    else Nothing
+  let lamBody = exprWithCN meta bodyCN
+      free = freeVarsExpr lamBody
+      (function, leading) = fromMaybe ("", []) (listToMaybe
+        [ (f, ps) | (f, e) <- functions (compilingProgram meta), Just ps <- [spineAbove resolvedCN e] ])
+      readLeading = filter (`Set.member` free) leading
+  guard (null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))))
+  guard (readsOnlyScope meta readLeading lamBody)
+  args <- case flattenApplySpine (reinferRecovered meta (recoveredVars meta) l) of
+    _ | null readLeading -> Just []
+    (Expr _ (Var f), as) | f == function, length as == length leading -> Just [ pa | pa@(p, _) <- zip leading as, p `elem` readLeading ]
+    _ -> Nothing
+  let isItself (p, a) = case a of { Expr _ (Var n) -> n == p; _ -> False }
+      -- Put in one after the other, @f y x@ of @f x y@ would read one of them twice.
+      standsForItself (p, a) = case a of
+        Expr _ (Var n) -> n `notElem` bindersOf lamBody && (n == p || n `notElem` readLeading)
+        _ -> False
+      isKnown a = pType (getTypeInfo a) == Deterministic
+      entered = filter (\pa -> not (isItself pa && isKnown (snd pa))) args
+  guard (all (\pa -> standsForItself pa || isKnown (snd pa)) entered)
+  return $ if null entered then return (meta, lamBody) else do
+    reads' <- forM entered $ \(p, a) ->
+      if standsForItself (p, a) then return (p, a, Nothing) else do
+        fresh <- mkVariable p
+        aIR <- toIRGenerate meta a
+        setVariables [(fresh, aIR)]
+        return (p, Expr ((getTypeInfo a) { pType = Deterministic, tags = [] }) (Var fresh), Just fresh)
+    let scope = nodeChainNames lamBody
+        nameOf a = case a of { Expr _ (Var n) -> n; _ -> "" }
+        m0 = enteredScope lamBody [ (p, nameOf r) | (p, r, _) <- reads' ]
+               (bindRenamed meta [ (fresh, rType (getTypeInfo r), a) | ((_, a), (_, r, Just fresh)) <- zip entered reads' ])
+        m = m0 { inPlaceArgs = [ (p, r, scope) | (p, r, _) <- reads' ] ++ inPlaceArgs m0 }
+        placed = foldr (\(p, r, _) -> substituteVar p r) lamBody reads'
+        openLaws = Map.fromList [ (nameOf r, nodeLaw meta a) | ((_, a), (_, r, Nothing)) <- zip entered reads', not (isKnown a) ]
+    return (m, reinferGivenLaws (reinferContext m) (recoveredVars m) openLaws placed)
+  where
+    bindersOf e = case e of
+      Expr _ (Lambda x b) -> x : bindersOf b
+      _ -> concatMap bindersOf (getSubExprs e)
+
+-- | Whether generating an expression draws though its value is known: it calls a
+-- function that draws and never reads what it drew (@g y = f y Normal@ with
+-- @f y x = (y, y)@).
+drawsUnread :: CompilerMetadata -> Expr -> Bool
+drawsUnread meta e = or [ f `Set.member` drawing | f <- Set.toList (freeVarsExpr e), Map.notMember f (lawEnv meta) ]
+  where
+    fns = [ (f, freeVarsExpr b) | (f, b) <- functions (compilingProgram meta) ]
+    drawing = grow (Set.fromList distributionPrimitiveNames)
+    grow known = let more = Set.union known (Set.fromList [ f | (f, vs) <- fns, not (Set.null (Set.intersection vs known)) ])
+                 in if Set.size more == Set.size known then known else grow more
+
+-- | The value of a known expression, compared with the observation. Refused where
+-- generating it would draw ('drawsUnread').
+knownValue :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
+knownValue meta e
+  | drawsUnread meta e = refuse (chainName (getTypeInfo e)) ("a value that is known, but whose computation calls a function that"
+      ++ " draws an argument nothing reads, is not compared against a query: generating it would draw")
+  | otherwise = toIRGenerate meta e
 
 -- | A call of a top-level function with a hole for each random argument whose
 -- parameter the function never reads: that argument integrates out to one, and
@@ -252,6 +308,12 @@ withoutUnreadArguments everywhere meta e0 = if changed then Just e1 else Nothing
     fill (u : us) (Expr t (Apply g a)) = Expr t (Apply (fill us g) (if u then hole a else a))
     fill _ x = x
     hole (Expr t _) = Expr t { pType = Deterministic, tags = [] } (Constant VAny)
+
+-- | An expression without the bindings in it whose variable is never read.
+withoutUnreadBindings :: Expr -> Expr
+withoutUnreadBindings (Expr t n) = case withoutUnreadBindings <$> n of
+  Apply (Expr _ (Lambda x b)) _ | x `Set.notMember` freeVarsExpr b -> b
+  n' -> Expr t n'
 
 -- | The parameters of a curried lambda enclosing the one at a chain name.
 spineAbove :: ChainName -> Expr -> Maybe [String]
@@ -285,10 +347,6 @@ calleeBodyInScope meta l = case findEquivalentExpression (fcData meta) (chainNam
   Just (lamCN, LambdaInfo _ bodyCN, _) ->
     readsOnlyScope meta [ n | Expr _ (Lambda n _) <- [exprWithCN meta lamCN] ] (exprWithCN meta bodyCN)
   _ -> True
-
--- | 'deadBindingBodyCN' resolved to the body expression itself.
-deadBindingBody :: CompilerMetadata -> Expr -> Maybe Expr
-deadBindingBody meta l = exprWithCN meta <$> deadBindingBodyCN meta l
 
 -- | As 'equivalentLambda', but where only the resolved chain name is wanted and
 -- the expression behind it need not be a lambda.

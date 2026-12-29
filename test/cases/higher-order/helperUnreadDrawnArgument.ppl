@@ -1,0 +1,2 @@
+f p d = d
+main = draw v = Normal in draw w = Uniform in (f (v, w) 2.0, 1.0)

@@ -1,0 +1,2 @@
+f a b = (a * 2.0, Uniform < 0.4)
+main = draw a = Normal in f a Uniform

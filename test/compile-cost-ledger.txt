@@ -472,6 +472,7 @@ helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
 helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M eval-O2=93K eval-O0=120K
 helperDiscardsComparedMixture O2=110/5.4M b0=110/5.4M eval-O2=14K eval-O0=15K
 helperDrawnSumOfPairFields O2=480/31M b0=480/31M eval-O2=27K eval-O0=100K
+helperDrawsWhatNothingReads O2=480/6.8M b0=480/6.8M eval-O2=34K eval-O0=42K
 helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
@@ -497,6 +498,9 @@ helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
 helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
+helperUnreadDrawnArgument O2=320/8.0M b0=320/8.0M eval-O2=58K eval-O0=63K
+helperUnreadLastArgument O2=620/14M b0=620/14M eval-O2=46K eval-O0=110K
+helperUnreadLastArgumentOtherNames O2=1.7K/54M b0=1.7K/54M eval-O2=45K eval-O0=130K
 helperUnreadRandomArgument O2=610/9.0M b0=610/8.9M eval-O2=91K eval-O0=130K
 helperUnreadRandomArgumentCallerNamesClash O2=600/11M b0=600/11M eval-O2=26K eval-O0=42K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K

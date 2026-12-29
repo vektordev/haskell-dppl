@@ -70,6 +70,7 @@ module SPLL.Typing.ModalityInfer
   , ReinferCtx
   , reinferCtx
   , reinferGiven
+  , reinferGivenLaws
   , reinferLawGiven
   ) where
 
@@ -2202,7 +2203,13 @@ rcCtx rc obsCN = mkICtxWith (rcInverses rc) (rcADTs rc) (rcFC rc) obsCN (rcProg 
 -- position is looked up. A chain name found in no declaration leaves the
 -- non-pinned free variables at the law their existing annotation projects.
 reinferGiven :: ReinferCtx -> [String] -> Expr -> Expr
-reinferGiven rc pins = snd . reinferUnder rc pins
+reinferGiven rc pins = reinferGivenLaws rc pins Map.empty
+
+-- | 'reinferGiven' of a body in which variables of another scope stand, at these
+-- laws: the environment at its place in the program does not have them, or has
+-- another variable of the same name.
+reinferGivenLaws :: ReinferCtx -> [String] -> Env -> Expr -> Expr
+reinferGivenLaws rc pins placed = snd . reinferUnder rc pins placed
 
 -- | The law of @target@ itself under the pins, as 'reinferGiven' computes it
 -- for the re-annotation: the certificate the node has at codegen, where an
@@ -2210,12 +2217,12 @@ reinferGiven rc pins = snd . reinferUnder rc pins
 -- program as written, does not know are fixed
 -- ('IRCompiler.codegenLaw'; task gaussian-catch-all-dispatch-on-codegen-law).
 reinferLawGiven :: ReinferCtx -> [String] -> Expr -> Law
-reinferLawGiven rc pins = fst . reinferUnder rc pins
+reinferLawGiven rc pins = fst . reinferUnder rc pins Map.empty
 
 -- | 'reinferGiven' and 'reinferLawGiven': the re-inferred law and the
 -- re-annotated expression, from one run of 'inferE'.
-reinferUnder :: ReinferCtx -> [String] -> Expr -> (Law, Expr)
-reinferUnder rc pins target = (l, e')
+reinferUnder :: ReinferCtx -> [String] -> Env -> Expr -> (Law, Expr)
+reinferUnder rc pins placed target = (l, e')
   where
     pinSet = Set.fromList pins
     pinMap = Map.fromList [ (n, bareLaw (IG gExact)) | n <- pins ]
@@ -2224,7 +2231,7 @@ reinferUnder rc pins target = (l, e')
     (ctx, env0) = case located of
       (b, env) : _ -> (declCtx b, env)
       [] -> (declCtx target, Map.union (annotatedFreeLaws target) (rcSummaries rc))
-    (l, e', _) = inferE ctx (Map.union pinMap env0) target
+    (l, e', _) = inferE ctx (Map.unions [pinMap, placed, env0]) target
     declCtx b = rcCtx rc (cnOf b)
 
 -- | The free variables of an expression at the law their current annotation
