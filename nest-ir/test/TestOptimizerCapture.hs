@@ -20,6 +20,7 @@ import SPLL.IRLeafTablePass (leafTablePassExpr)
 import SPLL.IROptimizer (OptEnv(..), defaultOptimizerConfig, emptyOptEnv, postProcess, propagateCondition, shareNetworkCallsCounted)
 import SPLL.IRUtil (freeNamesIR, substIRVar)
 import SPLL.TestKit.IRFuzz
+import Utils (reflexiveEq)
 
 optimizerCaptureTests :: TestTree
 optimizerCaptureTests = testGroup "OptimizerCapture"
@@ -86,9 +87,8 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
     -- Every binder of a drawn case takes the name of an enclosing one wherever
     -- that keeps the meaning; the optimized body must still answer what the
     -- unoptimized one does. Cases the optimizer already changes with distinct
-    -- names (NaN absorption, a dropped raise) are other tickets' and discarded,
-    -- and so is a body holding a NaN literal, on which the optimizer's fixed
-    -- point (a comparison with the previous pass) is never reached.
+    -- names (absorption of a run-time NaN, a dropped raise) are other tickets' and
+    -- discarded.
     --
     -- The seed is pinned. Reusing names also makes the optimizer's other known
     -- departures from the interpreter fire where distinct names don't, so the
@@ -101,8 +101,7 @@ optimizerCaptureTests = testGroup "OptimizerCapture"
       withMaxSuccess 300 $ forAll genIRCase $ \c ->
         let c' = reuseNames c
             answers k = mapM (fmap show . interpretIRCase k) (icArgs k)
-            noNaN = map hBody (icHelpers c) == map hBody (icHelpers c) && icBody c == icBody c
-        in noNaN && icBody c' /= icBody c ==> ioProperty $ do
+        in not (reflexiveEq (icBody c') (icBody c)) ==> ioProperty $ do
              plain <- answers c
              optimized <- answers (optimize c)
              shadowed <- answers c'

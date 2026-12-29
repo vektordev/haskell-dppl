@@ -37,6 +37,7 @@ import qualified Data.Set as Set
 import Control.Monad.State (State, runState, get, put, modify')
 import Debug.Trace (trace)
 import SPLL.IR.Value
+import Utils (reflexiveEq)
 
 
 -- | What the optimizer reads of the compiler's configuration. A projection of
@@ -109,18 +110,22 @@ postProcess conf = fst . postProcessStats conf emptyOptEnv
 -- therefore a fixed point of the same combined rule set as before -- the split
 -- changes the route, never the destination -- while the rare programs that need
 -- the extra rounds stay visible instead of being silently under-optimized.
+--
+-- The passes are compared by 'reflexiveEq': the frontend can hand over a NaN
+-- literal (an enumerated domain that holds one), and under @(==)@ a body
+-- holding one never equals itself, so the loop never ended.
 postProcessStats :: OptimizerConfig -> OptEnv -> IRExpr -> (IRExpr, OptStats)
 postProcessStats conf det e0 = go 1 [] 0 AllStages e0
   where
     go n acc rechecks set e =
       let (e', tally) = optimizeStats' conf det set e
-      in if e' /= e
+      in if not (reflexiveEq e' e)
            then go (n + 1) (tally : acc) rechecks LoopStages e'
            else case set of
              -- The reduced loop has settled; give the once-only rules their pass.
              LoopStages ->
                let (e'', residue) = optimizeStats' conf det OnceStagesOnly e
-               in if e'' == e
+               in if reflexiveEq e'' e
                     then done n acc rechecks e
                     else go (n + 1) (residue : acc) (rechecks + 1) LoopStages e''
              -- The very first pass changed nothing, so nothing can have work.
@@ -660,10 +665,11 @@ simplify _ (IROp op leftV rightV)
 -- Only fired for a pure operand: making evaluation conditional must not drop
 -- an IRSample draw. Dropping a value that would have been multiplied by the
 -- semiring zero is the same licence 'softForceLogic' already takes for
--- @0 * x@.
+-- @0 * x@, with the same exception ('staticallyNaN').
 simplify det (IROp op left right)
-  | Just (c, z) <- semiringMask op left, isPureGiven (optDetGens det) right = IRIf c right z
-  | Just (c, z) <- semiringMask op right, isPureGiven (optDetGens det) left = IRIf c left z
+  | Just (c, z) <- semiringMask op left, isPureGiven (optDetGens det) right, absorbs z right = IRIf c right z
+  | Just (c, z) <- semiringMask op right, isPureGiven (optDetGens det) left, absorbs z left = IRIf c left z
+  where absorbs z x = not (staticallyNaN (IROp op z x))
 simplify det (IRUnaryOp OpIsAny x) = forceAnyCheck det x
 -- Sound under the IR's own semantics even for ANY: 'forceUnaryOp' maps
 -- @not ANY@ to ANY, so a double negation is the identity on every value.
@@ -778,8 +784,11 @@ softForceLogic OpEq (IRConst (VList EmptyList)) (IRConstruct TgCons _) = IRConst
 -- The matched zero/one constant is reused so the result keeps the operand's type.
 softForceLogic OpPlus (IRConst z) right | isNumZero z = right
 softForceLogic OpPlus left (IRConst z) | isNumZero z = left
-softForceLogic OpMult z@(IRConst zv) _ | isNumZero zv = z
-softForceLogic OpMult _ z@(IRConst zv) | isNumZero zv = z
+-- A zero absorbs the other operand, unless that one is statically a value the
+-- IEEE operation answers NaN on ('staticallyNaN'). An operand unknown until
+-- run time is still absorbed, though it could turn out non-finite.
+softForceLogic OpMult z@(IRConst zv) right | isNumZero zv, not (staticallyNaN (IROp OpMult z right)) = z
+softForceLogic OpMult left z@(IRConst zv) | isNumZero zv, not (staticallyNaN (IROp OpMult left z)) = z
 softForceLogic OpMult (IRConst o) right | isNumOne o = right
 softForceLogic OpMult left (IRConst o) | isNumOne o = left
 softForceLogic OpDiv left (IRConst o) | isNumOne o = left
@@ -789,9 +798,28 @@ softForceLogic OpDiv left (IRConst o) | isNumOne o = left
 -- entirely. It also fired on statically dead divisions, since folding runs
 -- bottom-up with no regard for reachability (task
 -- optimizer-literal-zero-divisor-panic).
-softForceLogic OpDiv z@(IRConst zv) _ | isNumZero zv = z
+softForceLogic OpDiv z@(IRConst zv) right | isNumZero zv, not (staticallyNaN (IROp OpDiv z right)) = z
 softForceLogic OpSub left (IRConst z) | isNumZero z = left
 softForceLogic op left right = IROp op left right     -- Nothing can be done
+
+-- | Float arithmetic on literals alone whose value is NaN. The folds never
+-- write a NaN literal ('isNaNResult'), so a constant NaN reaches the later
+-- rules as the operation that makes it (@0.0 / 0.0@), not as an 'IRConst';
+-- any other closed arithmetic has been folded to one literal by the time a
+-- rule looks, which keeps this walk short.
+staticallyNaN :: IRExpr -> Bool
+staticallyNaN = maybe False isNaN . value
+  where
+    value (IRConst (VFloat x)) = Just x
+    value (IROp op a b) | op `elem` [OpPlus, OpSub, OpMult, OpDiv, OpMax] = do
+      x <- value a
+      y <- value b
+      float (forceOp op (VFloat x) (VFloat y))
+    value (IRUnaryOp op a) | op `elem` [OpAbs, OpNeg, OpSign, OpExp, OpLog] =
+      value a >>= float . forceUnaryOp op . VFloat
+    value _ = Nothing
+    float (VFloat x) = Just x
+    float _ = Nothing
 
 -- | Recognise @op@ applied to a semiring indicator: linear @(if c then 1 else
 -- 0) * x@, or its log-space twin @(if c then 0 else -inf) + x@ (log-space
@@ -825,11 +853,9 @@ isNumOne _ = False
 -- @NaN == NaN@ is 'False' for every IEEE float, including two syntactically
 -- identical 'VFloat' literals built from the same computation. Constant
 -- folding a NaN into the tree therefore poisons every later structural-
--- equality check that expression sits under -- most importantly
--- 'postProcessStats'\'s own fixed-point test (@e' /= e@ never turns
--- 'False'), which does not merely mis-optimize but never terminates: each
--- iteration re-finds "a change" against itself, and the per-iteration tally
--- list it accumulates while doing so grows without bound (task
+-- equality check that expression sits under (CSE, equal if-arms). It used to
+-- keep 'postProcessStats' from ever terminating as well, before its
+-- fixed-point test became 'reflexiveEq' (task
 -- mixture-combination-rules-compile-hang -- reached via a deterministic
 -- scale factor going into @log@ while deriving a PLogNormal expression's
 -- closed-form parameters, e.g. @(-51.84) * exp(Normal-derived)@, where the
@@ -839,8 +865,11 @@ isNumOne _ = False
 -- checks this before embedding an 'IRConst': on a NaN result the rewrite
 -- backs off and leaves the operation symbolic, so it is still evaluated (via
 -- the runtime's own IEEE-conforming semantics, or a backend's @safe_log@)
--- but never becomes a literal the fixpoint check can get stuck comparing to
--- itself.
+-- but never becomes a literal no rule recognises as equal to itself.
+isNaNResult :: IRValue -> Bool
+isNaNResult (VFloat x) = isNaN x
+isNaNResult _ = False
+
 -- | An integer quotient or remainder by a literal zero. 'multI''s inverse is
 -- only ever evaluated behind its own @divisor /= 0@ guard, but the folder sees
 -- both arms: @c `div` (4 * 0)@ folded to a Haskell 'divide by zero' that took
@@ -849,10 +878,6 @@ isNumOne _ = False
 intDivByZero :: Operand -> IRValue -> Bool
 intDivByZero op (VInt 0) = op `elem` [OpIntDiv, OpMod]
 intDivByZero _ _ = False
-
-isNaNResult :: IRValue -> Bool
-isNaNResult (VFloat x) = isNaN x
-isNaNResult _ = False
 
 forceOp :: Operand -> IRValue -> IRValue -> IRValue
 forceOp OpEq (VList AnyList) (VList _) = VBool True

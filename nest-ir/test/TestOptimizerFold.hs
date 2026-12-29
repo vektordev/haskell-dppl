@@ -6,13 +6,16 @@
 -- on a float (so @-0.0@ and @0.0@ differ) and refusal for refusal.
 module TestOptimizerFold (optimizerFoldTests) where
 
+import Control.Exception (evaluate)
+import Data.Maybe (isJust)
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (testCase, assertBool)
+import Test.Tasty.HUnit (testCase, assertBool, (@?=))
 
 import SPLL.IntermediateRepresentation
 import SPLL.IR.Value
 import SPLL.IR.Type (IRType(..))
-import SPLL.IROptimizer (simplify, emptyOptEnv)
+import SPLL.IROptimizer (simplify, emptyOptEnv, postProcess, OptimizerConfig(..), defaultOptimizerConfig)
 import SPLL.TestKit.IRFuzz (IRCase(..), BodyKind(..), InterpOutcome(..), interpretIRCase)
 
 optimizerFoldTests :: TestTree
@@ -27,39 +30,65 @@ optimizerFoldTests = testGroup "OptimizerFold"
       [ foldAgrees (show n) ITInt (IRUnaryOp OpSign (IRConst (VInt n))) | n <- [-3, 0, 4] ]
     -- The ticket's sweep of the other float folds at the same edges. OpMax's
     -- own cross-engine edges are task opmax-nan-and-signed-zero-differ-across-engines.
-  , testGroup "other float folds at signed zeros and NaN"
+    -- A zero factor or dividend meeting an operand that makes IEEE answer NaN
+    -- was absorbed anyway (task ir-optimizer-zero-absorption-ignores-nan).
+  , testGroup "other float folds at signed zeros, infinities and NaN"
       ([ foldAgrees (show op ++ " " ++ show x) ITFloat (IRUnaryOp op (IRConst (VFloat x)))
        | op <- [OpAbs, OpNeg, OpExp, OpLog], x <- edges ]
        ++ [ foldAgrees (binName op x y) rt (binary op x y)
-          | (op, rt) <- binaryOps, x <- edges, y <- edges, not (zeroAbsorbs op x y) ])
-    -- Pinned, not fixed: 'softForceLogic' turns @0 * x@ and @0 / x@ into the
-    -- zero whatever @x@ is, where the interpreter answers NaN for a NaN @x@ and
-    -- for @0 / 0@ (docs-repo task ir-optimizer-zero-absorption-ignores-nan).
-    -- Each case asserts the disagreement still holds: once that task is fixed
-    -- this group goes red, and its cases belong in the group above.
-  , testGroup "known: zero absorption ignores NaN (ir-optimizer-zero-absorption-ignores-nan)"
-      [ foldStillDisagrees (binName op x y) ITFloat (binary op x y)
-      | (op, _) <- binaryOps, x <- edges, y <- edges, zeroAbsorbs op x y ]
+          | (op, rt) <- binaryOps, x <- edges, y <- edges ])
+    -- A NaN no fold embeds stays an operation, so a constant NaN operand of an
+    -- outer rule is seldom an 'IRConst'.
+  , testGroup "a zero does not absorb a closed operand that is NaN"
+      [ foldAgrees (spelling name) ITFloat e
+      | (name, nan) <- nanTerms
+      , (spelling, e) <-
+          [ (("0 * " ++), IROp OpMult zero nan), ((++ " * 0"), IROp OpMult nan zero), (("0 / " ++), IROp OpDiv zero nan)
+          , (("mask * " ++), IROp OpMult (mask 1 0) nan), ((++ " * mask"), IROp OpMult nan (mask 1 0))
+          , (("log mask + " ++), IROp OpPlus (mask 0 (-1 / 0)) nan) ] ]
+    -- The rules exist to remove subtrees under a semiring zero; an operand
+    -- known only at run time still goes, although it could be non-finite
+    -- (task zero-factor-rule-not-ieee-for-nan owns that question).
+  , testCase "a zero still absorbs an operand unknown until run time" $
+      map (simplify emptyOptEnv)
+        [IROp OpMult zero (IRVar "x"), IROp OpMult (IRVar "x") zero, IROp OpDiv zero (IRVar "x")]
+        @?= [zero, zero, zero]
+    -- Task nan-literal-in-handover-ir-hangs-the-optimizer: the fixed point
+    -- compared passes by '==', which a body holding a NaN literal never
+    -- satisfies. Absorption used to hide that where a zero met the literal.
+  , testGroup "the optimizer terminates on a NaN literal"
+      [ testCase (name ++ " at -O" ++ show lvl) $ do
+          let optimized = postProcess defaultOptimizerConfig {optLevel = lvl} e
+          done <- timeout 5000000 (evaluate (length (show optimized)))
+          assertBool ("still running after 5 s on " ++ show e) (isJust done)
+          unfoldedOut <- interpretIRCase (closedCase ITFloat e) []
+          foldedOut <- interpretIRCase (closedCase ITFloat optimized) []
+          assertBool (show unfoldedOut ++ " unoptimized, " ++ show foldedOut ++ " from " ++ show optimized)
+            (sameOutcome unfoldedOut foldedOut)
+      | lvl <- [0, 1, 2]
+      , (name, e) <-
+          [ ("0 * NaN", IROp OpMult zero nanLit)
+          , ("a repeated subterm", IROp OpPlus (IRUnaryOp OpExp nanLit) (IRUnaryOp OpExp nanLit))
+          , ("a let used twice", IRLetIn "x" (IRUnaryOp OpExp nanLit) (IROp OpMult (IRVar "x") (IRVar "x")))
+          , ("a dead let", IRLetIn "x" nanLit (IRConst (VFloat 1)))
+          , ("a branch on it", IRIf (IROp OpLessThan nanLit zero) nanLit (IROp OpMult nanLit zero))
+          , ("a tensor of them", IRBuiltin (BReduce ROpAdd 0) [IRBuiltin (BTensor [EFixed 2]) [nanLit, nanLit]]) ] ]
   ]
   where
-    edges = [-0.0, 0.0, 0 / 0, 1.5]
+    edges = [-0.0, 0.0, 0 / 0, 1.5, 1 / 0, -1 / 0]
+    zero = IRConst (VFloat 0)
+    nanLit = IRConst (VFloat (0 / 0))
+    inf = IRConst (VFloat (1 / 0))
+    nanTerms = [ ("(0 / 0)", IROp OpDiv zero zero)
+               , ("(inf - inf)", IROp OpSub inf inf)
+               , ("log (-1)", IRUnaryOp OpLog (IRConst (VFloat (-1))))
+               , ("(-(0 / 0) + 1)", IROp OpPlus (IRUnaryOp OpNeg (IROp OpDiv zero zero)) (IRConst (VFloat 1))) ]
+    -- A semiring indicator whose condition no rule decides.
+    mask one z = IRIf (IRDestruct AcFst (IRConst (VTuple (VBool False) VUnit))) (IRConst (VFloat one)) (IRConst (VFloat z))
     binaryOps = [ (OpPlus, ITFloat), (OpSub, ITFloat), (OpMult, ITFloat), (OpDiv, ITFloat), (OpMax, ITFloat)
                 , (OpEq, ITBool), (OpApprox, ITBool), (OpLessThan, ITBool), (OpGreaterThan, ITBool) ]
     binary op x y = IROp op (IRConst (VFloat x)) (IRConst (VFloat y))
     binName op x y = show op ++ " " ++ show x ++ " " ++ show y
-    -- A zero factor or dividend meeting an operand that makes IEEE answer NaN.
-    zeroAbsorbs OpMult x y = (x == 0 && isNaN y) || (y == 0 && isNaN x)
-    zeroAbsorbs OpDiv x y = x == 0 && (isNaN y || y == 0)
-    zeroAbsorbs _ _ _ = False
-
-foldStillDisagrees :: String -> IRType -> IRExpr -> TestTree
-foldStillDisagrees name rt body = testCase name $ do
-  let folded = simplify emptyOptEnv body
-  unfoldedOut <- interpretIRCase (closedCase rt body) []
-  foldedOut <- interpretIRCase (closedCase rt folded) []
-  assertBool ("folded and unfolded " ++ show body ++ " now agree (" ++ show unfoldedOut
-              ++ "): move this case to the agreeing group")
-    (not (sameOutcome unfoldedOut foldedOut))
 
 foldAgrees :: String -> IRType -> IRExpr -> TestTree
 foldAgrees name rt body = testCase name $ do

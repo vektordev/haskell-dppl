@@ -1046,8 +1046,8 @@ time (`recoversReads`). Corpus:
 `parameterAndAliasTriangularReads`, `listDrawReadAtTwoPositions`,
 `tupleDrawBesideItsAliasInArgument`, `distributions/helperDrawnSumOfPairFields`; and, for what is no recovery,
 `tupleDrawFieldReadInItsOwnSum`, `parameterAndAliasFieldDifference`,
-`tupleDrawFieldBesideItsSquare`, `constructorTestBesideFieldOfPairedRecord`,
-`discreteFieldComparedBesideReadFields`.
+`tupleDrawFieldBesideItsSquare`, `discreteFieldComparedBesideReadFields`, and
+`TestInternals`, "constructor test beside a field of a paired record".
 
 Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
 
