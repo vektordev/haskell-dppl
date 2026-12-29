@@ -1,0 +1,2 @@
+h l = head l * 0.7
+main = draw x = Uniform in draw y = Normal in h [x, y]

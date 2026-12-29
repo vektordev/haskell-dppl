@@ -342,7 +342,8 @@ applyBinding meta cumulative rt binding sample = do
         case [ why | cumulative, IRError why <- irUniverse invExprP0 ] of
           why : _ -> refuse lChainName why
           [] -> return ()
-        invExprP        <- asValue chain . pruneDeadLetIns =<< materializeAnchors meta invExprP0
+        invExprPoint    <- pruneDeadLetIns <$> materializeAnchors meta invExprP0
+        invExprP        <- asValue chain invExprPoint
         invExprCoV      <- pruneDeadLetIns <$> materializeAnchors meta invExprCoV0
         invExprGuard    <- pruneDeadLetIns <$> materializeAnchors meta invExprGuard0
         invExprReadsAny <- pruneDeadLetIns <$> materializeAnchors meta invExprReadsAny0
@@ -467,12 +468,25 @@ applyBinding meta cumulative rt binding sample = do
         let leadingPassedOn = bindLeadingArg binding && passedOn
         let witnessOrAny = IRIf readsAnyW (wildcardOf (rType (getTypeInfo v))) appliedSample
         let constResult = constantResult
-        -- The sample the body factor is asked at. A cumulative one does not test
-        -- the slot the witness was recovered from ('recoveredSlots').
-        let bodySample
-              | cumulative = waiveRecovered (recoveredSlots (compilingProgram meta) toInvCN
-                                               (rType (getTypeInfo v)) invExprP (bindBody binding)) sample
-              | otherwise = Nothing
+        -- The Float slots the inverse computed the witness from. The body has
+        -- the bound itself there, but recomputed in floats it may come out a
+        -- rounding error above it, and the exact @<=@ of a cumulative body
+        -- factor made the whole CDF 0 (task
+        -- cdf-body-factor-rounding-zeroes-the-cdf). So the factor is asked
+        -- without these bounds. Where such a slot is the whole result, nothing
+        -- is left to test, whatever else the body draws unread.
+        let isFloatAt t path = case (t, path) of
+              (TFloat, []) -> True
+              (Tuple x _, AcFst : r) -> isFloatAt x r
+              (Tuple _ y, AcSnd : r) -> isFloatAt y r
+              (ListOf x, AcHead : r) -> isFloatAt x r
+              (ListOf _, AcTail : r) -> isFloatAt t r
+              (TEither x _, AcFromLeft : r) -> isFloatAt x r
+              (TEither _ y, AcFromRight : r) -> isFloatAt y r
+              _ -> False
+        let metBounds | cumulative = filter (isFloatAt rt) (inverseComputedSlots localAdts (boundVar ++ tag) invExprPoint)
+                      | otherwise = []
+        let bodyIsMet = [] `elem` metBounds
         case rt of
           -- Integrate mode, a binding read more than once, whatever its head
           -- (a named callee's single witness answered these CDFs wrong too,
@@ -545,7 +559,7 @@ applyBinding meta cumulative rt binding sample = do
                       ++ " this engine (design modality-witnessed-inference)")
                 argIRs <- mapM (toIRGenerate meta) fArgs
                 calleeName <- calleeInferenceName meta cumulative fName
-                let callee = inferenceCall meta cumulative (IRVar calleeName) (fromMaybe sample bodySample)
+                let callee = inferenceCall meta cumulative (IRVar calleeName) (if null metBounds then sample else waiveBounds metBounds sample)
                 let call = foldl IRApply callee (argIRs ++ [if passedOn then witnessOrAny else appliedSample] ++ map IRVar lambdaVars)
                 callVar <- mkVariable "call"
                 let bodyReadable | passedOn = constTrueIR
@@ -616,12 +630,12 @@ applyBinding meta cumulative rt binding sample = do
             -- must stay under the recovered-variable binding -- evaluation is
             -- strict, so a floated binding that mentions the bound variable would
             -- otherwise be evaluated before the recovered value is in scope.
-            (bodySampleBind, sampleOfBody) <- case bodySample of
-              Just s | IRConst _ <- s -> return ([], s)
-                     | otherwise -> (\n -> ([(n, s)], IRVar n)) <$> mkVariable "unwitnessed"
-              Nothing -> return ([], sample)
+            (bodySampleBind, sampleOfBody) <-
+              if null metBounds then return ([], sample)
+                else (\n -> ([(n, waiveBounds metBounds sample)], IRVar n)) <$> mkVariable "unwitnessed"
             let waivedMeta = bodyMeta { waivedSamples = [ (n, observed) | (n, _) <- bodySampleBind ] ++ waivedSamples bodyMeta }
-            bodyO <- scoped (toIRInference waivedMeta cumulative bodyExpr sampleOfBody)
+            bodyO <- if bodyIsMet then return (pure (mass (srOne sr)))
+                       else scoped (toIRInference waivedMeta cumulative bodyExpr sampleOfBody)
             -- The recovered value of the bound variable heads that block, so free
             -- occurrences in the body factor resolve (and redundant comparisons
             -- collapse to true), and the whole block is bound ONCE ('closeResult'),

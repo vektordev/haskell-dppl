@@ -172,7 +172,7 @@ data CompilerMetadata = CompilerMetadata {
   inPlaceArgs :: [(String, Expr, Set.Set ChainName)],
   -- | The samples enclosing cumulative body factors are asked at, each with
   -- the sample as observed. The first has a wildcard for every bound the
-  -- factor need not test ('SPLL.IRCompiler.Binding.waiveRecovered'), but the
+  -- factor need not test ('SPLL.IRCompiler.Binding.waiveBounds'), but the
   -- inverse of a binding inside the factor may read the value there: that of
   -- @y@ in @draw y = Normal in f (x, y)@ recovers the whole pair. So point
   -- inversion reads the observed one.

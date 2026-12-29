@@ -52,11 +52,18 @@ cdfDrawChainBesideOtherSlots main.integ=34 main.prob=38 main__m01.integ=11 main_
 cdfDrawChainInCalledTuple main.integ=9 main.prob=10
 cdfDrawChainInList main.integ=34 main.prob=38 main__m01.integ=26 main__m01.prob=20 main__m10.integ=24 main__m10.prob=18
 cdfDrawChainsThroughPairHelper main.integ=38 main.prob=99
+cdfDrawChainThroughDrawnFunction main.integ=26 main.prob=20
+cdfDrawChainThroughRecordField main.integ=26 main.prob=13
+cdfFieldOfPairHelper main.integ=6 main.prob=10
 cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
+cdfHeadOfListHelper main.integ=16 main.prob=23
+cdfScalarBesideUnreadDraw main.integ=7 main.prob=5
 cdfThroughDecreasingDrawChain main.integ=10 main.prob=8
 cdfThroughDrawChainInHelper main.integ=14 main.prob=11
+cdfThroughSquareAndRootChain main.integ=13 main.prob=10
 cdfThroughTwoStepDrawChain main.integ=11 main.prob=8
+cdfUnreadParameterOfHelper main.integ=7 main.prob=5
 clevrEqualLargeMetalSphere level2.prob=4 level3.prob=4
 clevrEqualLargeMetalSphereNatural main.integ=4 main.prob=4 total.prob=4
 clevrSceneEnumAttrs color.prob=4 shape.prob=4
@@ -179,7 +186,7 @@ map main.prob=3
 mapEither main.integ=3 main.prob=12
 mapMultList main.prob=3
 maskComplementSlot main__m10.prob=4
-maskShiftedWitness main.integ=7 main.prob=7
+maskShiftedWitness main.integ=8 main.prob=7
 maskSummedSlot main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
 maskSwappedWrapper f__m10.prob=4 main.prob=7 main__m01.prob=3 main__m10.prob=3
 maybeChained die.integ=4 die.prob=4 half.integ=3 half.prob=6

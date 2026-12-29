@@ -750,12 +750,15 @@ tries them as a declared list. The engines:
   a structure; so is one there with another random argument already bound.
   A cumulative body factor does not test the slot the witness was recovered
   from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
-  above `s`, and the exact `<=` made the whole CDF 0. `recoveredSlots` finds
-  that slot in the body (through `draw`s, projections and calls), and the
-  factor, inlined or called, is asked with a wildcard there
-  (`waiveRecovered`). Bindings inside the factor still invert the observed
-  sample (`waivedSamples`). Corpus `let-bindings/cdfThroughTwoStepDrawChain`,
-  `cdfDrawChain*`.
+  above `s`, and the exact `<=` made the whole CDF 0. The
+  inverse chain says which slots those are (`inverseComputedSlots`: where its
+  first arithmetic step reads the observation), so any body forward chaining
+  inverts is covered, whatever it reads the value through. The factor, inlined
+  or called, is asked with a wildcard there (`waiveBounds`), and where the slot
+  is the whole result there is no factor. Bindings inside the factor still
+  invert the observed sample (`waivedSamples`). Corpus
+  `let-bindings/cdfThroughTwoStepDrawChain`, `cdfDrawChain*`,
+  `cdfScalarBesideUnreadDraw`.
 - **set-valued witnesses** invert through a call the way they invert through a
   nested `draw` (`callBindingAt`, `invertThroughBinding`): a saturated
   non-recursive top-level call binds whichever parameter x reaches, the others

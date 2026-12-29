@@ -25,9 +25,7 @@ module SPLL.IRCompiler.Binding (
   readsAFieldTwice,
   passedToOneSlot,
   wildcardOf,
-  RecoveredSlots(..),
-  recoveredSlots,
-  waiveRecovered,
+  waiveBounds,
   fieldDomainOf,
   reinferRecovered,
   usesThroughBinders,
@@ -44,7 +42,7 @@ import PredefinedFunctions
 import SPLL.Analysis (enumerableDomain)
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List (nub, isPrefixOf)
+import Data.List (find, nub, isPrefixOf)
 import SPLL.Typing.ForwardChaining
 import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
 import SPLL.Semiring
@@ -405,92 +403,18 @@ wildcardOf :: RType -> IRExpr
 wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
 wildcardOf _ = IRConst VAny
 
--- | Where a binding's recovered value goes in its body's result, for a
--- cumulative body factor ('recoveredSlots').
-data RecoveredSlots
-  = Compared
-    -- ^ Holds nothing recovered, or nothing this analysis can tell.
-  | MeetsBound
-    -- ^ A Float computed from the recovered value by the very steps the inverse
-    -- undid, so it equals the bound it was recovered from.
-  | Fields ConTag [RecoveredSlots]
-    -- ^ A constructed value, field by field.
-  deriving (Eq, Show)
-
--- | The slots of @body@'s result that variable @x@ was recovered from, given
--- the witness (the point inverse's value).
---
--- A cumulative body factor tests each slot of the body at the witness against
--- its bound. In the slot the witness came from that is @g(g^-1(s)) <= s@: true
--- exactly, but recomputed in floats it may come out a rounding error above
--- @s@, and the exact @<=@ then zeroed the whole CDF (task
--- cdf-body-factor-rounding-zeroes-the-cdf). So that slot is not to be tested
--- ('waiveRecovered'). Every other slot is: @(v, 2.0)@ at @(0.5, 1.0)@ is 0.
---
--- Only valid for a binding the cumulative arm accepts, one whose value reaches
--- one slot (field by field, for a tuple): its occurrence there is then the
--- only one it can have been recovered from. A slot counts where the body
--- computes a Float from @x@ by invertible arithmetic with operands not reading
--- @x@, followed through @draw@s, projections of what the body constructs, and
--- calls of top-level functions. A field the witness holds a hole for was
--- recovered from nowhere and stays 'Compared', as does anything else: an
--- exact comparison there is what the factor was before. So are Int slots,
--- whose arithmetic is exact, and an ADT's, which has no CDF.
-recoveredSlots :: Program -> String -> RType -> IRExpr -> Expr -> RecoveredSlots
-recoveredSlots prog x xType witness = slotsOf (4 :: Int) (Map.singleton x (ofWitness Map.empty xType witness))
+-- | A query sample with the bound of the slots at these paths replaced by a
+-- wildcard, which bounds nothing ('inverseComputedSlots'). Read only inside the
+-- inverse's domain, where the sample has the constructors on the paths.
+waiveBounds :: [[Accessor]] -> IRExpr -> IRExpr
+waiveBounds paths s
+  | [] `elem` paths = IRConst VAny
+  | (a : _) : _ <- paths, Just (tag, accessors) <- find ((a `elem`) . snd) constructions =
+      IRIf (IRUnaryOp OpIsAny s) s
+        (IRConstruct tag [ waiveBounds [ p | b : p <- paths, b == ac ] (IRDestruct ac s) | ac <- accessors ])
+  | otherwise = s
   where
-    ofWitness env t e = case e of
-      IRLetIn n v b -> ofWitness (Map.insert n v env) t b
-      IRVar n | Just v <- Map.lookup n env -> ofWitness (Map.delete n env) t v
-      IRConst _ -> Compared
-      IRIf _ a b | r <- ofWitness env t a, r == ofWitness env t b -> r
-                 | otherwise -> Compared
-      IRConstruct TgTuple [a, b] | Tuple ta tb <- t -> Fields TgTuple [ofWitness env ta a, ofWitness env tb b]
-      _ -> known t
-    -- A value recovered as it is.
-    known t = case t of
-      TFloat -> MeetsBound
-      Tuple a b -> Fields TgTuple [known a, known b]
-      _ -> Compared
-    slotsOf fuel env e = case e of
-      Expr _ (Var n) -> Map.findWithDefault Compared n env
-      Expr _ (Apply (Expr _ (Lambda y b)) arg) -> slotsOf fuel (Map.insert y (slotsOf fuel env arg) env) b
-      Expr _ (InjF (Named n) args)
-        | Just tag <- lookup n fieldTags -> Fields tag (map (slotsOf fuel env) args)
-        | [a] <- args, Just (tag, i) <- lookup n projections -> case slotsOf fuel env a of
-            Fields tag' fs | tag == tag' -> fs !! i
-            _ -> Compared
-      Expr ti (InjF (Named n) args)
-        | rType ti == TFloat, n `elem` invertible, [MeetsBound] <- filter (/= Compared) (map (slotsOf fuel env) args) -> MeetsBound
-      _ | fuel > 0
-        , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e
-        , f `Map.notMember` env
-        , Just (params, fBody) <- lookup f (functions prog) >>= lambdaParams (length args)
-        -> slotsOf (fuel - 1) (Map.fromList (zip params (map (slotsOf fuel env) args))) fBody
-      _ -> Compared
-    fieldTags = [("TCons", TgTuple), ("Cons", TgCons), ("left", TgLeft), ("right", TgRight)]
-    projections = [ ("fst", (TgTuple, 0)), ("snd", (TgTuple, 1)), ("head", (TgCons, 0)), ("tail", (TgCons, 1))
-                  , ("fromLeftPartial", (TgLeft, 0)), ("fromRightPartial", (TgRight, 0)) ]
-    invertible = ["plus", "mult", "neg", "exp", "log", "recip"]
-
--- | The query sample with the bound of every 'MeetsBound' slot replaced by a
--- wildcard, which bounds nothing; 'Nothing' where there is no such slot. Read
--- only inside the inverse's domain: a list slot takes the sample's head.
-waiveRecovered :: RecoveredSlots -> IRExpr -> Maybe IRExpr
-waiveRecovered slots s = case slots of
-  Compared -> Nothing
-  MeetsBound -> Just (IRConst VAny)
-  Fields tag fs ->
-    let parts = [ (IRDestruct ac s, f) | (ac, f) <- zip (accessors tag) fs ]
-        waived = [ waiveRecovered f p | (p, f) <- parts ]
-    in if all isNothing waived then Nothing
-       else Just (IRIf (IRUnaryOp OpIsAny s) s (IRConstruct tag (zipWith fromMaybe (map fst parts) waived)))
-  where
-    accessors tag = case tag of
-      TgTuple -> [AcFst, AcSnd]
-      TgCons  -> [AcHead, AcTail]
-      TgLeft  -> [AcFromLeft]
-      TgRight -> [AcFromRight]
+    constructions = [(TgTuple, [AcFst, AcSnd]), (TgCons, [AcHead, AcTail]), (TgLeft, [AcFromLeft]), (TgRight, [AcFromRight])]
 
 -- | The deconstructing InjFs, as the steps of a field path.
 deconstructionStep :: [ADTDecl] -> String -> Maybe String
@@ -532,7 +456,7 @@ fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e
           , f /= x
-          , Just (params, fBody) <- lookup f fns >>= lambdaParams (length args) =
+          , Just (params, fBody) <- lookup f fns >>= paramsN (length args) =
               Together [ case projectionOf a of
                            Just (n, p) | n == x -> aliased p (readsOf (fuel - 1) fns prm out fBody)
                            _ -> Through (go False a) (readsOf (fuel - 1) fns prm out fBody)
@@ -546,12 +470,10 @@ fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
     projectionOf (Expr _ (Var n)) = Just (n, [])
     projectionOf (Expr _ (InjF (Named n) [a])) | Just st <- stepOf n = fmap (++ [st]) <$> projectionOf a
     projectionOf _ = Nothing
-
--- | The first @n@ parameters of a curried lambda, and the body under them.
-lambdaParams :: Int -> Expr -> Maybe ([String], Expr)
-lambdaParams 0 b = Just ([], b)
-lambdaParams n (Expr _ (Lambda v b)) = (\(vs, r) -> (v : vs, r)) <$> lambdaParams (n - 1) b
-lambdaParams _ _ = Nothing
+    paramsN :: Int -> Expr -> Maybe ([String], Expr)
+    paramsN 0 b = Just ([], b)
+    paramsN n (Expr _ (Lambda v b)) = (\(vs, r) -> (v : vs, r)) <$> paramsN (n - 1) b
+    paramsN _ _ = Nothing
 
 -- | The finite set of values the field at path @p@ of @e@'s value can take,
 -- where the program states one: the node's own enumerable domain, else

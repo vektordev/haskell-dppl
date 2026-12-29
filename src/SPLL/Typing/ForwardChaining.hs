@@ -6,6 +6,7 @@ module SPLL.Typing.ForwardChaining
   , annotateProg
   , progToFCData
   , InvChain(..)
+  , inverseComputedSlots
   , exposeConstructIR
   , toInvExpr
   , toInvExprMaybe
@@ -53,7 +54,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
-import Data.List (inits, intercalate, partition)
+import Data.List (inits, intercalate, nub, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -885,7 +886,7 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       _ | Just (step, x) <- projected e
         , KnowsFields _ c ks <- go env x
         , Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> ks !! i
-      _ | Just (c, fs) <- ctorSpine e [] -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
+      _ | Just (c, fs) <- constructorSpine e -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
         | holdsHole e -> KnowsSome e
         | otherwise -> KnowsAll e
     projected e = case e of
@@ -897,9 +898,6 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       _ -> Nothing
     fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
     structured k = case k of { KnowsSome _ -> False; _ -> True }
-    ctorSpine (IRApply f x) acc = ctorSpine f (x : acc)
-    ctorSpine (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-    ctorSpine _ _ = Nothing
 
 -- | Whether a hole, or the "any value but this one" of a failed constructor
 -- test or equality, occurs in an expression, also inside a constant.
@@ -958,6 +956,93 @@ recoversReads :: FCData -> [ADTDecl] -> ChainName -> InvChain -> Bool
 recoversReads fcData adtsDecls lambdaCN chain = case inversionSetup fcData lambdaCN of
   Just (_, occs, _) -> knowsReads adtsDecls (fieldNodes fcData occs) (chainKnowledge adtsDecls chain)
   Nothing -> True
+
+-- | Where a value a chain computes comes from in the observation
+-- ('inverseComputedSlots').
+data SlotOrigin
+  = NotObserved
+  | SlotItself [Accessor]
+    -- ^ The slot at this path, as observed.
+  | ComputedFrom [Accessor]
+    -- ^ Computed from the slot at this path, and from no other one.
+  | Built String [SlotOrigin]
+    -- ^ A construction, by its tag or constructor name.
+  | SlotUnknown
+    -- ^ Read off several slots, or off a field of an observed ADT value.
+  deriving (Eq)
+
+-- | The slots of the observation (the chain's free variable @seed@) that a
+-- point inverse's value was computed from by arithmetic, each as the path of
+-- projections to it.
+--
+-- Forward chaining inverts a binding's body step by step along the path from
+-- its result to the variable's occurrence: through the field constructors to
+-- one slot, then through the operations that compute this slot from the
+-- variable. So the body, at the recovered value, has exactly the observed value
+-- in that slot, up to the rounding of the arithmetic: a cumulative body factor
+-- need not compare the two (task cdf-body-factor-rounding-zeroes-the-cdf). A
+-- slot handed on as observed is not listed, its comparison being exact.
+-- Neither is one whose value was computed together with another slot's, where
+-- only one of the two was inverted, nor a field of an ADT-valued result.
+inverseComputedSlots :: [ADTDecl] -> String -> IRExpr -> [[Accessor]]
+inverseComputedSlots adtsDecls seed = nub . computed . origin (Map.singleton seed (SlotItself []))
+  where
+    computed o = case o of
+      ComputedFrom p -> [p]
+      Built _ os -> concatMap computed os
+      _ -> []
+    origin env e = case e of
+      IRConst _ -> NotObserved
+      IRVar n -> Map.findWithDefault NotObserved n env
+      IRLetIn n v b -> origin (Map.insert n (origin env v) env) b
+      IRLambda n b -> origin (Map.insert n NotObserved env) b
+      IRConstruct t fs -> Built (show t) (map (origin env) fs)
+      IRDestruct a x | Just (t, i) <- fieldOf a -> case origin env x of
+        SlotItself p -> SlotItself (p ++ [a])
+        o -> field (show t) i o
+      IRApply (IRVar f) x | (c, i) : _ <- accessorOf f -> field c i (origin env x)
+      _ | Just (c, fs) <- constructorSpine e -> Built c (map (origin env) fs)
+      IRIf _ a b -> ifValue (origin env a) (origin env b)
+      _ -> case nub (concatMap (slots . origin env) (getIRSubExprs e)) of
+        [] -> NotObserved
+        [Just p] -> ComputedFrom p
+        _ -> SlotUnknown
+    field c i o = case o of
+      Built c' os | c == c' -> os !! i
+      NotObserved -> NotObserved
+      _ -> SlotUnknown
+    slots o = case o of
+      NotObserved -> []
+      SlotItself p -> [Just p]
+      ComputedFrom p -> [Just p]
+      Built _ os -> concatMap slots os
+      SlotUnknown -> [Nothing]
+    -- The value of an @if@: a hole's arm says nothing.
+    ifValue a b
+      | a == b = a
+      | otherwise = case (a, b) of
+          (NotObserved, _) -> b
+          (_, NotObserved) -> a
+          (Built c as, Built d bs) | c == d -> Built c (zipWith ifValue as bs)
+          _ | [Just p] <- nub (slots a ++ slots b) -> ComputedFrom p
+            | otherwise -> SlotUnknown
+    fieldOf a = case a of
+      AcFst -> Just (TgTuple, 0 :: Int)
+      AcSnd -> Just (TgTuple, 1)
+      AcHead -> Just (TgCons, 0)
+      AcTail -> Just (TgCons, 1)
+      AcFromLeft -> Just (TgLeft, 0)
+      AcFromRight -> Just (TgRight, 0)
+      _ -> Nothing
+    accessorOf f = [ (c, i) | d <- adtsDecls, (c, fs) <- constructors d, (i, (f', _)) <- zip [0 ..] fs, f == f' ]
+
+-- | An ADT value's constructor and fields, where it is built in place.
+constructorSpine :: IRExpr -> Maybe (String, [IRExpr])
+constructorSpine = go []
+  where
+    go acc (IRApply f x) = go (x : acc) f
+    go acc@(_ : _) (IRVar c@(h : _)) | isUpper h = Just (c, acc)
+    go _ _ = Nothing
 
 -- | The nodes whose value is the value of a variable's occurrences or a field
 -- of it, each with the projections that lead there.
@@ -1991,7 +2076,7 @@ mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
 mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
-  | Just (c1, fs1) <- ctorSpine e1, Just (c2, fs2) <- ctorSpine e2
+  | Just (c1, fs1) <- constructorSpine e1, Just (c2, fs2) <- constructorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
   , any (not . isAnyConst) fs2
@@ -2000,10 +2085,6 @@ mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
   where
     isAnyConst (IRConst VAny) = True
     isAnyConst _ = False
-    ctorSpine e = go e []
-      where go (IRApply f x) acc = go f (x : acc)
-            go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-            go _ _ = Nothing
 -- Expressions are not compatible. Assume they are semantically equal. Then just
 -- take the first -- unless only the second is a whole value. A constructor
 -- test's inverse knows the constructor and nothing else (@Face ANY ANY@, or
