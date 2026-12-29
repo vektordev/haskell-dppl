@@ -129,7 +129,7 @@ scripts/export-ir-fixtures.sh                             # add IR fixtures for 
 
 ```
 source → Parser → Validator → PerValue (helper expansion) → CalleeNormalize
-  → RInfer (let-generalisation + Monomorphize) → Analysis (DiscreteValues) → DrawSinking
+  → RInfer (let-generalisation + Monomorphize) → DrawSplitting → Analysis (DiscreteValues) → DrawSinking
   → ForwardChaining → ModalityInfer
   → IRCompiler (generate / probability / integrate) → PerValue (install) → checkIR
   → IRSelectPass (batched only) → IROptimizer → IRGatherPass, IRLeafTablePass (batched only)
@@ -157,11 +157,13 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `Typing/RType`, `Typing/PType`, `Typing/Typing` — type and annotation (`TypeInfo`, `Tag`) definitions.
 - `Typing/AlgebraicDataTypes` — implicit ADT functions (constructors, accessors, tests).
 - `Typing/ForwardChaining` — chain names and invertibility certificates (point inversion).
+- `Typing/WitnessFold` — constructions in the IR, and folding what is decided of an inversion's guards and witnesses.
 - `Typing/Determinism` — forward determinism dataflow with a call-graph fixpoint.
 - `Typing/Modality`, `Typing/ModalityInfer` — the capability lattice and its inference, projected to `PType`.
 - `Typing/Infer` — legacy all-in-one typing entry point, used by tests.
 - `InferenceRule` — `RType` schemes of the built-in expression forms, used by RInfer.
 - `Analysis` — `DiscreteValues` tags, enumeration domains and applicability, and decomposability verdicts (latent sharing, `materializationVerdicts`).
+- `DrawSplitting` — the `draw` of a pair or record as one draw per field, where its fields are read apart.
 - `DrawSinking` — moves enumerable `draw`s into the operand that reads them.
 - `ObservationMask`, `MaskVariants` — which `ANY` query shapes a function answers, plus their per-mask variants and runtime dispatcher.
 - `PerValue` — per-value queries: a signature's `Enumerated` slot answered as one vector over its domain.

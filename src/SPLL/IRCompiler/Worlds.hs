@@ -29,10 +29,12 @@ module SPLL.IRCompiler.Worlds (
   planFactorExternals
 ) where
 
+import SPLL.CompilerConfig
 import SPLL.IntermediateRepresentation
 import SPLL.IRUtil
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
+import SPLL.ReservedNames (normalName, uniformName)
 import SPLL.Typing.RType
 import PredefinedFunctions
 import SPLL.Typing.PType
@@ -41,10 +43,10 @@ import Data.List (find, inits, tails, nub)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Functor ((<&>))
 import SPLL.Typing.ForwardChaining
+import SPLL.Typing.WitnessFold
 import SPLL.Semiring
 import Control.Monad (foldM, forM)
 import qualified Data.Map.Strict as Map
-import Data.Char (isUpper)
 import SPLL.IRCompiler.Monad
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.Gaussian
@@ -285,9 +287,185 @@ data WFactor = WFactor (Open PResult)
 addGuard :: IRExpr -> World -> World
 addGuard g w = w { wGuards = g : wGuards w }
 
-intersectW :: [ADTDecl] -> World -> World -> World
-intersectW ds (DrawWorld g1 s1 f1) (DrawWorld g2 s2 f2) =
-  let (g3, s3) = intersectSet ds s1 s2 in DrawWorld (g1 ++ g2 ++ g3) s3 (f1 ++ f2)
+intersectW :: CompilerMetadata -> World -> World -> World
+intersectW meta (DrawWorld g1 s1 f1) (DrawWorld g2 s2 f2) =
+  let ds = adtDecls meta
+      (g3, s3) = fromMaybe (intersectSet ds s1 s2) (if openParts meta then intersectOpen ds s1 s2 else Nothing)
+  in DrawWorld (g1 ++ g2 ++ g3) s3 (f1 ++ f2)
+
+-- | Every world of one list met with every world of another.
+meetWorlds :: CompilerMetadata -> [World] -> [World] -> [World]
+meetWorlds meta as bs
+  | openParts meta, any picks as, any picks bs = meet (concatMap apart as) (concatMap apart bs)
+  | otherwise = meet as bs
+  where
+    meet xs ys = [ intersectW meta x y | x <- xs, y <- ys ]
+    picks (DrawWorld _ s _) = isJust (casesOf s)
+    apart w@(DrawWorld gs s fs) = case casesOf s of
+      Just (whenOpen, c, a, b) -> [ DrawWorld (gs ++ [pickIR whenOpen constTrueIR c]) a fs
+                                  , DrawWorld (gs ++ [pickIR whenOpen constTrueIR (notIR c)]) b fs ]
+      Nothing -> [w]
+    -- The set of a read that answers a @Maybe@, @px o@: everything where the
+    -- answer is open, one constructor where it is a @Just@ and the others where
+    -- it is @Nothing@. Everything is that constructor and the others, so it is a
+    -- world for either. The worlds of k reads are then those that agree on the
+    -- constructor, and not 3^k choices (task total-reads-compile-time).
+    casesOf s = case s of
+      WChoice whenOpen WFull (WChoice c a b)
+        | Just a' <- opened whenOpen a, Just b' <- opened whenOpen b
+        , exhausts (adtDecls meta) (patterns a ++ patterns b) || excepted a b || excepted b a -> Just (whenOpen, c, a', b')
+      _ -> Nothing
+    opened whenOpen s = case s of
+      WPoint _ _ | Just (OpenPoint _ p c) <- openPoint s, Just (_, _, fs) <- constructionIR p, all (isNothing . constructionIR) fs ->
+        -- Open, a construction whose fields are holes or read whole is any value of
+        -- that constructor; one without fields is itself.
+        Just (WPoint (if null fs then p else openedWhen whenOpen p) (pickIR whenOpen const1 c))
+      WExcept WFull _ -> Just s
+      _ -> Nothing
+    pattern' s = case s of
+      WPoint p _ | Just (build, _, fs) <- constructionIR (spreadBindings (exposeConstructIR p)) -> Just (build (map (const (IRConst VAny)) fs))
+      _ -> Nothing
+    patterns = maybeToList . pattern'
+    excepted a b = case b of
+      WExcept WFull q | Just p <- pattern' a -> covers p q && covers q p
+      _ -> False
+
+-- | A point that says nothing where a condition holds: the condition, the
+-- point with a hole in every part there, and its change of variables. A read
+-- of a slot the query may leave open witnesses one.
+data OpenPoint = OpenPoint IRExpr IRExpr IRExpr
+
+openPoint :: WSet -> Maybe OpenPoint
+openPoint s = case s of
+  WFull -> Just (OpenPoint constTrueIR (IRConst VAny) const1)
+  WPoint p c | isAnyIR p' == constTrueIR -> openPoint WFull
+             | knownThrough p' -> Just (OpenPoint constFalseIR p' c)
+    where p' = spreadBindings (exposeConstructIR p)
+  WChoice c WFull a -> do
+    OpenPoint c' p cov <- openPoint a
+    Just (OpenPoint (pickIR c constTrueIR c') (openedWhen c p) (pickIR c const1 cov))
+  _ -> Nothing
+
+-- | Whether a point is open only where it says so: constructions down to holes
+-- and to parts that are read whole or not at all. A part picked by an @if@
+-- between constructions knows different fields in either arm, and what it leaves
+-- open is not seen from outside.
+knownThrough :: IRExpr -> Bool
+knownThrough p = case constructionIR p of
+  Just (_, _, fs) -> all knownThrough fs
+  _ -> p `elem` [IRConst VAny, IRConst (VList AnyList)] || part p
+  where
+    part e = case e of
+      IRIf c a b -> plain c && part a && part b
+      _ -> e == IRConst VAny || e == IRConst (VList AnyList) || plain e
+    plain e = isNothing (constructionIR e) && not (letIn e) && all plain (getIRSubExprs e) && not (constHole e)
+    letIn e = case e of { IRLetIn {} -> True; _ -> False }
+    constHole e = case e of { IRConst v -> valueContainsAny v; _ -> False }
+
+-- | The bindings a construction is made under, around the parts that read them.
+spreadBindings :: IRExpr -> IRExpr
+spreadBindings e = case splitPrefix e of
+  ([], _) -> e
+  (binds, core) -> go core
+    where
+      go x = case constructionIR x of
+        Just (build, _, fs) -> build (map go fs)
+        _ -> foldr bind x binds
+      bind (n, v) x | not (freeInIR n x) = x
+                    | readDirect v = substIRVar n v x
+                    | otherwise = IRLetIn n v x
+      readDirect v = case v of { IRVar _ -> True; IRConst _ -> True; IRDestruct _ x -> readDirect x; _ -> False }
+
+closedPoint :: OpenPoint -> WSet
+closedPoint (OpenPoint c p cov) = pickSet c WFull (WPoint p cov)
+
+-- | A value with its parts open where a condition holds. What is open there by
+-- itself, @s.a@ where @s.a@ is, stays as it is.
+openedWhen :: IRExpr -> IRExpr -> IRExpr
+openedWhen c p = openedTo (IRConst VAny) c p
+
+openedTo :: IRExpr -> IRExpr -> IRExpr -> IRExpr
+openedTo hole c p = case constructionIR p of
+  _ | p == hole || c == constFalseIR -> p
+  Just (build, t, [h, r]) | t == show TgCons -> build [openedWhen c h, openedTo (IRConst (VList AnyList)) c r]
+  Just (build, _, fs@(_ : _)) -> build (map (openedWhen c) fs)
+  _ | c == IRUnaryOp OpIsAny p -> p
+    | otherwise -> pickIR c hole p
+
+-- | Two points that may be open, met as one that may ('openParts'). Met side by
+-- side ('distributeChoice'), k reads of a value left 2^k points, one for every
+-- choice of the reads that are open; here every part is known where either
+-- point knows it, and the reads' code adds up (task total-reads-compile-time).
+-- Nothing where they are other sets, or of different constructors.
+intersectOpen :: [ADTDecl] -> WSet -> WSet -> Maybe ([IRExpr], WSet)
+intersectOpen ds s t = do
+  a@(OpenPoint c p cov) <- openPoint s
+  b@(OpenPoint c' p' cov') <- openPoint t
+  if c == constTrueIR then Just ([], closedPoint b) else if c' == constTrueIR then Just ([], closedPoint a) else
+    if c == constFalseIR && c' == constFalseIR && neverMeet p p' then Just ([], WEmpty) else do
+      merged <- mergeParts ds (c /= constFalseIR) (c' /= constFalseIR) p p'
+      let agree = foldStatic (tolerateAny p (tolerateAny p' (IROp OpEq p p')))
+      Just ([ agree | agree /= constTrueIR ], closedPoint (OpenPoint (pickIR c c' constFalseIR) merged (IROp OpMult cov cov')))
+
+-- | The value that knows what either of two agreeing ones does. Nothing where
+-- they are built by different constructors, or where one of them has a
+-- construction the other knows nothing of and may be open: 'openedWhen' opens
+-- the parts of a construction, but it is still that construction.
+mergeParts :: [ADTDecl] -> Bool -> Bool -> IRExpr -> IRExpr -> Maybe IRExpr
+mergeParts ds aOpens bOpens a b
+  | a == b = Just b
+  | isHole a = if bOpens && built b then Nothing else Just b
+  | isHole b = if aOpens && built a then Nothing else Just a
+  | otherwise = case (constructionIR a, constructionIR b) of
+      (Just (build, c, fs), Just (_, c', gs))
+        | c == c', length fs == length gs -> build <$> sequence (zipWith (mergeParts ds aOpens bOpens) fs gs)
+        | otherwise -> Nothing
+      (Nothing, Nothing) ->
+        -- The shorter one is read twice: what many reads make of a part stays
+        -- as long as they are.
+        let (short, long) = if irNodeCount a <= irNodeCount b then (a, b) else (b, a)
+        in Just (pickIR (foldStatic (IRUnaryOp OpIsAny short)) long short)
+      (Just _, _) | aOpens && built a -> Nothing
+                  | otherwise -> withRead a b
+      (_, Just _) | bOpens && built b -> Nothing
+                  | otherwise -> withRead b a
+  where
+    -- A construction and a value read whole, which agree, so the value is that
+    -- construction too, or a hole. Either may leave open what the other knows, a part
+    -- of the construction that is read whole at run time.
+    withRead c r
+      | literal c = Just c
+      | Just fs <- fieldsRead c r = do
+          let (build, own) = maybe (const c, []) (\(mk, _, xs) -> (mk, xs)) (constructionIR c)
+          merged <- if all isHole own then Just r else build <$> sequence (zipWith (mergeParts ds False False) own fs)
+          Just (pickIR (foldStatic (IRUnaryOp OpIsAny r)) c merged)
+      | otherwise = Nothing
+    literal x = case x of
+      IRConst v -> not (valueContainsAny v)
+      _ -> maybe False (\(_, _, fs) -> all literal fs) (constructionIR x)
+    fieldsRead c r = case constructionIR c of
+      Just (_, t, _)
+        | t == show TgTuple -> Just [IRDestruct AcFst r, IRDestruct AcSnd r]
+        | t == show TgCons -> Just [IRDestruct AcHead r, IRDestruct AcTail r]
+        | t == show TgLeft -> Just [IRDestruct AcFromLeft r]
+        | t == show TgRight -> Just [IRDestruct AcFromRight r]
+      _ -> do (_, built') <- fieldsAs ds c r
+              (_, fs) <- ctorSpineIR built'
+              Just fs
+    isHole x = x `elem` [IRConst VAny, IRConst (VList AnyList)]
+    built x = maybe False (\(_, _, fs) -> not (null fs)) (constructionIR x)
+
+-- | Whether every part of a value is drawn by itself: constructions, choices
+-- and draws, with no variable that two parts could share. A query may leave any
+-- part of such a value open, and the compiled value tests for it.
+partsApart :: CompilerMetadata -> Expr -> Bool
+partsApart meta e = case e of
+  Expr _ (Lambda _ _) -> False
+  Expr _ (ReadNN _ _) -> False
+  -- A declaration answers for its own parts ("SPLL.MaskVariants").
+  Expr _ (Var n) -> n `elem` [normalName, uniformName] || pType (getTypeInfo e) == Deterministic
+    || maybe False snd (lookup n (typeEnv meta))
+  _ -> all (partsApart meta) (getSubExprs e)
 
 -- Two constraints on the SAME draw. Point-point must agree: the compatibility
 -- guard is a single 'OpEq' on the whole, undecomposed values -- deliberately
@@ -407,23 +585,6 @@ pointInInterval p c lo hi =
 tolerateAny :: IRExpr -> IRExpr -> IRExpr
 tolerateAny p g = pickIR (isAnyIR p) constTrueIR g
 
--- | Whether a value is the marginal wildcard, decided here where its form says:
--- a construction is none, whatever its fields hold.
-isAnyIR :: IRExpr -> IRExpr
-isAnyIR e = case e of
-  IRConst v -> IRConst (VBool (case v of { VAny -> True; VList AnyList -> True; _ -> False }))
-  IRConstruct _ _ -> constFalseIR
-  IRIf _ a b | isAnyIR a == constFalseIR, isAnyIR b == constFalseIR -> constFalseIR
-  IRLetIn _ _ b | isAnyIR b == constFalseIR -> constFalseIR
-  _ | isUserConstruction e -> constFalseIR
-    | otherwise -> IRUnaryOp OpIsAny e
-
-pickIR :: IRExpr -> IRExpr -> IRExpr -> IRExpr
-pickIR c a b = case c of
-  IRConst (VBool t) -> if t then a else b
-  _ | a == b -> a
-    | otherwise -> IRIf c a b
-
 pickSet :: IRExpr -> WSet -> WSet -> WSet
 pickSet c a b = case c of
   IRConst (VBool t) -> if t then a else b
@@ -488,10 +649,15 @@ mergeWitnessFields ds p1 p2
 -- A total read's witness picks the construction at run time: @head xs@
 -- witnesses @h : ANY@ for @Just h@ and @[]@ for @Nothing@. Where the arms of
 -- two such witnesses clash, 'intersectSet'\'s guard has dropped the world.
+-- An arm that clashes is not merged: k reads of a list would leave 2^k arms.
 mergeWitnessFields ds (IRIf c a b) p2 | constructs a, constructs b =
-  IRIf c (mergeWitnessFields ds a p2) (mergeWitnessFields ds b p2)
+  if neverMeet a p2 then mergeWitnessFields ds b p2
+  else if neverMeet b p2 then mergeWitnessFields ds a p2
+  else IRIf c (mergeWitnessFields ds a p2) (mergeWitnessFields ds b p2)
 mergeWitnessFields ds p1 (IRIf c a b) | constructs a, constructs b =
-  IRIf c (mergeWitnessFields ds p1 a) (mergeWitnessFields ds p1 b)
+  if neverMeet p1 a then mergeWitnessFields ds p1 b
+  else if neverMeet p1 b then mergeWitnessFields ds p1 a
+  else IRIf c (mergeWitnessFields ds p1 a) (mergeWitnessFields ds p1 b)
 -- A user-ADT constructor, field by field, as a tuple: @isDCons ds@ witnesses
 -- @DCons ANY ANY@, @dig ds * 3 == 21@ witnesses @DCons 7 ANY@, and taking the
 -- first whole (it is no wildcard at its root) answered P(DCons) with the digit
@@ -614,20 +780,6 @@ anyOrPartial (IRConst VAny) = True
 anyOrPartial (IRConst (VList AnyList)) = True
 anyOrPartial e = staticallyPartial e
 
--- | A saturated user-ADT constructor application in the IR: the constructor's
--- (capitalised) name applied to its fields.
-ctorSpineIR :: IRExpr -> Maybe (String, [IRExpr])
-ctorSpineIR e = go e []
-  where go (IRApply f x) acc = go f (x : acc)
-        go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-        go _ _ = Nothing
-
--- | A constructor of a user ADT with all its fields, of which there may be none.
-isUserConstruction :: IRExpr -> Bool
-isUserConstruction e = case e of
-  IRVar (h : _) -> isUpper h
-  _ -> isJust (ctorSpineIR e)
-
 -- Membership guards of a point against interval bounds. Every interval is
 -- closed, @[lo, hi]@: for a continuous variable strictness has measure zero,
 -- and the closed form gives boundary queries like p(0) for |Normal| the
@@ -735,7 +887,7 @@ setWitnessApply meta0 cumulative rt binding planDiag sample = do
         TBool  -> True
         _      -> False
   worldsM <- if cumulative && not intervalTarget then return Nothing else
-    scoped (invertToWorlds meta { boundMayHaveAtoms = not (atomlessFloat v) } occs bodyExpr target) >>= inlineIfJust
+    scoped (invertToWorlds meta { boundMayHaveAtoms = not (atomlessFloat v), openParts = partsApart meta v } occs bodyExpr target) >>= inlineIfJust
   case worldsM of
     -- A cumulative query the engine cannot invert (e.g. the multivariate CDF of
     -- a correlated tuple) is refused like any other shape: only the integrate
@@ -749,7 +901,8 @@ setWitnessApply meta0 cumulative rt binding planDiag sample = do
       ++ " deterministic bound, an if-then-else case split, a tuple of such parts, nor"
       ++ " deterministic given scope (e.g. it draws fresh randomness).")
     Just worlds -> do
-      summed <- measureWorlds sr (drawReader meta v) worlds
+      shared <- sharePoints meta v [ s | w <- worlds, OnDraw s <- wCons w ]
+      summed <- measureWorlds sr (drawReader meta { sharedPoints = shared ++ sharedPoints meta } v) worlds
       -- Full-ANY marginal short-circuit: guards and transported bounds are not
       -- ANY-aware, but the marginal of the whole observation is simply 1.
       if cumulative
@@ -944,7 +1097,7 @@ measureSet :: CompilerMetadata -> Expr -> WSet -> CompilerMonad PResult
 measureSet meta v (WPoint p cov) = do
   -- change-of-variables correction only for continuous results, mirroring the
   -- point-witness path
-  scaleCoV (semiringOf meta) False cov <$> toIRInference meta False v p
+  scaleCoV (semiringOf meta) False cov <$> measurePoint meta v p
 -- The interval is closed, @[lo, hi]@, as 'boundGuards' tests membership. For a
 -- continuous variable that is @CDF(hi) - CDF(lo)@, below. An Int variable has
 -- an atom at @lo@ that belongs to the set: 'measureIntInterval'.
@@ -1030,7 +1183,8 @@ measureSet meta _ WEmpty = return (impossibleP (semiringOf meta))
 -- empty (a one-constructor pattern).
 measureSet meta v (WExcept WFull p) = do
   let metaSub = unpruned meta
-  exceptMeasure meta p (anyMarginal metaSub False v) (toIRInferenceSave metaSub False v p)
+  exceptMeasure meta p (anyMarginal metaSub False v)
+    (if isAnyIR p == constFalseIR then measurePoint metaSub v p else toIRInferenceSave metaSub False v p)
 -- An interval of an atomless Float minus a point is the interval's measure:
 -- the point is a null set, so its density is not compiled at all.
 measureSet meta v (WExcept s@(WInterval _ _) _)
@@ -1101,6 +1255,107 @@ measureSet meta v (WChoice c a b) = do
       setVariables [(w, IRIf c (closeExpr oa packResult) (closeExpr ob packResult))]
       return (unpackResult w)
   where resultFields r = [unP (rProb r), rDim r, rBranches r, rImposs r]
+
+-- | The drawn value's density at a point: a call of the function
+-- 'sharePoints' bound for points of its shape, else compiled in place.
+measurePoint :: CompilerMetadata -> Expr -> IRExpr -> CompilerMonad PResult
+measurePoint meta v p = case [ (f, unpacked, args) | Just (shape, args) <- [pointShape p]
+                                                   , SharedPoint cn u shape' f unpacked <- sharedPoints meta
+                                                   , cn == chainName (getTypeInfo v), u == isUnpruned meta, shape == shape' ] of
+  (f, unpacked, args) : _ -> do
+    r <- mkVariable "at_point"
+    setVariables [(r, foldl IRApply (IRVar f) (if null args then [const0] else args))]
+    return (unpacked r)
+  [] -> case pointShape p of
+    -- A long part is read at every constructor and branch of the value.
+    Just (shape, args) | not (batched (compilerConfig meta)), any ((> maxPathNodes) . irNodeCount) args -> do
+      names <- mapM (const (mkVariable "point")) args
+      setVariables (zip names args)
+      toIRInference meta False v (fillShape shape names)
+    _ -> toIRInference meta False v p
+
+-- | Binds the drawn value's density as a function, for every shape of point it
+-- would be compiled at again and again (task total-reads-compile-time).
+--
+-- Every read of a list, an @Either@ or an object of several constructors
+-- splits the drawn value into cases, and the cases of all reads meet in a tree
+-- of points, each measured by compiling the value at it. Two scenes of two
+-- objects compiled a value of 30 nodes 200 times. The points differ in what
+-- they read off the observation, not in what they are: a cell of a known head
+-- and an open tail, a red object. A compile looks at a point's constructions,
+-- wildcards and literals, so those stay as they are ('pointShape'), and one
+-- function of the rest serves all points of a shape.
+--
+-- The functions are bound ahead of the worlds. Nothing of a density is
+-- evaluated before a world whose guards hold calls it.
+sharePoints :: CompilerMetadata -> Expr -> [WSet] -> CompilerMonad [SharedPoint]
+sharePoints meta v sets
+  | batched (compilerConfig meta) = return []
+  | otherwise = catMaybes <$> mapM bind (nub shapes)
+  where
+    shapes = [ (u, shape, length args) | (u, p) <- concatMap (measured (isUnpruned meta)) sets, Just (shape, args) <- [pointShape p] ]
+    bind key@(u, shape, n)
+      | (length (filter (== key) shapes) - 1) * size v < maxCopiedNodes = return Nothing
+      | otherwise = do
+          args <- mapM (const (mkVariable "point")) [1 .. max 1 n]
+          o <- scoped (toIRInference (if u then unpruned meta else meta) False v
+                         (fillShape shape (take n args)))
+          f <- mkVariable "density"
+          setVariables [(f, foldr IRLambda (closeExpr o packResult) args)]
+          return (Just (SharedPoint (chainName (getTypeInfo v)) u shape f (unpacked (openValue o))))
+    -- A field that is a constant stays one where the function is called.
+    unpacked res r = (unpackResult r) { rDim = keep (rDim res) (rDim (unpackResult r)), rImposs = keep (rImposs res) (rImposs (unpackResult r)) }
+    keep a b = case a of { IRConst _ -> a; _ -> b }
+    size e = 1 + sum (map size (getSubExprs e)) :: Int
+    -- The points 'measureSet' compiles the value at, and whether unpruned.
+    measured u s = case s of
+      WPoint p _ -> [(u, p)]
+      WChoice _ _ b | isBoundClosure s -> measured u b
+      WChoice _ a b -> measured u a ++ measured u b
+      WExcept WFull p -> [(True, p)]
+      WExcept (WInterval _ _) _ -> []
+      WExcept a p -> (True, p) : measured True a
+      _ -> []
+
+-- | Whether densities are compiled whole here, for want of a cutoff or because
+-- they are subtracted ('unpruned').
+isUnpruned :: CompilerMetadata -> Bool
+isUnpruned meta = not (prunes meta) || accProb meta == accProb (unpruned meta)
+
+-- | The longest part of a point that is copied to its uses: a path into the
+-- observation, not a choice of several.
+maxPathNodes :: Int
+maxPathNodes = 12
+
+-- | How many nodes of a drawn value 'sharePoints' leaves copied.
+maxCopiedNodes :: Int
+maxCopiedNodes = 64
+
+-- | A point as its constructions, wildcards and literals, with placeholders for
+-- whatever is read at run time, and those parts in order. Nothing for a set of
+-- values in the guise of a point ('VAnyExcept').
+pointShape :: IRExpr -> Maybe (IRExpr, [IRExpr])
+pointShape point
+  | hasAnyExceptExpr point = Nothing
+  | otherwise = Just (shape, map under parts)
+  where
+    (binds, core) = splitPrefix (exposeConstructIR point)
+    (shape, parts) = go 0 core
+    go i e = case e of
+      IRConst _ -> (e, [])
+      _ | Just (build, _, fs) <- constructionIR e ->
+            let step (n, ss, ps) f = let (s, p) = go n f in (n + length p, ss ++ [s], ps ++ p)
+                (_, shapes, inside) = foldl step (i, [], []) fs
+            in (build shapes, inside)
+      _ -> (IRVar (placeholder i), [e])
+    under e = foldr (\(n, b) x -> if freeInIR n x then IRLetIn n b x else x) e binds
+
+-- | A point of a shape, its parts read from variables.
+fillShape :: IRExpr -> [Varname] -> IRExpr
+fillShape shape names = foldr (\(i, a) -> substIRVar (placeholder i) (IRVar a)) shape (zip [0 ..] names)
+
+placeholder :: Int -> String
+placeholder i = "#" ++ show i
 
 -- | A set's measure less that of what is taken out of it ('mixSubP'). Of two measures of
 -- one dimension nothing is left where the first is not the greater, and that is
@@ -1199,7 +1454,7 @@ invertToWorlds meta occs exprBody target = do
   let closed = case occurrenceType occs exprBody of
         Just TFloat -> map closeWorld <$> ws
         _           -> ws
-  traverse (groupWorlds meta) closed
+  traverse (fmap (joinOpenWorlds meta) . groupWorlds meta) closed
   where closeWorld (DrawWorld gs s fs) = DrawWorld gs (closeNullExcept s) fs
 
 -- | Merge the worlds that constrain the bound draw to the same set under the
@@ -1225,9 +1480,27 @@ groupWorlds :: CompilerMetadata -> [World] -> CompilerMonad [World]
 groupWorlds meta ws = mapM merge (collect (mapMaybe normWorld ws))
   where
     normWorld w@(DrawWorld gs s _)
-      | any (== constFalseIR) gs' = Nothing
-      | otherwise = Just w { wGuards = filter (/= constTrueIR) gs', wCons = [OnDraw (foldSet s)] }
-      where gs' = map foldStatic gs
+      | any (== constFalseIR) gs' || s' == WEmpty = Nothing
+      | otherwise = Just w { wGuards = gs', wCons = [OnDraw s'] }
+      where (gs0, known) = foldl guardGiven ([], []) gs
+            s0 = foldSet known s
+            gs' = gs0 ++ [ g | let g = heldBy s0, g /= constTrueIR ]
+            s' = withoutEmpty s0
+    -- Where a choice leaves nothing is a guard of the world.
+    heldBy s = case s of
+      WEmpty -> constFalseIR
+      WChoice c a b -> pickIR c (heldBy a) (heldBy b)
+      _ -> constTrueIR
+    withoutEmpty s = case s of
+      WChoice c a b -> case (withoutEmpty a, withoutEmpty b) of
+        (WEmpty, b') -> b'
+        (a', WEmpty) -> a'
+        (a', b') | a' == b' -> a'
+                 | openParts meta, WFull `notElem` [a', b'], Just j <- choosePoint c a' b' -> j
+                 | otherwise -> WChoice c a' b'
+      _ -> s
+    -- Each guard is evaluated where the ones before it hold.
+    guardGiven (done, known) g = let g' = foldGiven known g in (done ++ [ g' | g' /= constTrueIR ], known ++ assume g' True)
     groupable w = and [ True | WFactor _ <- wFactors w ] && null [ () | WMass _ <- wFactors w ]
     key (DrawWorld gs s _) = (gs, s)
     -- Grouping in order of first occurrence, so a world list that has nothing
@@ -1251,47 +1524,69 @@ groupWorlds meta ws = mapM merge (collect (mapMaybe normWorld ws))
       [] -> pure (mass (srOne sr))
       os -> foldl1 (prodP sr) <$> sequenceA os
 
--- | Folds the literal parts of a guard or witness the set-witness engine
--- builds: wildcard tests and equalities on literals, the conditionals and
--- connectives over them, and the unit change-of-variables factor. Only
--- scalar, non-float literals are compared (a float's equality is approximate
--- elsewhere). Anything else is left as it is.
-foldStatic :: IRExpr -> IRExpr
-foldStatic e = case e of
-  IRIf c t f -> case foldStatic c of
-    IRConst (VBool True)  -> foldStatic t
-    IRConst (VBool False) -> foldStatic f
-    c' -> IRIf c' (foldStatic t) (foldStatic f)
-  IRUnaryOp OpIsAny a -> case foldStatic a of
-    IRConst v | literal v -> constFalseIR
-    a' -> IRUnaryOp OpIsAny a'
-  IRUnaryOp OpNot a -> notIR (foldStatic a)
-  IROp OpEq a b -> case (foldStatic a, foldStatic b) of
-    (IRConst x, IRConst y) | literal x, literal y -> IRConst (VBool (x == y))
-    (a', b') -> IROp OpEq a' b'
-  IROp OpAnd a b -> andIR (foldStatic a) (foldStatic b)
-  IROp OpOr a b -> orIR (foldStatic a) (foldStatic b)
-  IROp OpMult a b -> case (foldStatic a, foldStatic b) of
-    (a', b') | a' == const1 -> b'
-             | b' == const1 -> a'
-             | otherwise -> IROp OpMult a' b'
-  _ -> e
+-- | Two worlds of which one holds where a condition does and the other where it
+-- does not, as one world, where their sets are points that may be open
+-- ('intersectOpen'). A read of a slot the query may leave open has one world
+-- for either case, and k reads would have 2^k (task total-reads-compile-time).
+joinOpenWorlds :: CompilerMetadata -> [World] -> [World]
+joinOpenWorlds meta
+  | openParts meta = go
+  | otherwise = id
   where
-    literal (VBool _)   = True
-    literal (VInt _)    = True
-    literal (VSymbol _) = True
-    literal VUnit       = True
-    literal _           = False
+    go [] = []
+    go (w : ws) = case [ (j, before ++ after) | (before, x : after) <- zip (inits ws) (tails ws), Just j <- [joined w x] ] of
+      (j, rest) : _ -> go (j : rest)
+      [] -> w : go ws
+    joined (DrawWorld gs s []) (DrawWorld hs t []) = listToMaybe
+      [ DrawWorld (common ++ [ g' | g' <- [pickIR g (conj (filter (/= g) (rest gs))) (conj (filter (/= notIR g) (rest hs)))], g' /= constTrueIR ]) set []
+      | g <- gs, notIR g `elem` hs
+      , let shared = filter (`elem` hs) gs
+            -- A guard may only be safe to evaluate under those before it, so one
+            -- that follows a guard the other world lacks stays behind it.
+            common = if all (inFront shared) [gs, hs] then shared else map fst (takeWhile (uncurry (==)) (zip gs hs))
+            rest = filter (`notElem` common)
+      , Just set <- [choosePoint g s t] ]
+    joined _ _ = Nothing
+    inFront shared gs = take (length shared) gs == shared
+    conj = foldr (\g acc -> pickIR g acc constFalseIR) constTrueIR
 
--- | 'foldStatic' over a set's points.
-foldSet :: WSet -> WSet
-foldSet (WPoint p c) = WPoint (foldStatic p) (foldStatic c)
-foldSet (WChoice c a b) = case foldStatic c of
-  IRConst (VBool True)  -> foldSet a
-  IRConst (VBool False) -> foldSet b
-  c' -> WChoice c' (foldSet a) (foldSet b)
-foldSet (WExcept s p) = WExcept (foldSet s) (foldStatic p)
-foldSet s = s
+-- | A choice of two points that may be open as one point, its parts chosen one
+-- by one. Nothing where they are of different constructors.
+choosePoint :: IRExpr -> WSet -> WSet -> Maybe WSet
+choosePoint g s t = do
+  OpenPoint c p cov <- openPoint s
+  OpenPoint c' p' cov' <- openPoint t
+  p'' <- if c == constTrueIR then Just (openedWhen g p') else if c' == constTrueIR then Just (openedWhen (notIR g) p) else choose p p'
+  Just (closedPoint (OpenPoint (pickIR g c c') p'' (pickIR g cov cov')))
+  where
+    choose p p'
+      | p == p' = Just p
+      | p `elem` holes, isNothing (constructionIR p') = Just (openedTo p g p')
+      | p' `elem` holes, isNothing (constructionIR p) = Just (openedTo p' (notIR g) p)
+      | otherwise = case (constructionIR p, constructionIR p') of
+          (Just (build, c, fs), Just (_, c', fs')) | c == c', length fs == length fs' -> build <$> sequence (zipWith choose fs fs')
+          (Nothing, Nothing) -> Just (pickIR g p p')
+          _ -> Nothing
+    holes = [IRConst VAny, IRConst (VList AnyList)]
+
+-- | 'foldGiven' over a set, each side of a choice under the choice's outcome.
+foldSet :: Known -> WSet -> WSet
+foldSet known set = case set of
+  -- A bound closure is measured from its excepted side whatever its condition says,
+  -- so the condition is not decided.
+  WChoice _ ivl (WExcept _ p) | isBoundClosure set -> closeNullExcept (WExcept (foldSet known ivl) (foldGiven known p))
+  WPoint p c -> WPoint (foldGiven known p) (foldGiven known c)
+  WChoice c a b -> case foldGiven known c of
+    IRConst (VBool holds) -> foldSet known (if holds then a else b)
+    c' -> case (foldSet (assume c' True ++ known) a, foldSet (assume c' False ++ known) b) of
+      (a', b') | a' == b' -> a'
+               | otherwise -> WChoice c' a' b'
+  WExcept s p -> case foldSet known s of
+    WEmpty -> WEmpty
+    s' -> WExcept s' (foldGiven known p)
+  WInterval lo hi -> WInterval (bound lo) (bound hi)
+  _ -> set
+  where bound b = case b of { WFinite e -> WFinite (foldGiven known e); _ -> b }
 
 -- | The type of the bound variable, read off one of its occurrences.
 occurrenceType :: [ChainName] -> Expr -> Maybe RType
@@ -1454,8 +1749,8 @@ invertToWorldsStep meta occs exprBody target = do
             wsE <- invertToWorlds meta occs e target
             case (cT, cF, wsT, wsE) of
               (Just cts, Just cfs, Just ts, Just es) ->
-                return (Just ([intersectW (adtDecls meta) cw tw | cw <- cts, tw <- ts]
-                           ++ [intersectW (adtDecls meta) cw ew | cw <- cfs, ew <- es]))
+                return (Just (meetWorlds meta cts ts
+                           ++ meetWorlds meta cfs es))
               _ -> return Nothing
       Expr _ (InjF (Named "lt") [lop, rop]) -> comparisonWorlds meta occs False lop rop target
       Expr _ (InjF (Named "gt") [lop, rop]) -> comparisonWorlds meta occs True lop rop target
@@ -1480,8 +1775,8 @@ invertToWorldsStep meta occs exprBody target = do
         bb <- invertBoolToWorlds meta occs b
         case (ab, bb) of
           (Just (at, af), Just (bt, bf)) ->
-            let tw = [intersectW (adtDecls meta) aw bw | aw <- at, bw <- bt]
-                fw = af ++ [intersectW (adtDecls meta) aw bw | aw <- at, bw <- bf]
+            let tw = meetWorlds meta at bt
+                fw = af ++ meetWorlds meta at bf
             in return (Just (boolWorlds target tw fw))
           _ -> return Nothing
       Expr _ (InjF (Named "or") [a, b]) -> do
@@ -1489,8 +1784,8 @@ invertToWorldsStep meta occs exprBody target = do
         bb <- invertBoolToWorlds meta occs b
         case (ab, bb) of
           (Just (at, af), Just (bt, bf)) ->
-            let tw = at ++ [intersectW (adtDecls meta) aw bw | aw <- af, bw <- bt]
-                fw = [intersectW (adtDecls meta) aw bw | aw <- af, bw <- bf]
+            let tw = at ++ meetWorlds meta af bt
+                fw = meetWorlds meta af bf
             in return (Just (boolWorlds target tw fw))
           _ -> return Nothing
       Expr _ (InjF (Named "TCons") [pa, pb]) -> case target of
@@ -1498,7 +1793,7 @@ invertToWorldsStep meta occs exprBody target = do
           wsA <- invertToWorlds meta occs pa (WPoint (IRDestruct AcFst s) const1)
           wsB <- invertToWorlds meta occs pb (WPoint (IRDestruct AcSnd s) const1)
           case (wsA, wsB) of
-            (Just as, Just bs) -> return (Just [intersectW (adtDecls meta) a b | a <- as, b <- bs])
+            (Just as, Just bs) -> return (Just (meetWorlds meta as bs))
             _ -> return Nothing
         -- a multivariate CDF over correlated components is not defined here
         _ -> return Nothing
@@ -1676,7 +1971,7 @@ invertOntoValue meta occs e ys = do
                           Nothing -> do
                             inside <- through gY fY s
                             other <- complementWorlds meta occs e p (WPoint constFalseIR const1)
-                            return ((\as bs -> [ intersectW (adtDecls meta) a b | a <- as, b <- bs ]) <$> inside <*> other)
+                            return (meetWorlds meta <$> inside <*> other)
                       _ -> onto gY fY setY
                     onto gY fY setY = do
                         wsX <- invertToWorlds meta occs e setY

@@ -1,0 +1,3 @@
+data C = Red | Green
+data Obj = Nil | Obj col::C, px::Float
+main = draw x = Uniform in draw e = {{for i in 1..N}}((if x < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal), {{end}}1{{for i in 1..N}}){{end}} in {{for i in 1..N-1}}(fromMaybe 7.0 (px (fst {{for j in 1..i-1}}(snd {{end}}e{{for j in 1..i-1}}){{end}})), {{end}}fromMaybe 7.0 (px (fst {{for j in 1..N-1}}(snd {{end}}e{{for j in 1..N-1}}){{end}})){{for i in 1..N-1}}){{end}}

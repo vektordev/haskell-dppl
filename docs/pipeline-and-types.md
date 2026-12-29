@@ -8,7 +8,7 @@ Stage order, the core data types, and the `-d` stage dump.
 SPLL source (.spll/.ppl)
   → Parser.hs (megaparsec) → AST (Lang/Lang.hs, Lang/Types.hs)
   → Validator.hs → CalleeNormalize.hs (function values in callee position)
-  → Typing/RInfer.hs (return types)
+  → Typing/RInfer.hs (return types) → DrawSplitting.hs (a draw per field)
   → Analysis.hs (DiscreteValues tags) → DrawSinking.hs (per-operand draws)
   → Typing/ForwardChaining.hs (chain names)
   → Typing/ModalityInfer.hs (PTypes)
@@ -133,6 +133,7 @@ fully-annotated AST after each pipeline stage to stderr via
 | After Parsing | All fields `NotSetYet`, tags empty |
 | After Callee Normalization | printed **only** when a callee was rewritten — still unannotated (see `callee-normalization.md`) |
 | After RType Inference | `rType` populated; `pType` still `NotSetYet` |
+| After Draw Splitting | Only where it applies: a drawn pair or record as one `draw` per field |
 | After Enum Annotation | `DiscreteValues` tags appear |
 | After Draw Sinking | printed **only** when a `draw` was moved (see `enumeration.md`, "Stacked draws are sunk into their operands") |
 | After Forward Chaining | `chainName` fields filled |

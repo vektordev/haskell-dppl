@@ -5,6 +5,7 @@
 module SPLL.IRCompiler.Monad (
   TypeEnv,
   CompilerMetadata(..),
+  SharedPoint(..),
   Recur(..),
   toIRInference,
   toIRInferenceSave,
@@ -217,6 +218,14 @@ data CompilerMetadata = CompilerMetadata {
   -- outside that engine and for an atomless variable, where the bound is a
   -- null set and the closed interval measures the same.
   boundMayHaveAtoms :: Bool,
+  -- | Whether the parts of the value the set-witness engine is inverting onto
+  -- are drawn apart ('SPLL.IRCompiler.Worlds.partsApart'), so that one of them
+  -- may turn out to be unobserved at run time, as in a query of that value.
+  openParts :: Bool,
+  -- | The densities of a drawn value that the set-witness engine has bound as
+  -- functions, for the points it would otherwise compile the value at one by
+  -- one ('SPLL.IRCompiler.Worlds.sharePoints').
+  sharedPoints :: [SharedPoint],
   -- | Whether this is, in a cumulative query, the body of a function entered
   -- for the @recip@ in it ('SPLL.IRCompiler.Dispatch', @throughRecip@). Every
   -- application inside is then compiled as its body too: a point inverse there
@@ -228,6 +237,12 @@ data CompilerMetadata = CompilerMetadata {
   -- defines them. Always 'SPLL.IRCompiler.Inference.knot'.
   recur :: Recur
 }
+
+-- | One of 'sharedPoints': the drawn value by its chain name, whether it is
+-- compiled 'unpruned', the shape of the points (a construction with the
+-- arguments of the function in place of what is read at run time), the
+-- function, and its result with every field that is a constant kept as that.
+data SharedPoint = SharedPoint ChainName Bool IRExpr Varname (Varname -> PResult)
 
 -- | The translators' recursive entry points, as a record held in every
 -- 'CompilerMetadata' ('recur'). The engine modules call back into the

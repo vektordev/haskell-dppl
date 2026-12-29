@@ -1176,7 +1176,45 @@ Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 `nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,
 `plan-enumeration/accessor*OfNeuralScene`, `*OfWideScene`.
 
-Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
+### What many reads cost
+
+Each read of a list, an `Either` or an object of several constructors leaves cases of
+the drawn value: the slot is open, or it was `Nil`, or an object. Measuring the value once
+per combination of the cases of all reads, compiled in place, is exponential in the reads
+(task `total-reads-compile-time`: three objects in one drawn tuple, each read once, took
+minutes). Four things keep it polynomial:
+
+- **One draw per field** (`SPLL.DrawSplitting`, right after type inference). `draw e =
+  (as, b) in (snd e, (tail (fst e), head (fst e)))` becomes `(b, draw e_fst = as in (tail
+  e_fst, head e_fst))`. Done where the drawn value is a pair or an object of the only
+  constructor of its type, written out or named, the body reads nothing of it but fields
+  (also through helpers it is handed to), and some field then sits in an operand
+  that does not read all of them. Not where the value reads an enclosing `draw`, not for a
+  mixture of pairs (its masks could not be planned), and not where the modality engine would
+  then refuse the function.
+- **Worlds are decided as they are formed** (`Worlds.groupWorlds`,
+  `Typing.WitnessFold.foldGiven`). A guard is folded knowing that those before it hold, a
+  choice's side knowing the choice, and a world whose guard fails or whose set is empty is
+  dropped. The point inverses that `mergeExpr` picks from are folded the same way. The
+  condition of a bound closure (`closeNullExcept`) is never decided: it is a marker.
+- **A slot that may be open is part of the point** (`OpenPoint`, `intersectOpen`,
+  `joinOpenWorlds`), not a world or a choice of its own: `Obj ANY s` where `s` may be `ANY`
+  at run time. Reads of one constructor then stay one point however many there are, and a
+  read that answers a `Maybe` is a world per constructor (`meetWorlds`). Only for a drawn
+  value whose parts are drawn apart (`partsApart`): where two parts share a latent, a
+  part left open has to be known when the value is compiled.
+- **One compiled density per shape of point** (`sharePoints`). The points that are left
+  often differ only in what they read off the observation. The drawn value is compiled once
+  per shape, as a local function, where in place it would be copied more than
+  `maxCopiedNodes` nodes; a long part of a point is bound before it is used. Not in batched
+  code.
+
+Compile allocation is pinned by `Internals/totalReadsCompileTimePolynomial`. Up to
+`--marginalSlots` slots there are still 2^slots variants per query mask.
+
+### Not covered
+
+Task `structured-draw-reread-through-helper-still-drops-field`:
 
 - A read behind a second call (`h q = fst q; g x = h x` with `(g e, snd
   e)`). A per-invocation copy of `g`'s body stops at the call to `h`

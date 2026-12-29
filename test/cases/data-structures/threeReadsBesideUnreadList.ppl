@@ -1,0 +1,1 @@
+main = draw e = ([Uniform < 0.2, Uniform < 0.2], (if Uniform < 0.3 then [Normal] else [Normal, Normal])) in draw (a, b) = e in (case a of { _ : t -> t; [] -> [] }, (isNull a, head a))
