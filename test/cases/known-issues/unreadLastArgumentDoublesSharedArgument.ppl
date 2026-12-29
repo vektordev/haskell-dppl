@@ -1,2 +1,0 @@
-f x y = (x, x)
-main = f Normal Uniform
