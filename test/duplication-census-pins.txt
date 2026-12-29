@@ -104,6 +104,7 @@ drawProductReadPerField4 main.prob=3
 drawProductReadUnderBinding main.integ=8 main.prob=4
 drawSingleConstructor main.prob=83 main__m01.prob=20 main__m10.prob=20
 drawSingleReadInPlaceMap main.prob=3
+eitherDeconstruction main.integ=4 main.prob=4
 eitherIfDeconstructObserve main.prob=3
 eitherIntegral main.integ=8 main.prob=8
 eitherLiteralConstant main.integ=4 main.prob=8
@@ -156,6 +157,7 @@ letWitnessedChain main.prob=3 main__m011.prob=4
 letWitnessedEitherFpUlp main.prob=12 main__m001.prob=11 main__m010.prob=7 main__m100.prob=4
 letWitnessedTupleFpUlp main.prob=6 main__m001.prob=6 main__m010.prob=8 main__m100.prob=7
 listDrawReadAtTwoPositions main.prob=10 main__m10.prob=5
+listLiteralDeconstruction main.integ=4 main.prob=4
 listOfFieldReads main.integ=17 main.prob=4
 listSignatureEmptyArmFirst main.integ=4 main.prob=4
 longListConstant main.integ=504 main.prob=16
@@ -177,6 +179,7 @@ namedHelperReturnsSelectedLambda main.prob=7
 nanConstantMixture main.integ=3 main.prob=4
 negDiscreteAtomCdf main.integ=4 main.prob=4
 negativeScaledLogNormalParam h.integ=3 h.prob=3
+nestedDeconstruction main.integ=4 main.prob=4
 nestedTupleAccessorCompilesFast main.integ=4 main.prob=4
 nestedTupleAnyUnderHeadOfIf main.prob=4
 nestedTupleAnyUnderSndHead main.prob=5
