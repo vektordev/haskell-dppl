@@ -1,0 +1,4 @@
+-- The sum of two independent Maybe Gaussians, Nothing if either is: refused,
+-- though each payload's sum is a Gaussian.
+m = if Uniform < 0.3 then Just Normal else Nothing
+main = case (m, m) of { (Just x, Just y) -> Just (x + y); _ -> Nothing }

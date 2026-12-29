@@ -1,0 +1,5 @@
+-- `isJust` and `fromMaybe` over two independent draws of a Maybe of a network's
+-- class.
+neural digit :: (Symbol -> Int) of [0, 1, 2]
+maybeDigit s = if Uniform < 0.4 then Just (digit s) else Nothing
+main s = (isJust (maybeDigit s), fromMaybe 2 (maybeDigit s))

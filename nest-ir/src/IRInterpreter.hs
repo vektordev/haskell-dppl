@@ -709,7 +709,7 @@ generate f _ _ _ _ _ e@(IRBuiltin b args) =
 -- TestInternals/TestRejection exist to keep. Out of scope for task
 -- compiler-throws-instead-of-returning-left, which is about compile-time
 -- paths.
-generate _ _ _ _ _ _ (IRError s) = error $ "Error during interpretation: " ++ s
+generate _ _ _ _ _ _ (IRError s) = errorWithoutStackTrace $ "Error during interpretation: " ++ s
 generate f _ _ _ _ _ expr = failWith f ("Expression is not yet implemented " ++ show expr)
 
 

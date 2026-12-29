@@ -11,12 +11,13 @@ import Test.QuickCheck
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 import Test.Tasty.QuickCheck (testProperty)
-import Text.Megaparsec (errorBundlePretty)
+import Control.Monad.State (runStateT)
+import Text.Megaparsec (eof, errorBundlePretty, runParser)
 
 import SPLL.CompilerConfig (CompilerConfig(..), defaultCompilerConfig)
 import SPLL.IRTypeCheck (checkedEnv)
 import SPLL.Lang.Types
-import SPLL.Parser (tryParseProgram)
+import SPLL.Parser (pValue, tryParseProgram)
 import SPLL.Prelude (compile, runGen)
 import SPLL.Typing.RInfer (addRTypeInfo)
 
@@ -29,6 +30,23 @@ patternTests = testGroup "Patterns"
   , testGroup "refused by the parser" (map (refusedBy parsing) parseRefusals)
   , testGroup "refused by type inference" (map (refusedBy typing) typeRefusals)
   , testGroup "accepted" (map accepted acceptedPrograms)
+  , testCase "a query value may be written with Nothing and Just" $
+      forM_ [ ("Nothing", "Left ()"), ("Just 1.0", "Right 1.0"), ("Just ANY", "Right ANY")
+            , ("Just Just Nothing", "Right Right Left ()"), ("(Nothing, [Just 2])", "(Left (), [Right 2])")
+            , ("Just (Obj 1 0.5)", "Right Obj 1 0.5"), ("Just (-1)", "Right -1"), ("Just (Just 1)", "Right Right 1")
+            , ("Right (Right 1)", "Right Right 1"), ("Left (Just (1, 2))", "Left Right (1, 2)")
+            , ("Just ((1, 2))", "Right (1, 2)"), ("Just (())", "Right ()"), ("Node (Just (Left (-1))) Leaf", "Node (Right Left -1) Leaf") ] $ \(m, e) -> do
+        a <- queryValue m
+        b <- queryValue e
+        assertEqual m b a
+  , testCase "fromMaybe given fewer arguments draws its default once per application" $ do
+      p <- parsed "f g = (g Nothing, g Nothing)\nmain = f (fromMaybe Uniform)"
+      q <- parsed "f d = (fromMaybe d Nothing, fromMaybe d Nothing)\nmain = f Uniform"
+      forM_ [p, q] $ \prog -> case runGen defaultCompilerConfig { noProbability = True, noIntegrate = True } prog [] of
+        Left err -> assertFailure err
+        Right gen -> case evalRand gen (mkStdGen 1) of
+          VTuple a b -> assertEqual "one draw" a b
+          v -> assertFailure ("not a pair: " ++ show v)
   , testCase "a case with many arms of several tests compiles to a program linear in them" $ do
       let arms n = [ "(" ++ intercalate ", " (nest [ if i `elem` [2 * k, 2 * k + 1] then "True" else "_" | i <- [0 .. 2 * n - 1] ]) ++ ") -> " ++ show k
                    | k <- [0 .. n - 1 :: Int] ]
@@ -50,6 +68,9 @@ parsing src = either (Left . errorBundlePretty) (const (Right ())) (tryParseProg
 typing src = do
   p <- either (Left . errorBundlePretty) Right (tryParseProgram "prog.spll" src)
   either (Left . show) (const (Right ())) (addRTypeInfo p)
+
+queryValue :: String -> IO Value
+queryValue src = either (assertFailure . errorBundlePretty) (return . fst) (runParser (runStateT (pValue <* eof) 0) "value" src)
 
 parsed :: String -> IO Program
 parsed src = either (assertFailure . errorBundlePretty) return (tryParseProgram "prog.spll" src)
@@ -92,7 +113,32 @@ guardedSpellings =
     , "f a b c = case (a, (b, c)) of { (True, (x, _)) -> (a, (x, 1)); other -> other }\nmain = f True 2 3"
     , "f a b c = if a then (a, (b, 1)) else (a, (b, c))\nmain = f True 2 3" )
   ]
+  ++ maybeSpellings
   where objects = "data Color = Red | Blue\ndata Object = Nil | Obj color::Color, px::Float\nneural see :: (Symbol -> Object)\n"
+
+-- | The @Maybe@ sugar (task no-partial-functions-maybe-helpers) and the
+-- @Either@ spelling it abbreviates.
+maybeSpellings :: [(String, String, String)]
+maybeSpellings =
+  [ ( "Nothing and Just as expressions"
+    , "f b = if b then Just 1.0 else Nothing\nmain = f True"
+    , "f b = if b then right 1.0 else left ()\nmain = f True" )
+  , ( "Nothing and Just patterns"
+    , "f m = case m of { Nothing -> 0.0; Just x -> x }\nmain = f (Just 1.0)"
+    , "f m = case m of { Left () -> 0.0; Right x -> x }\nmain = f (right 1.0)" )
+  , ( "a written-out Maybe scrutinee"
+    , "main = (case Just Uniform of { Nothing -> 0.0; Just x -> x }, case Nothing of { Just x -> x; Nothing -> 2.0 })"
+    , "main = (case right Uniform of { Left () -> 0.0; Right x -> x }, case left () of { Right x -> x; Left () -> 2.0 })" )
+  , ( "isJust and isNothing"
+    , "f m = (isJust m, isNothing m)\nmain = f Nothing"
+    , "f m = (isRight m, isLeft m)\nmain = f (left ())" )
+  , ( "fromMaybe"
+    , "f d m = fromMaybe d m\nmain = f 2.0 (if Uniform < 0.5 then Just Uniform else Nothing)"
+    , "f d m = case m of { Left () -> d; Right x -> x }\nmain = f 2.0 (if Uniform < 0.5 then right Uniform else left ())" )
+  , ( "Just as a function value"
+    , "f g = g 1.0\nmain = f Just"
+    , "f g = g 1.0\nmain = f right" )
+  ]
 
 sameProgram, sameIR :: (String, String, String) -> TestTree
 sameProgram (name, caseSrc, guardedSrc) = testCase name $ do
@@ -228,6 +274,13 @@ parseRefusals =
   , ("a field pattern of another type", "f x = case x of { Obj True _ -> 1; _ -> 3 }", ["Couldn't match type 'Color' with 'Bool'"])
   , ("a missing brace", "f x = case x of { Nil -> 1; _ -> 2", ["expected ';' or '}'", "line 4, column 17"])
   , ("a missing of", "f x = case x { Nil -> 1 }", ["expected 'of'", "'case'"])
+  , ("Nothing without an arm", "f m = case m of { Just x -> x }", ["no arm matches `Nothing`"])
+  , ("Just without an arm", "f m = case m of { Nothing -> 0 }", ["no arm matches `Just _`"])
+  , ("a Just pattern in a draw", "f m = draw Just x = m in x", ["`Just x`", "'draw'"])
+  , ("Nothing applied", "main = Nothing 3", ["'Nothing' takes 0 arguments"])
+  , ("isJust over-applied", "main = isJust 1 2", ["'isJust' takes 1 argument"])
+  , ("Just declared", "data M = Just v::Float\nmain = 0", ["'Just' is built in"])
+  , ("fromMaybe as a name", "fromMaybe = 1\nmain = 0", ["fromMaybe"])
   , ("the internal Either reads", "f e = if isLeft e then fromLeftPartial e else 0.0", ["reserved identifier 'fromLeftPartial'"])
   ]
 
@@ -242,6 +295,9 @@ typeRefusals =
   , ("unit inside a tested constructor", "main = case left 3.0 of { Left () -> 1; Right _ -> 2 }", ["'()'", "'Float'"])
   , ("an arm a written-out scrutinee rules out", "main = case left 1.0 of { Left a -> a; Right _ -> True }", ["'Float'", "'Bool'"])
   , ("unit inside a tuple written out", "main = case (3.0, 1) of { ((), a) -> a }", ["'()'", "'Float'"])
+  , ("fromMaybe of a number", "main = fromMaybe 0.0 3.0", ["'Float'", "In 'fromMaybe'"])
+  , ("isJust of an Either that is not a Maybe", "main = isJust (left 1.0)", ["'()'", "'Float'"])
+  , ("a Just pattern against an Either that is not a Maybe", "f e = case e of { Just a -> a; _ -> 0.0 }\nmain = f (left 1.0)", ["'()'", "'Float'"])
   , ("a list pattern against a tuple", "main = case (1.0, 2.0) of { h : _ -> h; [] -> 0.0 }", ["h : _"])
   ]
 
