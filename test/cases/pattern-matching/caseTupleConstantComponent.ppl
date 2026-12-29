@@ -1,0 +1,2 @@
+-- A literal component is read in place, not bound.
+main = case (observe Normal (\v -> v > 0.0), 1) of { (Right a, n) -> (a, n); (_, n) -> (-1.0, n) }

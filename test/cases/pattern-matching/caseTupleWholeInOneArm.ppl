@@ -1,0 +1,3 @@
+-- A component one arm takes whole and another apart, beside a coin.
+-- p((u, v)) = 0.5 * (phi(u) * [0 < v < 1] + phi(v) * [0 < u < 1]).
+main = case ((Normal, Uniform), Uniform < 0.5) of { (p, True) -> p; ((a, b), _) -> (b, a) }

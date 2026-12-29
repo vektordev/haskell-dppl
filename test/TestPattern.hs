@@ -20,6 +20,7 @@ import SPLL.Lang.Types
 import SPLL.Parser (pValue, tryParseProgram)
 import SPLL.Prelude (compile, runGen)
 import SPLL.Typing.RInfer (addRTypeInfo)
+import SPLL.Validator (validateProgram)
 
 patternTests :: TestTree
 patternTests = testGroup "Patterns"
@@ -246,7 +247,10 @@ refusedBy stage (name, src, expected) = testCase name $ case stage (prelude ++ s
   Left e -> forM_ expected $ \part -> assertBool ("expected " ++ show part ++ " in:\n" ++ e) (part `isInfixOf` e)
 
 accepted :: (String, String) -> TestTree
-accepted (name, src) = testCase name (either assertFailure return (typing (prelude ++ src)))
+accepted (name, src) = testCase name $ do
+  either assertFailure return (typing (prelude ++ src))
+  p <- parsed (prelude ++ src)
+  assertEqual "validation" (Right ()) (validateProgram p)
 
 prelude :: String
 prelude = "data Color = Red | Blue\ndata Object = Nil | Obj color::Color, px::Float\ndata Box = Box w::Float\n"
@@ -310,5 +314,7 @@ acceptedPrograms =
   , ("a sole constructor in a draw", "main = draw Box x = Box 1.0 in x")
   , ("nested irrefutable patterns in a define", "main = define (Box x, (_, b)) = (Box Uniform, (1, 2.0)) in x + b")
   , ("one binder name in two components", "main = case (observe Normal (\\v -> v > 0.0), observe Normal (\\v -> v > 1.0)) of { (Right a, _) -> a; _ -> 0.0 }")
+  , ("one name for a draw and a define in two components", "f a = case (draw x = Uniform in x < a, define x = a + 0.1 in (x < 0.5) || (x < 0.2)) of { (True, True) -> 1; _ -> 2 }\nmain = f 0.3")
+  , ("the same with the define first", "f a = case (define x = a + 0.1 in (x < 0.5) || (x < 0.2), draw x = Uniform in x < a) of { (True, True) -> 1; _ -> 2 }\nmain = f 0.3")
   , ("a pattern name that shadows a definition", "h = 1.0\nmain = case [2.0] of { h : _ -> h; [] -> 0.0 }")
   ]

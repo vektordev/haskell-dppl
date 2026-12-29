@@ -1,0 +1,8 @@
+-- A scene read by a network beside a coin; arms that need tests on both.
+-- p(Green) = 0.35 * 0.6 + 0.65 * 0.4 * 0.1. The guarded spelling that draws the
+-- scene first is known-issues/coinAfterDrawnPairOvercountsLastArm's shape.
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main sym = case (readScene sym, Uniform < 0.5) of { (Scene (Obj c _) _, True) -> c; (Scene _ (Obj d _), _) -> d; _ -> Red }
