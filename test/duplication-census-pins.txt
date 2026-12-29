@@ -13,10 +13,14 @@
 #
 # program  group.variant=M ...
 absNTopLevelSetWitness absN.prob=3 main.integ=3
-accessorEqualsColorRebuildsSlot main.prob=18
+accessorEqualsColorRebuildsSlot main.prob=22
+accessorInMaybeBesideWholeDraw main.prob=65 main__m01.prob=65 main__m10.prob=10
 accessorOfObjectOfLatentCondition main__m10.prob=8
+accessorsContradict main.prob=28 main__m01.prob=4
+accessorsContradictInMixture main.prob=28
+accessorsInNestedPairOpen main.prob=72 main__m01.prob=6 main__m11.prob=6
 accessorsOfListElement main.prob=4
-accessorsOfNeuralScene main.prob=12
+accessorsOfNeuralScene main.prob=132 main__m01.prob=6 main__m11.prob=6
 accessorsOfRecordSlotOneOpen main.prob=4 main__m001.prob=4 main__m010.prob=4 main__m011.prob=4 main__m100.prob=8 main__m101.prob=22 main__m110.prob=22
 accessorsOfRecordSlots main.prob=8 main__m01.prob=4 main__m10.prob=4
 accessorsOfThreeConstructors main.prob=22 main__m0001.prob=15 main__m0010.prob=8 main__m0011.prob=3 main__m0100.prob=8 main__m0101.prob=3 main__m0110.prob=3 main__m1000.prob=9 main__m1001.prob=5 main__m1010.prob=3 main__m1100.prob=3
@@ -55,10 +59,10 @@ betaBernoulliTwoFlips main__m011.prob=7
 call distr.integ=3 distr.prob=3
 caseFieldBesideTestOfIt main.prob=12 main__m01.prob=4 main__m10.prob=8
 caseOnAccessorOfWideScene main.integ=5 main.prob=5
-caseOnAccessorRebuildsSlot main.prob=18
+caseOnAccessorRebuildsSlot main.prob=22
 caseOnObjectOfLatentConditionBool main.integ=8 main.prob=8
-caseSceneRebuild main.prob=18
-caseSceneRecolor main.prob=16
+caseSceneRebuild main.prob=22
+caseSceneRecolor main.prob=18
 caseSingletonOfDrawnList main.prob=6
 caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
@@ -323,7 +327,7 @@ perValueVetoGuardPair parenGuard.prob=3
 piecewiseDivideByNegativeCdf main.integ=3 main.prob=4
 piecewiseFoldingTransformCdf main.integ=3 main.prob=4
 planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
-planCtorFieldPartialAny main.prob=16
+planCtorFieldPartialAny main.prob=18
 planEnumContFree existsRed.integ=3 existsRed.prob=3
 planEnumRecChain existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
 planEnumRecChainMaterialized existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
@@ -352,11 +356,12 @@ planOverBudgetTupleConst main.integ=3 main.prob=3 numRed.prob=4
 planOverBudgetTupleOuter main.integ=3 main.prob=3 main__m1.integ=3 main__m1.prob=3 numRed.prob=4
 planRecursiveHelperOnDrawnRead main.integ=3 main.prob=3
 planRecursiveHelperOnInlineRead main.integ=3 main.prob=3
-planSceneFloatPassthroughFactored main.prob=16
-planSceneFloatPassthroughSharedSlot main.prob=120 main__m01.prob=16 main__m10.prob=16
-planSceneRebuildPerFieldDraws main.prob=18
-planSceneRebuildShiftedFloatLeaf main.prob=6
-planSlicePartialAny main.prob=18
+planSceneFloatPassthroughFactored main.prob=18
+planSceneFloatPassthroughSharedSlot main.prob=136 main__m01.prob=18 main__m10.prob=18
+planSceneRebuildHelperTwoReads main.prob=3
+planSceneRebuildPerFieldDraws main.prob=22
+planSceneRebuildShiftedFloatLeaf main.prob=7
+planSlicePartialAny main.prob=22
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
@@ -484,7 +489,7 @@ witnessThroughDrawBoundIfThen main.prob=12 main__m01.prob=12 main__m10.prob=8
 wrappedHoAdt main.prob=4
 writeLogits_continuous_under_sum side.integ=4 side.prob=8
 writeLogits_dead_arm side.integ=3 side.prob=6
-writeLogits_read_passthrough guarded.prob=18 main.prob=18 swap.prob=18
+writeLogits_read_passthrough guarded.prob=22 main.prob=22 swap.prob=22
 zeroDivisorStaticSet main.integ=4 main.prob=4
 zeroDivisorStaticSetFinite main.integ=4 main.prob=4
 zeroScaledArgumentsOfHelper main.integ=9 main.prob=9

@@ -417,7 +417,11 @@ liveIntersects ws1 ws2 = filter (not . pwUnsat) [ intersectPlanW a b | a <- ws1,
 -- none of them (task
 -- plan-det-guard-compares-composite-values-with-greater-than).
 planDetGuard :: RType -> IRExpr -> PTarget -> IRExpr
-planDetGuard rt val (PTPoint s) = equalityGuardStatic rt s val
+-- A float comparison is not defined at a wildcard, which an open slot is.
+planDetGuard rt val (PTPoint s)
+  | isFloat rt = planOpenOr s constFalseIR (equalityGuardStatic rt s val)
+  | otherwise = equalityGuardStatic rt s val
+  where isFloat ty = case ty of { TFloat -> True; TVarR _ -> True; _ -> False }
 planDetGuard rt val (PTUpTo s) = planUpToGuard rt val s
 
 -- | 'planDetGuard' on a cumulative target: Bool IR for @val <= s@.

@@ -982,18 +982,25 @@ measureWorlds sr rd worlds
       -- Plan leaves only: one closed-form mass, read off the logits. It
       -- absorbs the world's guards (nothing in it needs to wait on them).
       [] -> do
-        let m = planWorldMass sr (lrRaws rd) w
-            d = planWorldDim w
+        let d = planWorldDim w
+            m = planWorldMass sr (lrRaws rd) w
+            leafDensity bc' v = mkPResult (sealP (planWorldMass sr (lrRaws rd) v)) (IRConst (VInt d)) bc' (guardsFail v)
             -- With factors, 'guardedResult' below guards the count.
             bc = if null (factorsOf w) then guardedOne w else const1
-        base <- if d == 0 then opaqueMass sr m bc
-                  else return (mkPResult (sealP m) (IRConst (VInt d)) bc (guardsFail w))
+        -- A density's flag reads a carried mass again. It is bound under the world's
+        -- guards for both: ahead of them, every world's would be evaluated.
+        carried <- if d == 0 then return [] else sequence [ mkVariable "leaf_mass" <&> \v -> (v, x) | WMass x <- wFactors w ]
+        let bound = w { wGuards = [], wFactors = [ WMass (IRVar v) | (v, _) <- carried ] ++ map WFactor (factorsOf w) }
+        base <- if d == 0 then opaqueMass sr m bc else return (leafDensity bc w)
         -- A factor is a whole compiled block that must not be evaluated
         -- when the guards fail, so the product is re-guarded (a no-op on the
         -- numbers, which the mass has already zeroed) and the factors'
         -- blocks are bound once, under those guards ('guardedResult').
-        if null (factorsOf w) then return base
-          else guardedResult sr "plan_world" (wGuards w) (foldl (prodP sr) base <$> sequenceA (factorsOf w))
+        case carried of
+          [] | null (factorsOf w) -> return base
+             | otherwise -> guardedResult sr "plan_world" (wGuards w) (foldl (prodP sr) base <$> sequenceA (factorsOf w))
+          _ -> guardedResult sr "plan_world" (wGuards w)
+                 (foldl (prodP sr) <$> openWith carried (leafDensity const1 bound) <*> sequenceA (factorsOf w))
       draws
         -- Invariant, not a refusal: the two engines build disjoint kinds.
         | not (null (leafCons w) && null (leafPairs w)) ->
@@ -1018,11 +1025,11 @@ measureWorlds sr rd worlds
               -- field. The set measure's own bindings join them there.
               else closeResult sr "world" (wGuards w) world
     -- A density's flag: one of its structural guards fails.
-    -- Each guard under those before it, which protect it ('andIR' evaluates both of its
-    -- operands).
-    guardsFail w = foldl (\acc g -> pickIR acc constTrueIR g) constFalseIR
-      (map (\g -> foldStatic (notIR g)) (wGuards w ++ concat [ gs | PLeafPt _ _ _ gs <- leafCons w ])
-       ++ concatMap noMass (leafCons w) ++ [ IROp OpEq m (srZero sr) | WMass m <- wFactors w ])
+    -- All guards are evaluated, in the form the mass has them, which shares them. They
+    -- are total: what they read off an open slot is a wildcard ('planOpenOr').
+    guardsFail w = foldr orIR
+      (notIR (foldr andIR constTrueIR (wGuards w ++ concat [ gs | PLeafPt _ _ _ gs <- leafCons w ])))
+      (concatMap noMass (leafCons w) ++ [ IROp OpEq m (srZero sr) | WMass m <- wFactors w ])
     -- What leaves a discrete leaf or an interval without mass: no slot is allowed.
     noMass c = case c of
       PLeafCon _ slots | any ((== constTrueIR) . foldStatic . snd) slots -> []
