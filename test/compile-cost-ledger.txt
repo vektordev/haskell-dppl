@@ -11,8 +11,9 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=920K/49G b0=920K/53G
+# total O2=930K/49G b0=930K/53G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
+accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
 accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
 accessorEqualsColorRebuildsSlot O2=1.5K/110M b0=1.5K/110M eval-O2=960K eval-O0=16M
 accessorOfDrawnObject O2=510/10M b0=510/9.9M eval-O2=230K eval-O0=600K
@@ -20,6 +21,7 @@ accessorOfObjectOfLatentCondition O2=3.0K/94M b0=3.0K/94M eval-O2=320K eval-O0=1
 accessorOfThreeConstructors O2=640/18M b0=640/18M eval-O2=230K eval-O0=800K
 accessorOfUndrawnConstructor O2=1.7K/39M b0=1.7K/39M eval-O2=330K eval-O0=1.1M
 accessorOfWideScene O2=2.2K/36M b0=2.2K/36M eval-O2=550K eval-O0=590K
+accessorsBesideUnreadArgument O2=1.9K/47M b0=1.9K/47M eval-O2=200K eval-O0=2.8M
 accessorsBesideWholeDraw O2=960/25M b0=960/25M eval-O2=490K eval-O0=1.5M
 accessorsOfListElement O2=1.5K/46M b0=1.5K/46M eval-O2=340K eval-O0=1.5M
 accessorsOfNeuralScene O2=13K/870M b0=13K/870M eval-O2=590K eval-O0=690K
@@ -297,6 +299,7 @@ constructorTestOfTupleComponent O2=770/18M b0=770/18M eval-O2=290K eval-O0=950K
 constructorTestThenFieldTestBesideContinuousField O2=360/20M b0=360/20M eval-O2=33K eval-O0=940K
 constructorTestsExhaustComponent O2=1.1K/35M b0=1.1K/35M eval-O2=140K eval-O0=1.2M
 contradictoryTestsBesideField O2=3.8K/130M b0=3.8K/130M eval-O2=94K eval-O0=310K
+contradictoryTestsBesideWholeDensity O2=3.1K/210M b0=3.1K/210M eval-O2=93K eval-O0=520K
 contradictoryTestsInMixture O2=1.3K/61M b0=1.3K/61M eval-O2=50K eval-O0=140K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
 correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M

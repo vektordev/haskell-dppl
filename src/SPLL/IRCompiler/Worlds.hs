@@ -15,6 +15,7 @@ module SPLL.IRCompiler.Worlds (
   leafPairs,
   planRawRead,
   planRawReadAt,
+  tolerateAny,
   intInRange,
   planReader,
   closedFormWorld,
@@ -1101,17 +1102,21 @@ measureSet meta v (WChoice c a b) = do
       return (unpackResult w)
   where resultFields r = [unP (rProb r), rDim r, rBranches r, rImposs r]
 
--- | A set's measure less that of what is taken out of it ('mixSubP'). Of two masses
--- nothing is left where the first is not the greater, and that is impossible, as an empty
--- interval is: the set held nothing else that the draw can be.
+-- | A set's measure less that of what is taken out of it ('mixSubP'). Of two measures of
+-- one dimension nothing is left where the first is not the greater, and that is
+-- impossible, as an empty interval is: the set held nothing else that the draw can be.
+-- Two densities of zero say nothing, a tail being possible where it underflows.
 remainder :: Semiring -> PResult -> PResult -> CompilerMonad PResult
 remainder sr sRes ptRes = do
   whole <- mkVariable "set_mass"
   taken <- mkVariable "taken_mass"
   setVariables [(whole, unP (rProb sRes)), (taken, unP (rProb ptRes))]
-  let isMass r = IROp OpEq (rDim r) dim0
-      nothingLeft = foldr (\g acc -> pickIR (foldStatic g) acc constFalseIR) (notIR (IROp OpGreaterThan (IRVar whole) (IRVar taken)))
-                      [notIR (rImposs ptRes), isMass sRes, isMass ptRes]
+  let greater x y = IROp OpGreaterThan x y
+      someMass = if rDim sRes == dim0 then constTrueIR
+                 else pickIR (foldStatic (IROp OpEq (rDim sRes) dim0)) constTrueIR (greater (IRVar whole) (srZero sr))
+      sameDim = if rDim sRes == rDim ptRes then constTrueIR else foldStatic (IROp OpEq (rDim sRes) (rDim ptRes))
+      nothingLeft = foldr (\g acc -> pickIR (foldStatic g) acc constFalseIR) (notIR (greater (IRVar whole) (IRVar taken)))
+                      [notIR (rImposs ptRes), sameDim, someMass]
   impossibleWhen nothingLeft <$>
     mixSubP sr (rBranches sRes) sRes { rProb = sealP (IRVar whole) } ptRes { rProb = sealP (IRVar taken) }
 
@@ -1690,7 +1695,7 @@ invertOntoValue meta occs e ys = do
 -- | The binding a set-witness traversal enters at a call node @node@ whose
 -- value x (@occs@) reaches through exactly one argument: the metadata with
 -- every other parameter bound (each renamed to a fresh variable let-bound to
--- its argument, which must be deterministic given scope), the bound
+-- its argument, which must be deterministic given scope, or unread), the bound
 -- parameter's occurrences, the callee body, and the argument x flows through.
 --
 -- A saturated call of a top-level function binds whichever parameter x
@@ -1706,11 +1711,13 @@ callBindingAt meta occs callNode
   , length lams == length args
   , not (isRecursiveFunction (compilingProgram meta) f)
   , [k] <- [ i | (i, a) <- zip [0 :: Int ..] args, subtreeHasOcc occs a ]
-  , and [ pType (getTypeInfo a) == Deterministic | (i, a) <- zip [0..] args, i /= k ]
+  -- An argument the callee never reads says nothing, whatever it draws.
+  , let isRead i = snd (lams !! i) `elem` freeVarsExpr (finalBody decl)
+  , and [ pType (getTypeInfo a) == Deterministic | (i, a) <- zip [0..] args, i /= k, isRead i ]
   = do
       let calleeBody = finalBody decl
           (lamK, pK) = lams !! k
-          others = [ (p, a) | (i, (_, p), a) <- zip3 [0..] lams args, i /= k ]
+          others = [ (p, a) | (i, (_, p), a) <- zip3 [0..] lams args, i /= k, isRead i ]
       renames <- forM others $ \(p, a) -> do
         fresh <- mkVariable p
         aIR <- toIRGenerate meta a

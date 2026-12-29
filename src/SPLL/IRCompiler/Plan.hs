@@ -361,9 +361,11 @@ intersectLeafCon (PLeafIvl _ lo hi) (PLeafPt b v cov gs) =
 -- each field -- so a query whose two points differ is impossible (task
 -- plan-point-point-intersection-ignores-mismatch). The agreement is the float
 -- equality of every point target ('leafEqIR', 'OpApprox'); a syntactically
--- identical point needs none. The second point's own image guards are kept.
+-- identical point needs none. The second point's own image guards are kept. A
+-- slot the query leaves open is split off by a guard of the world
+-- ('planAnySplit'), but the leaf's guards may be evaluated before that one.
 intersectLeafCon (PLeafPt b v cov gs) (PLeafPt _ v' _ gs') =
-  PLeafPt b v cov (gs ++ gs' ++ [leafEqIR TFloat v v' | v /= v'])
+  PLeafPt b v cov (gs ++ gs' ++ [tolerateAny v (tolerateAny v' (leafEqIR TFloat v v')) | v /= v'])
 -- Invariant, not a refusal (task static-refusals-become-absent-variants): a leaf region is either discrete or continuous.
 intersectLeafCon c c' = error ("plan leaf region at offset " ++ show (plcBase c)
   ++ " is constrained as both discrete and continuous (plan invariant violation): "

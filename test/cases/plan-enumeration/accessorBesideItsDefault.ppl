@@ -1,0 +1,4 @@
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+neural net :: (Symbol -> Object)
+main s = draw o = net s in (px o, fromMaybe 7.0 (px o))

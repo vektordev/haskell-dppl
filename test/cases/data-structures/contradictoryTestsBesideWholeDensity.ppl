@@ -1,0 +1,2 @@
+tests e = (snd (fst e) == 1, (snd (fst e) == 1, fst e))
+main = draw z = ((Normal, if Uniform < 0.4 then 1 else 2), Normal) in tests z

@@ -16,6 +16,7 @@ absNTopLevelSetWitness absN.prob=3
 accessorEqualsColorRebuildsSlot main.prob=18
 accessorOfObjectOfLatentCondition main.prob=48 main__m01.prob=16 main__m10.prob=10
 accessorOfUndrawnConstructor main.prob=3
+accessorsBesideUnreadArgument main.prob=18
 accessorsOfListElement main.prob=6
 accessorsOfNeuralScene main.prob=12
 accessorsOfRecordSlotOneOpen main.prob=84 main__m001.prob=36 main__m010.prob=36 main__m011.prob=12 main__m100.prob=12 main__m101.prob=22 main__m110.prob=22
@@ -134,6 +135,7 @@ constructorTestOfListElement main.prob=5
 constructorTestThenFieldTestBesideContinuousField main.integ=4 main.prob=4
 constructorTestsExhaustComponent main.integ=3 main.prob=3
 contradictoryTestsBesideField main.prob=6 main__m001.prob=6 main__m010.prob=6 main__m011.prob=7 main__m101.prob=6
+contradictoryTestsBesideWholeDensity main.prob=84
 contradictoryTestsInMixture main.prob=18
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10
@@ -352,7 +354,7 @@ planOverBudgetTupleOuter main.integ=3 main.prob=3 main__m1.integ=3 main__m1.prob
 planRecursiveHelperOnDrawnRead main.integ=3 main.prob=3
 planRecursiveHelperOnInlineRead main.integ=3 main.prob=3
 planSceneFloatPassthroughFactored main.prob=16
-planSceneFloatPassthroughSharedSlot main.prob=105 main__m01.prob=16 main__m10.prob=16
+planSceneFloatPassthroughSharedSlot main.prob=120 main__m01.prob=16 main__m10.prob=16
 planSceneRebuildPerFieldDraws main.prob=18
 planSceneRebuildShiftedFloatLeaf main.prob=6
 planSlicePartialAny main.prob=18
@@ -422,7 +424,7 @@ tupleDrawFieldAliasInTwoSums main.prob=38 main__m010.prob=33 main__m011.prob=4
 tupleDrawFieldBesideItsSquare main.prob=18 main__m001.prob=6 main__m010.prob=10 main__m011.prob=6 main__m100.prob=9 main__m101.prob=6 main__m110.prob=11
 tupleDrawFieldBesideSumOfFields main.prob=18
 tupleDrawFieldReadInItsOwnSum main.prob=18 main__m001.prob=9 main__m010.prob=10 main__m011.prob=11
-tupleDrawThreeFieldsEqualityTestFalseArm main.prob=25 main__m001.prob=12 main__m010.prob=22 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
+tupleDrawThreeFieldsEqualityTestFalseArm main.prob=25 main__m001.prob=12 main__m010.prob=24 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
 tupleDrawThreeFieldsEqualityTestTrueArm main.prob=25
 tupleDrawTriangularReads main.prob=37
 tupleDrawWrappedTwice main.prob=36 main__m10.prob=10

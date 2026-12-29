@@ -1,0 +1,5 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+ob = if Uniform < 0.3 then (Obj (if Uniform < 0.4 then Red else Green) 2.5) else Nil
+h o u = (col (fst o), col (fst o))
+main = draw o = (ob, Normal) in draw u = (Uniform < 0.2) in h o u
