@@ -6,5 +6,5 @@
 -- the same function body, so it is resolved under the same invocation tag.
 -- Docs task theta-anchor-through-callee-local-binding.
 p(2.5, ThetaTree [2.0] [])=(1.0, 1.0)
-p(5.5, ThetaTree [2.0] [])=(0.0, 1.0)
+p(5.5, ThetaTree [2.0] []) is impossible
 cdf(2.5, ThetaTree [2.0] [])=(0.5, 0.0)

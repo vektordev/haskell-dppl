@@ -1,0 +1,2 @@
+cost = 10.0 - exp Normal
+main = (cost, cost)

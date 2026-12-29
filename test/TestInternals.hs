@@ -949,6 +949,35 @@ test_uniformOffSupportIsImpossible = testCase "uniformOffSupportIsImpossible" $ 
     Right res -> assertEqual "0.5 is in support" (Just False) (resultImpossible res)
     other -> assertFailure ("expected a probability tuple, got: " ++ show other)
 
+-- An impossible result reports dim 0 whatever it was built from (task
+-- impossible-branch-dimension-semantics), and the flag decides: a density that
+-- underflows to 0.0 is possible and keeps its dim. Every compile that changes
+-- what a function returns is asked: branch counts, log space, topK.
+test_impossibleResultHasDimZero :: TestTree
+test_impossibleResultHasDimZero = testGroup "an impossible result has dim 0"
+  [ testCase (label ++ ", " ++ confName) $ do
+      prog <- either (assertFailure . show) return (tryParseProgram "<dim>" (unlines src))
+      case runProb conf prog [] query of
+        Right res@(VProbDim p d) -> do
+          assertEqual "flag" (Just imposs) (resultImpossible res)
+          assertEqual "dim" dim d
+          assertBool ("a zero, got " ++ show p) (p == (if logSpace conf then -1 / 0 else 0) || (logSpace conf && not imposs))
+        other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+  | (label, src, query, imposs, dim) <-
+      [ ("a leaf off its support", ["main = Uniform"], VFloat 2, True, 0)
+      , ("a product, the first factor impossible", pair, VTuple (VFloat 2) (VFloat 0.5), True, 0)
+      , ("a product, the last factor impossible", pair, VTuple (VFloat 0.5) (VFloat 2), True, 0)
+      , ("a product of two underflowing tails", ["main = (Normal, Normal)"], VTuple (VFloat 40) (VFloat 40), False, 2)
+      , ("an underflowing tail beside an impossible factor", ["main = (Normal, Uniform)"], VTuple (VFloat 40) (VFloat 2), True, 0)
+      , ("a mixture of impossible products", ["main = if Uniform < 0.5 then (Uniform, 1) else (Uniform, 2)"], VTuple (VFloat 0.5) (VInt 3), True, 0)
+      , ("a call", ["f a = (Uniform + a, Uniform)", "main = (f 1.0, Uniform)"], VTuple (VTuple (VFloat 1.5) (VFloat 2)) (VFloat 0.5), True, 0) ]
+  , (confName, conf) <-
+      [ ("default", defaultCompilerConfig), ("branch counts", defaultCompilerConfig { countBranches = True })
+      , ("log space", defaultCompilerConfig { logSpace = True }), ("-O0", defaultCompilerConfig { optimizerLevel = 0 })
+      , ("topK", defaultCompilerConfig { topKThreshold = Just 0 }) ]
+  ]
+  where pair = ["main = (Uniform, Uniform)"]
+
 -- An InjF whose image is smaller than its type is a second way a *density*
 -- result can be a structural zero, alongside a leaf's own support: observing a
 -- value the function cannot produce. Where the inverse declares an
@@ -1241,9 +1270,9 @@ test_tstDimIsInt = testCase "tstDimIsInt" $ do
         Left err -> Left err
         Right (_, _, _, [ProbTestCase _ _ _ e _]) -> Right (expectationDim e)
         Right (_, _, _, tcs) -> Left ("expected one row, got " ++ show tcs)
-  assertEqual "an integer dim" (Right (Just 1)) (dimOf "p(0.5)=(0.35, 1)\n")
-  assertEqual "a float spelling of an integral dim" (Right (Just 2)) (dimOf "p(0.5)=(0.35, 2.0)\n")
-  assertEqual "with an impossibility flag" (Right (Just 0)) (dimOf "p(0.5)=(0.35, 0, False)\n")
+  assertEqual "an integer dim" (Right 1) (dimOf "p(0.5)=(0.35, 1)\n")
+  assertEqual "a float spelling of an integral dim" (Right 2) (dimOf "p(0.5)=(0.35, 2.0)\n")
+  assertEqual "with an impossibility flag" (Right 0) (dimOf "p(0.5)=(0.35, 0, False)\n")
   let refused src = either (const True) (const False) (dimOf src)
   assertBool "a non-integral dim is refused" (refused "p(0.5)=(0.35, 0.5)\n")
   assertBool "a negative dim is refused" (refused "p(0.5)=(0.35, -1)\n")
@@ -7623,6 +7652,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_structurallyImpossibleSampleIsFlagged
   , test_observeRenormalizesViaJustAny
   , test_uniformOffSupportIsImpossible
+  , test_impossibleResultHasDimZero
   , test_injFImageIsImpossible
   , test_letBoundEitherDestructureUsesSample
   , test_setWitnessMergesComplementaryTupleFields
@@ -7648,6 +7678,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_witnessFoldOpenBodyShared
   , test_recursiveListMissedCSE
   , test_recursiveListBranchPruning
+  , test_recursiveListBranchPruningContinuous
   , test_mixtureNegativeLogNormalScaleCompiles
   , test_nanConstantCompiles
   , test_wideTupleCompilesFast
@@ -8143,31 +8174,52 @@ tensorBuiltinTests =
 -- 'compareValueExpr' reached with rType 'NullList'); the task document notes
 -- the same '--noIntegrate' requirement for its own repro.
 test_recursiveListBranchPruning :: TestTree
-test_recursiveListBranchPruning = testCase "recursiveListBranchPruning" $ do
-  let src = unlines
-        [ "data Sym = A | B"
-        , "rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else B : rec)"
-        , "main = rec"
-        ]
-  prog <- case tryParseProgram "recursiveListBranchPruning" src of
+test_recursiveListBranchPruning = testCase "recursiveListBranchPruning" $
+  branchingListAnswers 48
+    [ "data Sym = A | B"
+    , "rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A : rec else B : rec)"
+    , "main = rec" ]
+    [ (VADT "A" [], 0) ]
+
+-- The same for symbols that carry a continuous payload (task
+-- impossible-branch-dimension-semantics). Their recursion was left unpruned
+-- while an impossible product still reported the sum of its factors' dims: the
+-- tail has a dim, which only the recursion itself could tell. The word mixes
+-- both symbols, so each arm is the ruled-out one somewhere.
+test_recursiveListBranchPruningContinuous :: TestTree
+test_recursiveListBranchPruningContinuous = testCase "recursiveListBranchPruningContinuous" $
+  branchingListAnswers 48
+    [ "data Sym = A x::Float | B y::Float"
+    , "rec = if Uniform < 0.5 then [] else (if Uniform < 0.5 then A Uniform : rec else B Uniform : rec)"
+    , "main = rec" ]
+    [ (VADT "A" [VFloat 0.25], 1), (VADT "B" [VFloat 0.75], 1) ]
+
+-- | @p@ of the @n@-element word cycling through the given symbols (each with
+-- the dim it adds) under a program that stops with probability 0.5 and picks
+-- each symbol with probability 0.5, within a budget only a pruned recursion
+-- meets.
+branchingListAnswers :: Int -> [String] -> [(IRValue, Int)] -> IO ()
+branchingListAnswers n src symbols = do
+  prog <- case tryParseProgram "branchingListAnswers" (unlines src) of
     Left err -> assertFailure ("parse error: " ++ show err)
     Right p  -> return p
   let compiled = either (\e -> error ("compile error: " ++ show e)) id
                    (compile defaultCompilerConfig{noIntegrate=True} prog)
-  let n = 48 :: Int
-  let queryOfLength = VList (iterate (ListCont (VADT "A" [])) EmptyList !! n)
-  -- p(one specific word of length n) = p(continue)^n * p(this symbol)^n * p(stop)
-  let expected = 0.5 ^^ (2 * n + 1)
-  result <- timeout (10 * 1000000) (evaluate (probDimOfBP (runProbC prog compiled [] queryOfLength)))
+      element = take n (cycle symbols)
+      -- p(one specific word of length n) = p(continue)^n * p(this symbol)^n * p(stop)
+      expected = 0.5 ^^ (2 * n + 1) :: Double
+  result <- timeout (10 * 1000000) (evaluate (probDimOfBP
+              (runProbC prog compiled [] (VList (foldr (ListCont . fst) EmptyList element)))))
   case result of
     Nothing -> assertFailure
       ("probability query on a " ++ show n ++ "-element branching recursive-list \
        \sample did not finish within 10s -- this is the missed branch-pruning \
        \blowup (2x per element) task recursive-list-prob-missed-cse fixed; a \
        \pruning implementation answers this in single-digit milliseconds")
-    Just (p, _) ->
+    Just (p, d) -> do
       assertBool ("probability " ++ show p ++ " does not match the expected " ++ show expected)
         (abs (p - expected) <= 1e-9 * abs expected)
+      assertEqual "dim" (sum (map snd element)) d
   where
     probDimOfBP (Left e)  = error ("prob query error: " ++ show e)
     probDimOfBP (Right v) = let (p, d) = probDimOf v in p `seq` d `seq` (p, d)

@@ -162,12 +162,10 @@ samplerKey m version p rows (Just digest) = do
 
 -- | The p(...) rows of a slice.
 --
--- 'Impossible' rows (task tst-dim-unasserted-at-zero-probability) carry no
--- dim, so they are excluded from this pool rather than plumbed through as a
--- placeholder: every metamorphic property below that draws on 'expected'
--- already treats an actual-zero probability as carrying no dim information
--- (its own "a === 0 .||. d === outDim" checks), so those rows contributed
--- nothing to this pool's properties even when they were included.
+-- 'Impossible' rows are excluded from this pool: every metamorphic property
+-- below that draws on 'expected' skips the dim check at an actual-zero
+-- probability (its own "a === 0 .||. d === outDim" checks), so those rows
+-- contributed nothing to this pool's properties even when they were included.
 probCasesOf :: [CorpusEntry] -> [CorpusProbCase]
 probCasesOf = probCasesWhere (const True)
 

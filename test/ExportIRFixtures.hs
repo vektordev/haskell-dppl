@@ -249,6 +249,8 @@ knownFixtureFailures =
   -- that shape and the differing draw counts, not replayed head-first.
   , ("enumeratedDrawBesideRecursiveCall", textBackends consOrder [5])
   , ("drawSingleReadInPlaceMap", textBackends consOrder [3])
+  -- 8.306 = 10 - exp 0.527, the second normal of the stream.
+  , ("flippedCdfCertainList", textBackends consOrder [2])
   , ("listOfFieldReads", textBackends consOrder [6])
   , ("map", textBackends consOrder [9])
   , ("mapClosureOverParameterRandomList", textBackends consOrder [4, 5])

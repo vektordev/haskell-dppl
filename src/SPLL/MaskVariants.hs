@@ -28,6 +28,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.Lang.Types (GenericValue(..), GenericList(..))
 import SPLL.IR.Type (IRADTDecl(..))
 import SPLL.ObservationMask (Accessor(..), Slot, Mask, prettyMask)
+import SPLL.IR.PResult (ResultLayout(..), zeroImpossibleDim)
 import SPLL.Semiring (Semiring, prodP, packResult, unpackResult)
 
 import Data.List (intercalate)
@@ -303,7 +304,8 @@ withFactoredDispatcher sr decls slots classes g =
                 in IRApply (IRLambda sv (decide (sv : drop 1 ps) i cs (map flag cs) []))
                            (maskPathsIR decls (prunedOf i) sample)
               bound = [ (factorVar i, factorOf i cs) | (i, (cs, _)) <- numbered ]
-              product' = packResult (foldl1 (prodP sr) [ unpackResult v | (v, _) <- bound ])
+              product' = zeroImpossibleDim WithBranchCount False "l_mask_product"
+                           (packResult (foldl1 (prodP sr) [ unpackResult v | (v, _) <- bound ]))
           in IRIf anyMasked (foldr (\(v, e) acc -> IRLetIn v e acc) product' bound) inner
 
         decide ps i cs (f : fs) acc = IRIf f (decide ps i cs fs (acc ++ [True])) (decide ps i cs fs (acc ++ [False]))
