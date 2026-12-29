@@ -308,10 +308,10 @@ intersectSet ds s (WChoice c a b) = distributeChoice c (intersectSet ds s a) (in
 -- (s minus p) meet t is (s meet t) minus p: intersect first, then remove the
 -- point from whatever came out ('exceptPoint').
 intersectSet ds (WExcept s p) t = let (g1, st) = intersectSet ds s t
-                                      (g2, r)  = exceptPoint ds p st
+                                      (g2, r)  = exceptPoint p st
                                   in (g1 ++ g2, r)
 intersectSet ds t (WExcept s p) = let (g1, ts) = intersectSet ds t s
-                                      (g2, r)  = exceptPoint ds p ts
+                                      (g2, r)  = exceptPoint p ts
                                   in (g1 ++ g2, r)
 -- A point that is the bare marginal wildcard at runtime (the witness recovered
 -- from an ANY slot: @fromRight@ of @Right ANY@) constrains nothing, so the
@@ -336,25 +336,25 @@ intersectSet _ (WInterval lo1 hi1) (WInterval lo2 hi2) =
 -- constrains nothing, so there the result is the point's full set minus @p@,
 -- decided at runtime as in 'pointInInterval'. Everything else keeps the
 -- 'WExcept' and leaves the subtraction to 'measureSet'.
-exceptPoint :: [ADTDecl] -> IRExpr -> WSet -> ([IRExpr], WSet)
-exceptPoint _ _ WEmpty = ([], WEmpty)
+exceptPoint :: IRExpr -> WSet -> ([IRExpr], WSet)
+exceptPoint _ WEmpty = ([], WEmpty)
 -- A remaining point that is itself only partly known -- a constructor test's
 -- @C ANY@ -- is a set, not a point, and removing a point from it leaves the
 -- rest of it: @C ANY@ minus @C 7@ is every @C@ but @C 7@. The disequality
 -- guard read the two as equal and dropped the whole world (@if isC x then (if
 -- d x == 7 then 1 else 0) else 0@ lost P(C 1) from p(0); found with
 -- fuzz-admission-oracle-bugs item 9). That shape keeps the subtraction, of the
--- two points' meet, for 'measureSet' (whose membership guard checks they
--- meet at all). Two that never meet, @Obj ANY 0.5@ minus @Nil@, leave the first.
-exceptPoint ds p (WPoint q c)
+-- two points' meet, for 'measureSet', where they meet at all. Two that never
+-- meet, @Obj ANY 0.5@ minus @Nil@, leave the first.
+exceptPoint p (WPoint q c)
   | neverMeet q p = ([], WPoint q c)
   | covers p q = ([], WEmpty)
-  | staticallyPartial (exposeConstructIR q) = ([], WExcept (WPoint q c) (mergeWitnessValue ds q p))
-exceptPoint _ p (WPoint q c) =
+  | staticallyPartial (exposeConstructIR q) = ([], WExcept (WPoint q c) p)
+exceptPoint p (WPoint q c) =
   ( [tolerateAny q (notIR (IROp OpEq q p))]
   , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
-exceptPoint ds p (WChoice c a b) = distributeChoice c (exceptPoint ds p a) (exceptPoint ds p b)
-exceptPoint _ p s = ([], WExcept s p)
+exceptPoint p (WChoice c a b) = distributeChoice c (exceptPoint p a) (exceptPoint p b)
+exceptPoint p s = ([], WExcept s p)
 
 -- | A point constraint meeting an interval one. The point normally wins (it is
 -- the strictly smaller set), guarded by membership -- but when the point is the
@@ -539,11 +539,13 @@ constructs e = case e of
 staticallyPartial :: IRExpr -> Bool
 staticallyPartial (IRLetIn _ _ b) = staticallyPartial b
 staticallyPartial (IRIf _ a b) = staticallyPartial a || staticallyPartial b
-staticallyPartial (IRConstruct TgTuple fs) = any anyOrPartial fs
-staticallyPartial (IRConstruct TgCons fs) = any anyOrPartial fs
+staticallyPartial (IRConstruct _ fs) = any anyOrPartial fs
 -- A failed @isNull@'s @ANY : ANY@. Taken for a point, it met the @Red : ANY@ that a
 -- failed test of the head takes away, and the world was dropped.
-staticallyPartial (IRConst (VList l@(ListCont _ _))) = valueContainsAny (VList l)
+staticallyPartial (IRConst v) = case v of
+  VAny -> False
+  VList AnyList -> False
+  _ -> valueContainsAny v
 staticallyPartial e | Just (_, fs) <- ctorSpineIR e = any anyOrPartial fs
 staticallyPartial _ = False
 
@@ -973,16 +975,21 @@ measureSet meta v (WExcept WFull p) = do
 -- the point is a null set, so its density is not compiled at all.
 measureSet meta v (WExcept s@(WInterval _ _) _)
   | rType (getTypeInfo v) == TFloat, atomlessFloat v = measureSet meta v s
--- Two excepted patterns may overlap in part (@(B ANY, ANY)@ and @(ANY, B ANY)@, a
--- field of each component observed 'Nothing'): the second takes away what the
--- first left of it.
-measureSet meta v (WExcept s@(WExcept _ _) p) | staticallyPartial p = do
+-- The point may lie in the set in part only. Of a partly known point (@Obj ANY 0.5@
+-- minus @Obj Red ANY@) it takes away what they have in common, and of two excepted
+-- patterns (@(B ANY, ANY)@ and @(ANY, B ANY)@, a field of each component observed
+-- 'Nothing') the second takes away what the first left of it.
+measureSet meta v (WExcept s p) | takesPart s = do
   let metaSub = unpruned meta
       (guards, left) = intersectSet (adtDecls meta) s (WPoint p const1)
   sRes <- scopedMeasureSet metaSub v s
   ptO <- scoped (measureSet metaSub v left)
   ptRes <- guardedResult (semiringOf meta) "except_pt" guards ptO
   mixSubP (semiringOf meta) (rBranches sRes) sRes ptRes
+  where takesPart set = case set of
+          WPoint _ _ -> True
+          WExcept _ _ -> staticallyPartial p
+          _ -> False
 measureSet meta v (WExcept s p) = do
   let metaSub = unpruned meta
   sRes <- scopedMeasureSet metaSub v s
@@ -1582,12 +1589,19 @@ invertOntoValue meta occs e ys = do
                       -- exclusion set, which an @==@ observed False makes).
                       _ | Expr eTI (Var _) <- e, chainName eTI `elem` occs ->
                             return (Just [DrawWorld gY setY fY])
+                      -- Any value of @s@ but the point: @case col o of { Just x ->
+                      -- isRed x; .. }@ observed False leaves @Just ANY@ minus @Just Red@.
+                      WExcept s p | notInterval s -> do
+                        inside <- through gY fY s
+                        other <- complementWorlds meta occs e p (WPoint constFalseIR const1)
+                        return ((\as bs -> [ intersectW (adtDecls meta) a b | a <- as, b <- bs ]) <$> inside <*> other)
                       _ -> do
                         wsX <- invertToWorlds meta occs e setY
                         -- A y-world's residue factors read y at its observed
                         -- value, a function of the sample alone, so they
                         -- carry over to the x-worlds unchanged.
                         return (map (\(DrawWorld gX setX fX) -> DrawWorld (gY ++ gX) setX (fY ++ fX)) <$> wsX)
+                    notInterval s = case s of { WInterval _ _ -> False; _ -> True }
                 xs <- forM ys $ \(DrawWorld gY setY fY) -> through gY fY setY
                 -- The y-worlds partition the observation and each one's
                 -- x-worlds partition that y-set's preimage, so the result is
@@ -2050,13 +2064,19 @@ witnessSet value cov = case anyExceptSampleShape value of
 -- at the root or in a field, as its condition and the witness with either arm.
 splitConstructionIR :: IRExpr -> Maybe (IRExpr, IRExpr, IRExpr)
 splitConstructionIR e = case e of
-  IRLetIn n v b -> under (IRLetIn n v) <$> splitConstructionIR b
+  IRLetIn n v b -> under (bound n v) <$> splitConstructionIR b
   IRIf c a b | picked a, picked b -> Just (c, a, b)
   IRConstruct t fs -> inField (IRConstruct t) fs
   _ | Just (c, fs) <- ctorSpineIR e -> inField (foldl IRApply (IRVar c)) fs
   _ -> Nothing
   where
     under f (c, a, b) = (f c, f a, f b)
+    -- Each part keeps the bindings it reads, and reads a path directly.
+    bound n v x
+      | not (freeInIR n x) = x
+      | isPath v = substIRVar n v x
+      | otherwise = IRLetIn n v x
+    isPath v = case v of { IRVar _ -> True; IRConst _ -> True; IRDestruct _ x -> isPath x; _ -> False }
     picked x = case x of
       IRLetIn _ _ b -> picked b
       IRIf _ a b -> picked a && picked b

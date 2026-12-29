@@ -440,6 +440,9 @@ valueKey (VADT c fs) = KADT c <$> mapM valueKey fs
 valueKey _ = Nothing
 
 unionMultiValues :: MultiValue -> MultiValue -> MultiValue
+-- No values at all, of whatever type: the other arm's set.
+unionMultiValues (MultiDiscretes []) b = b
+unionMultiValues a (MultiDiscretes []) = a
 unionMultiValues MultiContinuous MultiContinuous = MultiContinuous
 -- A Float-typed conditional with a continuous arm and an enumerated one (`if c
 -- then fst s else 1.0` off a `(Real, ..)` read) has continuous support: the
