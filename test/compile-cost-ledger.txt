@@ -974,6 +974,7 @@ helperDeterministicDrawChainGrowth@N=16 pin=1.2K/420M
 helperTestsOneLeafTwiceInFoldGrowth@N=1 pin=1.9K/130M
 intAccumulatorFoldCompileTimeGrowth@N=3 pin=1.8K/280M
 modalityThreadedBoolParamsGrowth@N=1 pin=1.0K/270M
+nanEnumeratedDomainDoublesPerSum@N=4 pin=570/97M
 nestedEqualityChainGrowth@D=2 pin=130/6.6M
 sceneValuedWalkFloatFieldGrowth@N=1 pin=990/95M
 twoBoolFoldsOneConsSceneGrowth@N=4 pin=12K/500M

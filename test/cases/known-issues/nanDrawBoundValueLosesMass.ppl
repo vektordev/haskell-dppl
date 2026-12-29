@@ -1,0 +1,1 @@
+main = draw x = (if Uniform < 0.5 then 1e400 - 1e400 else 1.0) in x < 2.0
