@@ -329,6 +329,11 @@ planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
 recipAcrossPoleAtoms main.integ=3 main.prob=4
+recipDrawnFunctionTwiceCdf main.prob=13
+recipHelperParameterCdf f.integ=3
+recipHelperScaledCdf main.integ=8 main.prob=7
+recipHelperTwiceCdf main.integ=3 main.prob=9
+recipHelperTwoArgumentsCdf main.prob=5
 recipPositiveSupportCdf main.integ=5 main.prob=4
 recordFieldTestThroughHelper main.integ=63 main.prob=63
 recordFieldTestThroughPairWrapper main.integ=63 main.prob=63

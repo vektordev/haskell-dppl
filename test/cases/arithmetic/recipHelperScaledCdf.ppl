@@ -1,0 +1,2 @@
+g y = 2.0 * recip y - 1.0
+main = draw x = Normal in g x

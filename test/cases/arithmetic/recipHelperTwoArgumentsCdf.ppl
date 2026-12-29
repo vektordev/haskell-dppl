@@ -1,0 +1,2 @@
+g x y = (recip x, y * 2.0)
+main = g Normal Uniform

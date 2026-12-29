@@ -239,6 +239,33 @@ recipAcrossPole meta operandAt sample flipped = do
       atZero = (onProb (srComplement sr) geZero) { rImposs = constFalseIR }
   return (zipResult (IRIf (IROp OpEq sample zero) ) atZero across)
 
+-- | The operand's CDF or density as a function of the point, for
+-- 'recipAcrossPole', which reads each at two. An operand with a large CDF (a
+-- @recip@ of a @recip@) is compiled once and bound: compiled at each point, a
+-- chain of n of them would hold more than 2^n copies of the innermost. Batched
+-- code has no functions, and a small operand folds better at a known point.
+recipOperand :: CompilerMetadata -> (Bool -> Expr -> IRExpr -> CompilerMonad PResult) -> Expr
+             -> CompilerMonad (Bool -> IRExpr -> CompilerMonad PResult)
+recipOperand meta infer operand = do
+  cdf <- atPoint True
+  if batched (compilerConfig meta) || irNodeCount cdf <= maxCopiedNodes
+    then return (\c -> infer c operand)
+    else do
+      pdf <- atPoint False
+      cdfVar <- mkVariable "operand_cdf"
+      densityVar <- mkVariable "operand_density"
+      setVariables [(cdfVar, cdf), (densityVar, pdf)]
+      return $ \c at -> do
+        r <- mkVariable "at_point"
+        setVariables [(r, IRApply (IRVar (if c then cdfVar else densityVar)) at)]
+        return (unpackResult r)
+  where
+    maxCopiedNodes = 200
+    atPoint c = do
+      v <- mkVariable "point"
+      o <- scoped (infer c operand (IRVar v))
+      return (IRLambda v (closeExpr o packResult))
+
 anyAtUserConstructor :: CompilerMetadata -> String -> IRExpr -> CompilerMonad PResult -> CompilerMonad PResult
 anyAtUserConstructor meta name sample act
   | name `elem` concatMap (map fst . constructors) (adtDecls meta) = do
@@ -713,6 +740,9 @@ toIRInference meta cumulative (Expr t (Lambda name subExpr)) sample = do
   let newMeta = extendMetaForLambda meta t name
   irTuple <- scoped (toIRInference newMeta cumulative subExpr sample) <&> generateLetInBlock meta
   return (detP (IRLambda name irTuple))
+-- A call of a function whose body is being compiled around it ('inAnotherCall').
+toIRInference meta cumulative e@(Expr _ (Apply l _)) sample
+  | Just meta' <- inAnotherCall meta l = toIRInference meta' cumulative e sample
 -- Deterministic lambda and bound expression PDF
 --
 -- Not for a function-valued result: the generated closure is a forward
@@ -1342,7 +1372,10 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
   -- applicability test 'guardP' applies below.
   -- Unpruned when the cumulative CoV below may flip it through a complement.
   let metaOp = covOperandMeta cumulative invDeriv meta
-  let operandAt c = guardedSubInference metaOp [appTest] (probF metaOp c (params !! probIdx) invExpr)
+  let acrossPole = cumulative && resolvedName == "recip"
+  operandP <- if acrossPole then recipOperand metaOp (probF metaOp) (params !! probIdx)
+                            else return (\c -> probF metaOp c (params !! probIdx))
+  let operandAt c = guardedSubInference metaOp [appTest] (operandP c invExpr)
   -- A wildcard sample of a user-ADT constructor ('anyAtUserConstructor').
   anyAtUserConstructor meta resolvedName sample $ do
     paramRes <- operandAt cumulative
@@ -1350,8 +1383,8 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, rType=rt} (InjF (Named nam
     -- bound joins a decreasing CDF flip), then test whether the inversion is
     -- applicable.
     scaled <- pointInverseCoV meta cumulative invDeriv paramRes (operandAt False)
-    if cumulative && resolvedName == "recip"
-      then recipAcrossPole metaOp (\c at -> probF metaOp c (params !! probIdx) at) sample scaled
+    if acrossPole
+      then recipAcrossPole metaOp operandP sample scaled
       else return (guardP (semiringOf meta) [appTest] scaled)
 -- Enumerate-both discrete path for forward-only binary InjFs (and/or). No point
 -- inverse exists, so loop the |L|x|R| grid and keep cells where forward(l,r) == sample,

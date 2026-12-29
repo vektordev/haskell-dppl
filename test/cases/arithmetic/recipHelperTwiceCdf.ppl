@@ -1,0 +1,2 @@
+g a y = draw z = recip y in z + a
+main = g 0.5 (g 2.0 Normal)

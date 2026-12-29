@@ -1,0 +1,2 @@
+g y = recip y
+main = g Normal < 0.5

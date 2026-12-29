@@ -194,17 +194,55 @@ knownNodes meta b
       _ -> []
     isKnown = (== Deterministic) . pType . getTypeInfo
 
--- | Whether @e@ applies @recip@ to a value reading @x@, a read through a
--- nested binding included (as 'infiniteProductOf').
-recipOf :: String -> Expr -> Bool
-recipOf x0 = go (Set.singleton x0)
+-- | Whether @e@ applies the builtin @name@ to a value reading @x@, a read
+-- through a nested binding (as 'infiniteProductOf') or an argument of one of the
+-- functions @fns@ included.
+readThrough :: [(String, Expr)] -> String -> String -> Expr -> Bool
+readThrough fns name x0 = go Set.empty (Set.singleton x0)
   where
-    go xs e = case e of
-      Expr _ (InjF (Named "recip") [a]) | readsAny xs a -> True
-      Expr _ (Apply (Expr _ (Lambda y b)) arg)
-        | readsAny xs arg -> go (Set.insert y xs) b || go xs arg
-      _ -> any (go xs) (getSubExprs e)
+    -- @entered@: the functions on the way here, whose recursion is not followed.
+    go entered xs e = case e of
+      Expr _ (InjF (Named n) args) | n == name, any (readsAny xs) args -> True
+      Expr _ (Apply _ _)
+        | (h, args) <- flattenApplySpine e
+        , Just (entered', callee) <- calleeOf entered h
+        , (ys@(_ : _), b) <- parametersReading xs args callee
+        , go entered' (Set.union (Set.fromList ys) (if inPlace h then xs else Set.empty)) b -> True
+      _ -> any (go entered xs) (getSubExprs e)
+    calleeOf entered h = case h of
+      Expr _ (Lambda _ _) -> Just (entered, h)
+      Expr _ (Var f) | f `Set.notMember` entered -> (,) (Set.insert f entered) <$> lookup f fns
+      _ -> Nothing
+    parametersReading xs args f = case (args, f) of
+      (a : as, Expr _ (Lambda y b)) | (ys, b') <- parametersReading xs as b -> (if readsAny xs a then y : ys else ys, b')
+      _ -> ([], f)
+    inPlace h = case h of
+      Expr _ (Lambda _ _) -> True
+      _ -> False
     readsAny xs y = not (Set.null (Set.intersection xs (freeVarsExpr y)))
+
+-- | Whether @e@ or a function it calls, of these, applies one of these names to
+-- anything.
+appliesAnywhere :: [(String, Expr)] -> [String] -> Expr -> Bool
+appliesAnywhere fns names = go Set.empty . (: [])
+  where
+    go _ [] = False
+    go seen (e : es) = or [ name `elem` names | Expr _ (InjF (Named name) _) <- subTerms e ]
+      || go (Set.union seen new) ([ f | n <- Set.toList new, Just f <- [lookup n fns] ] ++ es)
+      where new = freeVarsExpr e `Set.difference` seen
+
+-- | The application a binding was resolved from. A call through a drawn lambda
+-- has that lambda for its head: names are not shadowed, so what it reads means
+-- the same here.
+bindingCall :: CompilerMetadata -> RType -> Binding -> Expr
+bindingCall meta rt b = withDrawnHead (reinferRecovered meta (recoveredVars meta) call)
+  where
+    call | bindLeadingArg b = substituteVar (bindVar b) (bindArg b) (bindBody b)
+         | otherwise = Expr ((getTypeInfo (bindHead b)) { rType = rt }) (Apply (bindHead b) (bindArg b))
+    withDrawnHead e = case e of
+      Expr t (Apply g a) -> Expr t (Apply (withDrawnHead g) a)
+      Expr _ (Var _) | Just (whole, _) <- drawnCallee meta b -> exprWithCN meta (chainName (getTypeInfo whole))
+      _ -> e
 
 -- | The set-witness engine's applicability to a binding: the shape walk of
 -- 'SPLL.Typing.ForwardChaining.worldsShape' over its body, as the modality
@@ -338,20 +376,7 @@ applyBinding meta cumulative rt binding sample = do
    -- zero-divisor-probability-disagrees-with-generate; the draw-intro rewrite
    -- of its corpus programs found the gap). Where in place does not apply
    -- (the variable read twice), the engines answer as before.
-   --
-   -- Nor, for a cumulative query, through a @recip@ of the variable: its
-   -- inverse chain transports the bound as if @recip@ were decreasing on the
-   -- whole line, but it changes sign at its pole, so the chain measured
-   -- @v >= 1/s@ for @1/v <= s@ (task recip-comparison-ignores-sign-change).
-   -- The node rule ('recipAcrossPole') splits the event at the pole, so a
-   -- body applying recip to the variable syntactically is compiled in place
-   -- too. Every other cumulative chain stepping through recip's inverse --
-   -- recip in a named helper or a lambda bound to a name, which 'recipOf'
-   -- does not look into, or where in place does not apply -- is refused by
-   -- the point-inversion engine ('chainStepsThroughRecip') rather than
-   -- answering the one-sided event.
-   let recipCdf = cumulative && recipOf (bindVar binding) (bindBody binding)
-   let inPlaceOnly = (infiniteProductOf (bindVar binding) (bindBody binding) || recipCdf)
+   let inPlaceOnly = infiniteProductOf (bindVar binding) (bindBody binding)
          && isJust (inPlaceApplicable meta rt binding)
    let asObserved = if fieldWitnessUnfolded || inPlaceOnly then Nothing
                     else toInvExprMaybeWith condKnown condKnown clauses localAdts lChainName
@@ -957,6 +982,36 @@ applyBinding meta cumulative rt binding sample = do
                                        (closeExpr summedO packResult) (closeExpr keptO packResult))]
                   return (unpackResult r)
             go enumLeaves id
+   -- A cumulative query of a variable read through @recip@: an inverse chain
+   -- would transport the bound as if @recip@ were decreasing on the whole line,
+   -- but it changes sign at its pole, so it would measure @v >= 1/s@ for
+   -- @1/v <= s@ (task recip-comparison-ignores-sign-change). The node rule
+   -- ('recipAcrossPole') splits the event there, so the application is compiled
+   -- as its body, the argument in place, whatever the callee: a @draw@, a named
+   -- function, a drawn one ('enterCall'). Where that does not apply (the
+   -- argument read twice, a recursive callee) the engines are asked, and point
+   -- inversion refuses such a chain.
+   --
+   -- A call with a square or a root in it is not entered: the node rules of
+   -- these two answer some bounds wrong (tasks
+   -- sq-inverse-drops-nonpositive-preimages, sqrt-cdf-at-zero-is-complemented),
+   -- and refused is better than wrong.
+   --
+   -- @readThroughRecip@ is asked of the call and not of the resolved body, which
+   -- an enclosing call of the same function has its own argument written into.
+   let call = bindingCall meta rt binding
+       visible = drawnFunctions meta (chainName (getTypeInfo v)) ++ functions (compilingProgram meta)
+       argument = toInvCN ++ " argument"
+       readThroughRecip
+         | bindLeadingArg binding = readThrough visible "recip" toInvCN (bindBody binding)
+         | otherwise = readThrough visible "recip" argument (Expr (getTypeInfo l) (Apply l (Expr (getTypeInfo v) (Var argument))))
+       isDraw = case l of { Expr _ (Lambda _ _) -> True; _ -> False }
+       recipCdf = cumulative && readThroughRecip && (isDraw || not (appliesAnywhere visible ["sq", "sqrt"] call))
+   throughRecip <- if not recipCdf then return Nothing else do
+     o <- scoped (enterCall meta call >>= mapM (\(m, inner) -> toIRInference m cumulative inner sample))
+     when (maybe False (\r -> not (isPureGiven (detGenNames meta) (closeExpr (r <$ o) packResult))) (openValue o)) $
+       refuse lChainName "a cumulative distribution through recip would draw an argument nothing reads"
+     inlineIfJust o
    -- The engines of a probabilistic application, as data, in dispatch order
    -- ('engineOrder', the one statement of it, which the modality engine's
    -- 'bindingCerts' lists certificates in too): each entry's applicability is
@@ -1018,4 +1073,4 @@ applyBinding meta cumulative rt binding sample = do
              Left _ -> do
                compiledFrom (engineLabel InPlaceEngine)
                toIRInference inPlaceMeta cumulative inPlace sample
-   dispatchEngines compiledFrom engines fallback
+   maybe (dispatchEngines compiledFrom engines fallback) (<$ compiledFrom (engineLabel InPlaceEngine)) throughRecip

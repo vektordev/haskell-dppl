@@ -1738,20 +1738,23 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
             assertBool ("expected 2 phi(1) = 0.48394145, got " ++ show p) (abs (p - 0.48394145) < 1e-6)
           Left ex -> assertFailure ("crashed: " ++ show ex)
           Right r -> assertFailure ("unexpected answer: " ++ show r)
-  , recipCdfRefused "a named callee" "f x = recip x\nmain = f Normal"
-  , recipCdfRefused "a draw-bound variable passed to a named helper" "g y = recip y\nmain = draw x = Normal in g x"
-  , recipCdfRefused "a helper dividing by its parameter" "g y = 2.0 / y\nmain = draw x = Normal in g x"
-  , recipCdfRefused "a lambda bound to a name" "main = draw x = Normal in draw g = (\\y -> recip y) in g x"
+  , recipCdfRefused "a pair read twice" "g p = (recip (fst p), snd p)\nmain = g (Normal, Uniform)" pairAtHalf
+  , recipCdfRefused "a drawn function's leading argument" "main = draw f = (\\y a -> recip y + a) in f Normal 2.0" (VFloat 0.5)
+  , recipCdfRefused "a helper that also squares" "g y = sq (recip y)\nmain = g Normal" (VFloat 0.5)
+  , recipCdfRefused "a helper that also takes a root" "g y = recip (sqrt y)\nmain = g Uniform" (VFloat 0.5)
   ]
   where
     -- Task recip-comparison-ignores-sign-change: point inversion transports a
     -- CDF bound as if recip were decreasing on the whole line, so it answered
-    -- P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Inline and draw-bound,
-    -- the node rule splits at the pole; a chain stepping through recip's
-    -- inverse anywhere else is refused.
-    recipCdfRefused what src = testCase ("a CDF through recip in " ++ what ++ " is refused, not measured one-sided") $
+    -- P(x >= 2) = 0.0228 for P(1/x <= 0.5) = 0.5228. Where the application
+    -- can be compiled as its body, the node rule splits at the pole; a chain
+    -- stepping through recip's inverse anywhere else is refused. So is a helper
+    -- through sq or sqrt, whose own CDFs are wrong at some bounds (tasks
+    -- sq-inverse-drops-nonpositive-preimages, sqrt-cdf-at-zero-is-complemented).
+    pairAtHalf = VTuple (VFloat 0.5) (VFloat 0.5)
+    recipCdfRefused what src at = testCase ("a CDF through recip in " ++ what ++ " is refused, not measured one-sided") $
       withParsed src $ \prog -> do
-        let res = runInteg defaultCompilerConfig prog [] (VFloat 0.5)
+        let res = runInteg defaultCompilerConfig prog [] at
         outcome <- try (evaluate (length (show res)))
         case fmap (const res) outcome of
           Right (Left e) -> assertBool ("expected the recip refusal, got: " ++ e)
