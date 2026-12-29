@@ -181,6 +181,15 @@ knownDivergences =
   , Known "ctorTestOfAliasedAdtDraw" HelperExtract "extract (isFace" helperReread
   , Known "tupleDrawBesideItsAliasInArgument" HelperExtract "extract (draw r = e" helperReread
   , Known "constructorTestBesideFieldOfPairedRecord" TupleLaw "pair-fst (snd r)" helperReread
+  -- An alias or a helper, where the reads are total ('head', 'fromLeft'): point
+  -- inversion declines, and the set-witness engine transports through the binding
+  -- as through a single read.
+  , Known "headAndTailOfDrawnList" AliasIntro "" helperReread
+  , Known "headAndTailOfDrawnList" DrawIntro "" helperReread
+  , Known "headAndTailOfDrawnList" HelperExtract "" helperReread
+  , Known "fromLeftAndFromRightOfDraw" AliasIntro "" helperReread
+  , Known "fromLeftAndFromRightOfDraw" DrawIntro "" helperReread
+  , Known "fromLeftAndFromRightOfDraw" HelperExtract "" helperReread
   -- A field compared beside reads of the others.
   , Known "discreteFieldComparedBesideReadFields" DrawIntro "" equalityLosesField
   , Known "discreteFieldComparedBesideReadFields" HelperExtract "extract (fst e)" equalityLosesField
