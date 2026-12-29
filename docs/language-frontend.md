@@ -95,7 +95,9 @@ later pass knows about it. In particular:
   `a` and `b`, each under the rule above, not projections of one drawn pair. The
   same goes for a list literal, `left`/`right` and `data` constructors. An arm the
   written constructor rules out stays under a constant condition, so it is still
-  type-checked.
+  type-checked. The fields are independent, so a field that is enumerable by its
+  shape (`finiteShape`) or read by no arm is drawn before the others: an enumerated
+  binding between a structured draw and its reads hides the draw from the engines.
 - A pattern's name is replaced by the read of its place, and a `define` or a
   nested `case` on such a name is treated as on a parameter.
 - Every arm's body is emitted once, so the program stays linear in the arms. If an

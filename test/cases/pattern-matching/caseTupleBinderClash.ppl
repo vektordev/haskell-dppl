@@ -1,0 +1,3 @@
+-- One name bound by a `draw` in one component and by a `define` in the next.
+f a = case (draw x = Uniform in x < a, define x = a + 0.1 in (x < 0.5) || (x < 0.2)) of { (True, True) -> 1; (True, _) -> 2; _ -> 3 }
+main = f 0.3

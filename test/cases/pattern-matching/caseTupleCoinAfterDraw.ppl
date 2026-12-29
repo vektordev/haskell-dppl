@@ -1,0 +1,4 @@
+-- A coin written after a continuous component. The parts of a tuple are
+-- independent, and the coin is drawn first: enumerated between the Uniform and its
+-- reads it would hide it (the guarded spelling in that order is refused).
+main = case (Uniform, Uniform < 0.3) of { (x, True) -> (x, True); (x, b) -> (x, b) }

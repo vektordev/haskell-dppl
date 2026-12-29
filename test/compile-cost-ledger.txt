@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=660K/40G b0=640K/41G
+# total O2=660K/40G b0=640K/42G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -166,12 +166,17 @@ caseListRecursion O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=6.9M
 caseMaybeContinuous O2=240/19M b0=240/19M eval-O2=46K eval-O0=75K
 caseSceneRebuild O2=1.6K/100M b0=1.6K/100M eval-O2=11M eval-O0=47M
 caseSceneRecolor O2=1.8K/190M b0=1.8K/190M eval-O2=1.2M eval-O0=18M
+caseTupleBinderClash O2=470/24M b0=630/43M eval-O2=63K eval-O0=89K
+caseTupleCoinAfterDraw O2=460/18M b0=14/2.5M eval-O2=100K eval-O0=200K
+caseTupleConstantComponent O2=370/25M b0=370/25M eval-O2=47K eval-O0=99K
 caseTupleOfDraws O2=760/28M b0=760/28M eval-O2=460K eval-O0=1.2M
 caseTupleOfMaybes O2=330/51M b0=330/51M eval-O2=44K eval-O0=110K
 caseTuplePatternNames O2=640/14M b0=640/14M eval-O2=61K eval-O0=63K
+caseTupleSceneBesideCoin O2=610/16M b0=680/35M eval-O2=200K eval-O0=240K
 caseTupleSceneCompare O2=640/14M b0=640/14M eval-O2=48K eval-O0=50K
 caseTupleSceneSlots O2=630/14M b0=630/14M eval-O2=39K eval-O0=41K
 caseTupleUnreadComponent O2=790/31M b0=650/23M eval-O2=320K eval-O0=740K
+caseTupleWholeInOneArm O2=720/30M b0=440/16M eval-O2=150K eval-O0=350K
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
 cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
