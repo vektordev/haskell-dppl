@@ -1022,7 +1022,7 @@ anySafeShared sr sample (Open (PResult p d bc imp) binds)
 -- little and hiding it behind a tuple costs something -- the pack, the
 -- projections, and the per-arm split-and-rebuild the optimizer does to a tuple
 -- binding. A field that is not the same constant on every arm of the shared
--- tuple stays hidden from constant folding ('IROptimizer.foldConstProjections'
+-- tuple stays hidden from constant folding ('IROptimizer.foldProjections'
 -- recovers the ones that are), which is the pessimization 'closeResult'
 -- documents. What a leaf block does NOT survive is nesting: the second half of
 -- the gate.
@@ -1082,7 +1082,7 @@ anySafeShared sr sample (Open (PResult p d bc imp) binds)
 -- A single level of copying is still allowed, which is what keeps a shallow
 -- program's folded output: sharing every block at two readers (option (d)
 -- there) cost 1% more emitted -O2 code over the corpus than this test, even
--- with 'IROptimizer.foldConstProjections' recovering the shared tuple's
+-- with 'IROptimizer.foldProjections' recovering the shared tuple's
 -- constants.
 blockNests :: IRExpr -> Bool
 blockNests e = blockIterates e || holdsCopiedField e

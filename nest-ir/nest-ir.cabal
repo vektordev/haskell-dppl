@@ -150,6 +150,7 @@ test-suite nest-ir-test
       TestIRBackendsAgree
       TestIRTypeCheck
       TestOptimizerCapture
+      TestOptimizerCost
       TestOptimizerFold
       TestPResult
       TestPythonPrelude

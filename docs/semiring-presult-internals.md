@@ -258,7 +258,7 @@ from folding. It is gated on `blockNests`, which has two halves:
   copying is still allowed — a shallow program keeps its folded output — and
   every level from the second on shares, so the IR grows linearly.
 
-`IROptimizer.foldConstProjections` recovers most of the cost of the shared
+`IROptimizer.foldProjections` recovers most of the cost of the shared
 tuple: a projection off a let-bound tuple whose every arm puts the same literal
 at that position (the dim 0 or the `False` flag of both the `isAny` defaults and
 the computed result) folds to that literal, so the tests reading it fold as they
