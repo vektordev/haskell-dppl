@@ -31,7 +31,7 @@ import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.QSem (newQSem, signalQSem, waitQSem)
 import Control.Exception (AllocationLimitExceeded(..), SomeException, bracket_, evaluate, finally, fromException, throwIO, try)
-import Control.Monad (forM, replicateM)
+import Control.Monad (foldM, forM, replicateM)
 import Control.Monad.Random.Lazy (runRand)
 import Numeric (readHex)
 import System.Random (mkStdGen)
@@ -242,8 +242,8 @@ knownDivergences =
 -- | A divergence only a composition of rewrites reaches, for the sequence
 -- property: a sequence on the program whose steps include every family listed
 -- is judged known. Each has a known-issues pin and a tracking document, as
--- 'knownDivergences' do. There is no staleness check: a random sequence
--- property cannot show that a divergence is gone.
+-- 'knownDivergences' do. The random property cannot show that a divergence is
+-- gone; an entry with a case in 'fixedSequences' is checked for that there.
 data KnownSeq = KnownSeq { ksProg :: String, ksFams :: [Family], ksDoc :: String }
 
 knownSequenceDivergences :: [KnownSeq]
@@ -260,17 +260,34 @@ knownSequenceDivergences =
   -- reached by seeds 20261016 and 20261017 once the single-step entries of
   -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
   , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
-  , KnownSeq "sndOfPairWrapperStructuredDraw" [AliasIntro, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  , KnownSeq "sndOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The same shape, reached by seeds 20261015 and 20261017 once the programs
   -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
   -- draw.
   , KnownSeq "aliasedParameterOfNestedTupleArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "tupleDrawBesideItsAliasInArgument" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   , KnownSeq "fstOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  -- The same behind the alias's own helper, with the constructor test and the
+  -- whole draw read in the inner one: every True first slot answers 1.0.
+  -- Checked by 'fixedSequences'.
+  , KnownSeq "ctorTestOfAliasedAdtDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The single-step entry of 'knownDivergences', whose site names the variable:
   -- a renaming before the negation hides it. Reached by seed 20261015 once
   -- constructorTestBesideFieldOfPairedRecord left the corpus.
   , KnownSeq "closedBoundFloatAtomDisjunction" [CompareFlip] "set-witness-null-set-boundary-conventions"
+  ]
+
+-- | Sequences that reach a 'knownSequenceDivergences' entry, spelled out so
+-- that the check does not hang on what a seed draws: the corpus program, and
+-- each step as its family and a substring of its site label (the first such
+-- site of the program so far). The divergence must still be there; once it is
+-- fixed the case fails, and the entry goes.
+fixedSequences :: [(String, [(Family, String)])]
+fixedSequences =
+  [ ("ctorTestOfAliasedAdtDraw", [ (HelperExtract, "main: extract (draw heard = rwv0 in")
+                                 , (HelperExtract, "rwh0: extract (TCons (isFace heard) heard)") ])
+  , ("sndOfPairWrapperStructuredDraw", [ (HelperExtract, "main: extract (TCons (fst e) (snd (snd")
+                                       , (HelperExtract, "main: extract (rwh0 e)") ])
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known
@@ -1124,8 +1141,10 @@ rewriteSequenceTests corpus = corpusSweepAll corpus SweepSpec
   , sweepNote = "random rewrite sequences agree with the original; a failure shrinks over the sequence and is stage-diffed" } $ \entries -> do
     let pool = [ (ceName e, ceProgram e, corpusQueries e) | e <- entries ]
             ++ [ ("probe" ++ show row, parseSrc ("probe" ++ show row) works, [(q, [])]) | (row, _, works, _, q) <- probePairs ]
-    return $ testGroup "RewriteSequences"
+    return $ testGroup "RewriteSequences" $
       [ testCaseInfo ("seed " ++ show sd) (sequenceProperty pool sd sequenceCasesPerSeed) | sd <- sequenceSeeds ]
+      ++ [ testCaseInfo ("fixed: " ++ name ++ ", " ++ intercalate " then " (map (familyName . fst) wanted)) (fixedSequence pool name wanted)
+         | (name, wanted) <- fixedSequences ]
 
 sequenceSeeds :: [Int]
 sequenceSeeds = [20261014, 20261015, 20261016, 20261017]
@@ -1144,6 +1163,26 @@ sequenceProperty pool seed cases = do
   case r of
     Success { output = o } -> return o
     _ -> assertFailure (output r) >> return ""
+
+-- | Check one 'fixedSequences' case: the steps apply, and the sequence is
+-- still the known mismatch its entry lists.
+fixedSequence :: [Base] -> String -> [(Family, String)] -> IO String
+fixedSequence pool name wanted = do
+  (p, qs) <- case [ (p, qs) | (n, p, qs) <- pool, n == name ] of
+    (b : _) -> return b
+    [] -> assertFailure (name ++ " is not in the sequence pool")
+  (rewritten, steps) <- foldM step (p, []) wanted
+  v <- judgeSequence name p qs steps rewritten
+  case v of
+    KnownMismatch _ _ -> return (verdictLine v)
+    Agree -> assertFailure "known sequence divergence no longer observed -- fixed? remove its entry in \
+                           \knownSequenceDivergences, its fixedSequences case and its known-issues pin"
+    _ -> assertFailure (verdictLine v)
+  where
+    step (q, done) (fam, site) =
+      case [ (r, st) | st <- stepsOf q, stepFamily st == fam, site `isInfixOf` stepSite st, Just r <- [applySteps q [st]] ] of
+        ((r, st) : _) -> return (r, done ++ [st])
+        [] -> assertFailure ("no " ++ familyName fam ++ " site matches \"" ++ site ++ "\"")
 
 sequenceProp :: [Base] -> Property
 sequenceProp pool = forAllShrinkShow gen shrinker shown $ \(i, steps) -> not (null steps) ==> ioProperty (check i steps)
