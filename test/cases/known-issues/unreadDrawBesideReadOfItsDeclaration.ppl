@@ -1,0 +1,3 @@
+n = (Uniform, Normal)
+f y v = (y, Uniform < 0.4)
+main = draw v = fst n in f (snd n) v
