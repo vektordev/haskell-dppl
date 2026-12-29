@@ -1007,15 +1007,26 @@ intDivByZero :: Operand -> IRValue -> Bool
 intDivByZero op (VInt 0) = op `elem` [OpIntDiv, OpMod]
 intDivByZero _ _ = False
 
+-- | 'OpEq' of two literals as the interpreter answers it: an @ANY@ inside a
+-- structure equals whatever is in its place, a bare one nothing. The heads of two
+-- lists used not to be compared, so @[[]] == [[ANY]]@ folded to True (found by
+-- fuzzing, task total-reads-compile-time).
+equalValues :: IRValue -> IRValue -> Bool
+equalValues x y = case (x, y) of
+  (VList AnyList, VList _) -> True
+  (VList _, VList AnyList) -> True
+  (VList (ListCont a as), VList (ListCont b bs)) -> field a b && equalValues (VList as) (VList bs)
+  (VTuple a b, VTuple c d) -> field a c && field b d
+  (VEither (Left a), VEither (Left b)) -> field a b
+  (VEither (Right a), VEither (Right b)) -> field a b
+  (VADT c as, VADT d bs) -> c == d && and (zipWith field as bs)
+  (VAny, _) -> False
+  (_, VAny) -> False
+  _ -> x == y
+  where field a b = a == VAny || b == VAny || equalValues a b
+
 forceOp :: Operand -> IRValue -> IRValue -> IRValue
-forceOp OpEq (VList AnyList) (VList _) = VBool True
-forceOp OpEq (VList _) (VList AnyList) = VBool True
-forceOp OpEq (VList EmptyList) (VList EmptyList) = VBool True
-forceOp OpEq (VList (ListCont VAny _)) (VList (ListCont _ _)) = VBool True
-forceOp OpEq (VList (ListCont _ _)) (VList (ListCont VAny _)) = VBool True
-forceOp OpEq (VList (ListCont _ as)) (VList (ListCont _ bs)) = forceOp OpEq (VList as) (VList bs)
-forceOp OpEq (VList _) (VList _) = VBool False
-forceOp OpEq a b = VBool $ a == b
+forceOp OpEq a b = VBool (equalValues a b)
 forceOp OpApprox (VFloat x) (VFloat y) = VBool $ abs (x - y) <= floatApproxEqThresh
 forceOp OpMult (VInt x) (VInt y) = VInt (x*y)
 forceOp OpMult (VFloat x) (VFloat y) = VFloat (x*y)
