@@ -251,7 +251,6 @@ knownSequenceDivergences =
   -- reached by seeds 20261016 and 20261017 once the single-step entries of
   -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
   , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
-  , KnownSeq "sndOfPairWrapperStructuredDraw" [HelperExtract, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The same shape, reached by seeds 20261015 and 20261017 once the programs
   -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
   -- draw.
@@ -277,8 +276,6 @@ fixedSequences :: [(String, [(Family, String)])]
 fixedSequences =
   [ ("ctorTestOfAliasedAdtDraw", [ (HelperExtract, "main: extract (draw heard = rwv0 in")
                                  , (HelperExtract, "rwh0: extract (TCons (isFace heard) heard)") ])
-  , ("sndOfPairWrapperStructuredDraw", [ (HelperExtract, "main: extract (TCons (fst e) (snd (snd")
-                                       , (HelperExtract, "main: extract (rwh0 e)") ])
   ]
 
 knownDivergence :: String -> Family -> String -> Maybe Known
