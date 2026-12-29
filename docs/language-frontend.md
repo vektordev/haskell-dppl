@@ -53,9 +53,12 @@ This holds for any random top-level value, including a randomly selected
 function (`pick = if Uniform < 0.5 then f else g`). `(pick 1.0, pick 2.0)`
 selects twice, at the same type or at two types. Monomorphization (below)
 changes nothing about this.
-Inversion follows suit: forward chaining ties the references of a declaration
-to its one body only where it draws nothing (`ForwardChaining.drawingDecls`),
-so what is known of one reference says nothing about another.
+Inversion follows suit: forward chaining ties each reference of a random
+declaration to a copy of its body's clauses (`ForwardChaining.declarationCopies`),
+so what is recovered for one reference says nothing about another. The parts of
+the body that draw nothing are the same value in every copy. A field read off a
+declaration that draws nothing (`snd n` of `n = (Normal, 3.0)`) is replaced by
+that field before inference (`CalleeNormalize.readKnownFields`).
 
 **Only top-level declarations are polymorphic.** `draw x = e in body` is a
 lambda application, and a lambda-bound name gets one type (Hindley-Milner).

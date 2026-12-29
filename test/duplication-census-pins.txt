@@ -124,6 +124,7 @@ ctorTestOfAliasedAdtDraw main__m01.prob=5
 ctorTestOverTransformedDraw main.integ=9 main.prob=9
 ctorTestOverTransformedField main.integ=8 main.prob=8
 curriedHelperEnumArg match.integ=3 match.prob=3
+declarationKnownFieldBesideDraw main.prob=12 main__m01.prob=5 main__m11.prob=5
 declarationThroughAliases main.integ=8 main.prob=7
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
@@ -214,6 +215,7 @@ helperPermutedLU main.prob=98 plu.integ=3 plu.prob=12
 helperTupleFieldBesideFreshDraw g.prob=3 main.integ=7 main.prob=6
 helperUnreadAroundDeclaration f.prob=4
 helperUnreadBesideAliasedArgument f.prob=4 main.prob=5
+helperUnreadBesideArgumentReadPerArm f.prob=3 main.integ=4 main.prob=4
 helperUnreadLastArgument f.prob=4 main.integ=6 main.prob=6
 helperUnreadLastArgumentOtherNames f.prob=4 f__m1.prob=5 main.integ=11 main.prob=12
 helperUnreadRandomArgumentCallerNamesClash g.integ=5 g.prob=5

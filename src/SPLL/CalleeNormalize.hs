@@ -37,6 +37,13 @@
 -- is itself an application, and only re-dispatching on it once rewritten keeps
 -- an @if@ from being left in callee position.
 --
+-- A second declaration-level rewrite follows it, 'readKnownFields': a field read
+-- off a random declaration that draws nothing, @snd n@ with @n = (Normal, 3.0)@,
+-- becomes that field. The reference is a draw of its own of which only the field is
+-- read, so the value is known; but evaluating the reference draws, which stopped
+-- the compile where an engine wanted the value (@u * snd n@), and inversion does
+-- not know the value from a field of an unobserved draw.
+--
 -- What it deliberately does /not/ do: rewrite a callee that is already a bare
 -- name. Forward chaining resolves a variable to the lambda it stands for by
 -- itself, so a named callee — a top-level function, or a @let@-bound one — is
@@ -89,7 +96,45 @@ normalizeCallees prog
   | rewritten == prog = Nothing
   | otherwise         = Just rewritten
   where
-    rewritten = prog { functions = [ (n, rewrite (adts prog) [] body) | (n, body) <- etaExpandAliases (functions prog) ] }
+    rewritten = prog { functions = [ (n, rewrite (adts prog) [] body) | (n, body) <- readKnownFields (adts prog) (etaExpandAliases (functions prog)) ] }
+
+-- | Every read of a field of a random nullary declaration that itself draws
+-- nothing, as the field.
+readKnownFields :: [ADTDecl] -> [FnDecl] -> [FnDecl]
+readKnownFields adtDecls decls
+  | Set.null drawing = decls
+  | otherwise = [ (n, go Set.empty b) | (n, b) <- decls ]
+  where
+    drawing = drawingDecls decls
+    names = Set.fromList (map fst decls)
+    go bound e
+      | Just field <- fieldRead [] e, Set.disjoint (freeVarsExpr e) bound, movable field
+      , Set.disjoint (freeVarsExpr field) bound = field
+      | Expr t (Lambda x b) <- e = Expr t (Lambda x (go (Set.insert x bound) b))
+      | Expr t n <- e = Expr t (go bound <$> n)
+    movable field = not (hasRandomLeaf field) && not (function field)
+      && all (\v -> v `Set.member` names && v `Set.notMember` drawing) (freeVarsExpr field)
+    -- A function value stays: selecting one is 'rewrite''s.
+    function field = case node field of
+      Lambda _ _ -> True
+      Var n | Just b <- lookup n decls -> case node b of { Lambda _ _ -> True; _ -> False }
+      _ -> False
+    fieldRead seen e = case node e of
+      InjF (Named accessor) [v] -> do
+        Expr _ (InjF (Named ctor) fields) <- constructed seen v
+        i <- accessorField adtDecls ctor accessor
+        listToMaybe (drop i fields)
+      _ -> Nothing
+    -- The construction a reference to a random declaration evaluates to.
+    constructed seen v = case node v of
+      Var n | n `notElem` seen, n `Set.member` drawing -> lookup n decls >>= value (n : seen)
+      InjF _ [_] -> fieldRead seen v >>= value seen
+      _ -> Nothing
+    value seen v = case node v of
+      -- Not past a local named like a declaration, which a field may read.
+      Apply (Expr _ (Lambda x b)) _ | x `Set.notMember` names -> value seen b
+      InjF (Named _) (_ : _ : _) -> Just v
+      _ -> constructed seen v
 
 -- | Eta-expand every point-free alias of a top-level function: a declaration
 -- whose whole body is a 'Var' naming another declaration that, through any

@@ -546,14 +546,6 @@ valueVar wc v = isNothing (lookup v (wcDecls wc)) && v /= normalName && v /= uni
 subtreeCNs :: Expr -> [ChainName]
 subtreeCNs e = getChainName e : concatMap subtreeCNs (getSubExprs e)
 
--- | Does an expression draw fresh randomness itself: a primitive
--- distribution or a neural read anywhere in it? A part with none can only be
--- random through the variables and calls it reads.
-hasRandomLeaf :: Expr -> Bool
-hasRandomLeaf (Expr _ (Var n)) = n == normalName || n == uniformName
-hasRandomLeaf (Expr _ (ReadNN _ _)) = True
-hasRandomLeaf e = any hasRandomLeaf (getSubExprs e)
-
 -- | The permissive determinism test of the set-witness walk: deterministic as
 -- annotated, or drawing no fresh randomness itself ('hasRandomLeaf').
 permissiveDet :: Expr -> Bool
@@ -2749,18 +2741,66 @@ lambdasToHornClauses lets clauses fns = fixpointLoop fExprs clauses
 
 -- Top level functions act like an apply binding their body to their name
 constructTopLevelEquivalenceClauses :: LetEquivalences -> [[HornClause]] -> [FnDecl] -> [[HornClause]]
-constructTopLevelEquivalenceClauses lets clauses decls = concatMap (constructTopLevelEquivalenceClauses' lets clauses (drawingDecls decls) (map snd decls)) decls
+constructTopLevelEquivalenceClauses lets clauses decls =
+  concatMap (constructTopLevelEquivalenceClauses' lets clauses drawing (map snd decls)) decls
+    ++ declarationCopies lets clauses drawing decls
+  where drawing = drawingDecls decls
 
--- | The declarations whose evaluation may draw, by themselves or through one
--- they name.
-drawingDecls :: [FnDecl] -> Set String
-drawingDecls decls = grow (Set.fromList [ f | (f, b) <- decls, hasRandomLeaf b ])
+-- | The clauses of the references to random nullary declarations. Every
+-- reference is a draw of its own, so each is tied to a tagged copy of the body's
+-- clauses, as an invocation of a function is: tied to the one body, a witness of
+-- one reference would count for the others. The parts of a body that draw nothing
+-- are the same value in every copy, and are tied to the original, where all that
+-- is known of them is known (@n = (Normal, f 2.0)@). A reference inside a copied
+-- body has a copy of its own, down to a recursion and up to 'maxCopiedGroups';
+-- one without a copy only knows less.
+declarationCopies :: LetEquivalences -> [[HornClause]] -> Set String -> [FnDecl] -> [[HornClause]]
+declarationCopies lets clauses drawing decls =
+  concat (go maxCopiedGroups [ (Set.empty, "", r) | (_, e) <- decls, r <- references e ] 0)
   where
-    named = [ (f, freeVarsExpr b) | (f, b) <- decls ]
-    grow known
-      | Set.size more == Set.size known = known
-      | otherwise = grow more
-      where more = Set.union known (Set.fromList [ f | (f, vs) <- named, not (Set.disjoint vs known) ])
+    go :: Int -> [(Set String, String, (String, ChainName))] -> Int -> [[[HornClause]]]
+    go _ [] _ = []
+    go budget ((path, outer, (name, cn)) : rest) num
+      | Just (root, groups, inner) <- Map.lookup name bodies
+      , not (null groups && null inner), name `Set.notMember` path, size groups <= budget
+      = let tag = tagPrefix ++ show num
+            tie = createEquivHornClauseGroup (VariableEquivalence name) (cn ++ outer) (root ++ tag)
+        in (tie : map (copied tag) groups)
+             : go (budget - size groups) (rest ++ [ (Set.insert name path, tag, r) | r <- inner ]) (num + 1)
+      | otherwise = go budget rest num
+    size groups = length groups + 1
+    copied tag (Left c) = createEquivHornClauseGroup AppliedEquivalence (c ++ tag) c
+    copied tag (Right g) = map (tagHornClause tag) g
+    bodies = Map.fromList [ (f, copiedBody b) | (f, b) <- decls, f `Set.member` drawing, not (isArrow b) ]
+    dependentGroups = bodyDependentGroups lets clauses
+    copiedBody b =
+      let known = knownParts b
+          inKnown = Set.unions (map subtreeChainNames known)
+      in ( getChainName b
+         , map (Left . getChainName) known ++ [ Right g | g <- dependentGroups b, all (`Set.notMember` inKnown) (owner g) ]
+         , references b )
+    -- The node a group belongs to: the one it computes, or takes apart.
+    owner g
+      | hasForwardClause g, fc <- getForwardClauseOfGroup g = if isEquivalenceHornClause fc then premises fc else [conclusion fc]
+      | otherwise = concatMap premises (take 1 g)
+    -- The largest parts that draw nothing and read no local of the body.
+    knownParts e
+      | Expr _ (Constant _) <- e = []
+      | drawsNothing e = [e]
+      | otherwise = concatMap knownParts (getSubExprs e)
+    drawsNothing e = not (hasRandomLeaf e) && not (isArrow e)
+      && all (\v -> v `Set.member` topLevel && v `Set.notMember` drawing) (freeVarsExpr e)
+    topLevel = Set.fromList (map fst decls)
+    references = refs Set.empty
+    refs bound (Expr ti (Var n)) = [ (n, chainName ti) | n `Map.member` bodies, n `Set.notMember` bound ]
+    refs bound (Expr _ (Lambda x b)) = refs (Set.insert x bound) b
+    refs bound e = concatMap (refs bound) (getSubExprs e)
+    isArrow e = case rType (getTypeInfo e) of { TArrow _ _ -> True; _ -> False }
+
+-- | How many clause groups 'declarationCopies' makes in all: references to
+-- declarations that refer to others multiply along every path.
+maxCopiedGroups :: Int
+maxCopiedGroups = 500
 
 constructTopLevelEquivalenceClauses' :: LetEquivalences -> [[HornClause]] -> Set String -> [Expr] -> FnDecl -> [[HornClause]]
 constructTopLevelEquivalenceClauses' lets clauses drawing exprs (name, expr) = case rType (getTypeInfo expr) of
@@ -2780,8 +2820,7 @@ constructTopLevelEquivalenceClauses' lets clauses drawing exprs (name, expr) = c
     (varClauses, applyCnt) <- associateFunctionVariable name (getChainName expr) "" otherExpr
     let taggedDependents = concatMap (\tag -> map (tagGroup tag) dependent) [0..applyCnt - 1]
     return $ varClauses ++ taggedDependents) exprs
-  -- Every reference to a random declaration is a draw of its own. Tied to the
-  -- one body, a witness of one reference would count for the others.
+  -- 'declarationCopies'
   _ | name `Set.member` drawing -> []
   _ -> concatMap (associateVariable name (getChainName expr) "") exprs
   where

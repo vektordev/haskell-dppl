@@ -1,0 +1,2 @@
+f x y = if Uniform < 0.3 then x else x * 2.0
+main = f Normal Uniform

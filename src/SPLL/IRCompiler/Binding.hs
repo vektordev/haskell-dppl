@@ -243,7 +243,7 @@ deadBinding meta l = do
       isValue n = Map.member n (lawEnv meta) && n `notElem` bindersOf lamBody
       -- Put in one after the other, @f y x@ of @f x y@ would read one of them twice.
       standsForItself (p, a) = case a of
-        Expr _ (Var n) -> (isValue n || readOnceInPlace p a lamBody) && (n == p || n `notElem` readLeading)
+        Expr _ (Var n) -> (isValue n || evaluatedOnceInPlace p a lamBody) && (n == p || n `notElem` readLeading)
         _ -> False
       isKnown a = pType (getTypeInfo a) == Deterministic
       entered = filter (\pa -> not (isItself pa && isKnown (snd pa))) args
