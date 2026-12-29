@@ -25,7 +25,7 @@ they give different distributions, so the author has to pick:
   (`test/cases/let-bindings/defineBoundSumsCompared`: three sums of two
   neural reads compared in a chain cost D^6 per query substituted, about D^3
   bound). A name not bound locally (a top-level declaration, `Uniform`) is a
-  fresh draw at each read, and a partial operator (`head`) may fail where the
+  fresh draw at each read, and a partial operator (`/`) may fail where the
   substitution would not evaluate it, so either keeps the substitution, as
   does a bare alias.
 
@@ -84,8 +84,8 @@ no value reaches, which is mostly a misspelled constructor read as a name.
 
 **A `case` is its guarded spelling.** `SPLL.Pattern.caseTree` eliminates it in the
 parser, into the constructor tests and field reads one would write by hand:
-`count` above parses to the same AST as `if isNull xs then 0 else (if head xs ..)
-+ count (tail xs)`. So a `case` has that spelling's inference in every mode, and no
+`count` above parses to the AST of `if isNull xs then 0 else (if headPartial xs ..)
++ count (tailPartial xs)`, the `Partial` reads being internal (below). So a `case` has that spelling's inference in every mode, and no
 later pass knows about it. In particular:
 
 - The scrutinee is tested in place if it is a local variable, and otherwise drawn
@@ -106,9 +106,9 @@ later pass knows about it. In particular:
   `if (if isLeft (fst p) then isLeft (snd p) else False) then x else y`.
 
 The field reads of a type with several constructors are partial, and a `case` is
-where the surface reaches them, behind the constructor's test. Those of `Either`,
-`fromLeftPartial` and `fromRightPartial`, are reserved names that source can't
-write. A new constructor, or a name for an existing pattern, is an entry in
+where the surface reaches them, behind the constructor's test. Those of `Either`
+and of lists, `fromLeftPartial`, `fromRightPartial`, `headPartial` and
+`tailPartial`, are reserved names that source can't write. A new constructor, or a name for an existing pattern, is an entry in
 `SPLL.Pattern.lookupConstructor`.
 
 Tests: `test/TestPattern.hs` (the guarded spellings, a random check against a
@@ -128,7 +128,22 @@ names are keywords:
 | `fromMaybe d m` | `case m of { Nothing -> d; Just x -> x }` |
 | `Nothing`, `Just v` (query values, CLI `-x` and `.tst`) | `Left ()`, `Right v` |
 
-So each has the inference of its `Either` spelling in every mode. There is no
+The functions that take a list or an `Either` apart answer a `Maybe`, so none of
+them can fail:
+
+| written | answers |
+|---|---|
+| `head xs`, `tail xs` | `Just` the first element, or the list without it; `Nothing` on `[]` |
+| `fromLeft e`, `fromRight e` | `Just` the payload; `Nothing` on the other side |
+
+Each is one invertible function of its argument, not a `case`: `main = head [Normal]`
+has the density of `Just x` and a CDF. To read both parts of a list, or recurse over
+one, match it with `case xs of { [] -> ..; h : t -> .. }`. Two reads of one drawn
+list are merged cell by cell (`IRCompiler.Worlds.mergeWitnessValue`), so
+`(head xs, tail xs)` is measured in every element
+(`test/cases/data-structures/headAndTailOfDrawnList`).
+
+The sugar has the inference of its `Either` spelling in every mode. There is no
 `fromJust` (no partial functions).
 
 `fromMaybe`'s default sits in the `Nothing` arm, so, like an arm of an `if`, it

@@ -410,16 +410,17 @@ cutAtMadeUp = "did not finish at the argument made up for it"
 -- of the compiler's is not one, though an 'IRError' makes it too.
 --
 -- By the text, since that is all the interpreter gives (its @raise@ sites, and
--- 'SPLL.IR.ADT.accessorMismatchMessage'). Its other raises, @head@ and @tail@ of an
--- empty list and @fromLeft@ and @fromRight@ of the wrong side, are not the program's:
--- those are total on the surface.
+-- 'SPLL.IR.ADT.accessorMismatchMessage'). The reads of an
+-- empty list are here although the surface's are total: only the compiler can put one
+-- where it raises, and a raise is reported where a refusal would pass. Its other two
+-- raises, @fromLeft@ and @fromRight@ of the wrong side, are the compiler's too.
 --
 -- The message of an @error@ must match as a whole: it may be empty, or begin like one of
 -- the compiler's.
 ownRaise :: Program -> String -> Bool
 ownRaise p = \msg -> any (`isInfixOf` takeWhile (/= '\n') msg) partial || ownError p msg
   where
-    partial = [ "No match in field accessor ", thetaTreeTooSmall ]
+    partial = [ "No match in field accessor ", "head of an empty list", "tail of an empty list", thetaTreeTooSmall ]
 
 -- | Is it an @error@ of the program's?
 ownError :: Program -> String -> Bool

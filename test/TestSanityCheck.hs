@@ -40,6 +40,7 @@ import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Invariants hiding (close)
 import SPLL.SanityCheck.SampleDensity
 import SPLL.Typing.RType (RType(..))
+import TestSupport (partialReads)
 
 sanityCheckTests :: TestTree
 sanityCheckTests = testGroup "SanityCheck"
@@ -368,10 +369,13 @@ everyCheckTests = testGroup "every check"
       r <- run (\o -> o { soCompileCap = PointCap 60 100000 }) "main = Uniform < 0.3"
       fails r [SamplesMatch, CompileCaps]
   , testCase "checks 6 and 8: a program that raises, unless it may" $ do
-      let src = "main = if Uniform < 0.5 then error \"mine\" else Uniform < 0.3"
-      r <- run id src
+      -- The raise is the internal read's, in the sampler alone: an `error` the density
+      -- mixes in raises there too.
+      let check may = parsed "main = head (if Uniform < 0.5 then [] else [Uniform < 0.3])"
+            >>= sanityCheck (testOpts defaultCompilerConfig) { soMayFail = may } . partialReads
+      r <- check False
       fails r [SamplerNeverRaises, SumsToOne]
-      r' <- run (\o -> o { soMayFail = True }) src
+      r' <- check True
       assertBool (renderSanityReport r') (sanityStatus r' /= Violated)
   , testCase "check 10: a compiler that refuses a query type it admitted, unless it is not asked for" $ do
       -- An ADT has no cumulative distribution yet (docs task adt-structural-cdf-order).
@@ -759,16 +763,12 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                        o -> assertFailure (show o)
                 | helper <- ["post :: Int -> (Enumerated Int, Float)\npost m", "post :: (Enumerated Int, Float)\npost"] ]
   , testCase "the program's own raise in a cumulative query is a violation, and allowed it is none" $
-      do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const (IRError "mine"))) (compileStagesChecked conf p) }) mine
-         findsBy "mine" SamplesInSupport Cumulative =<< run' False
-         allowed <- run' True
-         noFailure allowed
-         outcomeOf SamplesInSupport Cumulative allowed `is` NoAnswer
-  , testCase "a read of an empty list is never the program's own raise" $ do
-      -- `head` and `tail` are total and a `case` reads behind its test, so the compiler made it.
-      let headOfNothing = IRDestruct AcHead (IRConst (constructVList []))
-      r <- check' defaultCompilerConfig (\o -> o { soMayFail = True, soCompile = \conf p -> plant (onInteg "main" (const headOfNothing)) (compileStagesChecked conf p) }) mine
-      findsBy "head of an empty list" SamplesInSupport Cumulative r
+      sequence_ [ do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const fault)) (compileStagesChecked conf p) }) mine
+                     findsBy text SamplesInSupport Cumulative =<< run' False
+                     allowed <- run' True
+                     noFailure allowed
+                     outcomeOf SamplesInSupport Cumulative allowed `is` NoAnswer
+                | (fault, text) <- [(IRError "mine", "mine"), (headOfNothing, "head of an empty list")] ]
   , testCase "a raise in only one of two compiles is no disagreement where it is allowed, and else is one" $ do
       let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p ->
             (if optimizerLevel conf == 0 then plant (onProb "main" (const (IRError "mine"))) else id) (compileStagesChecked conf p) }) mine
@@ -796,6 +796,7 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
   where
     mine = "main = if Uniform < 0.0 then error \"mine\" else (if Uniform < 0.3 then 1 else 2)"
     slowSum = "f n = if n == 0 then Normal else (if Uniform < 0.5 then f (n - 1) else (f (n - 1)) + 1.0)\n"
+    headOfNothing = IRDestruct AcHead (IRConst (constructVList []))
     plant change (snaps, final) = (snaps, passOver "planted fault" change <$> final) :: ([StageSnapshot], Either CompilerError CheckedIR)
     is o reason = case o of { Just (NotChecked why _) | why == reason -> return (); _ -> assertFailure (show o) }
 
@@ -1248,11 +1249,11 @@ admissionTests = testGroup "admission"
       again <- mapM at [1 .. 10]
       assertEqual "the same seed, the same draws" (map show reports) (map show again)
   , testCase "a raise with no argument to blame is reported apart from the contract" $ do
-      p <- parsed "data Obj = Nil | Obj size :: Int\nhelper = size Nil\nmain = Uniform < 0.3"
+      p <- partialReads <$> parsed "helper = head []\nmain = Uniform < 0.3"
       r <- admissionCheck defaultCompilerConfig 1 p []
       assertEqual "no violation" [] (violations r)
       assertEqual "raises" ["helper"] (nub (map Admission.ckFunction (ownRaises r)))
-      assertBool "names it" (all (("raises, with no made-up argument to blame: No match in field accessor" `isInfixOf`) . renderViolation) (ownRaises r))
+      assertBool "names it" (all (("raises, with no made-up argument to blame: head of an empty list" `isInfixOf`) . renderViolation) (ownRaises r))
   , testCase "main's arguments are real: an accessor that raises there is a crash, unless main may fail" $ do
       p <- parsed "data Obj = Nil | Obj size :: Int\nmain = size (if Uniform < 0.5 then Nil else Obj 1)"
       reports <- mapM (\seed -> admissionCheck defaultCompilerConfig seed p []) [1 .. 10]

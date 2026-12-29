@@ -95,7 +95,7 @@ the enumerated slots in tree order, `1` = masked), holding only `probFun` and
 down to `f` and its callees). `f`'s own probability and integrate functions
 become a **dispatcher**: under the parameter lambdas and the query-type guard,
 per-slot flags test each enumerated slot's `isAny` outer node first (with a
-tag test before every `fromLeft`/`head`/field accessor, so no accessor meets
+tag test before every read of an `Either`, a list or an ADT field, so no accessor meets
 `ANY` or the wrong constructor), and when the root is not `ANY` and some flag
 is set, a decision tree calls the mask's variant with the dispatcher's own
 arguments, or raises an `IRError` naming the function, the mask and the masks

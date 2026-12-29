@@ -258,11 +258,12 @@ half. A recursive generate that builds a list keeps its
 `batched-value-dependent-recursion`.
 
 **Partial-arm split.** A value-dependent `if` whose arm can raise outside
-its domain (`head`/`tail`, `fromLeft`/`fromRight`, a field of a
+its domain (a read of a list or an `Either` behind a `case`'s test, a field of a
 multi-constructor ADT, or a call to a method holding one, `partialArm`)
 is not a `torch.where` either: the arm would run on the elements that do
-not take it. `nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)`
-recursed past the end of the list that way and its `head` raised.
+not take it. An `nth k xs` that read its list without a test (`if k == 0 then head xs
+else nth (k - 1) (tail xs)`, with the partial `head` source had then) recursed past the
+end of the list that way and raised.
 `splitPartialBranches` (after the structure split, prob/integ only) emits
 `split_branch(c, \_batchN v.. -> t, \_batchN v.. -> f, v..)`, the
 `gen_branch` mechanism without a batch size: a uniform condition runs one

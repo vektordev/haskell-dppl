@@ -150,7 +150,7 @@ cliTests = testGroup "CLI"
           withSanityCheck src ["-t", "1", "--mayFail", "-p", "[]"] $ \code out ->
             assertBool out (code /= ExitFailure 1)
           withSpoiled src [] ["-t", "1", "--mayFail", "-p", "[]"] [] "_f = main.forward\ndef _g(x, *a):\n  try: return _f(x, *a)\n  except Exception: return T(0.5, T(0, False))\nmain.forward = _g" $ \code out ->
-            assertBool out (code == ExitFailure 1 && "the interpreter does not answer (mine), the module does" `isInfixOf` out)
+            assertBool out (code == ExitFailure 1 && "the interpreter does not answer (Error during interpretation: mine), the module does" `isInfixOf` out)
       , testCase "8: a network with a Tensor[2,2] input is checked" $
           withSanityCheck "neural net :: (Tensor[2,2] Float -> Int) of [0, 1, 2]\nmain x = net x" ["-t", "1"] $ \code out -> do
             passes code out
@@ -174,7 +174,7 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("NOT RUN" `isInfixOf` out)
       , testCase "a program that raises fails check 6, and --mayFail allows it" $ do
-          let src = "main = if Uniform < 0.5 then error \"mine\" else Uniform"
+          let src = "data Obj = Nil | Obj size :: Float\nmain = size (if Uniform < 0.5 then Nil else Obj Uniform)"
           withSanityCheck src ["-t", "1"] $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("FAILED (check 6)" `isInfixOf` out)
