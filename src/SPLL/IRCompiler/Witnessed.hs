@@ -27,10 +27,12 @@ import SPLL.Typing.ModalityInfer (reinferGiven)
 import SPLL.Analysis (isEnumerable)
 import SPLL.Semiring
 import SPLL.IRCompiler.Monad
+import SPLL.IRCompiler.Binding
 import PredefinedFunctions (isFieldConstructor)
-import Control.Monad (forM, when)
+import Control.Monad (unless)
 import Control.Monad.Except (catchError)
 import Data.Maybe (isJust)
+import qualified Data.Map.Lazy as LMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
@@ -66,52 +68,87 @@ inferWitnessed meta0 cumulative ds0 = go meta0 (mapDerivs literal ds0)
             s' <- named "field_sample" sample
             goInside meta ds' e s')) `catchError` (\_ -> return Nothing)
           case inside of
-            Just o -> inline o
-            Nothing | cumulative -> unturned meta ds e sample
+            -- An argument moved into a call that never reads it would be drawn
+            -- there ('unreadArguments' replaces those it sees).
+            Just o | isPureGiven (detGenNames meta) (closeExpr o packResult) -> inline o
+            _ | cumulative -> unturned meta ds e sample
                     | otherwise -> byProduct meta ds e sample
     -- Where the fields of a value come from, when it is no constructor.
     goInside meta ds e sample = case e of
       Expr ti (IfThenElse (Expr _ (InjF (Named "not") [c])) a b) -> goInside meta ds (Expr ti (IfThenElse c b a)) sample
       Expr _ (IfThenElse c a b) -> inferConditional meta (`go` ds) c a b sample
-      _ | Just (params, args, body, m) <- opened meta e -> do
-            -- An argument the body reads once stands at its read, where it has
-            -- its own law; a known one is bound.
-            let known = [ (p, a) | ((_, p), a) <- zip params args, pt a == Deterministic ]
-                random = [ (p, a) | ((_, p), a) <- zip params args, pt a /= Deterministic, p `Set.member` freeVarsExpr body ]
-            when (or [ p `Set.member` freeVarsExpr a | (_, p) <- params, a <- args ]
-                  || not (all (\(p, a) -> readOnceInPlace p a body && all (isKnown m) (Set.toList (freeVarsExpr a))) random)) $
+      _ | Just (params, args, body) <- opened meta e -> do
+            -- The parameters are read under fresh names, which no name of this
+            -- scope's meets: a known argument is bound to its own, and one the
+            -- body reads once stands at its read, where it has its own law.
+            fresh <- mapM (mkVariable . snd) params
+            let names = zip (map snd params) fresh
+                renamed = foldr (uncurry renameFreeVar) body names
+                known = [ (q, a) | (q, a) <- zip fresh args, pt a == Deterministic ]
+                random = [ (q, a) | (q, a) <- zip fresh args, pt a /= Deterministic, q `Set.member` freeVarsExpr renamed ]
+            unless (all (\(q, a) -> readOnceInPlace q a renamed && all (isKnown meta) (Set.toList (freeVarsExpr a))) random) $
               noFields e
-            vals <- forM known $ \(_, a) -> named "arg" =<< toIRGenerate meta a
+            vals <- mapM (toIRGenerate meta . snd) known
             setVariables (zip (map fst known) vals)
-            let inPlace b = foldr (uncurry substituteVar) b random
-                names = map fst known
-                m' = recoverVars names m { typeEnv = [ (p, (rType (getTypeInfo a), False)) | (p, a) <- known ] ++ typeEnv m
-                                         , inPlaceArgs = [ (p, a, nodeChainNames body) | (p, a) <- random ] ++ inPlaceArgs m }
+            let types = zip fresh (map fst params)
+                scope = nodeChainNames body
+                -- The body of a binding inside is fetched as the program has it.
+                asFetched = [ (p, Expr (makeTypeInfo { rType = t, pType = Deterministic }) (Var q), scope) | (p, q) <- names, Just t <- [lookup q types] ]
+                          ++ [ (q, a, scope) | (q, a) <- random ]
+                m = enteredScope body names (bindRenamed meta [ (q, rType (getTypeInfo a), a) | (q, a) <- known ])
+                m' = m { inPlaceArgs = asFetched ++ inPlaceArgs m }
             -- Annotated anew: a function's body was, with its parameters known.
-            go m' ds (reinferGiven (reinferContext m') (recoveredVars m') (inPlace body)) sample
+            go m' ds (reinferGiven (reinferContext m') (recoveredVars m') (unreadArguments m' (foldr (uncurry substituteVar) renamed random))) sample
       _ -> noFields e
+    -- A random argument of a function that never reads that parameter, replaced
+    -- by a hole: the call is a known value where the others are, and running it
+    -- would draw the argument.
+    unreadArguments m = clean
+      where
+        clean e@(Expr t n) = case n of
+          Apply _ _ -> fst (spine e)
+          _ -> Expr t (fmap clean n)
+        spine e@(Expr t n) = case n of
+          Apply g a | (g', reads') <- spine g -> (Expr t (Apply g' (if take 1 reads' == [False] && pt a /= Deterministic then hole a else clean a)), drop 1 reads')
+          Var f | Map.notMember f (lawEnv m), Just body <- lookup f fns -> (e, parametersRead body)
+          _ -> (Expr t (fmap clean n), [])
+        parametersRead e = case e of
+          Expr _ (Lambda p b) -> (p `Set.member` freeVarsExpr b) : parametersRead b
+          _ -> []
+        hole (Expr t _) = Expr t { pType = Deterministic, tags = [] } (Constant VAny)
     -- A name that is no local, or one whose value is fixed here.
     isKnown m n = Map.notMember n (lawEnv m) || n `elem` recoveredVars m
     noFields e = refuse (chainName (getTypeInfo e)) "the fields of the value do not show"
     -- A binding, or a saturated call of a top-level function or its bare name:
-    -- the parameters, their arguments, the body and the scope to compile it in.
+    -- the parameters, their arguments and the body.
     opened meta e = case flattenApplySpine e of
-      (Expr _ (Var f), args) | Just (params, body) <- parametersOf (length args) =<< callee meta f ->
-        Just (params, args, body, meta { enteredCallees = enteredCallees meta + 1 })
-      (l@(Expr _ (Lambda _ _)), args) | Just (params, body) <- parametersOf (length args) l -> Just (params, args, body, meta)
+      (Expr _ (Var f), args) | Just (params, body) <- parametersOf (length args) =<< callee meta f -> Just (params, args, body)
+      (l@(Expr _ (Lambda _ _)), args) | Just (params, body) <- parametersOf (length args) l -> Just (params, args, body)
       _ -> Nothing
     -- A top-level function's definition, where it can be compiled here.
-    callee meta f = case lookup f fns of
-      Just body | enteredCallees meta < 6, Map.notMember f (lawEnv meta), not (recursive f)
-                , all (`Map.notMember` lawEnv meta) (filter (isJust . (`lookup` fns)) (Set.toList (freeVarsExpr body))) -> Just body
+    callee meta f = case Map.lookup f entries of
+      Just n | n <= maxEntries, Map.notMember f (lawEnv meta), all (`Map.notMember` lawEnv meta) (calls f) -> lookup f fns
       _ -> Nothing
-      where
-        fns = functions (compilingProgram meta)
-        calls g = maybe [] (filter (isJust . (`lookup` fns)) . Set.toList . freeVarsExpr) (lookup g fns)
-        recursive g = g `Set.member` reach Set.empty (calls g)
-        reach seen [] = seen
-        reach seen (g : gs) | g `Set.member` seen = reach seen gs
-                            | otherwise = reach (Set.insert g seen) (calls g ++ gs)
+    -- Each call entered is a copy of its body, and the arms of an @if@ may all
+    -- call the same function: a chain of such functions is entered only where
+    -- the copies stay few.
+    maxEntries = 24 :: Int
+    fns = functions (compilingProgram meta0)
+    calls g = maybe [] (filter (isJust . (`lookup` fns)) . Set.toList . freeVarsExpr) (lookup g fns)
+    -- Per non-recursive function, how many bodies entering it copies (lazy: an
+    -- entry reads those of the functions it calls).
+    entries = LMap.fromList [ (f, min (maxEntries + 1) (1 + entriesIn body)) | (f, body) <- fns, not (recursive f) ]
+    entriesIn e = case e of
+      Expr _ (Lambda _ b) -> entriesIn b
+      Expr _ (IfThenElse _ a b) -> entriesIn a + entriesIn b
+      Expr _ (InjF (Named name) ps) | isFieldConstructor (adtDecls meta0) name -> sum (map entriesIn ps)
+      Expr _ (Apply _ _) | (h, args) <- flattenApplySpine e -> sum (map entriesIn (h : args))
+      Expr _ (Var f) -> Map.findWithDefault 0 f entries
+      _ -> 0
+    recursive g = g `Set.member` reach Set.empty (calls g)
+    reach seen [] = seen
+    reach seen (g : gs) | g `Set.member` seen = reach seen gs
+                        | otherwise = reach (Set.insert g seen) (calls g ++ gs)
     parametersOf :: Int -> Expr -> Maybe ([(RType, String)], Expr)
     parametersOf 0 body = if isTArrowType (rType (getTypeInfo body)) then Nothing else Just ([], body)
     parametersOf n (Expr ti (Lambda p b)) | TArrow t _ <- rType ti, not (isTArrowType t) =

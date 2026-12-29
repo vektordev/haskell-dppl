@@ -1,0 +1,4 @@
+h n = if n == 0 then (Normal, Uniform) else (Uniform, Normal)
+g n = if n == 1 then h 0 else (Uniform, Uniform)
+f p = ((-1.0) * fst p, snd p + 1.0)
+main = draw p = g 1 in f p

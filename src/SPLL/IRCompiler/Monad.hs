@@ -217,9 +217,6 @@ data CompilerMetadata = CompilerMetadata {
   -- outside that engine and for an atomless variable, where the bound is a
   -- null set and the closed interval measures the same.
   boundMayHaveAtoms :: Bool,
-  -- | How many callees' bodies are entered around this point to measure a
-  -- value field by field ('SPLL.IRCompiler.Witnessed'), which caps the copies.
-  enteredCallees :: Int,
   -- | The translators' recursive entry points ('Recur'), so an engine
   -- module calls back into them without importing the module that
   -- defines them. Always 'SPLL.IRCompiler.Inference.knot'.

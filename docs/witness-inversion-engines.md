@@ -966,7 +966,9 @@ cdf-of-negatively-scaled-field-complements-the-sibling):
   measured at the witness by `IRCompiler/Witnessed`. The derivatives are handed
   down to where a constructor shows the fields: through the arms of an `if`,
   into a binding's or a non-recursive function's body, with an argument the
-  body reads once standing at its read. Each field is then a scalar with its
+  body reads once standing at its read. The parameters are read under fresh
+  names there, the body is copied only where few copies result (`maxEntries`),
+  and an entry whose code would draw is dropped. Each field is then a scalar with its
   own scale and its own turned bound (a point mass has no scale).
 
 Where no constructor shows (a recursive function's result, a draw two fields
