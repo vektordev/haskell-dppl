@@ -36,7 +36,7 @@ import Control.Monad.Random.Lazy (runRand)
 import Numeric (readHex)
 import System.Random (mkStdGen)
 import Data.Int (Int64)
-import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
+import Data.List (intercalate, isInfixOf, isPrefixOf, nub, (\\))
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Set as Set
 import System.Timeout (timeout)
@@ -241,9 +241,9 @@ knownDivergences =
 
 -- | A divergence only a composition of rewrites reaches, for the sequence
 -- property: a sequence on the program whose steps include every family listed
--- is judged known. Each has a known-issues pin and a tracking document, as
+-- (a family listed twice, in two steps) is judged known. Each has a known-issues pin and a tracking document, as
 -- 'knownDivergences' do. The random property cannot show that a divergence is
--- gone; an entry with a case in 'fixedSequences' is checked for that there.
+-- gone; only an entry with a case in 'fixedSequences' is checked for that.
 data KnownSeq = KnownSeq { ksProg :: String, ksFams :: [Family], ksDoc :: String }
 
 knownSequenceDivergences :: [KnownSeq]
@@ -260,7 +260,7 @@ knownSequenceDivergences =
   -- reached by seeds 20261016 and 20261017 once the single-step entries of
   -- these programs went stale (task structured-draw-reread-through-binder-drops-field).
   , KnownSeq "fstOfPairWrapperNestedStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
-  , KnownSeq "sndOfPairWrapperStructuredDraw" [HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
+  , KnownSeq "sndOfPairWrapperStructuredDraw" [HelperExtract, HelperExtract] "structured-draw-reread-through-helper-still-drops-field"
   -- The same shape, reached by seeds 20261015 and 20261017 once the programs
   -- of alias-inside-whole-tuple-helper-marginal-drops-density moved what they
   -- draw.
@@ -1228,7 +1228,7 @@ judgeSequence name p qs steps rewritten = do
   c <- compileTimed rewritten
   let fams = map stepFamily steps
       known = case [ k | s <- steps, Just k <- [knownDivergence name (stepFamily s) (stepSite s)] ]
-                   ++ [ Known name (last fams) "" (ksDoc k) | k <- knownSequenceDivergences, ksProg k == name, all (`elem` fams) (ksFams k) ] of
+                   ++ [ Known name (last fams) "" (ksDoc k) | k <- knownSequenceDivergences, ksProg k == name, null (ksFams k \\ fams) ] of
         (k : _) -> Just k
         [] -> Nothing
   v <- judgeWith (all (refusalIsHard . stepFamily) steps) known (intercalate "; " (map renderStep steps)) origOut rewritten c qs
