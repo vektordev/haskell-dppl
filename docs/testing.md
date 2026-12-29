@@ -1087,10 +1087,15 @@ sweep's 37 programs plus the probe pairs' working spellings, the oracle is the
 same three-outcome one, and a hard verdict is shrunk over the sequence
 (`shrinkSteps`, the last step first), not the program. It runs four fixed
 seeds of 200 cases each (about 60 test-s), so a run is reproducible and a new
-failure is a finding. A step names its node by path, not by label, so dropping
+failure is a finding. What a seed reaches moves with every corpus change, so a
+new `knownSequenceDivergences` entry comes with a `fixedSequences` case: a
+program and its steps spelled out (family and site label), in the same group,
+which fails once the divergence is gone. Older entries without a case have no
+staleness check (task `rewrite-sequence-divergences-need-deterministic-checks`).
+A step names its node by path, not by label, so dropping
 an earlier step that changed the subterm's text leaves it applying. A sequence
 whose steps hit a `knownDivergences` site, or whose families cover a
-`knownSequenceDivergences` entry (divergences only a composition reaches), is
+`knownSequenceDivergences` entry, counting repeats (divergences only a composition reaches), is
 judged known. The output tabulates the transitions and, for each compiled →
 refuses case, the stage where the stage diff places it, with a guess at the
 `dispatch-on-law-certificates` refusal class (`frontierClass`).
