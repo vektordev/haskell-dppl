@@ -336,13 +336,16 @@ readme main.integ=4 main.prob=4
 recipAcrossPoleAtoms main.integ=3 main.prob=4
 recipArgumentDrawNamesakeCdf main.integ=13 main.prob=13
 recipBesideHelperSlotCdf main.integ=9 main.prob=8
+recipBesidePairSlotCdf main.integ=20 main.prob=21 main__m01.integ=32 main__m01.prob=26
 recipDrawnFunctionTwiceCdf main.prob=13
 recipHelperDecreasingChainCdf main.integ=6
+recipHelperNestedAtomCdf main.prob=5
 recipHelperParameterCdf f.integ=3
 recipHelperScaledCdf main.integ=8 main.prob=7
 recipHelperTwiceCdf main.integ=3 main.prob=9
 recipHelperTwoArgumentsCdf main.prob=5
 recipPositiveSupportCdf main.integ=5 main.prob=4
+recipSwappedPairSlotCdf main.integ=13 main.prob=32
 recordFieldTestThroughHelper main.integ=63 main.prob=63
 recordFieldTestThroughPairWrapper main.integ=63 main.prob=63
 recordReadThroughParameterAndAlias main.integ=35 main.prob=30

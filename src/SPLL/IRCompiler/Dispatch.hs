@@ -266,7 +266,8 @@ bindIfConditions meta binding chain = case used of
                                , invDerivs = mapDerivs wrap (invDerivs chain)
                                , invGuard = wrap (invGuard chain), invReadsAny = wrap (invReadsAny chain)
                                , invCumValue = wrap (invCumValue chain), invCumGuard = wrap (invCumGuard chain)
-                               , invFree = wrap (invFree chain), invCumFree = wrap (invCumFree chain) })
+                               , invFree = wrap (invFree chain), invCumFree = wrap (invCumFree chain)
+                               , invDomain = wrap (invDomain chain) })
   where
     fields = [invValue chain, invCoV chain, invGuard chain, invReadsAny chain, invCumValue chain, invCumGuard chain, invFree chain, invCumFree chain]
     used = [ vc | vc@(v, _) <- ifConditionVars (fcData meta) (bindTag binding), any (freeInIR v) fields ]

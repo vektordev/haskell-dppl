@@ -312,16 +312,19 @@ A call inside its own function's argument (`g (g x)`) meets the same chain names
 twice; `inAnotherCall` drops what the outer call put in place before the inner
 one is compiled. An operand with a large CDF, a `recip` of a `recip`, is bound as
 a function of the point (`recipOperand`), since the split reads it at two.
-Batched code has no functions and refuses such an operand inside an entered
-function. There every application is entered (`inRecipCall`): the node rules
+Batched code has no functions: it copies the operand, and refuses one of more
+than `maxBatchedNodes` (three or four nested calls) inside an entered function.
+There every application is entered (`inRecipCall`): the node rules
 answer above the range of a decreasing chain (`2.0 - exp y`), a point inverse
 does not.
 
 At `s = 0` the split misses an atom of the operand at `+inf` (`1 / inf = 0`),
 which `recip` of an atom at 0 makes (task
 `cdf-of-recip-at-zero-drops-an-atom-at-infinity`). Where the operand is only
-compiled because a function was entered, and may have one
-(`mayHoldInfiniteAtom`), that one bound is an `IRError`.
+compiled because a function was entered, and may have one (`unsafeAtoms`: an atom
+not known to be nonzero), that bound is an `IRError`. An enclosing `recip` reads
+its operand at 0 whatever the query, so there every bound is. An atom at -0
+(`-1.5 * w` at `w = 0`), whose reciprocal is -inf, is refused at compile time.
 
 Refused, by point inversion where its chain steps through `recip`'s inverse
 (`chainStepsThroughRecip`): an argument read more than once (a pair, both arms

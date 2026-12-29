@@ -1,0 +1,4 @@
+sw p = (snd p, fst p)
+h q = q + 0.5
+r q = recip q + 1.0
+main = draw v = Normal in draw w = Normal in sw (r v, h w)

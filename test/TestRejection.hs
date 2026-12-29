@@ -1757,6 +1757,12 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
           Just (Left e) -> assertBool ("expected the batched refusal, got: " ++ e) ("too large for batched code" `isInfixOf` e)
           Just (Right v) -> assertFailure ("was accepted and answered " ++ show v)
           Nothing -> assertFailure "the batched compile took more than 5 s"
+  , testCase "a CDF through recip of a value that may be -0 is refused in a helper" $
+      -- 1 / (-1.5 * 0) is -inf, below every bound; the split counts it as +inf.
+      withParsed "g w = recip ((-1.5) * w)\nmain = g (if Uniform < 0.4 then 0.0 else Uniform)" $ \prog ->
+        case runInteg defaultCompilerConfig prog [] (VFloat 0.5) of
+          Left e -> assertBool ("expected the -0 refusal, got: " ++ e) ("1 / -0 is -inf" `isInfixOf` e)
+          Right r -> assertFailure ("was answered: " ++ show r)
   , testCase "a CDF through nested recips in a helper is refused at 0 where a value may be 0, and only there" $
       -- cdf(0.0) = 0.4: recip of the atom at 0 is infinite, and 1 / inf = 0
       -- (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
