@@ -1,2 +1,0 @@
-g y = recip (recip y + 0.5)
-main = g (g (g Normal))

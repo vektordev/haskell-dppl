@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=800K/45G b0=800K/49G
+# total O2=810K/45G b0=810K/49G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -851,8 +851,11 @@ recipAcrossPoleAtoms O2=330/48M b0=330/48M eval-O2=74K eval-O0=640K
 recipAcrossPoleCdf O2=150/6.7M b0=150/6.7M eval-O2=63K eval-O0=77K
 recipAcrossPoleCdfDrawBound O2=200/8.1M b0=200/8.1M eval-O2=35K eval-O0=43K
 recipAcrossPoleComparison O2=50/4.9M b0=50/4.9M eval-O2=25K eval-O0=34K
+recipArgumentDrawNamesakeCdf O2=1.9K/58M b0=1.9K/58M eval-O2=33K eval-O0=110K
+recipBesideHelperSlotCdf O2=1.7K/44M b0=1.7K/43M eval-O2=28K eval-O0=61K
 recipDrawnFunctionTwiceCdf O2=710/15M b0=710/15M eval-O2=59K eval-O0=91K
 recipHelperComparison O2=120/6.0M b0=120/6.0M eval-O2=26K eval-O0=47K
+recipHelperDecreasingChainCdf O2=750/25M b0=750/25M eval-O2=50K eval-O0=190K
 recipHelperParameterCdf O2=400/8.0M b0=400/8.0M eval-O2=65K eval-O0=71K
 recipHelperPositiveSupportCdf O2=350/6.4M b0=350/6.4M eval-O2=32K eval-O0=42K
 recipHelperScaledCdf O2=330/18M b0=330/18M eval-O2=53K eval-O0=220K

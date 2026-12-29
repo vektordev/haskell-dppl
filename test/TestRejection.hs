@@ -47,6 +47,7 @@ import Control.Exception (try, evaluate, SomeException)
 import Control.Monad (forM_)
 import Data.List (isInfixOf, nub)
 import Data.Either (isLeft)
+import System.Timeout (timeout)
 import Text.Megaparsec (errorBundlePretty)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertEqual, assertFailure, Assertion)
@@ -1742,6 +1743,20 @@ setWitnessTransportTests = testGroup "SetWitnessTransport"
   , recipCdfRefused "a drawn function's leading argument" "main = draw f = (\\y a -> recip y + a) in f Normal 2.0" (VFloat 0.5)
   , recipCdfRefused "a helper that also squares" "g y = sq (recip y)\nmain = g Normal" (VFloat 0.5)
   , recipCdfRefused "a helper that also takes a root" "g y = recip (sqrt y)\nmain = g Uniform" (VFloat 0.5)
+  , testCase "nested calls of a helper of two recips: answered, and refused at once in batched code" $
+      -- Batched code can only copy an operand, 2.4 times per nested recip: five
+      -- calls took 13 s to compile.
+      withParsed ("g y = recip (recip y + 0.5)\nmain = g (g (g (g (g Normal))))") $ \prog -> do
+        let res = runInteg defaultCompilerConfig prog [] (VFloat 0.5)
+        case res of
+          Right (VTuple (VFloat p) _) -> assertBool ("expected 0.678172, got " ++ show p) (abs (p - 0.6781718735585035) < 1e-6)
+          other -> assertFailure ("unexpected answer: " ++ show other)
+        let inBatched = runInteg defaultCompilerConfig{batched = True} prog [] (VFloat 0.5)
+        refusedB <- timeout 5000000 (evaluate (length (show inBatched)) >> return inBatched)
+        case refusedB of
+          Just (Left e) -> assertBool ("expected the batched refusal, got: " ++ e) ("too large for batched code" `isInfixOf` e)
+          Just (Right v) -> assertFailure ("was accepted and answered " ++ show v)
+          Nothing -> assertFailure "the batched compile took more than 5 s"
   , testCase "a CDF through nested recips in a helper is refused at 0 where a value may be 0, and only there" $
       -- cdf(0.0) = 0.4: recip of the atom at 0 is infinite, and 1 / inf = 0
       -- (task cdf-of-recip-at-zero-drops-an-atom-at-infinity).
