@@ -1542,9 +1542,9 @@ adtElimProds env ty n
 -- @isNull@, on the else-arm) -- i.e. every
 -- projection that may be evaluated on a value built by another constructor.
 -- The generator emits none ('adtElimProds'), and the shrinker refuses to make
--- one ('shrinkTypedProgram'): collapsing @if isLink v then lv v else e@ onto
+-- one ('shrinkTypedProgram'): collapsing @if isLink v then lv! v else e@ onto
 -- its then-arm is well-typed and smaller, and turns any failing draw into the
--- accessor's own error, which the first Aspirational run of milestone M4
+-- read's own error, which the first Aspirational run of milestone M4
 -- duly minimized a crash to.
 unguardedProjections :: Program -> [String]
 unguardedProjections p = concatMap (go [] . snd) (functions p)

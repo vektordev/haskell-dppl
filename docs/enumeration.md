@@ -676,7 +676,7 @@ and the 10-slot CLEVR scene compiles in 2.5 s (145 KB). Corpus:
 rebuild declined the plan traversal, and the function compiled generate only:
 
 - A monotone transform of a continuous leaf *at the observed position*
-  (`Obj Red (px (ob1 sc) - 1.0)` observed against a scene). The arithmetic case
+  (`Obj c x -> Obj Red (x - 1.0)` in a `case` on `ob1 sc`, observed against a scene). The arithmetic case
   of `planInvertNode` enumerated the node's values, which only enum leaves
   have. It now first tries `planPeelSlice`, the chain transport the comparison
   and equality cases already use. A point target becomes a `PLeafPt` at the

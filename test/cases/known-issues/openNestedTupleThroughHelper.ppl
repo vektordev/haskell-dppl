@@ -1,0 +1,4 @@
+data Obj = Nil | Obj px :: Bool
+b = if Uniform < 0.4 then Nil else Obj (Uniform < 0.5)
+h1 y = (isNil (fst y), (isObj (fst y), snd y))
+main = draw z = (b, Uniform < 0.7) in h1 z

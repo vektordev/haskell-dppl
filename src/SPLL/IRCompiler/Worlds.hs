@@ -1799,7 +1799,7 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
         return (Just [DrawWorld [] (wrap g (WInterval lo' hi')) []])
 
 -- | Folds a wildcard test ('invReadsAny' applied to a target) as far as its
--- literals decide it: 'OpIsAny' of a constant, a projection of a constant
+-- literals decide it: 'OpIsAny' of a constant, a negated literal, a projection of a constant
 -- tuple, an 'IRIf' on a constant, a let of a constant.
 foldWildcardTest :: IRExpr -> IRExpr
 foldWildcardTest = pruneDeadLetIns . irMap step
@@ -1808,11 +1808,18 @@ foldWildcardTest = pruneDeadLetIns . irMap step
       IRUnaryOp OpIsAny (IRConst v) -> IRConst (VBool (isHole v))
       IRDestruct AcFst (IRConst (VTuple a _)) -> IRConst a
       IRDestruct AcSnd (IRConst (VTuple _ b)) -> IRConst b
+      IRDestruct AcFst (IRConstruct TgTuple [a, _]) -> a
+      IRDestruct AcSnd (IRConstruct TgTuple [_, b]) -> b
+      IRUnaryOp OpNot (IRConst (VBool b)) -> IRConst (VBool (not b))
       IRIf (IRConst (VBool b)) t f -> if b then t else f
       IRLetIn n _ b@(IRConst _) | not (freeInIR n b) -> b
       -- A constant side operand (@==@'s compared value) is let-bound.
-      IRLetIn n c@(IRConst _) b -> foldWildcardTest (substIRVar n c b)
+      IRLetIn n c b | literalTree c -> foldWildcardTest (substIRVar n c b)
       _ -> e
+    literalTree e = case e of
+      IRConst _ -> True
+      IRConstruct TgTuple fs -> all literalTree fs
+      _ -> False
     isHole VAny = True
     isHole (VList AnyList) = True
     isHole _ = False
