@@ -2228,9 +2228,19 @@ exposeConstructIR = go Map.empty
         arm x@(IRConst _) = Just x
         arm x | Just (_, _, []) <- constructionIR x = Just x
         arm x = resolve env x
-        field tag i t = case resolve env t of
-          Just (IRConstruct tag' fs) | tag' == tag -> Just (fs !! i)
-          _ -> Nothing
+        field tag i t = builtBy (fromMaybe (named env t) (resolve env t))
+          where
+            builtBy v = case v of
+              -- An arm built by another constructor is not read.
+              IRIf _ a b -> case (constructionIR a, constructionIR b) of
+                (Just _, Just (_, c, _)) | c /= show tag -> builtBy a
+                (Just (_, c, _), Just _) | c /= show tag -> builtBy b
+                _ -> Nothing
+              _ | Just (_, c, fs) <- constructionIR v, c == show tag -> Just (fs !! i)
+                | otherwise -> Nothing
+        named vars v = case v of
+          IRVar n | Just d <- Map.lookup n vars -> named (Map.delete n vars) d
+          _ -> v
 
 -- The wildcard test merges by disjunction wherever the guards merge by
 -- conjunction: a merged value is built out of both paths, so either path

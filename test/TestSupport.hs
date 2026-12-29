@@ -22,17 +22,19 @@ import SPLL.IntermediateRepresentation
 import SPLL.CompilerConfig
 import SPLL.IRTypeCheck (CheckedIR, pattern CheckedEnv, checkIR, showIRTypeError)
 import SPLL.Prelude (runProb)
+import PredefinedFunctions (partialRead)
 import TestTolerances (reasonablyCloseTolerance)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure)
 import Data.List (isInfixOf, intercalate)
 
--- | A program with every @head@ and @tail@ in it made the internal partial read
+-- | A program with every @head@, @tail@ and field accessor of a type with several
+-- constructors in it made the internal partial read
 -- of that name, for a test about those reads: source writes only the total ones.
 partialReads :: Program -> Program
 partialReads p = p { functions = [ (n, go e) | (n, e) <- functions p ] }
   where
     go e = let e' = setSubExprs e (map go (getSubExprs e)) in case node e' of
-      InjF (Named f) args | f `elem` ["head", "tail"] -> e' { node = InjF (Named (f ++ "Partial")) args }
+      InjF (Named f) args | f `notElem` ["fromLeft", "fromRight"], Just f' <- partialRead (adts p) f -> e' { node = InjF (Named f') args }
       _ -> e'
 
 topKConf :: Double -> CompilerConfig

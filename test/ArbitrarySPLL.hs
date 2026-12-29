@@ -92,6 +92,7 @@ import SPLL.Typing.RInfer (addRTypeInfo)
 import PredefinedFunctions (globalFEnv, parameterCount, FPair(..), FDecl, contract, applicability)
 import SPLL.IntermediateRepresentation (IRExpr(..))
 import SPLL.Prelude
+import SPLL.Typing.AlgebraicDataTypes (fieldRead, fieldReads, isPartialField)
 
 -- Arbitrary instances for generating test data.
 -- Kept deliberately narrow (VInt/VFloat only): TestParser's
@@ -1419,12 +1420,12 @@ ctorInfo :: HasADTs => String -> Maybe (String, [Ty])
 ctorInfo c = listToMaybe
   [ (n, map snd fs) | n <- adtNames, (c', fs) <- adtCtors n, c' == c ]
 
--- | A field accessor's owning type, constructor, field type, and whether that
--- constructor is the type's only one (in which case the accessor is total).
-fieldInfo :: HasADTs => String -> Maybe (String, String, Ty, Bool)
+-- | An accessor's or partial field read's owning type and result type: the
+-- field's, in a @Maybe@ for the accessor of a type with several constructors.
+fieldInfo :: HasADTs => String -> Maybe (String, Ty)
 fieldInfo f = listToMaybe
-  [ (n, c, t, length (adtCtors n) == 1)
-  | n <- adtNames, (c, fs) <- adtCtors n, (f', t) <- fs, f' == f ]
+  [ (dataName d, if f == fieldRead d f' then t else TyEither TyAny t)
+  | d <- ?adts, (_, fs) <- adtCtors (dataName d), (f', t) <- fs, f `elem` [f', fieldRead d f'] ]
 
 -- | The type a constructor test (@isRed@) tests for.
 testInfo :: HasADTs => String -> Maybe String
@@ -1435,7 +1436,7 @@ testInfo t = listToMaybe
 adtOfName :: HasADTs => String -> Maybe String
 adtOfName nm = case (ctorInfo nm, fieldInfo nm, testInfo nm) of
   (Just (n, _), _, _)          -> Just n
-  (_, Just (n, _, _, _), _)    -> Just n
+  (_, Just (n, _), _)          -> Just n
   (_, _, Just n)               -> Just n
   _                            -> Nothing
 
@@ -1487,10 +1488,12 @@ adtElimSize = 3
 -- field projection for every field of type @ty@, and at a 'TyBool' target a
 -- constructor test for every constructor.
 --
--- A field of a multi-constructor type is projected only under its own
--- constructor test, @let v = \<value\> in if isC v then f v else \<alt\>@.
--- Unguarded, it is the ADT twin of @head []@ -- 'PredefinedFunctions' states
--- the accessor's applicability as exactly that test -- and a generator
+-- A field of a multi-constructor type is read through its @Maybe@-valued
+-- accessor, @case f \<value\> of { Just x -> x; Nothing -> \<alt\> }@, or by
+-- the partial read under its own
+-- constructor test, @let v = \<value\> in if isC v then f! v else \<alt\>@.
+-- Unguarded, that is the ADT twin of @headPartial []@ -- 'PredefinedFunctions' states
+-- its applicability as exactly that test -- and a generator
 -- emitting partial applications measures the interpreter's error path, not
 -- the compiler. Binding the value first is what keeps the test and the
 -- projection reading *one* draw.
@@ -1510,12 +1513,24 @@ adtElimProds env ty n
             val <- genTypedExprIn env (TyADT owner) half
             alt <- genTypedExprIn env' ty half
             return $ letIn v val
-                   $ ifThenElse (injF ("is" ++ c) [varE v]) (injF f [varE v]) alt
+                   $ ifThenElse (injF ("is" ++ c) [varE v]) (injF (f ++ "!") [varE v]) alt
       | owner <- adtNames
       , (c, fs) <- adtCtors owner
       , (f, fty) <- fs
       , fty == ty
       , let sole = length (adtCtors owner) == 1
+      ] ++
+      [ do let v    = freshName env
+               env' = (v, TyEither TyAny ty) : env
+           val <- genTypedExprIn env (TyADT owner) half
+           alt <- genTypedExprIn env' ty half
+           return $ letIn v (injF f [val])
+                  $ ifThenElse (sisRight (varE v)) (sfromRightPartial (varE v)) alt
+      | owner <- adtNames
+      , length (adtCtors owner) > 1
+      , (_, fs) <- adtCtors owner
+      , (f, fty) <- fs
+      , fty == ty
       ]
     tests =
       [ (\x -> injF ("is" ++ c) [x]) <$> genTypedExprIn env (TyADT owner) (n - 1)
@@ -1536,8 +1551,8 @@ unguardedProjections p = concatMap (go [] . snd) (functions p)
   where
     multiCtorFields =
       [ (f, ":") | f <- ["headPartial", "tailPartial"] ] ++
-      [ (f, c) | d <- adts p, length (constructors d) > 1
-               , (c, fs) <- constructors d, (f, _) <- fs ]
+      [ ("fromLeftPartial", "Left"), ("fromRightPartial", "Right") ] ++
+      [ (f, c) | d <- adts p, isPartialField d, (f, (c, _)) <- fieldReads [d] ]
     go :: [(String, String)] -> Expr -> [String]
     go g e = case node e of
       IfThenElse c t f
@@ -1809,22 +1824,26 @@ adtDeclShrinks p = filter grounded dropCtors ++ dropFields
     shrinkable d = dataName d `notElem` pinned
     used = nub (concatMap (injFNamesOf . snd) (functions p))
     ctorUnused (c, fs) = c `notElem` used && ("is" ++ c) `notElem` used
-                         && all ((`notElem` used) . fst) fs
+                         && all (fieldUnused . fst) fs
+    fieldUnused f = f `notElem` used && (f ++ "!") `notElem` used
     replaceD p0 d' = p0 { adts = [ if dataName d == dataName d' then d' else d | d <- adts p0 ] }
     grounded p' = let ?adts = adts p' in all (\n -> isJust (lookup n adtRanks)) adtNames
     settleDepth d
       | any (any ((== TADT (dataName d)) . snd) . snd) (constructors d) = d
       | otherwise = d { adtDepth = Nothing }
     dropCtors =
-      [ replaceD p (settleDepth d { constructors = dropAt i (constructors d) })
+      [ replaceD p (settleDepth d { constructors = others })
       | d <- adts p, shrinkable d, length (constructors d) > 1
-      , (i, ctor) <- zip [0 ..] (constructors d), ctorUnused ctor ]
+      , (i, ctor) <- zip [0 ..] (constructors d), ctorUnused ctor
+      , let others = dropAt i (constructors d)
+      -- The last constructor's accessors answer their field bare ('fieldRead').
+      , length others > 1 || all (fieldUnused . fst) (concatMap snd others) ]
     dropFields =
       [ (replaceD p (settleDepth d { constructors = [ if c' == c then (c', dropAt i fs) else (c', fs')
                                                     | (c', fs') <- constructors d ] }))
           { functions = [ (nm, dropArg c (length fs) i e) | (nm, e) <- functions p ] }
       | d <- adts p, shrinkable d, (c, fs) <- constructors d
-      , (i, (f, _)) <- zip [0 ..] fs, f `notElem` used ]
+      , (i, (f, _)) <- zip [0 ..] fs, fieldUnused f ]
 
 dropAt :: Int -> [a] -> [a]
 dropAt i xs = take i xs ++ drop (i + 1) xs
@@ -2597,6 +2616,12 @@ tyOfTypedInjF env "headPartial" [x]    = tyOfTypedExprIn env x >>= \t -> case t 
 tyOfTypedInjF env "tailPartial" [x]    = tyOfTypedExprIn env x >>= \t -> case t of
   TyList a -> Just (TyList a)
   _        -> Nothing
+tyOfTypedInjF env "fromLeftPartial" [x]  = tyOfTypedExprIn env x >>= \t -> case t of
+  TyEither a _ -> Just a
+  _            -> Nothing
+tyOfTypedInjF env "fromRightPartial" [x] = tyOfTypedExprIn env x >>= \t -> case t of
+  TyEither _ b -> Just b
+  _            -> Nothing
 tyOfTypedInjF env "left"  [x]    = (`TyEither` TyAny) <$> tyOfTypedExprIn env x
 tyOfTypedInjF env "right" [x]    = TyEither TyAny <$> tyOfTypedExprIn env x
 -- @recip@, the half of @a / b@ the catalog does not own ('genTypedRec''s
@@ -2635,7 +2660,7 @@ tyOfTypedInjF env f args
               if and (zipWith (flip tyGeneralizes) ftys (map unrecoveredAsFree argTys))
                 then Just (TyADT owner) else Nothing
       else Nothing
-  | Just (owner, _, fty, _) <- fieldInfo f, [x] <- args
+  | Just (owner, fty) <- fieldInfo f, [x] <- args
   = tyOfTypedExprIn env x >>= \t ->
       if t == TyADT owner || t == TyAny || t == TyUnrecovered then Just fty else Nothing
   | Just owner <- testInfo f, [x] <- args
