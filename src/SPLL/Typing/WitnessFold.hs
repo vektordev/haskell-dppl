@@ -110,8 +110,12 @@ foldGiven known e = case step of
       IRLetIn n v b
         | not (freeInIR n b) -> fold' b
         | isPath v' -> fold' (substIRVar n v' b)
-        | otherwise -> IRLetIn n v' (fold' b)
+        | otherwise -> IRLetIn n v' (foldGiven (openness ++ known) b)
         where v' = fold' v
+              -- Whether the bound value is a wildcard, where its form says.
+              openness = case anyOf v' of
+                IRConst (VBool o) -> [(IRUnaryOp OpIsAny (IRVar n), o)]
+                _ -> []
       IROp OpAnd a b -> andIR (fold' a) (fold' b)
       IROp OpOr a b -> orIR (fold' a) (fold' b)
       IROp OpMult a b -> case (fold' a, fold' b) of

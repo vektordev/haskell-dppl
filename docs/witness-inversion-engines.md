@@ -1171,6 +1171,9 @@ answers:
   test or read of that answer as the constructor's test or the field
   (`Plan.testedReads`), also through the draw that `case` and `fromMaybe` make of it
   and where it is compared with another `Maybe`.
+  What it reads off a slot that a query leaves open is a wildcard again, and a shape
+  test there is False (`planOpenOr`, `planSafeField`, `planIsCtor`): a world's guard
+  keeps such a read out of the answer, but the read may be bound or shared ahead of it.
 
 Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 `nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,

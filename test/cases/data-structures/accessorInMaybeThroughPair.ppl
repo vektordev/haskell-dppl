@@ -1,0 +1,2 @@
+data O = Nil | Obj px::Float
+main = draw x = Normal in draw o = (if Uniform < 0.6 then Just (if Uniform < 0.6 then Obj (x + 1.0) else Nil) else Nothing) in (case o of { Just v -> Just (isJust (px (fst (v, 0.0)))); Nothing -> Nothing }, o)

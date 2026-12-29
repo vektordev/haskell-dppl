@@ -14,8 +14,8 @@
 # total O2=1.0M/55G b0=990K/58G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
-accessorBesideTestOpen O2=1.1K/28M b0=1.1K/28M
-accessorBesideTestOpenSwapped O2=1.1K/28M b0=1.1K/28M
+accessorBesideTestOpen O2=1.1K/28M b0=1.1K/28M eval-O2=130K eval-O0=270K
+accessorBesideTestOpenSwapped O2=1.1K/28M b0=1.1K/28M eval-O2=45K eval-O0=110K
 accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
 accessorEqualsColorRebuildsSlot O2=1.5K/110M b0=1.5K/110M eval-O2=960K eval-O0=16M
 accessorInMaybeBesideWholeDraw O2=7.5K/240M b0=7.5K/240M
@@ -26,9 +26,9 @@ accessorOfUndrawnConstructor O2=1.7K/39M b0=1.7K/39M eval-O2=330K eval-O0=1.1M
 accessorOfWideScene O2=2.2K/36M b0=2.2K/36M eval-O2=550K eval-O0=590K
 accessorsBesideUnreadArgument O2=1.9K/47M b0=1.9K/47M eval-O2=200K eval-O0=2.8M
 accessorsBesideWholeDraw O2=960/25M b0=960/25M eval-O2=490K eval-O0=1.5M
-accessorsContradict O2=9.0K/1.5G b0=9.0K/1.5G
-accessorsContradictInMixture O2=10K/1.3G b0=10K/1.3G
-accessorsInNestedPairOpen O2=14K/1.4G b0=14K/1.4G
+accessorsContradict O2=9.0K/1.5G b0=9.0K/1.5G eval-O2=400K eval-O0=1.1M
+accessorsContradictInMixture O2=10K/1.3G b0=10K/1.3G eval-O2=150K eval-O0=290K
+accessorsInNestedPairOpen O2=14K/1.4G b0=14K/1.4G eval-O2=180K eval-O0=490K
 accessorsOfListElement O2=1.5K/46M b0=1.5K/46M eval-O2=340K eval-O0=1.5M
 accessorsOfNeuralScene O2=13K/870M b0=13K/870M eval-O2=590K eval-O0=690K
 accessorsOfOneDraw O2=1.2K/31M b0=1.2K/31M eval-O2=610K eval-O0=1.6M
@@ -946,7 +946,7 @@ rewriteProbeHelperTupleShift O2=250/5.8M b0=250/5.8M eval-O2=35K eval-O0=50K
 rewriteProbeHelperTwoArgs O2=320/11M b0=320/11M eval-O2=34K eval-O0=82K
 runtimeNameBinders O2=590/19M b0=590/19M eval-O2=76K eval-O0=130K
 runtimeNameDefinitions O2=380/9.5M b0=380/9.5M eval-O2=71K eval-O0=86K
-scaledAccessorBesideItsDefault O2=1.7K/46M b0=1.7K/46M
+scaledAccessorBesideItsDefault O2=1.7K/46M b0=1.7K/46M eval-O2=210K eval-O0=230K
 scaledFieldBesideFailedEquality O2=610/47M b0=610/47M eval-O2=40K eval-O0=180K
 sceneCountConditionalComposedEdit O2=4.3K/120M b0=12K/880M eval-O2=62G eval-O0=170G
 sceneCountConditionalEdit O2=2.5K/68M b0=5.3K/360M eval-O2=2.5G eval-O0=6.9G
@@ -1019,7 +1019,7 @@ sharedLatentPerSlotHoisted O2=960/41M b0=2.0K/130M eval-O2=5.4M eval-O0=17M
 sharedLatentPlusFresh O2=460/20M b0=520/26M eval-O2=160K eval-O0=210K
 sharedLatentThreeUses O2=370/18M b0=240/16M eval-O2=100K eval-O0=130K
 sharedLatentTupleSlot O2=370/19M b0=250/16M eval-O2=83K eval-O0=110K
-shiftedAccessorOpen O2=1.2K/28M b0=1.2K/28M
+shiftedAccessorOpen O2=1.2K/28M b0=1.2K/28M eval-O2=150K eval-O0=170K
 showcase_either_branch O2=160/16M b0=160/16M eval-O2=55K eval-O0=190K
 showcase_either_const O2=91/2.2M b0=91/2.2M eval-O2=42K eval-O0=44K
 showcase_either_fromLeft O2=340/8.2M b0=180/3.9M eval-O2=140K eval-O0=150K
