@@ -447,19 +447,19 @@ eqInv2 = FDecl (Forall [TV "a"] [] (TVarR (TV "a") `TArrow` (TBool `TArrow` TVar
 -- fPairsFromADT, so list/tuple construction folds into the generic InjF
 -- machinery instead of needing bespoke Expr constructors.
 
--- Applicability guard shared by the Cons inverses: head/tail are undefined on
--- the empty list, so the inversion (and hence the whole Cons inference) is only
--- valid on a non-empty list. Mirrors the empty-list guard the old bespoke Cons
--- inference applied by hand.
-listNonEmpty :: IRExpr
-listNonEmpty = IRUnaryOp OpNot (IROp OpEq (IRVar "b") (IRConst (VList EmptyList)))
+-- Applicability guard shared by the list reads ('headPartialFwd') and the Cons
+-- inverses: head/tail are undefined on the empty list, so the inversion (and
+-- hence the whole Cons inference) is only valid on a non-empty list. Mirrors
+-- the empty-list guard the old bespoke Cons inference applied by hand.
+nonEmpty :: String -> IRExpr
+nonEmpty xs = IRUnaryOp OpNot (IROp OpEq (IRVar xs) (IRConst (VList EmptyList)))
 
 consFwd :: FDecl
 consFwd = FDecl (Forall [TV "a"] [] (TVarR (TV "a") `TArrow` (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a"))))) ["h", "t"] ["b"] (IRConstruct TgCons [IRVar "h", IRVar "t"]) (IRConst (VBool True)) False [("h", IRConst (VFloat 1)), ("t", IRConst (VFloat 1))]
 consInvHead :: FDecl
-consInvHead = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TVarR (TV "a"))) ["b"] ["h"] (IRDestruct AcHead (IRVar "b")) listNonEmpty True [("b", IRConst (VFloat 1))]
+consInvHead = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TVarR (TV "a"))) ["b"] ["h"] (IRDestruct AcHead (IRVar "b")) (nonEmpty "b") True [("b", IRConst (VFloat 1))]
 consInvTail :: FDecl
-consInvTail = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["t"] (IRDestruct AcTail (IRVar "b")) listNonEmpty True [("b", IRConst (VFloat 1))]
+consInvTail = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["t"] (IRDestruct AcTail (IRVar "b")) (nonEmpty "b") True [("b", IRConst (VFloat 1))]
 
 tConsFwd :: FDecl
 tConsFwd = FDecl (Forall [TV "a", TV "b"] [] (TVarR (TV "a") `TArrow` (TVarR (TV "b") `TArrow` Tuple (TVarR (TV "a")) (TVarR (TV "b"))))) ["x", "y"] ["b"] (IRConstruct TgTuple [IRVar "x", IRVar "y"]) (IRConst (VBool True)) False [("x", IRConst (VFloat 1)), ("y", IRConst (VFloat 1))]
@@ -477,17 +477,45 @@ sndFwd = FDecl (Forall [TV "a", TV "b"] [] (Tuple (TVarR (TV "a")) (TVarR (TV "b
 sndInv :: FDecl
 sndInv = FDecl (Forall [TV "a", TV "b"] [] (TVarR (TV "b") `TArrow` Tuple (TVarR (TV "a")) (TVarR (TV "b")))) ["b"] ["a"] (IRConstruct TgTuple [IRConst VAny, IRVar "b"]) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
 
-headFwd :: FDecl
-headFwd = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TVarR (TV "a"))) ["a"] ["b"] (IRDestruct AcHead (IRVar "a")) (IRConst (VBool True)) True [("a", IRConst (VFloat 1))]
-headInv :: FDecl
+-- The partial list reads. 'consInvHead'\/'consInvTail' are the same reads as
+-- inverses of Cons; the surface has the Maybe-valued 'headFwd'\/'tailFwd'.
+headPartialFwd :: FDecl
+headPartialFwd = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TVarR (TV "a"))) ["a"] ["b"] (IRDestruct AcHead (IRVar "a")) (nonEmpty "a") True [("a", IRConst (VFloat 1))]
+headPartialInv :: FDecl
 -- The reconstructed tail is a list slot, so its hole must be the list-shaped
 -- any-value; a scalar one is ill-typed on both text backends. See 'anyOfType'.
-headInv = FDecl (Forall [TV "a"] [] (TVarR (TV "a") `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["a"] (IRConstruct TgCons [IRVar "b", IRConst (anyOfType (ListOf (TVarR (TV "a"))))]) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
+headPartialInv = FDecl (Forall [TV "a"] [] (TVarR (TV "a") `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["a"] (IRConstruct TgCons [IRVar "b", IRConst (anyOfType (ListOf (TVarR (TV "a"))))]) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
+
+tailPartialFwd :: FDecl
+tailPartialFwd = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["a"] ["b"] (IRDestruct AcTail (IRVar "a")) (nonEmpty "a") True [("a", IRConst (VFloat 1))]
+tailPartialInv :: FDecl
+tailPartialInv = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["a"] (IRConstruct TgCons [IRConst VAny, IRVar "b"]) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
+
+-- | @head@ and @tail@ as source has them, total: 'Nothing' (@Left ()@) on the
+-- empty list. See 'fromLeftMaybeFwd'.
+headFwd :: FDecl
+headFwd = maybeOfCons (TVarR (TV "a")) AcHead
+headInv :: FDecl
+headInv = consOfMaybe (TVarR (TV "a")) (\h -> [h, IRConst (anyOfType (ListOf (TVarR (TV "a"))))])
 
 tailFwd :: FDecl
-tailFwd = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["a"] ["b"] (IRDestruct AcTail (IRVar "a")) (IRConst (VBool True)) True [("a", IRConst (VFloat 1))]
+tailFwd = maybeOfCons (ListOf (TVarR (TV "a"))) AcTail
 tailInv :: FDecl
-tailInv = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` ListOf (TVarR (TV "a")))) ["b"] ["a"] (IRConstruct TgCons [IRConst VAny, IRVar "b"]) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
+tailInv = consOfMaybe (ListOf (TVarR (TV "a"))) (\t -> [IRConst VAny, t])
+
+-- | A field of a non-empty list, of the given type, as a @Maybe@.
+maybeOfCons :: RType -> Accessor -> FDecl
+maybeOfCons field acc = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TEither TUnit field))
+  ["b"] ["m"]
+  (IRIf (nonEmpty "b") (IRConstruct TgRight [IRDestruct acc (IRVar "b")]) (IRConstruct TgLeft [IRConst VUnit]))
+  (IRConst (VBool True)) True [("b", IRConst (VFloat 1))]
+
+-- | Its inverse: a list cell around the field, or the empty list.
+consOfMaybe :: RType -> (IRExpr -> [IRExpr]) -> FDecl
+consOfMaybe field cell = FDecl (Forall [TV "a"] [] (TEither TUnit field `TArrow` ListOf (TVarR (TV "a"))))
+  ["m"] ["b"]
+  (IRIf (IRDestruct AcIsRight (IRVar "m")) (IRConstruct TgCons (cell (IRDestruct AcFromRight (IRVar "m")))) (IRConst (VList EmptyList)))
+  (IRConst (VBool True)) True [("m", IRConst (VFloat 1))]
 
 isNullFwd :: FDecl
 isNullFwd = FDecl (Forall [TV "a"] [] (ListOf (TVarR (TV "a")) `TArrow` TBool)) ["a"] ["b"] (IROp OpEq (IRVar "a") (IRConst (VList EmptyList))) (IRConst (VBool True)) True [("a", IRConst (VFloat 1))]
@@ -562,6 +590,10 @@ globalFenv' = [("double", FPair doubleFwd [doubleInv]),
               ("snd", FPair sndFwd [sndInv]),
               ("head", FPair headFwd [headInv]),
               ("tail", FPair tailFwd [tailInv]),
+              -- Partial like 'fromLeftPartial', and as reserved: the fields of a
+              -- `case` arm on a non-empty list.
+              ("headPartial", FPair headPartialFwd [headPartialInv]),
+              ("tailPartial", FPair tailPartialFwd [tailPartialInv]),
               ("apply", FPair applyFwd [applyInv]),
               ("map", FPair mapFwd [mapInv]),
               ("mapLeft", FPair mapLeftFwd [mapLeftInv]),
@@ -675,10 +707,13 @@ isFieldConstructor adtsDecl name =
 -- descend through?" (task @observation-mask-analysis@) — and it must, because
 -- a query @Left ANY@ against a @left (...)@ tree masks every leaf under the
 -- tag, exactly as the design requires.
+--
+-- A function that takes a value apart is none, though its inverse may take its
+-- answer apart too: @fromLeft@ and @head@ answer a @Maybe@, @isNull@ a Bool.
 isObsConstructor :: [ADTDecl] -> String -> Bool
 isObsConstructor adtsDecl name =
   case lookup name (globalFEnv adtsDecl) of
-    Just (FPair FDecl{inputVars=ins, outputVars=[_]} invs) ->
+    Just (FPair FDecl{inputVars=ins, outputVars=[_], deconstructing=False} invs) ->
          not (null ins)
       && length invs == length ins
       && all (\FDecl{inputVars=iv, deconstructing=d} -> length iv == 1 && d) invs

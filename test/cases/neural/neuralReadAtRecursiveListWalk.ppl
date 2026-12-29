@@ -1,5 +1,5 @@
 neural readD :: (Float -> Int) of [0, 1]
-lastOf zs = if isNull (tail zs) then head zs else lastOf (tail zs)
+lastOf zs = case zs of { [] -> 0.0; [z] -> z; _ : rest -> lastOf rest }
 main = draw zs = [Normal, Normal, Normal] in (zs, readD (lastOf zs))
 -- The read's input is a recursive walk over the observed list: a point given
 -- the observation, so the read is the network's own categorical at it (docs

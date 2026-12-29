@@ -1,0 +1,1 @@
+main = head (if Uniform < 0.3 then [] else [Uniform < 0.6, True])

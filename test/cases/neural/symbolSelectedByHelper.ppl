@@ -11,5 +11,5 @@
 -- s, which the enumeration engine binds to each value of pick's domain.
 neural see :: (Symbol -> Bool)
 neural pick :: (Symbol -> Int) of [0, 1]
-main p board = draw s = pick p in draw t = see (nth s board) in (s, t)
-nth k xs = if k == 0 then head xs else nth (k - 1) (tail xs)
+main p board = draw s = pick p in draw t = (case nth s board of { Just img -> see img; Nothing -> False }) in (s, t)
+nth k xs = case xs of { [] -> Nothing; h : t -> if k == 0 then Just h else nth (k - 1) t }

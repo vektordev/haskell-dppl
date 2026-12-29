@@ -107,7 +107,7 @@ listNil  = Constructor "[]" "[]" (Is isNull) [] emptyList (const (Right (ListOf 
   where emptyList e = case node e of
           Constant (VList EmptyList) -> Just []
           _ -> Nothing
-listCons = Constructor ":" ":" (IsNot isNull) [lhead, ltail] (applied "Cons") consType [listNil, listCons]
+listCons = Constructor ":" ":" (IsNot isNull) [lheadPartial, ltailPartial] (applied "Cons") consType [listNil, listCons]
   where consType ts = case ts of
           [x, xs] -> mergeTypes (ListOf x) xs
           _ -> arityError ":"

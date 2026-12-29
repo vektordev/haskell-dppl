@@ -1,7 +1,8 @@
 -- A list index each element decides: nth walks floor(k / 0.25) cells, and k is
 -- the queried sample's first component, so the guard k < 0.25 is mixed across
--- a batch. Batched mode splits the batch at it, since its head arm raises on
--- the elements that walked past the end
+-- a batch. Batched mode splits the batch at it, since the elements of the
+-- batch leave the list at different cells; with a partial `head` the arm raised
+-- on those that had walked past the end
 -- (task batched-conditional-evaluates-a-partial-arm).
-nth k xs = if k < 0.25 then head xs else nth (k - 0.25) (tail xs)
+nth k xs = case xs of { [] -> 0.0; h : t -> if k < 0.25 then h else nth (k - 0.25) t }
 main = draw k = Uniform in (k, nth k [0.2, 0.7, 0.9, 0.4] + Normal)

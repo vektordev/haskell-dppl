@@ -805,7 +805,10 @@ occurrenceValueExprs fcData seeds adtsDecls
           nodes = fieldNodes fcData occs
       in if null found || hasAnyExceptExpr (invValue merged) || knowsReads adtsDecls nodes (chainKnowledge adtsDecls merged)
            then found
-           else maybe found (: []) (solveReads fcData seeds adtsDecls nodes)
+           else case solveReads fcData seeds adtsDecls nodes of
+             Just c -> [c]
+             Nothing | KnowsSome _ <- chainKnowledge adtsDecls merged -> []
+                     | otherwise -> found
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
     -- The value the occurrences themselves are read from is not expanded:
@@ -891,8 +894,8 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
     projected e = case e of
       IRDestruct AcFst x -> Just ("fst", x)
       IRDestruct AcSnd x -> Just ("snd", x)
-      IRDestruct AcHead x -> Just ("head", x)
-      IRDestruct AcTail x -> Just ("tail", x)
+      IRDestruct AcHead x -> Just ("headPartial", x)
+      IRDestruct AcTail x -> Just ("tailPartial", x)
       IRApply (IRVar f) x | f `elem` fieldNames -> Just (f, x)
       _ -> Nothing
     fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]

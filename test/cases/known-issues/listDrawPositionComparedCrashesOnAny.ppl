@@ -1,1 +1,1 @@
-main = draw xs = [Normal, Normal] in (head xs, head (tail xs) < 0.3)
+main = draw xs = [Normal, Normal] in case xs of { a : b : _ -> (a, b < 0.3); _ -> (0.0, False) }

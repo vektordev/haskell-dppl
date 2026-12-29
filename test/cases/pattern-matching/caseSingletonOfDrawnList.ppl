@@ -1,0 +1,1 @@
+main = draw p = [Normal] in case p of { [x] -> x; _ -> 7.0 }

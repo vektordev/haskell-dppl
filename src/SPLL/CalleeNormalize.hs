@@ -25,7 +25,7 @@
 --
 -- * __A callee that denotes a lambda literal is replaced by it__: any accessor
 --   applied to a literal application of the constructor it belongs to —
---   @fst@ \/ @snd@ of a tuple literal, @head@ \/ @tail@ of a list literal,
+--   @fst@ \/ @snd@ of a tuple literal, @headPartial@ \/ @tailPartial@ of a list literal,
 --   @fromLeftPartial@ \/ @fromRightPartial@ of a literal @left@ \/ @right@, a
 --   user-ADT field accessor of a literal constructor application — and
 --   @let@-bound names standing for any of those, are reduced until a @Lambda@
@@ -384,7 +384,7 @@ accessorChain decls = go
                   return (\x -> Expr t (InjF (Named acc) [rebuild x]), inner)
       | otherwise = const Nothing e
     go _ = Nothing
-    isAccessor acc = acc `elem` ["fst", "snd", "head", "tail", "fromLeft", "fromRight", "fromLeftPartial", "fromRightPartial"]
+    isAccessor acc = acc `elem` ["fst", "snd", "head", "tail", "headPartial", "tailPartial", "fromLeft", "fromRight", "fromLeftPartial", "fromRightPartial"]
                   || any (\(_, fs) -> acc `elem` map fst fs) (concatMap constructors decls)
 
 -- | 'reduceCallee' without the environment: only literal constructor
@@ -416,7 +416,7 @@ reduceCallee decls env l = case reduce [] l of
       -- One projection step, stated once for every constructor rather than per
       -- accessor: an accessor applied to a literal application of the
       -- constructor it belongs to is that constructor's corresponding field.
-      -- Both the built-in shapes (@fst@\/@snd@, @head@\/@tail@,
+      -- Both the built-in shapes (@fst@\/@snd@, @headPartial@\/@tailPartial@,
       -- @fromLeftPartial@\/@fromRightPartial@) and user-ADT field accessors are
       -- the same step, so they share the same case; 'accessorField' is the only
       -- thing that knows which is which.
@@ -434,9 +434,9 @@ reduceCallee decls env l = case reduce [] l of
 -- field name /is/ the accessor name ('SPLL.PredefinedFunctions.fPairsFromADT'
 -- registers one @InjF@ per field under exactly that name).
 --
--- Only the /partial/ Either extractors appear here. @fromLeft@ is the total,
--- @Maybe@-returning one — @fromLeft (left x)@ is @Right x@, not @x@ — so it is
--- not a projection and must not reduce like one.
+-- Only the /partial/ extractors appear here. @fromLeft@ and @head@ are total and
+-- return a @Maybe@ — @fromLeft (left x)@ is @Right x@, not @x@ — so they are
+-- not projections and must not reduce like one.
 --
 -- A field name shared by sibling constructors is not ambiguous here, because
 -- the constructor is already known: the lookup is keyed on the pair.
@@ -444,8 +444,8 @@ accessorField :: [ADTDecl] -> String -> String -> Maybe Int
 accessorField decls ctor accessor = case (ctor, accessor) of
   ("TCons", "fst")               -> Just 0
   ("TCons", "snd")               -> Just 1
-  ("Cons",  "head")              -> Just 0
-  ("Cons",  "tail")              -> Just 1
+  ("Cons",  "headPartial")       -> Just 0
+  ("Cons",  "tailPartial")       -> Just 1
   ("left",  "fromLeftPartial")   -> Just 0
   ("right", "fromRightPartial")  -> Just 0
   _ -> listToMaybe

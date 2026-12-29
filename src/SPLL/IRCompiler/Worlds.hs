@@ -406,6 +406,33 @@ mergeWitnessValue p1 p2 = mergeWitnessFields (exposeConstructIR p1) (exposeConst
 mergeWitnessFields :: IRExpr -> IRExpr -> IRExpr
 mergeWitnessFields (IRConstruct TgTuple [a1, b1]) (IRConstruct TgTuple [a2, b2]) =
   IRConstruct TgTuple [mergeWitnessFields a1 a2, mergeWitnessFields b1 b2]
+-- A list cell likewise: two reads of one list witness @h : ANY@ and @ANY : t@
+-- (task test-of-drawn-list-tail-drops-head-density).
+mergeWitnessFields (IRConstruct TgCons fs1) (IRConstruct TgCons fs2) =
+  IRConstruct TgCons (zipWith merge fs1 fs2)
+  where
+    -- Without the runtime pick below, which names each side twice: a list
+    -- pattern of n elements merges 2n reads n cells deep.
+    merge (IRConst VAny) b = b
+    merge a (IRConst VAny) = a
+    merge a b = mergeWitnessFields a b
+-- A failed @isNull@ witnesses a constant cell, @ANY : ANY@.
+mergeWitnessFields (IRConst (VList AnyList)) p2 = p2
+mergeWitnessFields p1 (IRConst (VList AnyList)) = p1
+mergeWitnessFields p1 p2
+  | Just c1 <- constCell p1, isCell p2 = mergeWitnessFields c1 p2
+  | Just c2 <- constCell p2, isCell p1 = mergeWitnessFields p1 c2
+  where
+    constCell (IRConst (VList (ListCont x xs))) = Just (IRConstruct TgCons [IRConst x, IRConst (VList xs)])
+    constCell _ = Nothing
+    isCell e = case e of { IRConstruct TgCons _ -> True; _ -> isJust (constCell e) }
+-- A total read's witness picks the construction at run time: @head xs@
+-- witnesses @h : ANY@ for @Just h@ and @[]@ for @Nothing@. Where the arms of
+-- two such witnesses clash, 'intersectSet'\'s guard has dropped the world.
+mergeWitnessFields (IRIf c a b) p2 | constructs a, constructs b =
+  IRIf c (mergeWitnessFields a p2) (mergeWitnessFields b p2)
+mergeWitnessFields p1 (IRIf c a b) | constructs a, constructs b =
+  IRIf c (mergeWitnessFields p1 a) (mergeWitnessFields p1 b)
 -- A user-ADT constructor, field by field, as a tuple: @isDCons ds@ witnesses
 -- @DCons ANY ANY@, @dig ds * 3 == 21@ witnesses @DCons 7 ANY@, and taking the
 -- first whole (it is no wildcard at its root) answered P(DCons) with the digit
@@ -423,6 +450,15 @@ mergeWitnessFields p1 p2
 -- @Right ANY@, @right m@ at @Right ANY@ witnesses a bare @ANY@, and taking the
 -- latter measured the draw at a sentinel (a type error in its @isLeft@).
 mergeWitnessFields p1 p2 = IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf (irRuntimeContainsAny p1) p2 p1)
+
+-- | A construction or a constant, picked by an @if@ or not.
+constructs :: IRExpr -> Bool
+constructs e = case e of
+  IRConstruct _ _ -> True
+  IRConst _ -> True
+  IRIf _ a b -> constructs a && constructs b
+  IRLetIn _ _ b -> constructs b
+  _ -> False
 
 -- | A witness built with a wildcard inside a constructor (not at its root):
 -- statically a set of values rather than one.
