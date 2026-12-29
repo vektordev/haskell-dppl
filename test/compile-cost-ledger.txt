@@ -18,6 +18,7 @@ accessorEqualsColorRebuildsSlot O2=1.5K/110M b0=1.5K/110M eval-O2=960K eval-O0=1
 accessorOfDrawnObject O2=510/10M b0=510/9.9M eval-O2=230K eval-O0=600K
 accessorOfObjectOfLatentCondition O2=3.0K/94M b0=3.0K/94M eval-O2=320K eval-O0=1.6M
 accessorOfThreeConstructors O2=640/18M b0=640/18M eval-O2=230K eval-O0=800K
+accessorOfUndrawnConstructor O2=1.7K/39M b0=1.7K/39M eval-O2=330K eval-O0=1.1M
 accessorOfWideScene O2=2.2K/36M b0=2.2K/36M eval-O2=550K eval-O0=590K
 accessorsBesideWholeDraw O2=960/25M b0=960/25M eval-O2=490K eval-O0=1.5M
 accessorsOfListElement O2=1.5K/46M b0=1.5K/46M eval-O2=340K eval-O0=1.5M
@@ -178,6 +179,7 @@ betaBernoulliTwoFlips O2=650/26M b0=650/26M eval-O2=57K eval-O0=100K
 call O2=220/8.2M b0=220/8.1M eval-O2=84K eval-O0=150K
 calleeParameterNamedLikeCallerBinder O2=820/24M b0=620/86M eval-O2=390K eval-O0=1.0M
 caseEitherPair O2=740/26M b0=430/20M eval-O2=1.1M eval-O0=2.2M
+caseFieldBesideTestOfIt O2=2.6K/110M b0=2.6K/110M eval-O2=290K eval-O0=1.3M
 caseFieldTestBesideContinuousField O2=950/25M b0=950/25M eval-O2=1.1M eval-O0=3.1M
 caseListOfDraws O2=650/23M b0=650/23M eval-O2=290K eval-O0=710K
 caseListPatternTwoDraws O2=100/2.5M b0=100/2.4M eval-O2=37K eval-O0=42K
@@ -293,6 +295,7 @@ constructorTestBesideFieldOfPairedRecord O2=2.2K/200M b0=2.2K/200M eval-O2=380K 
 constructorTestOfListElement O2=1.1K/32M b0=1.1K/32M eval-O2=320K eval-O0=1.3M
 constructorTestOfTupleComponent O2=770/18M b0=770/18M eval-O2=290K eval-O0=950K
 constructorTestThenFieldTestBesideContinuousField O2=360/20M b0=360/20M eval-O2=33K eval-O0=940K
+constructorTestsExhaustComponent O2=1.1K/35M b0=1.1K/35M eval-O2=140K eval-O0=1.2M
 contradictoryTestsBesideField O2=3.8K/130M b0=3.8K/130M eval-O2=94K eval-O0=310K
 contradictoryTestsInMixture O2=1.3K/61M b0=1.3K/61M eval-O2=50K eval-O0=140K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K

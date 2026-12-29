@@ -1,0 +1,2 @@
+data Two = Lf lf::Float, lk::Int | Rt rt::Float
+main = draw o = (Lf Normal (if Uniform < 0.25 then 1 else 2)) in ((case o of { Lf _ x -> Just x; _ -> Nothing }), (case o of { Lf v1 v2 -> (v2 == 1); _ -> False }))

@@ -36,7 +36,8 @@ import SPLL.Typing.RType
 import PredefinedFunctions
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List (inits, tails, nub)
+import Data.List (find, inits, tails, nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Functor ((<&>))
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
@@ -348,10 +349,10 @@ exceptPoint _ _ WEmpty = ([], WEmpty)
 -- meet, @Obj ANY 0.5@ minus @Nil@, leave the first. Where the point taken away turns
 -- out to hold all of it (@(1, (2, ANY))@ minus @(1, ANY)@, 'coversAt'), nothing is left,
 -- which a mass minus itself does not say.
-exceptPoint _ p (WPoint q c)
+exceptPoint ds p (WPoint q c)
   | neverMeet q p = ([], WPoint q c)
   | covers p q = ([], WEmpty)
-  | staticallyPartial (exposeConstructIR q) = ([ notIR g | let g = coversAt p q, g /= constFalseIR ], WExcept (WPoint q c) p)
+  | staticallyPartial (exposeConstructIR q) = ([ notIR g | let g = coversAt ds p q, g /= constFalseIR ], WExcept (WPoint q c) p)
 exceptPoint _ p (WPoint q c) =
   ( [tolerateAny q (notIR (IROp OpEq q p))]
   , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
@@ -365,17 +366,24 @@ exceptPoint ds p s
           WExcept s' q -> (q :) <$> takenFromAll s'
           _ -> Nothing
 
--- | Whether points name every constructor of their type, with all fields open.
+-- | Whether patterns of open fields leave nothing of their type: every constructor of it,
+-- @Nil@ and @Obj ANY ANY@, or those of one of its fields, @(Nil, ANY)@ and
+-- @(Obj ANY ANY, ANY)@.
 exhausts :: [ADTDecl] -> [IRExpr] -> Bool
-exhausts ds ps = any (all (`elem` names)) (types ++ [["True", "False"], [show TgLeft, show TgRight]])
+exhausts ds ps = any open ps || any (all covered) (nubOrd (mapMaybe (family . fst) built))
   where
-    types = [ map fst (constructors d) | d <- ds, any ((`elem` names) . fst) (constructors d) ]
-    names = mapMaybe (name . snd . splitPrefix . exposeConstructIR) ps
-    name e = case e of
-      IRConst (VBool b) -> Just (show b)
-      _ -> case constructionIR e of
-        Just (_, c, fs) | all open fs -> Just c
-        _ -> Nothing
+    built = mapMaybe (named . snd . splitPrefix . exposeConstructIR) ps
+    named e = case e of
+      IRConst (VBool b) -> Just (show b, [])
+      _ -> (\(_, c, fs) -> (c, fs)) <$> constructionIR e
+    family c = find (c `elem`) ([ map fst (constructors d) | d <- ds ]
+      ++ [["True", "False"], [show TgLeft, show TgRight], [show TgTuple], ["[]", show TgCons]])
+    covered c = case [ fs | (c', fs) <- built, c' == c ] of
+      [] -> False
+      rows@(fs : _) -> null fs || or [ exhausts ds column
+                                     | i <- [0 .. length fs - 1]
+                                     , let column = [ r !! i | r <- rows, and [ open f | (j, f) <- zip [0 ..] r, j /= i ] ]
+                                     , not (null column) ]
     open f = f `elem` [IRConst VAny, IRConst (VList AnyList)]
 
 -- | A point constraint meeting an interval one. The point normally wins (it is
@@ -535,23 +543,31 @@ covers p q = p == q || case (built p, built q) of
       IRConst (VList AnyList) -> True
       _ -> covers f g
 
--- | Bool IR: 'covers', decided at run time where a field is a literal and the other's
--- value is read off the observation. Two such reads are not compared: an @ANY@ may be
--- anywhere in them.
-coversAt :: IRExpr -> IRExpr -> IRExpr
-coversAt p q
+-- | Bool IR: 'covers', decided at run time where a field of the first is a literal or a
+-- construction and the other's value is read off the observation. Two such reads are not
+-- compared: an @ANY@ may be anywhere in them.
+coversAt :: [ADTDecl] -> IRExpr -> IRExpr -> IRExpr
+coversAt ds p q
   | covers p q = constTrueIR
   | otherwise = case (built p, built q) of
       (Just (_, c, fs), Just (_, d, gs))
-        | c == d -> foldr (\g acc -> if constFalseIR `elem` [g, acc] then constFalseIR else pickIR g acc constFalseIR) constTrueIR (zipWith field fs gs)
+        | c == d -> foldr both constTrueIR (zipWith field fs gs)
         | otherwise -> constFalseIR
       _ -> constFalseIR
   where
-    built = constructionIR . snd . splitPrefix . exposeConstructIR
+    -- The fields under the bindings they read.
+    built e = let (binds, core) = splitPrefix (exposeConstructIR e)
+                  under x = foldr (\(n, v) b -> if freeInIR n b then IRLetIn n v b else b) x binds
+              in (\(_, c, fs) -> ((), c, map under fs)) <$> constructionIR core
+    both a b = if constFalseIR `elem` [a, b] then constFalseIR else pickIR a b constFalseIR
     field f g
       | f `elem` [IRConst VAny, IRConst (VList AnyList)] = constTrueIR
-      | scalar f || scalar g, IRConst VAny `notElem` [f, g] = pickIR (isAnyIR g) constFalseIR (tolerateAny f (foldStatic (IROp OpEq f g)))
-      | otherwise = coversAt f g
+      | scalar f || scalar g, IRConst VAny `notElem` [f, g] = known g (tolerateAny f (foldStatic (IROp OpEq f g)))
+      | Just _ <- built f, Just _ <- built g = coversAt ds f g
+      | Nothing <- built g, Just (isIt, fields) <- fieldsAs ds (snd (splitPrefix (exposeConstructIR f))) g =
+          known g (both isIt (coversAt ds f fields))
+      | otherwise = constFalseIR
+    known g = pickIR (isAnyIR g) constFalseIR
     scalar e = case e of
       IRConst v -> case v of { VInt _ -> True; VBool _ -> True; VSymbol _ -> True; VFloat _ -> True; VUnit -> True; _ -> False }
       _ -> False
@@ -1028,7 +1044,7 @@ measureSet meta v (WExcept s p) | takesPart s = do
   sRes <- scopedMeasureSet metaSub v s
   ptO <- scoped (measureSet metaSub v left)
   ptRes <- guardedResult (semiringOf meta) "except_pt" guards ptO
-  mixSubP (semiringOf meta) (rBranches sRes) sRes ptRes
+  remainder (semiringOf meta) sRes ptRes
   where takesPart set = case set of
           WPoint _ _ -> True
           WExcept _ _ -> staticallyPartial p
@@ -1047,7 +1063,7 @@ measureSet meta v (WExcept s p) = do
         _ -> False
       guards = [memberGuard rt p s | not isOwnBound]
   ptRes <- guardedResult (semiringOf meta) "except_pt" guards ptO
-  mixSubP (semiringOf meta) (rBranches sRes) sRes ptRes
+  remainder (semiringOf meta) sRes ptRes
 -- Each side is measured in its own scope and keeps its own bindings, so
 -- the untaken side's work sits under the selecting 'IRIf' rather than being
 -- hoisted in front of it -- the same reason 'measureWorlds' scopes a world's
@@ -1084,6 +1100,20 @@ measureSet meta v (WChoice c a b) = do
       setVariables [(w, IRIf c (closeExpr oa packResult) (closeExpr ob packResult))]
       return (unpackResult w)
   where resultFields r = [unP (rProb r), rDim r, rBranches r, rImposs r]
+
+-- | A set's measure less that of what is taken out of it ('mixSubP'). Of two masses
+-- nothing is left where the first is not the greater, and that is impossible, as an empty
+-- interval is: the set held nothing else that the draw can be.
+remainder :: Semiring -> PResult -> PResult -> CompilerMonad PResult
+remainder sr sRes ptRes = do
+  whole <- mkVariable "set_mass"
+  taken <- mkVariable "taken_mass"
+  setVariables [(whole, unP (rProb sRes)), (taken, unP (rProb ptRes))]
+  let isMass r = IROp OpEq (rDim r) dim0
+      nothingLeft = foldr (\g acc -> pickIR (foldStatic g) acc constFalseIR) (notIR (IROp OpGreaterThan (IRVar whole) (IRVar taken)))
+                      [notIR (rImposs ptRes), isMass sRes, isMass ptRes]
+  impossibleWhen nothingLeft <$>
+    mixSubP sr (rBranches sRes) sRes { rProb = sealP (IRVar whole) } ptRes { rProb = sealP (IRVar taken) }
 
 -- | 'measureSet' in its own scope, its bindings re-attached to the
 -- result: inline in the one field that reads them, else bound once

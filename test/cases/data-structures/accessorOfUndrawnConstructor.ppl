@@ -1,0 +1,4 @@
+data Color = Red | Green
+data Mark = None | Flag on::Bool | Tint color::Color, dark::Bool
+mark = if Uniform < 0.6 then Tint (if Uniform < 0.25 then Red else Green) (Uniform < 0.7) else Flag (Uniform < 0.7)
+main = if Uniform < 0.5 then (draw m = mark in (isTint m, (on m, 0.0))) else (False, (Nothing, Normal))

@@ -15,6 +15,7 @@
 absNTopLevelSetWitness absN.prob=3
 accessorEqualsColorRebuildsSlot main.prob=18
 accessorOfObjectOfLatentCondition main.prob=48 main__m01.prob=16 main__m10.prob=10
+accessorOfUndrawnConstructor main.prob=3
 accessorsOfListElement main.prob=6
 accessorsOfNeuralScene main.prob=12
 accessorsOfRecordSlotOneOpen main.prob=84 main__m001.prob=36 main__m010.prob=36 main__m011.prob=12 main__m100.prob=12 main__m101.prob=22 main__m110.prob=22
@@ -28,7 +29,7 @@ adtConstructorTestNamedRuntimeTest main.integ=6 main.prob=8
 adtCtorInverseOnWildcardSample main.prob=6
 adtNeuralCountingAccum addTerm.prob=3
 adtNeuralCountingFlat countRed.prob=4
-adtTwoFieldCtorInverseOnWildcardSample main.prob=46
+adtTwoFieldCtorInverseOnWildcardSample main.prob=62
 affineChainEndpoint main.prob=3
 affineChainPartial main__m10.prob=3
 aliasChainOfStructuredDrawAnyMarginal main__m01.prob=3 main__m10.prob=9
@@ -52,6 +53,7 @@ applyEnumForwardOnly notB.prob=3
 applyEnumOperandPair sel.prob=3
 betaBernoulliTwoFlips main__m011.prob=7
 call distr.integ=3 distr.prob=3
+caseFieldBesideTestOfIt main.prob=26 main__m01.prob=13 main__m10.prob=12
 caseFieldTestBesideContinuousField main.prob=3
 caseMaybeContinuous main.prob=3
 caseOnAccessor main.integ=4 main.prob=5
@@ -127,9 +129,10 @@ connectiveOverRecordWithContinuousFieldInline main.integ=5 main.prob=5
 connectiveOverRecordWithContinuousFieldOr main.integ=5 main.prob=5
 constantListCdfComponentwise main.integ=4 main.prob=8
 constructorTestBesideAccessor main.prob=6 main__m001.prob=3 main__m010.prob=3 main__m100.prob=3 main__m101.prob=4
-constructorTestBesideFieldOfPairedRecord main.prob=146 main__m001.prob=34 main__m010.prob=5 main__m011.prob=6 main__m100.prob=73 main__m101.prob=10 main__m110.prob=18
+constructorTestBesideFieldOfPairedRecord main.prob=146 main__m001.prob=41 main__m010.prob=5 main__m011.prob=6 main__m100.prob=73 main__m101.prob=10 main__m110.prob=18
 constructorTestOfListElement main.prob=5
 constructorTestThenFieldTestBesideContinuousField main.integ=4 main.prob=4
+constructorTestsExhaustComponent main.integ=3 main.prob=3
 contradictoryTestsBesideField main.prob=6 main__m001.prob=6 main__m010.prob=6 main__m011.prob=7 main__m101.prob=6
 contradictoryTestsInMixture main.prob=18
 countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
@@ -370,7 +373,7 @@ scaledFieldBesideFailedEquality main.prob=13 main__m01.prob=8 main__m10.prob=4
 sceneCountConditionalComposedEdit main.writeLogits=8
 sceneCountConditionalEdit main.writeLogits=8
 sceneSaturatingCountEdit main.writeLogits=8
-secondConstructorTestOfComponent main.integ=4 main.prob=4
+secondConstructorTestOfComponent main.integ=3 main.prob=3
 setWitnessEqFalseInTupleArmApplied main__m1.prob=16
 setWitnessEqualityThroughExpOffImage main.integ=11 main.prob=11
 setWitnessExceptInteriorPoint main.prob=4
@@ -419,7 +422,7 @@ tupleDrawFieldAliasInTwoSums main.prob=38 main__m010.prob=33 main__m011.prob=4
 tupleDrawFieldBesideItsSquare main.prob=18 main__m001.prob=6 main__m010.prob=10 main__m011.prob=6 main__m100.prob=9 main__m101.prob=6 main__m110.prob=11
 tupleDrawFieldBesideSumOfFields main.prob=18
 tupleDrawFieldReadInItsOwnSum main.prob=18 main__m001.prob=9 main__m010.prob=10 main__m011.prob=11
-tupleDrawThreeFieldsEqualityTestFalseArm main.prob=25 main__m001.prob=10 main__m010.prob=20 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
+tupleDrawThreeFieldsEqualityTestFalseArm main.prob=25 main__m001.prob=12 main__m010.prob=22 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
 tupleDrawThreeFieldsEqualityTestTrueArm main.prob=25
 tupleDrawTriangularReads main.prob=37
 tupleDrawWrappedTwice main.prob=36 main__m10.prob=10
