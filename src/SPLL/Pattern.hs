@@ -278,16 +278,19 @@ data Arm = Arm { armOpen :: [(Place, Constructor, [Pattern])], armBinds :: [(Str
 -- A scrutinee written as a constructor application that some pattern looks
 -- into is not a value of its own but its fields side by side, each with its own
 -- name: @case (a, b) of { (Obj _ x, True) -> .. }@ tests @a@ and @b@, not
--- projections of a drawn pair. Anything else is one value under one name.
+-- projections of a drawn pair. Anything else is one value under one name, and so
+-- is an application some pattern names whole while none tests a field: @p@ in
+-- @{ (p, True) -> p; ((a, b), _) -> .. }@ is then the drawn pair itself.
 splitScrutinee :: Monad m => m String -> [Pattern] -> Expr -> m (Expr, [(String, Expr, [Pattern])])
 splitScrutinee fresh ps e = case [ c | PCon c _ <- ps ] of
-  (c : _) | Just (k, args) <- literalOf (conFamily c) e -> do
+  (c : _) | Just (k, args) <- literalOf (conFamily c) e, not (named && all irrefutable ps) -> do
     parts <- sequence [ splitScrutinee fresh [ qs !! i | PCon c' qs <- ps, conName c' == conName k ] arg
                       | (i, arg) <- zip [0 ..] args ]
     return (setSubExprs e (map fst parts), concatMap snd parts)
   _ -> do
     n <- fresh
     return (var n, [(n, e, ps)])
+  where named = not (null [ () | PVar _ <- ps ])
 
 -- | @caseTree bind v arms@: the @case@ of @v@, names or constructors applied to
 -- them ('splitScrutinee'), as nested conditionals. The arms must be exhaustive ('uncovered'). @bind@ attaches a

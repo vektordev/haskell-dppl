@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw b = Uniform < 0.3 in if b then (x, True) else (x, b)
