@@ -677,12 +677,15 @@ mergeWitnessFields ds p1@(IRConstruct TgTuple [_, _]) p2 | staticallyPartial p1,
   IRIf (IRUnaryOp OpIsAny p2) p1 (mergeWitnessFields ds p1 (projections p2))
 mergeWitnessFields ds p1 p2@(IRConstruct TgTuple [_, _]) | staticallyPartial p2, not (constructs p1) =
   IRIf (IRUnaryOp OpIsAny p1) p2 (mergeWitnessFields ds (projections p1) p2)
--- The same for a constructor of a user ADT: @l o == Just 0.8@ beside the whole of @o@.
+-- The same for a constructor among several: @l o == Just 0.8@ beside the whole of @o@,
+-- @isJust (px v)@ in a @Just v@ beside the whole @Maybe@.
 mergeWitnessFields ds p1 p2
   | staticallyPartial p1, not (constructs p2), Just (isIt, fields) <- fieldsAs ds p1 p2 =
-      IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf isIt (mergeWitnessFields ds p1 fields) p1)
+      IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf isIt (mergeWitnessFields ds (spelled p1) fields) p1)
   | staticallyPartial p2, not (constructs p1), Just (isIt, fields) <- fieldsAs ds p2 p1 =
-      IRIf (IRUnaryOp OpIsAny p1) p2 (IRIf isIt (mergeWitnessFields ds fields p2) p2)
+      IRIf (IRUnaryOp OpIsAny p1) p2 (IRIf isIt (mergeWitnessFields ds fields (spelled p2)) p2)
+  -- A constant one as the construction of its fields.
+  where spelled p = maybe p (\(build, _, fs) -> build fs) (constructionIR p)
 -- A bare wildcard on the second side is the least informative witness of all,
 -- so the first wins even when it is only partly known: @isRight m@ witnesses
 -- @Right ANY@, @right m@ at @Right ANY@ witnesses a bare @ANY@, and taking the
@@ -746,10 +749,16 @@ projections e = IRConstruct TgTuple [IRDestruct AcFst e, IRDestruct AcSnd e]
 -- | Whether a value has the constructor of a construction, and the value spelled
 -- as that construction of its fields.
 fieldsAs :: [ADTDecl] -> IRExpr -> IRExpr -> Maybe (IRExpr, IRExpr)
-fieldsAs ds built e = do
-  (c, _) <- ctorSpineIR built
-  fs <- listToMaybe [ map fst fs | d <- ds, (c', fs) <- constructors d, c' == c ]
-  Just (IRApply (IRVar ("is" ++ c)) e, foldl IRApply (IRVar c) [ IRApply (IRVar f) e | f <- fs ])
+fieldsAs ds built e
+  | Just (_, c, _ : _) <- constructionIR built, Just r <- lookup c
+      [ (show TgLeft, (IRDestruct AcIsLeft e, IRConstruct TgLeft [IRDestruct AcFromLeft e]))
+      , (show TgRight, (IRDestruct AcIsRight e, IRConstruct TgRight [IRDestruct AcFromRight e]))
+      , (show TgCons, ( notIR (IROp OpEq e (IRConst (VList EmptyList)))
+                      , IRConstruct TgCons [IRDestruct AcHead e, IRDestruct AcTail e])) ] = Just r
+  | otherwise = do
+      (_, c, _) <- constructionIR built
+      fs <- listToMaybe [ map fst fs | d <- ds, (c', fs) <- constructors d, c' == c ]
+      Just (IRApply (IRVar ("is" ++ c)) e, foldl IRApply (IRVar c) [ IRApply (IRVar f) e | f <- fs ])
 
 -- | A construction or a constant, picked by an @if@ or not.
 constructs :: IRExpr -> Bool
@@ -1009,9 +1018,18 @@ measureWorlds sr rd worlds
               -- field. The set measure's own bindings join them there.
               else closeResult sr "world" (wGuards w) world
     -- A density's flag: one of its structural guards fails.
-    guardsFail w = case wGuards w ++ concat [ gs | PLeafPt _ _ _ gs <- leafCons w ] of
-      [] -> constFalseIR
-      gs -> notIR (foldr1 andIR gs)
+    -- Each guard under those before it, which protect it ('andIR' evaluates both of its
+    -- operands).
+    guardsFail w = foldl (\acc g -> pickIR acc constTrueIR g) constFalseIR
+      (map (\g -> foldStatic (notIR g)) (wGuards w ++ concat [ gs | PLeafPt _ _ _ gs <- leafCons w ])
+       ++ concatMap noMass (leafCons w) ++ [ IROp OpEq m (srZero sr) | WMass m <- wFactors w ])
+    -- What leaves a discrete leaf or an interval without mass: no slot is allowed.
+    noMass c = case c of
+      PLeafCon _ slots | any ((== constTrueIR) . foldStatic . snd) slots -> []
+                       | otherwise -> [notIR (foldr (orIR . snd) constFalseIR slots)]
+      PLeafEq _ lo hi x True _ -> [notIR (intInRange lo hi x)]
+      PLeafIvl _ (WFinite l) (WFinite h) -> [notIR (IROp OpGreaterThan h l)]
+      _ -> []
 
 -- | Dimensionality of a world's PLAN-LEAF mass: one per point constraint (a
 -- univariate density); discrete slots, CDF intervals, pairwise couplings and

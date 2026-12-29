@@ -1,0 +1,3 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+main = draw x = Normal in draw o = (if Uniform < 0.6 then Just (if Uniform < 0.6 then Obj (if Uniform < 0.4 then Red else Green) (x + 1.0) else Nil) else Nothing) in (case o of { Just v -> Just (isJust (col v)); Nothing -> Nothing }, o)
