@@ -210,12 +210,21 @@ knownDivergences =
   -- @fst (e, 0.0)@): the scale of the outer one is applied to the value as a
   -- whole, a point-mass field included (0.25 for 0.5). Pinned by
   -- known-issues/densityOfNestedPairHelpersScalesPointMass.
-  , Known "densityOfScaledPairMixtureWithAtoms" HelperExtract "" nestedPairScale
+  , Known "densityOfScaledPairMixtureWithAtoms" HelperExtract "f: extract (TCons (mult" nestedPairScale
+  , Known "densityOfScaledPairMixtureWithAtoms" HelperExtract "main: extract (f p)" nestedPairScale
   , Known "densityOfScaledPairMixtureWithAtoms" TupleLaw "pair-fst (if" nestedPairScale
-  , Known "densityOfPairMadePastUnreadArgument" HelperExtract "" nestedPairScale
+  , Known "densityOfPairMadePastUnreadArgument" HelperExtract "f: extract (TCons (mult" nestedPairScale
+  , Known "densityOfPairMadePastUnreadArgument" HelperExtract "main: extract (f p)" nestedPairScale
   , Known "densityOfPairMadePastUnreadArgument" TupleLaw "pair-fst (h2" nestedPairScale
-  , Known "cdfDrawnPairNegativeScaleOfAtoms" HelperExtract "" nestedPairScale
+  , Known "cdfDrawnPairNegativeScaleOfAtoms" HelperExtract "f: extract (TCons (mult" nestedPairScale
+  , Known "cdfDrawnPairNegativeScaleOfAtoms" HelperExtract "main: extract (f p)" nestedPairScale
   , Known "cdfDrawnPairNegativeScaleOfAtoms" TupleLaw "pair-fst (TCons" nestedPairScale
+  -- A read of the helper's parameter behind @fst (e, 0.0)@, in the helper or
+  -- around its call, does not recover it where the read beside it goes through a
+  -- zero factor. Pinned by
+  -- known-issues/zeroScaledSlotBesideWrappedReadInHelper.
+  , Known "zeroScaledSlotInHelperArm" TupleLaw "h: pair-fst" zeroFactorComputedRead
+  , Known "zeroScaledSlotInHelperArm" TupleLaw "main: pair-fst (h " zeroFactorComputedRead
   ] ++
   -- `v < 1.0` flipped to `not ((1.0 < v) || (1.0 == v))` beside `v == 1.0`:
   -- the strict half keeps the atom at 1.0 as a member (1.4207 for 0.9207).
@@ -228,6 +237,7 @@ knownDivergences =
     hiddenNegation = "if-complement-drops-hidden-negation-density"
     helperReread = "structured-draw-reread-through-helper-still-drops-field"
     equalityLosesField = "three-field-draw-with-an-equality-test-loses-a-field"
+    zeroFactorComputedRead = "zero-scaled-read-beside-a-computed-read-in-a-helper-impossible"
     nestedPairScale = "cdf-of-nested-pair-helpers-with-negative-factor-refused"
     wildcardLeafNoDomain = "wildcard-leaf-without-domain-reaches-reads-as-value"
 

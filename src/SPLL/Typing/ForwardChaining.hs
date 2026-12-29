@@ -2328,7 +2328,7 @@ mergeExpr _ _ _ [x] = x
 -- A read through a product that may have a zero factor ('invFree') does not
 -- give the value there. Another read that never divides by zero does.
 mergeExpr _ _ _ (c : cs)
-  | invFree c /= IRConst (VBool False), all (knowsAll . chainKnowledge []) (c : cs)
+  | invFree c /= IRConst (VBool False), not (any (holdsHole . invValue) (c : cs))
   , sure : _ <- filter (isNothing . snd . splitGuard . invGuard) cs =
       let free = IRIf (invReadsAny c) (IRConst (VBool False)) (invFree c)
           pick field = IRIf free (field sure) (field c)

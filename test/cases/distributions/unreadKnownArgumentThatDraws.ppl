@@ -1,2 +1,0 @@
-f a b = (b, False)
-main = (f (fst (1.0, Normal)) 1.0, f (fst (right True, left (if Uniform < 0.5 then 2 else 1))) Uniform)

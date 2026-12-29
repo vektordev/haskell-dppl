@@ -446,7 +446,6 @@ twiceApplicationTop main.integ=8 main.prob=5
 twoIsLeftSplitsInOneBatch main.integ=8 main.prob=10
 uniformIf main.integ=4 main.prob=4
 uniformNeg main.prob=3
-unreadKnownArgumentThatDraws main.prob=3
 wideTupleTypeCheck main.integ=218 main.prob=1090
 witnessThroughDetIfElse main.prob=10 main__m01.prob=10 main__m11.prob=8
 witnessThroughDetIfNamed f.integ=3 f.prob=6 main.prob=12

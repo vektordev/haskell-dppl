@@ -1110,7 +1110,6 @@ uniformNeg O2=85/3.9M b0=85/3.8M eval-O2=29K eval-O0=45K
 uniformSub O2=65/1.8M b0=65/1.8M eval-O2=42K eval-O0=49K
 unitFactorHelper O2=100/3.1M b0=100/3.1M eval-O2=27K eval-O0=28K
 unpackNeuralADT O2=290/6.3M b0=300/6.3M eval-O2=740 eval-O0=740
-unreadKnownArgumentThatDraws O2=770/12M b0=770/12M eval-O2=76K eval-O0=96K
 unwitnessedGaussianLetChain O2=58/2.0M b0=58/1.9M eval-O2=40K eval-O0=42K
 varAlias O2=170/2.7M b0=170/2.7M eval-O2=39K eval-O0=41K
 wideProductSceneCount O2=8.3K/210M b0=6.4K/170M eval-O2=910M eval-O0=6.7G

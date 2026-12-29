@@ -1,0 +1,2 @@
+h k y = (0.0 * y, k * y)
+main = draw y = Normal in draw x = Uniform in if x < 0.5 then (1.0, h 1.0 y) else (2.0, h 2.0 y)

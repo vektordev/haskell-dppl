@@ -809,8 +809,7 @@ tries them as a declared list. The engines:
   the argument is handed on to that one slot. The cumulative variant is refused
   where an argument is read more than once. An argument the function never reads
   is replaced by a hole first (`withoutUnreadArguments`): it integrates out to
-  one, and generating the call would draw it. The same for one whose value is
-  known though generating it draws (`fst (True, Uniform)`). An unread last argument is a dead
+  one, and generating the call would draw it. An unread last argument is a dead
   binding (`deadBinding`): the body is compiled with the leading parameters read
   as the call's arguments. A known value whose computation still draws something
   nothing reads (`drawsUnread`) is answered by the callee's inference function,
