@@ -928,10 +928,37 @@ shareBound e k = do
 -- it twice changes nothing). Nothing for the empty list and for a list only
 -- known at run time.
 listSpine :: IRExpr -> Maybe (IRExpr, IRExpr)
-listSpine (IRConst (VList (ListCont x rest))) = Just (IRConst x, IRConst (VList rest))
-listSpine (IRConstruct TgCons [h, t]) = Just (h, t)
-listSpine (IRLetIn n e b) = listSpine (substIRVar n e b)
-listSpine _ = Nothing
+listSpine e = case constructedValue [] e of
+  Just (_, IRConst (VList (ListCont x rest))) -> Just (IRConst x, IRConst (VList rest))
+  Just (env, IRConstruct TgCons [h, t]) -> Just (wrapUnder env h, wrapUnder env t)
+  _ -> Nothing
+
+-- | The construction or constant an expression evaluates to, where it shows
+-- syntactically, under the bindings around it (innermost first). A variable
+-- is followed to its binding, an applied lambda (a generated @draw@) is read
+-- as the let it denotes, and a field of a construction as that field.
+constructedValue :: [(Varname, IRExpr)] -> IRExpr -> Maybe ([(Varname, IRExpr)], IRExpr)
+constructedValue env e = case e of
+  IRConst _ -> Just (env, e)
+  IRConstruct _ _ -> Just (env, e)
+  IRLetIn n v b -> constructedValue ((n, v) : env) b
+  IRApply (IRLambda n b) v -> constructedValue ((n, v) : env) b
+  IRVar n | (_, (_, v) : outer) <- break ((== n) . fst) env -> constructedValue outer v
+  IRDestruct acc x -> constructedValue env x >>= \(inner, v) -> case (acc, v) of
+    (AcFst, IRConstruct TgTuple [a, _]) -> constructedValue inner a
+    (AcSnd, IRConstruct TgTuple [_, b]) -> constructedValue inner b
+    (AcHead, IRConstruct TgCons [h, _]) -> constructedValue inner h
+    (AcTail, IRConstruct TgCons [_, t]) -> constructedValue inner t
+    (AcFromLeft, IRConstruct TgLeft [a]) -> constructedValue inner a
+    (AcFromRight, IRConstruct TgRight [a]) -> constructedValue inner a
+    (AcFst, IRConst (VTuple a _)) -> Just ([], IRConst a)
+    (AcSnd, IRConst (VTuple _ b)) -> Just ([], IRConst b)
+    _ -> Nothing
+  _ -> Nothing
+
+-- | A part of a construction put back under the bindings it reads.
+wrapUnder :: [(Varname, IRExpr)] -> IRExpr -> IRExpr
+wrapUnder env x = pruneDeadLetIns (foldl (\acc (n, e) -> IRLetIn n e acc) x env)
 
 -- | The runtime diagnostic for a cdf() query that reaches a function-valued component.
 functionCdfMessage :: String
@@ -1016,18 +1043,9 @@ equalityGuard rt v sample =
 -- spelling @let z = (let a = .. in let b = .. in (a, b)) in let r = z in r@.
 -- An applied lambda (a generated @draw@) is read as the let it denotes.
 constructedTuple :: IRExpr -> Maybe (IRExpr -> IRExpr, IRExpr, IRExpr)
-constructedTuple = go []
-  where
-    -- The enclosing bindings, innermost first.
-    go env (IRConstruct TgTuple [a, b]) = Just (wrapUnder env, a, b)
-    go env (IRLetIn n e inner) = go ((n, e) : env) inner
-    -- A @draw@ in the value is a redex: the let it denotes.
-    go env (IRApply (IRLambda n inner) e) = go ((n, e) : env) inner
-    go env (IRVar v) = case break ((== v) . fst) env of
-      (_, (_, e) : outer) -> go outer e
-      _ -> Nothing
-    go _ _ = Nothing
-    wrapUnder env x = pruneDeadLetIns (foldl (\acc (n, e) -> IRLetIn n e acc) x env)
+constructedTuple e = case constructedValue [] e of
+  Just (env, IRConstruct TgTuple [a, b]) -> Just (wrapUnder env, a, b)
+  _ -> Nothing
 
 -- | 'equalityGuard' of a value computed once: bound to @name@ ahead of the
 -- guard, which reads it per field, unless it is a tuple built syntactically

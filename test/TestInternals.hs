@@ -4123,13 +4123,17 @@ tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more t
            -- Read once by the call, and there by a computed draw read twice (0
            -- at (0.4, 0.3) for Phi(-0.35), task helper-param-scaled-side-operand-no-probability).
            , "f x = draw u = x + 0.5 in (u, 2.0 * u)\nmain = draw x = Normal in f x"
+           -- By a function drawn around the binding.
+           , "main = draw f = (\\r -> (exp r, r)) in draw v = Normal in f v"
            , "f x a = (x, a * x)\nmain = f Uniform 0.7"
            , "f a x b = draw u = x in (a * u, b * u)\nmain = f 0.7 Normal 2.0" ]
   ] ++
   [ testCase src $ do
       let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
       expectVariantRefused "main" "integ" "binding more than one random argument" (compile defaultCompilerConfig prog)
-  -- The last random argument is read once, the slots of the others were dropped.
+  -- The last random argument is read once, but another one reaches two slots.
+  -- Arguments in slots of their own are answered (corpus
+  -- higher-order/cdfHelperTwoRandomTrailingArgument).
   | src <- [ "f x y a = (a * x, x + y)\nmain = f Normal Normal 0.7"
            , "f x y z a = draw u = x + y in ((u + y, a * u), z)\nmain = f Normal Normal Normal 0.7" ]
   ]

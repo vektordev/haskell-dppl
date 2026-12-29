@@ -16,6 +16,7 @@ module SPLL.IRCompiler.MetBounds (
   SlotPath,
   WitnessOrigin,
   witnessOrigin,
+  readsSeveralSlots,
   metSlots,
   waivedBelow,
   waivedInWitness,
@@ -112,6 +113,13 @@ witnessOrigin adtsDecls seed = origin (Map.singleton seed (SlotItself []))
           (Built c as, Built d bs) | c == d -> Built c (zipWith ifValue as bs)
           _ | [Just p] <- nub (slots a ++ slots b) -> ComputedFrom p
             | otherwise -> OriginUnknown
+
+-- | Whether some part of a witness was computed from several slots.
+readsSeveralSlots :: WitnessOrigin -> Bool
+readsSeveralSlots o = case o of
+  OriginUnknown -> True
+  Built _ os -> any readsSeveralSlots os
+  _ -> False
 
 -- | The slots of a result of this type that the body meets at a witness of this
 -- origin: the Float ones it was computed from by arithmetic. A slot handed on

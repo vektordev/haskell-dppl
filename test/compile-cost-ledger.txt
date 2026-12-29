@@ -178,6 +178,9 @@ caseTupleSceneSlots O2=630/14M b0=630/14M eval-O2=39K eval-O0=41K
 caseTupleUnreadComponent O2=790/31M b0=650/23M eval-O2=320K eval-O0=740K
 caseTupleWholeInOneArm O2=720/30M b0=440/16M eval-O2=150K eval-O0=350K
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
+cdfCallWithTrailingArgument O2=350/4.7M b0=350/4.6M eval-O2=100K eval-O0=140K
+cdfCoefficientFromCallerParameter O2=620/12M b0=620/12M eval-O2=79K eval-O0=140K
+cdfCoefficientFromEnumeratedDraw O2=1.8K/40M b0=1.1K/33M eval-O2=97K eval-O0=180K
 cdfDrawChainBesideOtherSlots O2=1.8K/160M b0=1.8K/160M eval-O2=130K eval-O0=450K
 cdfDrawChainInCalledTuple O2=590/20M b0=590/20M eval-O2=60K eval-O0=120K
 cdfDrawChainInList O2=3.0K/230M b0=3.0K/230M eval-O2=110K eval-O0=410K
@@ -198,6 +201,9 @@ cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
 cdfHeadOfListHelper O2=260/64M b0=260/64M eval-O2=46K eval-O0=170K
 cdfHelperNegativeStepsOfAtoms O2=1.3K/79M b0=1.3K/79M eval-O2=39K eval-O0=350K
+cdfHelperTwoRandomTrailingArgument O2=560/12M b0=560/12M eval-O2=100K eval-O0=210K
+cdfListFromHelper O2=540/7.9M b0=540/7.9M eval-O2=78K eval-O0=100K
+cdfListUnderDraw O2=110/2.1M b0=110/2.0M eval-O2=23K eval-O0=26K
 cdfMadePairDecreasingIntField O2=1.0K/54M b0=1.0K/54M eval-O2=62K eval-O0=300K
 cdfMadePairLogSqrtFieldsNegative O2=1.2K/48M b0=1.2K/48M eval-O2=20K eval-O0=62K
 cdfMadePairNegativeScaleWithAtom O2=940/47M b0=940/47M eval-O2=63K eval-O0=220K
@@ -208,6 +214,7 @@ cdfNestedIncreasingHelpersRuntimeSign O2=1.0K/47M b0=1.0K/47M eval-O2=50K eval-O
 cdfOfDiscardedDrawBesideConstant O2=60/2.2M b0=60/2.2M eval-O2=13K eval-O0=14K
 cdfPairHelperBothFieldsNegative O2=750/67M b0=750/67M eval-O2=61K eval-O0=350K
 cdfPairHelperNegativeScale O2=700/64M b0=700/64M eval-O2=71K eval-O0=420K
+cdfPairHelperTrailingArgument O2=400/16M b0=400/16M eval-O2=78K eval-O0=260K
 cdfPairMadeInGuardedCallNegative O2=1.4K/66M b0=1.4K/66M eval-O2=17K eval-O0=61K
 cdfPairMadeUnderCoinNegative O2=710/37M b0=710/37M eval-O2=17K eval-O0=54K
 cdfScalarBesideUnreadDraw O2=130/14M b0=130/14M eval-O2=52K eval-O0=160K
@@ -338,6 +345,8 @@ drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
 drawnArgumentChainInNamedCallee O2=540/21M b0=540/21M eval-O2=71K eval-O0=100K
 drawnCoinRecursiveAdtTree O2=410/11M b0=380/9.7M eval-O2=870K eval-O0=2.5M
 drawnCoinRecursiveIntList O2=1.2K/64M b0=630/33M eval-O2=490K eval-O0=820K
+drawnFunctionLeadingAndTrailingArgument O2=490/11M b0=490/11M eval-O2=58K eval-O0=150K
+drawnFunctionTrailingArgument O2=300/9.4M b0=300/9.4M eval-O2=61K eval-O0=160K
 drawnIsRightTestReadsFromRightOfLeft O2=460/25M b0=250/29M eval-O2=60K eval-O0=140K
 drawnTupleMixtureHelperField O2=120/4.1M b0=120/4.1M eval-O2=14K eval-O0=15K
 either O2=130/2.9M b0=130/2.9M eval-O2=41K eval-O0=48K
@@ -443,6 +452,8 @@ helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
 helperParamBesideFreshDraw O2=360/7.7M b0=360/7.6M eval-O2=130K eval-O0=180K
+helperParamBesideFreshDrawTrailingArgumentAny O2=460/5.6M b0=460/5.6M eval-O2=43K eval-O0=53K
+helperParamInSingleFieldConstructorAny O2=720/9.0M b0=720/8.9M eval-O2=45K eval-O0=62K
 helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
 helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
 helperParamScaledSideOperand O2=1.4K/210M b0=1.4K/210M eval-O2=65K eval-O0=300K
@@ -462,6 +473,7 @@ helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
 helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
+helperUnreadRandomArgumentCallerNamesClash O2=600/11M b0=600/11M eval-O2=26K eval-O0=42K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K

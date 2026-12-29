@@ -9,6 +9,7 @@ module SPLL.IRCompiler.Binding (
   enteredScope,
   bindRenamed,
   deadBindingBodyCN,
+  spineAbove,
   readsOnlyScope,
   calleeBodyInScope,
   deadBindingBody,
@@ -23,6 +24,7 @@ module SPLL.IRCompiler.Binding (
   tupleLeafPaths,
   varFieldReads,
   readsAFieldTwice,
+  readsFieldsApart,
   passedToOneSlot,
   wildcardOf,
   fieldDomainOf,
@@ -69,11 +71,7 @@ resolveBinding meta l v = Binding
     -- The top-level function whose lambda spine holds the resolved lambda, and
     -- the parameters of that spine enclosing it.
     spine = listToMaybe [ (f, ps) | (f, e) <- functions (compilingProgram meta)
-                                  , Just ps <- [outerParams [] e] ]
-    outerParams acc e@(Expr _ (Lambda p b))
-      | chainName (getTypeInfo e) == lamCN = Just (reverse acc)
-      | otherwise = outerParams (p : acc) b
-    outerParams _ _ = Nothing
+                                  , Just ps <- [spineAbove lamCN e] ]
     scope
       | null tag = Just []
       | Just (f, params) <- spine = if null params then Just [] else do
@@ -219,10 +217,26 @@ deadBindingBodyCN meta l = do
   -- 0.0 v@, where @l@ is @(\a -> ..) 0.0@ -- has a body reading @a@, which
   -- that inner application binds and this scope never entered; compiling it
   -- here died on an unbound name (fuzz-admission-oracle-bugs item 7). Such a
-  -- binding is left to the general arms.
-  if null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))) && readsOnlyScope meta [] (exprWithCN meta bodyCN)
+  -- binding is left to the general arms. So is one of a top-level function
+  -- whose body reads its leading parameters: a variable of this scope may have
+  -- the same name (@f x y a = (a, x)@ called as @f Normal Normal x@), unless it
+  -- is the argument.
+  let leading = concat (listToMaybe [ ps | (_, e) <- functions (compilingProgram meta), Just ps <- [spineAbove resolvedCN e] ])
+  let isItself (p, arg) = case arg of { Just (Expr _ (Var n)) -> n == p; _ -> False }
+  let capturesNone = all (`Set.notMember` freeVarsExpr (exprWithCN meta bodyCN))
+        [ p | (p, arg) <- zip leading (map Just (snd (flattenApplySpine l)) ++ repeat Nothing), not (isItself (p, arg)) ]
+  if capturesNone && null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))) && readsOnlyScope meta [] (exprWithCN meta bodyCN)
     then Just bodyCN
     else Nothing
+
+-- | The parameters of a curried lambda enclosing the one at a chain name.
+spineAbove :: ChainName -> Expr -> Maybe [String]
+spineAbove cn = go []
+  where
+    go acc e@(Expr _ (Lambda p b))
+      | chainName (getTypeInfo e) == cn = Just (reverse acc)
+      | otherwise = go (p : acc) b
+    go _ _ = Nothing
 
 -- | Does @e@ read only names in scope at this point of the compile (bound
 -- locally, a top-level function, a distribution primitive), apart from
@@ -344,7 +358,7 @@ tupleLeafPaths _ = [[]]
 -- computing read of the whole projection, which is the conservative answer:
 -- an extra read only costs the sum, it never makes it wrong.
 varFieldReads :: Program -> [ADTDecl] -> String -> Expr -> [(Bool, [FieldStep])]
-varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) adtDs x
+varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) (isFieldConstructor adtDs) x
   where
     tupleStep n = case n of { "fst" -> Just FieldFst; "snd" -> Just FieldSnd; _ -> Nothing }
     flatten r = case r of
@@ -363,7 +377,7 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (co
 -- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
 readsAFieldTwice prog adtDs x e =
-  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere adtDs x (dropDeadDraws e)))
+  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere (isFieldConstructor adtDs) x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere (isFieldConstructor adtDs) x (dropDeadDraws e)))
   where
     live = [ (n, dropDeadDraws b) | (n, b) <- functions prog ]
     dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
@@ -378,19 +392,34 @@ readsAFieldTwice prog adtDs x e =
     -- binder at most, so following binders ('Through') stays a single chain.
     both (ps, a) (qs, b) = (ps ++ qs, or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ] || a || b)
 
+-- | Whether no two reads of variable @x@ in @e@ meet: each field of it is read
+-- in one place at most, the arms of an @if@ counted together. Then the slots
+-- its fields reach depend on it through different fields.
+readsFieldsApart :: Program -> [ADTDecl] -> String -> Expr -> Bool
+readsFieldsApart prog adtDs x e = and [ not (p `isPrefixOf` q || q `isPrefixOf` p) | (p, i) <- numbered, (q, j) <- numbered, i < j ]
+  where
+    numbered = zip (reads' (fieldReads (deconstructionStep adtDs) (functions prog) boundHere (isFieldConstructor adtDs) x e)) [0 :: Int ..]
+    reads' r = case r of
+      Read _ p -> [p]
+      Together rs -> concatMap reads' rs
+      OneOf rs -> concatMap reads' rs
+      Through r' _ -> reads' r'
+
 -- | Whether @e@ reads variable @x@ exactly once and there only hands its value
 -- (or a field of it) on, unchanged, to one slot of the result: through field
 -- constructors, @draw@ aliases and calls, which are followed. Then no other
 -- slot of @e@ depends on @x@, and with that slot unobserved @x@ integrates out
 -- to 1 whatever else @e@ draws. A read under an @if@ is not one: whether it
--- happens is another part of the result.
+-- happens is another part of the result. A constructor of one field (@left@, a
+-- record's) is one slot.
 --
 -- The field may lie in tuples only, so that 'wildcardOf' the variable's type
 -- can stand in for an unobserved @x@.
 passedToOneSlot :: Program -> [ADTDecl] -> String -> Expr -> Bool
 passedToOneSlot prog adtDs x e =
-  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e) == Just [True]
+  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere handsOn x e) == Just [True]
   where
+    handsOn n = isFieldConstructor adtDs n || n `elem` ["left", "right"] || n `elem` [ c | d <- adtDs, (c, _) <- constructors d ]
     outs r = case r of
       Read out p -> Just [out && all (`elem` ["fst", "snd"]) p]
       Together rs -> concat <$> mapM outs rs
@@ -421,9 +450,10 @@ data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads 
                   | Through (FieldReads s) (FieldReads s)
 
 -- | The reads of a variable, given which InjFs are projections to a field,
--- the functions to follow calls into, and what a local binding does to those.
-fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> [ADTDecl] -> String -> Expr -> FieldReads s
-fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
+-- the functions to follow calls into, what a local binding does to those, and
+-- the InjFs that hand their arguments on to a slot each.
+fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> (String -> Bool) -> String -> Expr -> FieldReads s
+fieldReads stepOf fns0 bind handsOn x0 = readsOf (4 :: Int) fns0 x0 True
   where
     -- the reads of @x@ in @e@, where @e@'s value is an output iff @out@
     readsOf fuel fns x = go
@@ -437,7 +467,7 @@ fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
           | otherwise = Together [Through (go False arg) (readsOf fuel fns' y out b), readsOf fuel fns' x out b]
           where fns' = bind (y, arg) fns
         go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
-        go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
+        go out (Expr _ (InjF (Named n) args)) | handsOn n = Together (map (go out) args)
         go out e
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e

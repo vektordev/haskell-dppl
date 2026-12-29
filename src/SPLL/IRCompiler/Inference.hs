@@ -23,7 +23,7 @@ import Control.Applicative ((<|>))
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
 import Control.Monad (foldM, unless, when)
-import Control.Monad.Except (catchError)
+import Control.Monad.Except (catchError, throwError)
 import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad hiding (toIRInference, toIRInferenceSave, inferConstruction, inferConditional)
 import SPLL.IRCompiler.Binding
@@ -273,6 +273,20 @@ discreteThroughout decls = go []
       -- TFloat, TVarR (may be instantiated continuous), TThetaTree, TArrow,
       -- BottomTuple, GreaterType, NotSetYet.
       _            -> False
+
+-- | Whether a known value has a list made by a call, whose spine shows only in
+-- the function that builds it.
+listFromCall :: CompilerMetadata -> Expr -> Bool
+listFromCall meta e = holdsList (rType (getTypeInfo e)) && case flattenApplySpine e of
+  (Expr _ (Var n), _ : _) | Just (TArrow _ _, True) <- lookup n (typeEnv meta) -> True
+  (Expr _ (InjF (Named name) params), []) | isFieldConstructor (adtDecls meta) name -> any (listFromCall meta) params
+  _ -> False
+  where
+    holdsList t = case t of
+      ListOf _ -> True
+      Tuple a b -> holdsList a || holdsList b
+      TEither a b -> holdsList a || holdsList b
+      _ -> False
 
 toIRInference :: CompilerMetadata -> Bool -> Expr -> IRExpr -> CompilerMonad PResult
 --toIRInference meta cumulative expr sample | trace (show expr) False = undefined
@@ -720,8 +734,12 @@ toIRInference meta False (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (g
   applied <- mkVariable "det_app"
   return (indicatorP (semiringOf meta) (equalityGuardBound applied rt (IRApply lIR vIR) sample))
 -- Deterministic lambda and bound expression CDF
--- Not for a function-valued result, as in the PDF equation above.
-toIRInference meta True (Expr TypeInfo{rType=rt} (Apply l v)) sample | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt) = do
+-- Not for a function-valued result, as in the PDF equation above. Nor for a
+-- call yielding a list: a list is ordered element by element, which shows where
+-- it is built, so the callee's integrate function compares it (below).
+toIRInference meta True e@(Expr TypeInfo{rType=rt} (Apply l v)) sample
+  | pType (getTypeInfo l) == Deterministic && pType (getTypeInfo v) == Deterministic && not (isTArrowType rt)
+  , not (listFromCall meta e) = do
   vIR <- toIRGenerate meta v
   lIR <- toIRGenerate meta l -- Dim and BC are irrelevant here
   return (mass (compareValueExpr (semiringOf meta) rt (IRApply lIR vIR) sample))
@@ -846,14 +864,19 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt} (Apply l v)) sample 
   -- refuse. Where they do, that argument is bound first, in parameter order
   -- ('leadingArgBinding'), as for a random last argument. Tried second, so a
   -- call they answer keeps its emitted code.
-  leading <- if cumulative then return Nothing else leadingArgBinding meta expr
+  leading <- leadingArgBinding meta expr
+  -- Where both refuse a cumulative query with one random argument, the
+  -- callee's refusal is the reported one: the binding's own speaks of several.
+  let severalRandom = length (filter ((/= Deterministic) . pType . getTypeInfo)
+        (snd (flattenApplySpine (reinferRecovered meta (recoveredVars meta) expr)))) > 1
   let viaBinding = case leading of
         Nothing -> viaCallee
         Just b -> do
           first <- (Right <$> scoped viaCallee) `catchError` (return . Left)
           case first of
             Right o -> inline o
-            Left _ -> applyBinding meta cumulative rt b sample
+            Left why -> applyBinding meta cumulative rt b sample
+              `catchError` (\e -> throwError (if cumulative && not severalRandom then why else e))
   -- The call's one random argument, in a leading position and enumerable
   -- (@cont (trans fog) n@), is marginalised over its domain as a random last
   -- argument is ('enumerateCurriedArgument'), where the arms above refuse:
@@ -948,11 +971,7 @@ toIRInference meta cumulative expr@(Expr TypeInfo{rType=rt, chainName=_} (Apply 
    -- A call whose body reads a leading parameter bound to a random argument
    -- binds that argument first ('leadingArgBinding').
    leading <- if isJust (bindScope binding0) then return Nothing else leadingArgBinding meta expr
-   case leading of
-     Just _ | cumulative -> refuse lChainName ("cannot compute a cumulative distribution through a call of '"
-                 ++ fromMaybe "?" (bindTopLevel binding0) ++ "' binding more than one random argument:"
-                 ++ " the slots they reach are correlated, and their joint CDF is not a product of per-slot factors")
-     _ -> applyBinding meta cumulative rt (fromMaybe binding0 leading) sample
+   applyBinding meta cumulative rt (fromMaybe binding0 leading) sample
 
 -- Dead binding over an *intractable* argument. The arms above all require the
 -- argument's own pType to be one the compiler can measure (Deterministic, or one
@@ -989,8 +1008,8 @@ toIRInference _ cumulative (Expr TypeInfo{rType=rt, chainName=cnApp} (Apply l v)
 -- branch counts add. The components are independent, hence product (not the
 -- additive PlusConstraint) semantics. Fires for >= 1 probabilistic parameter;
 -- the all-deterministic case is handled by the generate-and-compare branch below.
-toIRInference meta cumulative (Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
-  | isFieldConstructor (adtDecls meta) name && countProbParams params >= 1 =
+toIRInference meta cumulative e@(Expr TypeInfo{rType=rt} (InjF (Named name) params)) sample
+  | isFieldConstructor (adtDecls meta) name && (countProbParams params >= 1 || cumulative && listFromCall meta e) =
   inferConstruction meta rt name params sample $ \_ decons ->
     -- Deconstructing inverses need the Any-safe inference variant.
     if decons then toIRInferenceSave meta cumulative else toIRInference meta cumulative

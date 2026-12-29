@@ -742,12 +742,20 @@ tries them as a declared list. The engines:
 
 - **point inversion** folds the body inline where `bindInline`, else uses
   `namedCall` where the variable reaches a field, else the single witness. The
-  field test follows `draw` binders (`occursUnderFieldCtor`). A cumulative query
-  through a binding read more than once is refused for every head, the reads
-  followed into callees and through the draws computed from it
-  (`readsAFieldTwice`), also at a
-  call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
-  a structure; so is one there with another random argument already bound.
+  field test follows `draw` binders (`occursUnderFieldCtor`). A call still awaiting
+  arguments (`pair Uniform 2.0`, compiled at `pair Uniform`) has its body factor
+  inside the closure over them, in both modes; the body of a function drawn in
+  place (`draw f = \x -> \a -> .. in f v 2.0`) is compiled there, with its
+  leading arguments bound around it (`drawnCallee`). Corpus
+  `higher-order/cdfCallWithTrailingArgument`, `drawnFunction*TrailingArgument`.
+  A cumulative query through a binding read more than once is refused for every
+  head, the reads followed into callees (top-level or drawn) and through the
+  draws computed from it (`readsAFieldTwice`). A pair a function reads field by
+  field, each in one place, is not read twice (`readsFieldsApart`). Nor may the
+  witness mix the bounds of several slots: `x` in `f x a = (x * a, a)` must not
+  be divided by the bound of the second slot. Where forward chaining has no value
+  for `a` (a parameter of the caller, an enumerated draw), its reads are seeded
+  as known (`knownNodes`), and a witness that still mixes slots is refused.
   A cumulative body factor does not test the slot the witness was recovered
   from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
   above `s`, and the exact `<=` made the whole CDF 0. The
@@ -771,8 +779,9 @@ tries them as a declared list. The engines:
   first, in parameter order, as a curried lambda in place binds
   (`leadingArgBinding`): its witness is read from the call's forward-chaining
   copy, and its body factor is the call with the argument replaced by the
-  recovered variable. `ANY` in that witness slot is a runtime refusal, and the
-  cumulative variant is refused. Where this refuses and the argument is the
+  recovered variable. `ANY` in that witness slot is a runtime refusal, unless
+  the argument is handed on to that one slot. The cumulative variant is refused
+  where an argument is read more than once. Where this refuses and the argument is the
   call's only random one and enumerable, it is enumerated instead
   (`leadingEnumerableArgument`, `enumeration.md`).
 

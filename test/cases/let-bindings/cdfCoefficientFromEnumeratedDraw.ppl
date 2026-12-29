@@ -1,0 +1,1 @@
+main = draw b = Uniform < 0.4 in draw a = (if b then 2.0 else 3.0) in draw x = Uniform in (x * a, a)

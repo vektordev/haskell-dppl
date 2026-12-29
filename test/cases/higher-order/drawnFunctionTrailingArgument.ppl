@@ -1,0 +1,1 @@
+main = draw f = (\x -> \a -> (x * a, a)) in f Uniform (-2.0)

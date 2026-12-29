@@ -48,13 +48,15 @@ caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
 caseTupleOfMaybes main.prob=6
 caseTupleWholeInOneArm main.prob=18
+cdfCoefficientFromCallerParameter g.integ=5 g.prob=5
+cdfCoefficientFromEnumeratedDraw main.integ=12 main.prob=9
 cdfDrawChainBesideOtherSlots main.integ=34 main.prob=38 main__m01.integ=11 main__m01.prob=8
 cdfDrawChainInCalledTuple main.integ=9 main.prob=10
 cdfDrawChainInList main.integ=34 main.prob=38 main__m01.integ=26 main__m01.prob=20 main__m10.integ=24 main__m10.prob=18
 cdfDrawChainPastUnreadFunction main.integ=7 main.prob=6
 cdfDrawChainThroughDrawnFunction main.integ=26 main.prob=20
 cdfDrawChainThroughRecordField main.integ=26 main.prob=13
-cdfDrawChainsThroughPairHelper main.integ=38 main.prob=87
+cdfDrawChainsThroughPairHelper main.integ=50 main.prob=87
 cdfDrawnExpFieldNegative main.integ=28 main.prob=32
 cdfDrawnListBesideRandomField main.integ=19 main.prob=12
 cdfDrawnPairBesideRandomField main.integ=14 main.prob=14
@@ -68,6 +70,7 @@ cdfFstOfNestedTuple main.integ=4 main.prob=8
 cdfFstOfTupleWithEither main.integ=4 main.prob=8
 cdfHeadOfListHelper main.integ=16 main.prob=23
 cdfHelperNegativeStepsOfAtoms g.integ=4 g.prob=4 main.integ=28 main.prob=30
+cdfHelperTwoRandomTrailingArgument main.integ=5 main.prob=5
 cdfMadePairDecreasingIntField main.integ=28 main.prob=32
 cdfMadePairLogSqrtFieldsNegative main.integ=26 main.prob=30
 cdfMadePairNegativeScaleWithAtom main.integ=26 main.prob=32
@@ -75,8 +78,9 @@ cdfMadePairWithExpFieldNegative main.integ=28 main.prob=30
 cdfMadePairWithLeadingParameterNegative main.integ=26 main.prob=32
 cdfMixtureArmNegativeStepsOfAtoms main.integ=26 main.prob=32
 cdfNestedIncreasingHelpersRuntimeSign rec.integ=26 rec.prob=22
-cdfPairHelperBothFieldsNegative main.integ=24 main.prob=48
-cdfPairHelperNegativeScale main.integ=24 main.prob=48
+cdfPairHelperBothFieldsNegative main.integ=44 main.prob=48
+cdfPairHelperNegativeScale main.integ=44 main.prob=48
+cdfPairHelperTrailingArgument main.integ=15 main.prob=15
 cdfPairMadeInGuardedCallNegative h.integ=3 h.prob=6 main.integ=26 main.prob=32
 cdfPairMadeUnderCoinNegative main.integ=26 main.prob=32
 cdfScalarBesideUnreadDraw main.integ=7 main.prob=5
@@ -118,9 +122,9 @@ curriedHelperEnumArg match.integ=3 match.prob=3
 decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
-densityOfPairMadeInGuardedCall main.integ=26 main.prob=32
+densityOfPairMadeInGuardedCall main.integ=37 main.prob=32
 densityOfPairMadePastUnreadArgument main.prob=30
-densityOfPairMadeUnderCallersName main.integ=23 main.prob=29
+densityOfPairMadeUnderCallersName main.integ=34 main.prob=29
 densityOfScaledPairMixtureWithAtoms main.integ=26 main.prob=30
 diffusionToy1D main.prob=9 step.prob=18
 discreteFieldComparedBesideReadFields main.prob=13 main__m001.prob=6 main__m010.prob=61 main__m011.prob=4 main__m101.prob=4 main__m110.prob=14
@@ -142,6 +146,8 @@ drawProductReadPerField4 main.prob=3
 drawProductReadUnderBinding main.integ=8 main.prob=4
 drawSingleConstructor main.prob=83 main__m01.prob=20 main__m10.prob=20
 drawSingleReadInPlaceMap main.prob=3
+drawnFunctionLeadingAndTrailingArgument main.integ=4 main.prob=4
+drawnFunctionTrailingArgument main.integ=5 main.prob=5
 eitherDeconstruction main.integ=4 main.prob=4
 eitherIfDeconstructObserve main.prob=3
 eitherIntegral main.integ=8 main.prob=8
@@ -177,6 +183,7 @@ headCdfComponentwiseMixture main.integ=4 main.prob=8
 headOfArmDependentListLength main.prob=3
 headTail main.integ=8 main.prob=8
 helperDrawnSumOfPairFields main.prob=24
+helperParamInSingleFieldConstructorAny main.integ=5 main.prob=5
 helperParamNonzeroTimesUniform h.integ=3 h.prob=3
 helperParamScaledSideOperand f.integ=3 f.prob=4 main.prob=158
 helperParamShadowsEnumeratedDraw h.prob=3
@@ -185,6 +192,7 @@ helperParamZeroTimesUniform h.integ=3 h.prob=3
 helperParamZeroTimesUniformShifted h.integ=3 h.prob=3
 helperPermutedLU main.prob=98 plu.integ=3 plu.prob=12
 helperTupleFieldBesideFreshDraw g.prob=3 main.integ=7 main.prob=6
+helperUnreadRandomArgumentCallerNamesClash g.prob=5
 hoNestedLambdas main.integ=3 main.prob=3
 if main.integ=4 main.prob=4
 ifRootDeterministicConditionAnyHead main.prob=10 main__m01.prob=10 main__m11.prob=8
@@ -251,7 +259,7 @@ ouChainRecursiveAliasedTime main.prob=12 step.prob=12
 ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.prob=28 main__m101.prob=7 main__m110.prob=20
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
-pairMadeThroughBranchingCalls main.integ=26 main.prob=32
+pairMadeThroughBranchingCalls main.integ=37 main.prob=32
 parameterAndAliasFieldDifference h.integ=3 main.prob=36
 parameterAndAliasTriangularReads h.integ=3 main.prob=36
 partialInjFMapPlus main.prob=3
@@ -337,7 +345,7 @@ sndOfPairWrapperStructuredDraw main.prob=9 main__m10.prob=8
 structuredDrawAlias main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawAliasCorrelatedFields main.prob=7 main__m01.prob=4 main__m10.prob=4
 structuredDrawHelperProjectsField main.prob=9
-structuredDrawHelperReadsWholeTuple main.integ=13 main.prob=16
+structuredDrawHelperReadsWholeTuple main.integ=19 main.prob=16
 symbolSelectedByHelper nth.integ=3
 tensorDiffusionTrajectory main.prob=12 step.prob=13
 topKComplementAnyExcept main.prob=3
