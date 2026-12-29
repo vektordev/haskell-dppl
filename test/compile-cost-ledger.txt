@@ -11,18 +11,24 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=870K/47G b0=870K/51G
+# total O2=920K/49G b0=920K/53G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
+accessorDefaultCompared O2=680/15M b0=680/15M eval-O2=47K eval-O0=54K
+accessorEqualsColorRebuildsSlot O2=1.5K/110M b0=1.5K/110M eval-O2=960K eval-O0=16M
 accessorOfDrawnObject O2=510/10M b0=510/9.9M eval-O2=230K eval-O0=600K
+accessorOfObjectOfLatentCondition O2=3.0K/94M b0=3.0K/94M eval-O2=320K eval-O0=1.6M
 accessorOfThreeConstructors O2=640/18M b0=640/18M eval-O2=230K eval-O0=800K
 accessorOfWideScene O2=2.2K/36M b0=2.2K/36M eval-O2=550K eval-O0=590K
 accessorsBesideWholeDraw O2=960/25M b0=960/25M eval-O2=490K eval-O0=1.5M
 accessorsOfListElement O2=1.5K/46M b0=1.5K/46M eval-O2=340K eval-O0=1.5M
 accessorsOfNeuralScene O2=13K/870M b0=13K/870M eval-O2=590K eval-O0=690K
 accessorsOfOneDraw O2=1.2K/31M b0=1.2K/31M eval-O2=610K eval-O0=1.6M
+accessorsOfRecordSlotOneOpen O2=6.1K/290M b0=6.1K/290M eval-O2=660K eval-O0=3.1M
 accessorsOfRecordSlots O2=6.8K/220M b0=6.8K/220M eval-O2=1.0M eval-O0=6.0M
 accessorsOfThreeConstructors O2=25K/360M b0=25K/360M eval-O2=780K eval-O0=2.0M
 accessorsOfTupleFields O2=6.7K/160M b0=6.7K/160M eval-O2=920K eval-O0=2.9M
+accessorsOfTwoSlotsEqual O2=900/30M b0=900/30M eval-O2=52K eval-O0=67K
+accessorsOfTwoSlotsMixedBatch O2=580/9.2M b0=580/9.2M eval-O2=220K eval-O0=220K
 accessorsThroughHelper O2=1.7K/35M b0=1.7K/35M eval-O2=430K eval-O0=1.8M
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -179,8 +185,16 @@ caseListRecursion O2=1.0K/40M b0=850/39M eval-O2=3.5M eval-O0=6.9M
 caseMaybeContinuous O2=240/19M b0=240/19M eval-O2=46K eval-O0=75K
 caseOnAccessor O2=1.2K/29M b0=1.2K/29M eval-O2=320K eval-O0=1.1M
 caseOnAccessorBesideTest O2=5.3K/240M b0=5.3K/240M eval-O2=640K eval-O0=2.3M
-caseOnAccessorOfWideScene O2=2.5K/57M b0=4.4K/310M eval-O2=700M eval-O0=5.2G
+caseOnAccessorCompared O2=550/7.2M b0=550/7.2M eval-O2=41K eval-O0=42K
+caseOnAccessorOfWideScene O2=2.5K/57M b0=2.3K/40M eval-O2=700M eval-O0=5.2G
+caseOnAccessorRebuildsSlot O2=1.3K/76M b0=1.3K/76M eval-O2=810K eval-O0=9.4M
 caseOnAccessorTestedInHelper O2=2.3K/86M b0=2.3K/86M eval-O2=870K eval-O0=2.6M
+caseOnObjectBesideItsLatent O2=480/21M b0=480/21M eval-O2=190K eval-O0=790K
+caseOnObjectOfLatentCondition O2=480/15M b0=480/15M eval-O2=190K eval-O0=790K
+caseOnObjectOfLatentConditionBool O2=520/50M b0=520/50M eval-O2=94K eval-O0=2.7M
+caseOnObjectOfLatentConditionInHelpers O2=1.0K/28M b0=1.0K/28M eval-O2=200K eval-O0=800K
+caseOnObjectOfLatentConditionInt O2=620/24M b0=620/24M eval-O2=130K eval-O0=650K
+caseOnObjectOfLatentConditionThreeConstructors O2=1.6K/57M b0=1.6K/57M eval-O2=520K eval-O0=2.3M
 caseSceneRebuild O2=1.6K/100M b0=1.6K/100M eval-O2=11M eval-O0=47M
 caseSceneRecolor O2=1.8K/190M b0=1.8K/190M eval-O2=1.2M eval-O0=18M
 caseSingletonOfDrawnList O2=230/16M b0=230/16M eval-O2=34K eval-O0=88K
@@ -196,6 +210,9 @@ caseTupleSceneSlots O2=630/14M b0=630/14M eval-O2=39K eval-O0=41K
 caseTupleUnreadComponent O2=790/31M b0=650/23M eval-O2=320K eval-O0=740K
 caseTupleWholeInOneArm O2=720/30M b0=440/16M eval-O2=150K eval-O0=350K
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
+cdfCallWithTrailingArgument O2=350/4.7M b0=350/4.6M eval-O2=100K eval-O0=140K
+cdfCoefficientFromCallerParameter O2=620/12M b0=620/12M eval-O2=79K eval-O0=140K
+cdfCoefficientFromEnumeratedDraw O2=1.8K/40M b0=1.1K/33M eval-O2=97K eval-O0=180K
 cdfDrawChainBesideOtherSlots O2=1.8K/160M b0=1.8K/160M eval-O2=130K eval-O0=450K
 cdfDrawChainInCalledTuple O2=590/20M b0=590/20M eval-O2=60K eval-O0=120K
 cdfDrawChainInList O2=3.0K/230M b0=3.0K/230M eval-O2=110K eval-O0=410K
@@ -216,6 +233,9 @@ cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
 cdfHeadOfListHelper O2=3.9K/130M b0=3.9K/130M eval-O2=46K eval-O0=170K
 cdfHelperNegativeStepsOfAtoms O2=1.3K/79M b0=1.3K/79M eval-O2=39K eval-O0=350K
+cdfHelperTwoRandomTrailingArgument O2=560/12M b0=560/12M eval-O2=100K eval-O0=210K
+cdfListFromHelper O2=540/7.9M b0=540/7.9M eval-O2=78K eval-O0=100K
+cdfListUnderDraw O2=110/2.1M b0=110/2.0M eval-O2=23K eval-O0=26K
 cdfMadePairDecreasingIntField O2=1.0K/54M b0=1.0K/54M eval-O2=62K eval-O0=300K
 cdfMadePairLogSqrtFieldsNegative O2=1.2K/48M b0=1.2K/48M eval-O2=20K eval-O0=62K
 cdfMadePairNegativeScaleWithAtom O2=940/47M b0=940/47M eval-O2=63K eval-O0=220K
@@ -223,9 +243,12 @@ cdfMadePairWithExpFieldNegative O2=780/30M b0=780/30M eval-O2=38K eval-O0=130K
 cdfMadePairWithLeadingParameterNegative O2=740/32M b0=740/32M eval-O2=16K eval-O0=47K
 cdfMixtureArmNegativeStepsOfAtoms O2=980/62M b0=980/62M eval-O2=41K eval-O0=250K
 cdfNestedIncreasingHelpersRuntimeSign O2=1.0K/47M b0=1.0K/47M eval-O2=50K eval-O0=180K
+cdfNotOfDrawBesideConstant O2=560/13M b0=560/13M eval-O2=27K eval-O0=78K
+cdfNotOfHelperParam O2=420/8.9M b0=420/8.9M eval-O2=47K eval-O0=100K
 cdfOfDiscardedDrawBesideConstant O2=60/2.2M b0=60/2.2M eval-O2=13K eval-O0=14K
 cdfPairHelperBothFieldsNegative O2=750/67M b0=750/67M eval-O2=61K eval-O0=350K
 cdfPairHelperNegativeScale O2=700/64M b0=700/64M eval-O2=71K eval-O0=420K
+cdfPairHelperTrailingArgument O2=400/16M b0=400/16M eval-O2=78K eval-O0=260K
 cdfPairMadeInGuardedCallNegative O2=1.4K/66M b0=1.4K/66M eval-O2=17K eval-O0=61K
 cdfPairMadeUnderCoinNegative O2=710/37M b0=710/37M eval-O2=17K eval-O0=54K
 cdfScalarBesideUnreadDraw O2=130/14M b0=130/14M eval-O2=52K eval-O0=160K
@@ -234,6 +257,7 @@ cdfThroughDrawChainInHelper O2=200/23M b0=200/23M eval-O2=66K eval-O0=200K
 cdfThroughProjectedDraw O2=60/1.9M b0=60/1.9M eval-O2=28K eval-O0=29K
 cdfThroughSquareAndRootChain O2=1.8K/110M b0=1.8K/110M eval-O2=80K eval-O0=270K
 cdfThroughTwoStepDrawChain O2=150/24M b0=150/24M eval-O2=47K eval-O0=160K
+cdfTotalReadBesideTrailingArgument O2=990/19M b0=990/19M eval-O2=77K eval-O0=160K
 cdfUnreadParameterOfHelper O2=200/15M b0=200/15M eval-O2=52K eval-O0=150K
 clevrEqualLargeMetalSphere O2=3.5K/180M b0=3.3K/240M eval-O2=260 eval-O0=260
 clevrEqualLargeMetalSphereNatural O2=1.9K/74M b0=1.8K/98M eval-O2=260 eval-O0=260
@@ -269,6 +293,8 @@ constructorTestBesideFieldOfPairedRecord O2=2.2K/200M b0=2.2K/200M eval-O2=380K 
 constructorTestOfListElement O2=1.1K/32M b0=1.1K/32M eval-O2=320K eval-O0=1.3M
 constructorTestOfTupleComponent O2=770/18M b0=770/18M eval-O2=290K eval-O0=950K
 constructorTestThenFieldTestBesideContinuousField O2=360/20M b0=360/20M eval-O2=33K eval-O0=940K
+contradictoryTestsBesideField O2=3.8K/130M b0=3.8K/130M eval-O2=94K eval-O0=310K
+contradictoryTestsInMixture O2=1.3K/61M b0=1.3K/61M eval-O2=50K eval-O0=140K
 correlatedGaussianLetSharesLatent O2=200/8.6M b0=200/8.6M eval-O2=84K eval-O0=94K
 correlatedSlotsWriteLogits O2=440/16M b0=440/16M eval-O2=2.5M eval-O0=7.3M
 countConditionalComposedHelperSceneEdit O2=capped@2.0G b0=capped@2.0G eval-O2=9.1M eval-O0=100M
@@ -296,6 +322,11 @@ curriedTupleBodyFirstDetSecondProbabilistic O2=270/7.5M b0=270/7.4M eval-O2=23K 
 curriedTupleBodyFirstProbabilisticSecondDet O2=330/13M b0=330/13M eval-O2=24K eval-O0=43K
 deadBindingIntractable O2=57/1.5M b0=57/1.5M eval-O2=35K eval-O0=37K
 deadParamIntractable O2=110/2.4M b0=110/2.4M eval-O2=46K eval-O0=48K
+declarationKnownFieldBesideDraw O2=2.4K/88M b0=2.4K/88M eval-O2=77K eval-O0=180K
+declarationKnownRecordField O2=500/7.8M b0=500/7.8M eval-O2=180K eval-O0=340K
+declarationPassedBesideItsDraw O2=440/6.1M b0=440/6.0M eval-O2=69K eval-O0=74K
+declarationPassedTwice O2=450/7.7M b0=450/7.7M eval-O2=100K eval-O0=140K
+declarationThroughAliases O2=1.9K/36M b0=1.9K/35M eval-O2=76K eval-O0=140K
 decreasingRecursionEnumeratedArgument O2=540/29M b0=300/27M eval-O2=27K eval-O0=46K
 decreasingRecursionEnumeratedArgumentDensity O2=1.4K/87M b0=500/43M eval-O2=83K eval-O0=190K
 decreasingRecursionMarkovChain O2=760/100M b0=260/89M eval-O2=310K eval-O0=810K
@@ -362,6 +393,8 @@ drawSingleReadInPlaceMax O2=200/7.8M b0=200/7.8M eval-O2=34K eval-O0=55K
 drawnArgumentChainInNamedCallee O2=540/21M b0=540/21M eval-O2=71K eval-O0=100K
 drawnCoinRecursiveAdtTree O2=410/11M b0=380/9.7M eval-O2=870K eval-O0=2.5M
 drawnCoinRecursiveIntList O2=1.2K/64M b0=630/33M eval-O2=490K eval-O0=820K
+drawnFunctionLeadingAndTrailingArgument O2=490/11M b0=490/11M eval-O2=58K eval-O0=150K
+drawnFunctionTrailingArgument O2=300/9.4M b0=300/9.4M eval-O2=61K eval-O0=160K
 drawnIsRightTestReadsFromRightOfLeft O2=460/25M b0=250/29M eval-O2=60K eval-O0=140K
 drawnTupleMixtureHelperField O2=120/4.1M b0=120/4.1M eval-O2=14K eval-O0=15K
 either O2=130/2.9M b0=130/2.9M eval-O2=41K eval-O0=48K
@@ -480,10 +513,13 @@ helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
 helperCallsHelperRandomArg O2=310/8.1M b0=310/8.1M eval-O2=93K eval-O0=120K
 helperDiscardsComparedMixture O2=110/5.4M b0=110/5.4M eval-O2=14K eval-O0=15K
 helperDrawnSumOfPairFields O2=480/31M b0=480/31M eval-O2=27K eval-O0=100K
+helperDrawsWhatNothingReads O2=480/6.8M b0=480/6.8M eval-O2=34K eval-O0=42K
 helperEqSameRegionOfOneRead O2=340/7.4M b0=340/7.4M eval-O2=12K eval-O0=13K
 helperOnTwoInlineAdtReads O2=550/11M b0=550/11M eval-O2=59K eval-O0=62K
 helperOnTwoInlineNeuralReads O2=1.3K/31M b0=1.3K/31M eval-O2=97K eval-O0=240K
 helperParamBesideFreshDraw O2=360/7.7M b0=360/7.6M eval-O2=130K eval-O0=180K
+helperParamBesideFreshDrawTrailingArgumentAny O2=460/5.6M b0=460/5.6M eval-O2=43K eval-O0=53K
+helperParamInSingleFieldConstructorAny O2=720/9.0M b0=720/8.9M eval-O2=45K eval-O0=62K
 helperParamNonzeroTimesNormal O2=230/4.0M b0=230/3.9M eval-O2=55K eval-O0=57K
 helperParamNonzeroTimesUniform O2=230/13M b0=230/13M eval-O2=54K eval-O0=99K
 helperParamScaledSideOperand O2=1.4K/210M b0=1.4K/210M eval-O2=65K eval-O0=300K
@@ -503,6 +539,15 @@ helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
 helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
+helperUnreadAroundDeclaration O2=530/9.1M b0=530/9.1M eval-O2=82K eval-O0=100K
+helperUnreadBesideAliasedArgument O2=1.1K/24M b0=1.1K/24M eval-O2=110K eval-O0=240K
+helperUnreadBesideArgumentReadPerArm O2=190/21M b0=190/21M eval-O2=27K eval-O0=94K
+helperUnreadBesideArgumentReadTwice O2=260/3.8M b0=260/3.8M eval-O2=24K eval-O0=37K
+helperUnreadDrawnArgument O2=320/8.0M b0=320/8.0M eval-O2=58K eval-O0=63K
+helperUnreadLastArgument O2=620/14M b0=620/14M eval-O2=46K eval-O0=110K
+helperUnreadLastArgumentOtherNames O2=1.7K/54M b0=1.7K/54M eval-O2=45K eval-O0=130K
+helperUnreadRandomArgument O2=610/9.0M b0=610/8.9M eval-O2=91K eval-O0=130K
+helperUnreadRandomArgumentCallerNamesClash O2=600/11M b0=600/11M eval-O2=26K eval-O0=42K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K
 hoProbValueLambda O2=100/3.0M b0=100/3.0M eval-O2=44K eval-O0=54K
@@ -1077,6 +1122,10 @@ zeroFactorPairHelperFst O2=180/4.9M b0=180/4.9M eval-O2=14K eval-O0=14K
 zeroFactorPlusOne O2=60/1.9M b0=60/1.9M eval-O2=27K eval-O0=29K
 zeroFactorPlusZero O2=60/1.9M b0=60/1.8M eval-O2=27K eval-O0=29K
 zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
+zeroScaledArgumentsOfHelper O2=1.1K/31M b0=1.1K/31M eval-O2=110K eval-O0=340K
+zeroScaledDrawBesideSharedSlot O2=500/13M b0=500/13M eval-O2=45K eval-O0=110K
+zeroScaledReadFirst O2=250/5.9M b0=250/5.8M eval-O2=35K eval-O0=73K
+zeroScaledSlotInOneArm O2=650/14M b0=650/14M eval-O2=44K eval-O0=59K
 # Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.
 checksumFoldPerLevelCodeGrowth@N=4 pin=20K/3.4G

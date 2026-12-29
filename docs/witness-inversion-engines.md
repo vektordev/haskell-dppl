@@ -349,6 +349,29 @@ nested, two-sided and always-false `exp` shapes),
 `test/cases/set-witness/piecewise{FoldingTransform,DivideByNegative}Cdf` and
 `test/cases/plan-enumeration/planEnumContExp*`.
 
+### A zero factor on the way to the variable
+
+A step that inverts `a * y` divides by `a`. Where `a` is 0 at run time and the
+product observed is 0 too (for a CDF: 0 lies within the bound), the observation
+holds for every `y`; where it is not, the point is impossible. Only the second
+is what a failed domain guard says.
+
+- **The variable is read there only** (`invFree` / `invCumFree`, built by
+  `ForwardChaining.freeChain`): it integrates out to 1, and the body has the
+  same value at any witness, so the fold takes the body factor at an arbitrary
+  one (`anyScalar`). A point transport answers `WFull` there. This is for a
+  Float or Int variable.
+- **Another read recovers it** (`(0.0 * y, y)`): `mergeExpr` takes that one.
+- **Otherwise** the value is undetermined and the answer may hang on it:
+  `invGuard` answers `singularError`, which `splitGuard` turns into a condition
+  of its own, and the result is a run-time refusal, flagged possible. It is
+  raised also where another slot alone rules the point out.
+
+A factor statically known not to be zero (`possibleZeroDivisor`) adds no test.
+Measuring the degenerate law is the docs task
+`affine-gaussian-rank-deficient-joint-law`. Corpus:
+`test/cases/distributions/zeroScaled*`.
+
 ### A point transport that reads a wildcard
 
 A point transported through an arithmetic step (`x + 0.0`, `log x`) at a
@@ -742,12 +765,20 @@ tries them as a declared list. The engines:
 
 - **point inversion** folds the body inline where `bindInline`, else uses
   `namedCall` where the variable reaches a field, else the single witness. The
-  field test follows `draw` binders (`occursUnderFieldCtor`). A cumulative query
-  through a binding read more than once is refused for every head, the reads
-  followed into callees and through the draws computed from it
-  (`readsAFieldTwice`), also at a
-  call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
-  a structure; so is one there with another random argument already bound.
+  field test follows `draw` binders (`occursUnderFieldCtor`). A call still awaiting
+  arguments (`pair Uniform 2.0`, compiled at `pair Uniform`) has its body factor
+  inside the closure over them, in both modes; the body of a function drawn in
+  place (`draw f = \x -> \a -> .. in f v 2.0`) is compiled there, with its
+  leading arguments bound around it (`drawnCallee`). Corpus
+  `higher-order/cdfCallWithTrailingArgument`, `drawnFunction*TrailingArgument`.
+  A cumulative query through a binding read more than once is refused for every
+  head, the reads followed into callees (top-level or drawn) and through the
+  draws computed from it (`readsAFieldTwice`). A pair a function reads field by
+  field, each in one place, is not read twice (`readsFieldsApart`). Nor may the
+  witness mix the bounds of several slots: `x` in `f x a = (x * a, a)` must not
+  be divided by the bound of the second slot. Where forward chaining has no value
+  for `a` (a parameter of the caller, an enumerated draw), its reads are seeded
+  as known (`knownNodes`), and a witness that still mixes slots is refused.
   A cumulative body factor does not test the slot the witness was recovered
   from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
   above `s`, and the exact `<=` made the whole CDF 0. The
@@ -771,8 +802,15 @@ tries them as a declared list. The engines:
   first, in parameter order, as a curried lambda in place binds
   (`leadingArgBinding`): its witness is read from the call's forward-chaining
   copy, and its body factor is the call with the argument replaced by the
-  recovered variable. `ANY` in that witness slot is a runtime refusal, and the
-  cumulative variant is refused. Where this refuses and the argument is the
+  recovered variable. `ANY` in that witness slot is a runtime refusal, unless
+  the argument is handed on to that one slot. The cumulative variant is refused
+  where an argument is read more than once. An argument the function never reads
+  is replaced by a hole first (`withoutUnreadArguments`): it integrates out to
+  one, and generating the call would draw it. An unread last argument is a dead
+  binding (`deadBinding`): the body is compiled with the leading parameters read
+  as the call's arguments. A known value whose computation still draws something
+  nothing reads (`drawsUnread`) is answered by the callee's inference function,
+  never generated and compared. Where the witness binding refuses and the argument is the
   call's only random one and enumerable, it is enumerated instead
   (`leadingEnumerableArgument`, `enumeration.md`).
 
@@ -1131,7 +1169,8 @@ answers:
   overlap in part: `Nothing` from a field of each component of a pair.
 - The plan engine reads `px o` as `if isObj o then right (px! o) else left ()`, and a
   test or read of that answer as the constructor's test or the field
-  (`Plan.testedReads`).
+  (`Plan.testedReads`), also through the draw that `case` and `fromMaybe` make of it
+  and where it is compared with another `Maybe`.
 
 Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 `nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,

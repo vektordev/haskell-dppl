@@ -1,0 +1,1 @@
+main = draw f = (\d -> \x -> \y -> \a -> ((x + d, y), a)) in draw v = Uniform in f 0.5 v Normal 2.0

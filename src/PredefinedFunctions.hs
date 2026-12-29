@@ -388,8 +388,10 @@ roundedQuotientInverse _ = Nothing
 
 notFwd :: FDecl
 notFwd = FDecl (Forall [] [] (TBool `TArrow` TBool)) ["a"] ["b"] (IRUnaryOp OpNot (IRVar "a")) (IRConst (VBool True)) False [("a", IRConst (VFloat 1))]
+-- | Decreasing in the order False < True, which a CDF's bound follows. A Bool
+-- is a mass, so the size of the derivative is never read.
 notInv :: FDecl
-notInv = FDecl (Forall [] [] (TBool `TArrow` TBool)) ["b"] ["a"] (IRUnaryOp OpNot (IRVar "b")) (IRConst (VBool True)) False [("b", IRConst (VFloat 1))]
+notInv = FDecl (Forall [] [] (TBool `TArrow` TBool)) ["b"] ["a"] (IRUnaryOp OpNot (IRVar "b")) (IRConst (VBool True)) False [("b", IRConst (VFloat (-1)))]
 
 -- Boolean conjunction/disjunction: forward-only (no point inverse — given a&&b=False
 -- and a=False, b is free). They carry an empty inverse list, which routes them to the

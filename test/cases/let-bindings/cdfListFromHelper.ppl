@@ -1,0 +1,3 @@
+h a = [a, 1.0]
+f x a = (x, h a)
+main = f Uniform 2.0

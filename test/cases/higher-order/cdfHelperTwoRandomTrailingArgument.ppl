@@ -1,0 +1,2 @@
+f x y a = (x * a, (y, a))
+main = f Uniform Normal (-2.0)

@@ -1,0 +1,2 @@
+f p a = (a * fst p, snd p + a)
+main = f (Normal, Uniform) (-0.6)

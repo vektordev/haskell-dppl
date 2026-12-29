@@ -1,0 +1,3 @@
+n = Normal
+f x y z = draw u = x in ((u, Uniform), if x < 0.0 then 1.0 else x)
+main = f n Uniform n

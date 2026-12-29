@@ -1,0 +1,4 @@
+n = Normal
+g x = x + n
+f x y = (x * 2.0, y)
+main = draw v = n in define w = n in (f v w, g 1.0)

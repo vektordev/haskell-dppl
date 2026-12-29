@@ -1,0 +1,2 @@
+f y b z a = (a * y, (1.0 - a * z, b + a))
+main = f Normal Uniform Normal 0.0

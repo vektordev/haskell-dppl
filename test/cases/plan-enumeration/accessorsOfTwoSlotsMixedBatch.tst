@@ -1,4 +1,3 @@
-batched
 -- A batch that mixes both Bools with both colours: the split at one select meets the
 -- other's mixed condition within its half (split_branch in pythonLibBatched.py).
 -- Task no-partial-functions-total-adt-accessors.

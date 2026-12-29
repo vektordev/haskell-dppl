@@ -1,0 +1,5 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+data Sc = Sc s1::O, s2::O
+ob = if Uniform < 0.3 then Nil else Obj (if Uniform < 0.25 then Red else Green) Uniform
+main = draw o = Sc ob ob in (fromMaybe Red (col (s1 o)), (px (s1 o), col (s1 o)))

@@ -1688,6 +1688,41 @@ anyRefusalTests = testGroup "witnessed-inference ANY refusal"
           "g x = (x, if x < 0.5 then Uniform else 2.0)\nmain = g Uniform"
           (VTuple VAny (VFloat 0.3)) "g"
     ]
+  -- The result of a call that is not made for an unobserved argument was
+  -- flagged impossible, and whatever dropped impossible terms dropped the
+  -- refusal with it: 0, at -O2 only (task
+  -- cdf-of-call-with-trailing-argument-drops-other-slots).
+  , testGroup "a CDF refusal survives what is around the call, at every level"
+    [ testCase (src ++ " at -O" ++ show level) $ do
+        msg <- expectRefusalBy runInteg defaultCompilerConfig { optimizerLevel = level } src sample
+        assertBool ("expected the marginal-refusal diagnostic, got: " ++ msg) ("cannot compute marginal" `isInfixOf` msg)
+    | (src, sample) <-
+        let g args = "g " ++ args ++ " = ((x, y + 1.0), (a, Uniform < 0.4))\n"
+            y = "draw y = (if Uniform < 0.4 then 2.0 else 3.0) in "
+            atG = VTuple (VTuple VAny VAny) (VTuple (VFloat 2.0) (VBool True))
+        in [ (g "x y a" ++ "main = draw b = Uniform in " ++ y ++ "g 1.0 b y", atG)
+           , (g "x a y" ++ "main = draw b = Uniform in " ++ y ++ "g 1.0 y b", atG)
+           , (g "x y a" ++ "main = " ++ y ++ "if Uniform < 0.5 then g 1.0 Uniform y else g 1.0 Normal y", atG)
+           , (g "x y a" ++ "main = " ++ y ++ "(g 1.0 Uniform y, Uniform)", VTuple atG (VFloat 0.5))
+           , ( "f y x = ((y * x, Uniform < 0.4), 1.0)\nmain = draw a = Normal in draw k = (if Uniform < 0.7 then 0 else 2) in f a (-2.0)"
+             , VTuple (VTuple VAny (VBool False)) (VFloat 1.0)) ]
+    , level <- [0, 2] ]
+  -- A value read through a zero factor and in another place: the points on the
+  -- support were reported impossible (task
+  -- zero-coefficient-of-a-draw-makes-support-points-impossible).
+  , testGroup "a zero factor that leaves a needed value undetermined is an error, at every level"
+    [ testCase (src ++ " at -O" ++ show level) $ do
+        msg <- expectRefusalBy runProb defaultCompilerConfig { optimizerLevel = level } src sample
+        assertBool ("expected the zero-factor refusal, got: " ++ msg) ("product with a factor that is 0" `isInfixOf` msg)
+    | (src, sample) <-
+        [ ( "f a x1 x2 x3 = draw u1 = x1 + x2 + x3 in draw u2 = x2 + x3 in (u2 + a*x3, (u1, a*u1 + u2))\n"
+            ++ "main = draw x1 = Normal in draw x2 = Normal in draw x3 = Normal in f 0.0 x1 x2 x3"
+          , VTuple (VFloat 0.4) (VTuple (VFloat 0.8) (VFloat 0.4)) )
+        , ( "main = draw k = (if Uniform < 0.4 then 2.0 else 3.0) in draw x = Uniform in draw y = Uniform in (k, (0.0 * y, x + y))"
+          , VTuple (VFloat 2.0) (VTuple (VFloat 0.0) (VFloat 0.4)) )
+        , ( "main = draw p = (Normal, Normal) in (fst p, fst p + 0.0 * snd p)"
+          , VTuple (VFloat 0.4) (VFloat 0.4) ) ]
+    , level <- [0, 2] ]
   , testGroup "the per-mask dispatcher (default budget)"
     [ testCase "W (ANY, 1.0): a convolution, refused naming the mask and the viable masks" $
         expectMaskRefusal
@@ -1751,9 +1786,12 @@ expectMaskRefusal src sample mask viable = do
       []      -> (str, "")
 
 expectRuntimeRefusal :: CompilerConfig -> String -> IRValue -> IO String
-expectRuntimeRefusal conf src sample = do
+expectRuntimeRefusal = expectRefusalBy runProb
+
+expectRefusalBy :: (CompilerConfig -> Program -> [IRValue] -> IRValue -> Either CompilerError IRValue) -> CompilerConfig -> String -> IRValue -> IO String
+expectRefusalBy run conf src sample = do
   let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
-  r <- try (case runProb conf prog [] sample of
+  r <- try (case run conf prog [] sample of
               Left cerr -> return (Left cerr)
               Right v   -> evaluate (length (show v)) >> return (Right v))
   case r of
@@ -4120,14 +4158,21 @@ tupleCdfCorrelatedRefusedTests = testGroup "tuple cdf through a draw read more t
            -- Read once by the call, and there by a computed draw read twice (0
            -- at (0.4, 0.3) for Phi(-0.35), task helper-param-scaled-side-operand-no-probability).
            , "f x = draw u = x + 0.5 in (u, 2.0 * u)\nmain = draw x = Normal in f x"
+           -- By a function drawn around the binding.
+           , "main = draw f = (\\r -> (exp r, r)) in draw v = Normal in f v"
            , "f x a = (x, a * x)\nmain = f Uniform 0.7"
            , "f a x b = draw u = x in (a * u, b * u)\nmain = f 0.7 Normal 2.0" ]
   ] ++
   [ testCase src $ do
       let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
       expectVariantRefused "main" "integ" "binding more than one random argument" (compile defaultCompilerConfig prog)
-  -- The last random argument is read once, the slots of the others were dropped.
+  -- The last random argument is read at most once, but another one reaches two slots.
+  -- Arguments in slots of their own are answered (corpus
+  -- higher-order/cdfHelperTwoRandomTrailingArgument).
   | src <- [ "f x y a = (a * x, x + y)\nmain = f Normal Normal 0.7"
+           -- An unread last argument leaves the other one drawn once (task
+           -- unread-last-argument-makes-two-draws-of-an-argument-read-twice).
+           , "f x y = (x, x)\nmain = f Normal Uniform"
            , "f x y z a = draw u = x + y in ((u + y, a * u), z)\nmain = f Normal Normal Normal 0.7" ]
   ]
 

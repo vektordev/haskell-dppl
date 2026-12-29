@@ -1,0 +1,1 @@
+main = draw l = (if Uniform < 0.4 then [] else [Normal]) in (isNull l, 1.0)

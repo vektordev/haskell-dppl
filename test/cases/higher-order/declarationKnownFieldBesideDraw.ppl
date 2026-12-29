@@ -1,0 +1,3 @@
+n = (Normal, 3.0)
+f p u = (u + snd p, fst p)
+main = (f n Uniform, draw u = Uniform in draw v = n in (fst v, u * snd v))

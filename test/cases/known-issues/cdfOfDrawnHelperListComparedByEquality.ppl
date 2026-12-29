@@ -1,0 +1,2 @@
+f r a = [r, a]
+main = draw v = Normal in draw p = f v 2.0 in p

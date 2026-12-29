@@ -8,10 +8,14 @@ module SPLL.IRCompiler.Binding (
   enterBindingScope,
   enteredScope,
   bindRenamed,
-  deadBindingBodyCN,
+  deadBinding,
+  drawsUnread,
+  knownValue,
+  spineAbove,
+  withoutUnreadArguments,
+  withoutUnreadBindings,
   readsOnlyScope,
   calleeBodyInScope,
-  deadBindingBody,
   equivalentChainName,
   inverseDerivative,
   theProbIndex,
@@ -23,6 +27,7 @@ module SPLL.IRCompiler.Binding (
   tupleLeafPaths,
   varFieldReads,
   readsAFieldTwice,
+  readsFieldsApart,
   passedToOneSlot,
   wildcardOf,
   fieldDomainOf,
@@ -43,9 +48,10 @@ import SPLL.Typing.PType
 import Data.Maybe
 import Data.List (nub, isPrefixOf)
 import SPLL.Typing.ForwardChaining
-import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
+import SPLL.Typing.ModalityInfer (reinferGiven, reinferGivenLaws, lambdaParamLaw)
 import SPLL.Semiring
-import Control.Monad (forM)
+import Control.Monad (forM, guard)
+import Data.Monoid (Any(..))
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import GHC.Stack (HasCallStack)
@@ -69,11 +75,7 @@ resolveBinding meta l v = Binding
     -- The top-level function whose lambda spine holds the resolved lambda, and
     -- the parameters of that spine enclosing it.
     spine = listToMaybe [ (f, ps) | (f, e) <- functions (compilingProgram meta)
-                                  , Just ps <- [outerParams [] e] ]
-    outerParams acc e@(Expr _ (Lambda p b))
-      | chainName (getTypeInfo e) == lamCN = Just (reverse acc)
-      | otherwise = outerParams (p : acc) b
-    outerParams _ _ = Nothing
+                                  , Just ps <- [spineAbove lamCN e] ]
     scope
       | null tag = Just []
       | Just (f, params) <- spine = if null params then Just [] else do
@@ -205,8 +207,18 @@ bindRenamed meta binds =
 -- crashing. A chain name that resolves to a lambda but carries no
 -- 'lambdaVarOccurrences' entry counts as dead, matching the @fromMaybe []@ the
 -- probabilistic arm's own check uses.
-deadBindingBodyCN :: CompilerMetadata -> Expr -> Maybe ChainName
-deadBindingBodyCN meta l = do
+--
+-- The body is compiled in the current scope, given with the metadata for it. It
+-- may read only names in scope here: a lambda reached through an application --
+-- @(\a -> \b -> a) 0.0 v@, where @l@ is @(\a -> ..) 0.0@ -- has a body reading
+-- @a@, which that inner application binds and this scope never entered
+-- (fuzz-admission-oracle-bugs item 7). Such a binding is left to the general
+-- arms. The leading parameters of a top-level function are read as the arguments
+-- of the call, not as what this scope has under their names (@f x y a = (a, x)@
+-- called as @f z Normal x@): a local variable stands for itself, and any other
+-- known argument is bound to a fresh name. A random one has its own binding first.
+deadBinding :: CompilerMetadata -> Expr -> Maybe (CompilerMonad (CompilerMetadata, Expr))
+deadBinding meta l = do
   let fcd = fcData meta
   let cn = chainName (getTypeInfo l)
   _ <- Map.lookup cn (chainNameInfo fcd)
@@ -214,15 +226,106 @@ deadBindingBodyCN meta l = do
   bodyCN <- case info of
     LambdaInfo _ b -> Just b
     _ -> Nothing
-  -- The body is compiled in the CURRENT scope, so it may only read names in
-  -- scope here. A lambda reached through an application -- @(\a -> \b -> a)
-  -- 0.0 v@, where @l@ is @(\a -> ..) 0.0@ -- has a body reading @a@, which
-  -- that inner application binds and this scope never entered; compiling it
-  -- here died on an unbound name (fuzz-admission-oracle-bugs item 7). Such a
-  -- binding is left to the general arms.
-  if null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))) && readsOnlyScope meta [] (exprWithCN meta bodyCN)
-    then Just bodyCN
-    else Nothing
+  let lamBody = exprWithCN meta bodyCN
+      free = freeVarsExpr lamBody
+      (function, leading) = fromMaybe ("", []) (listToMaybe
+        [ (f, ps) | (f, e) <- functions (compilingProgram meta), Just ps <- [spineAbove resolvedCN e] ])
+      readLeading = filter (`Set.member` free) leading
+  guard (null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))))
+  guard (readsOnlyScope meta readLeading lamBody)
+  args <- case flattenApplySpine (reinferRecovered meta (recoveredVars meta) l) of
+    _ | null readLeading -> Just []
+    (Expr _ (Var f), as) | f == function, length as == length leading -> Just [ pa | pa@(p, _) <- zip leading as, p `elem` readLeading ]
+    _ -> Nothing
+  let isItself (p, a) = case a of { Expr _ (Var n) -> n == p; _ -> False }
+      -- A declaration or a primitive (@f Normal b@) is drawn at every read, so it
+      -- stands for the argument only where the body evaluates it at most once.
+      isValue n = Map.member n (lawEnv meta) && n `notElem` bindersOf lamBody
+      -- Put in one after the other, @f y x@ of @f x y@ would read one of them twice.
+      standsForItself (p, a) = case a of
+        Expr _ (Var n) -> (isValue n || evaluatedOnceInPlace p a lamBody) && (n == p || n `notElem` readLeading)
+        _ -> False
+      isKnown a = pType (getTypeInfo a) == Deterministic
+      entered = filter (\pa -> not (isItself pa && isKnown (snd pa))) args
+  guard (all (\pa -> standsForItself pa || isKnown (snd pa)) entered)
+  return $ if null entered then return (meta, lamBody) else do
+    reads' <- forM entered $ \(p, a) ->
+      if standsForItself (p, a) then return (p, a, Nothing) else do
+        fresh <- mkVariable p
+        aIR <- toIRGenerate meta a
+        setVariables [(fresh, aIR)]
+        return (p, Expr ((getTypeInfo a) { pType = Deterministic, tags = [] }) (Var fresh), Just fresh)
+    let scope = nodeChainNames lamBody
+        nameOf a = case a of { Expr _ (Var n) -> n; _ -> "" }
+        m0 = enteredScope lamBody [ (p, nameOf r) | (p, r, _) <- reads' ]
+               (bindRenamed meta [ (fresh, rType (getTypeInfo r), a) | ((_, a), (_, r, Just fresh)) <- zip entered reads' ])
+        m = m0 { inPlaceArgs = [ (p, r, scope) | (p, r, _) <- reads' ] ++ inPlaceArgs m0 }
+        placed = foldr (\(p, r, _) -> substituteVar p r) lamBody reads'
+        openLaws = Map.fromList [ (nameOf r, nodeLaw meta a) | ((_, a), (_, r, Nothing)) <- zip entered reads', not (isKnown a) ]
+    return (m, reinferGivenLaws (reinferContext m) (recoveredVars m) openLaws placed)
+  where
+    bindersOf e = case e of
+      Expr _ (Lambda x b) -> x : bindersOf b
+      _ -> concatMap bindersOf (getSubExprs e)
+
+-- | Whether generating an expression draws though its value is known: it calls a
+-- function that draws and never reads what it drew (@g y = f y Normal@ with
+-- @f y x = (y, y)@).
+drawsUnread :: CompilerMetadata -> Expr -> Bool
+drawsUnread meta e = or [ f `Set.member` drawing | f <- Set.toList (freeVarsExpr e), Map.notMember f (lawEnv meta) ]
+  where
+    fns = [ (f, freeVarsExpr b) | (f, b) <- functions (compilingProgram meta) ]
+    drawing = grow (Set.fromList distributionPrimitiveNames)
+    grow known = let more = Set.union known (Set.fromList [ f | (f, vs) <- fns, not (Set.null (Set.intersection vs known)) ])
+                 in if Set.size more == Set.size known then known else grow more
+
+-- | The value of a known expression, compared with the observation. Refused where
+-- generating it would draw ('drawsUnread').
+knownValue :: CompilerMetadata -> Expr -> CompilerMonad IRExpr
+knownValue meta e
+  | drawsUnread meta e = refuse (chainName (getTypeInfo e)) ("a value that is known, but whose computation calls a function that"
+      ++ " draws an argument nothing reads, is not compared against a query: generating it would draw")
+  | otherwise = toIRGenerate meta e
+
+-- | A call of a top-level function with a hole for each random argument whose
+-- parameter the function never reads: that argument integrates out to one, and
+-- without it the call is a known value where its other arguments are. With
+-- @everywhere@, also the calls inside the expression. 'Nothing' where there is
+-- none.
+withoutUnreadArguments :: Bool -> CompilerMetadata -> Expr -> Maybe Expr
+withoutUnreadArguments everywhere meta e0 = if changed then Just e1 else Nothing
+  where
+    (Any changed, e1) = go e0
+    go e = do
+      e'@(Expr t n) <- holes e
+      if everywhere then Expr t <$> traverse go n else return e'
+    holes e = case flattenApplySpine e of
+      (Expr _ (Var f), args)
+        | Map.notMember f (lawEnv meta), Just fBody <- lookup f (functions (compilingProgram meta))
+        , unread <- [ not r && pType (getTypeInfo a) /= Deterministic | (a, r) <- zip args (reads' fBody ++ repeat True) ]
+        , or unread -> (Any True, fill (reverse unread) e)
+      _ -> (Any False, e)
+    reads' b = case b of
+      Expr _ (Lambda p inner) -> (p `Set.member` freeVarsExpr inner) : reads' inner
+      _ -> []
+    fill (u : us) (Expr t (Apply g a)) = Expr t (Apply (fill us g) (if u then hole a else a))
+    fill _ x = x
+    hole (Expr t _) = Expr t { pType = Deterministic, tags = [] } (Constant VAny)
+
+-- | An expression without the bindings in it whose variable is never read.
+withoutUnreadBindings :: Expr -> Expr
+withoutUnreadBindings (Expr t n) = case withoutUnreadBindings <$> n of
+  Apply (Expr _ (Lambda x b)) _ | x `Set.notMember` freeVarsExpr b -> b
+  n' -> Expr t n'
+
+-- | The parameters of a curried lambda enclosing the one at a chain name.
+spineAbove :: ChainName -> Expr -> Maybe [String]
+spineAbove cn = go []
+  where
+    go acc e@(Expr _ (Lambda p b))
+      | chainName (getTypeInfo e) == cn = Just (reverse acc)
+      | otherwise = go (p : acc) b
+    go _ _ = Nothing
 
 -- | Does @e@ read only names in scope at this point of the compile (bound
 -- locally, a top-level function, a distribution primitive), apart from
@@ -247,10 +350,6 @@ calleeBodyInScope meta l = case findEquivalentExpression (fcData meta) (chainNam
   Just (lamCN, LambdaInfo _ bodyCN, _) ->
     readsOnlyScope meta [ n | Expr _ (Lambda n _) <- [exprWithCN meta lamCN] ] (exprWithCN meta bodyCN)
   _ -> True
-
--- | 'deadBindingBodyCN' resolved to the body expression itself.
-deadBindingBody :: CompilerMetadata -> Expr -> Maybe Expr
-deadBindingBody meta l = exprWithCN meta <$> deadBindingBodyCN meta l
 
 -- | As 'equivalentLambda', but where only the resolved chain name is wanted and
 -- the expression behind it need not be a lambda.
@@ -344,7 +443,7 @@ tupleLeafPaths _ = [[]]
 -- computing read of the whole projection, which is the conservative answer:
 -- an extra read only costs the sum, it never makes it wrong.
 varFieldReads :: Program -> [ADTDecl] -> String -> Expr -> [(Bool, [FieldStep])]
-varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) adtDs x
+varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (const id) (isFieldConstructor adtDs) x
   where
     tupleStep n = case n of { "fst" -> Just FieldFst; "snd" -> Just FieldSnd; _ -> Nothing }
     flatten r = case r of
@@ -363,7 +462,7 @@ varFieldReads prog adtDs x = flatten . fieldReads tupleStep (functions prog) (co
 -- of the variables that one is computed from.
 readsAFieldTwice :: Program -> [ADTDecl] -> String -> Expr -> Bool
 readsAFieldTwice prog adtDs x e =
-  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere adtDs x (dropDeadDraws e)))
+  snd (go False (fieldReads (deconstructionStep adtDs) (functions prog) boundHere (isFieldConstructor adtDs) x e)) || snd (go True (fieldReads (deconstructionStep adtDs) live boundHere (isFieldConstructor adtDs) x (dropDeadDraws e)))
   where
     live = [ (n, dropDeadDraws b) | (n, b) <- functions prog ]
     dropDeadDraws (Expr ti nd) = case fmap dropDeadDraws nd of
@@ -378,19 +477,34 @@ readsAFieldTwice prog adtDs x e =
     -- binder at most, so following binders ('Through') stays a single chain.
     both (ps, a) (qs, b) = (ps ++ qs, or [ p `isPrefixOf` q || q `isPrefixOf` p | p <- ps, q <- qs ] || a || b)
 
+-- | Whether no two reads of variable @x@ in @e@ meet: each field of it is read
+-- in one place at most, the arms of an @if@ counted together. Then the slots
+-- its fields reach depend on it through different fields.
+readsFieldsApart :: Program -> [ADTDecl] -> String -> Expr -> Bool
+readsFieldsApart prog adtDs x e = and [ not (p `isPrefixOf` q || q `isPrefixOf` p) | (p, i) <- numbered, (q, j) <- numbered, i < j ]
+  where
+    numbered = zip (reads' (fieldReads (deconstructionStep adtDs) (functions prog) boundHere (isFieldConstructor adtDs) x e)) [0 :: Int ..]
+    reads' r = case r of
+      Read _ p -> [p]
+      Together rs -> concatMap reads' rs
+      OneOf rs -> concatMap reads' rs
+      Through r' _ -> reads' r'
+
 -- | Whether @e@ reads variable @x@ exactly once and there only hands its value
 -- (or a field of it) on, unchanged, to one slot of the result: through field
 -- constructors, @draw@ aliases and calls, which are followed. Then no other
 -- slot of @e@ depends on @x@, and with that slot unobserved @x@ integrates out
 -- to 1 whatever else @e@ draws. A read under an @if@ is not one: whether it
--- happens is another part of the result.
+-- happens is another part of the result. A constructor of one field (@left@, a
+-- record's) is one slot.
 --
 -- The field may lie in tuples only, so that 'wildcardOf' the variable's type
 -- can stand in for an unobserved @x@.
 passedToOneSlot :: Program -> [ADTDecl] -> String -> Expr -> Bool
 passedToOneSlot prog adtDs x e =
-  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere adtDs x e) == Just [True]
+  outs (fieldReads (deconstructionStep adtDs) (functions prog) boundHere handsOn x e) == Just [True]
   where
+    handsOn n = isFieldConstructor adtDs n || n `elem` ["left", "right"] || n `elem` [ c | d <- adtDs, (c, _) <- constructors d ]
     outs r = case r of
       Read out p -> Just [out && all (`elem` ["fst", "snd"]) p]
       Together rs -> concat <$> mapM outs rs
@@ -402,10 +516,11 @@ wildcardOf :: RType -> IRExpr
 wildcardOf (Tuple a b) = IRConstruct TgTuple [wildcardOf a, wildcardOf b]
 wildcardOf _ = IRConst VAny
 
--- | The deconstructing InjFs, as the steps of a field path.
+-- | The deconstructing InjFs, as the steps of a field path. A total read
+-- (@head@) reads the field its partial one (@headPartial@) does.
 deconstructionStep :: [ADTDecl] -> String -> Maybe String
 deconstructionStep adtDs n = case lookup n (globalFEnv adtDs) of
-  Just (FPair fwd [_]) | deconstructing fwd -> Just n
+  Just (FPair fwd [_]) | deconstructing fwd -> Just (fromMaybe n (partialRead adtDs n))
   _ -> Nothing
 
 -- | A function bound by a @draw@ is called like a top-level one ('fieldReads').
@@ -421,9 +536,10 @@ data FieldReads s = Read Bool [s] | Together [FieldReads s] | OneOf [FieldReads 
                   | Through (FieldReads s) (FieldReads s)
 
 -- | The reads of a variable, given which InjFs are projections to a field,
--- the functions to follow calls into, and what a local binding does to those.
-fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> [ADTDecl] -> String -> Expr -> FieldReads s
-fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
+-- the functions to follow calls into, what a local binding does to those, and
+-- the InjFs that hand their arguments on to a slot each.
+fieldReads :: (String -> Maybe s) -> [FnDecl] -> ((String, Expr) -> [FnDecl] -> [FnDecl]) -> (String -> Bool) -> String -> Expr -> FieldReads s
+fieldReads stepOf fns0 bind handsOn x0 = readsOf (4 :: Int) fns0 x0 True
   where
     -- the reads of @x@ in @e@, where @e@'s value is an output iff @out@
     readsOf fuel fns x = go
@@ -437,7 +553,7 @@ fieldReads stepOf fns0 bind adtDs x0 = readsOf (4 :: Int) fns0 x0 True
           | otherwise = Together [Through (go False arg) (readsOf fuel fns' y out b), readsOf fuel fns' x out b]
           where fns' = bind (y, arg) fns
         go out (Expr _ (IfThenElse c a b)) = Together [go False c, OneOf [go out a, go out b]]
-        go out (Expr _ (InjF (Named n) args)) | isFieldConstructor adtDs n = Together (map (go out) args)
+        go out (Expr _ (InjF (Named n) args)) | handsOn n = Together (map (go out) args)
         go out e
           | fuel > 0
           , (Expr _ (Var f), args@(_ : _)) <- flattenApplySpine e

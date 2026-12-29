@@ -6,6 +6,9 @@ module SPLL.Typing.ForwardChaining
   , annotateProg
   , progToFCData
   , InvChain(..)
+  , anyScalar
+  , splitGuard
+  , singularError
   , FieldDerivs(..)
   , mapDerivs
   , traverseDerivs
@@ -546,14 +549,6 @@ valueVar wc v = isNothing (lookup v (wcDecls wc)) && v /= normalName && v /= uni
 subtreeCNs :: Expr -> [ChainName]
 subtreeCNs e = getChainName e : concatMap subtreeCNs (getSubExprs e)
 
--- | Does an expression draw fresh randomness itself: a primitive
--- distribution or a neural read anywhere in it? A part with none can only be
--- random through the variables and calls it reads.
-hasRandomLeaf :: Expr -> Bool
-hasRandomLeaf (Expr _ (Var n)) = n == normalName || n == uniformName
-hasRandomLeaf (Expr _ (ReadNN _ _)) = True
-hasRandomLeaf e = any hasRandomLeaf (getSubExprs e)
-
 -- | The permissive determinism test of the set-witness walk: deterministic as
 -- annotated, or drawing no fresh randomness itself ('hasRandomLeaf').
 permissiveDet :: Expr -> Bool
@@ -573,6 +568,8 @@ data InvChain = InvChain
   , invDerivs :: FieldDerivs
     -- ^ The same, field by field of the value.
   , invGuard :: IRExpr
+    -- ^ Read through 'splitGuard': it answers the error 'singularError' where a
+    -- zero factor leaves the value undetermined.
     -- ^ See 'guardChain': False exactly when a step is out of its domain, in
     -- which case 'invValue' must not be evaluated at all.
   , invReadsAny :: IRExpr
@@ -587,12 +584,19 @@ data InvChain = InvChain
   , invCumGuard :: IRExpr
     -- ^ 'invGuard' for 'invCumValue': a rounded step is applicable at every
     -- non-zero divisor, not only an exact one.
+  , invFree :: IRExpr
+    -- ^ See 'freeChain': True exactly when the chain stops at a product
+    -- observed as zero whose other factor is zero, so that the observation it
+    -- starts from holds for every value of the variable. Tested after
+    -- 'invReadsAny' and before 'invGuard'.
+  , invCumFree :: IRExpr
+    -- ^ 'invFree' for a cumulative query: True only where the bound holds.
   }
 
 -- | A chain whose cumulative form is its point form -- a merge of several
 -- occurrences (see 'mergeExpr'), which keeps the point inverse it always had.
 pointChain :: IRExpr -> IRExpr -> FieldDerivs -> IRExpr -> IRExpr -> InvChain
-pointChain v cov ds g ra = InvChain v cov ds g ra v g
+pointChain v cov ds g ra = InvChain v cov ds g ra v g (IRConst (VBool False)) (IRConst (VBool False))
 
 -- | The derivative of a point inverse, field by field of the value it
 -- recovers. Each field is one coordinate, computed along a spine of its own,
@@ -825,7 +829,7 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
                 Just InvChain { invValue = at invValue, invCoV = at invCoV, invGuard = at invGuard
                               , invDerivs = mapDerivs (IRLetIn (lsBody ls ++ tag) (IRVar seed)) (invDerivs c)
                               , invReadsAny = at invReadsAny, invCumValue = at invCumValue
-                              , invCumGuard = at invCumGuard }
+                              , invCumGuard = at invCumGuard, invFree = at invFree, invCumFree = at invCumFree }
           splitIf occs seed = do
             ic <- Map.lookup (untag seed) (fcIfConds fcData)
             let tag = getTag seed
@@ -843,7 +847,7 @@ toInvExprMaybeVia tbl condKnown valueKnown fcData adtsDecls lambdaCN =
                 Just InvChain { invValue = sel invValue, invCoV = sel invCoV, invGuard = sel invGuard
                               , invDerivs = derivsByArm (\a b -> IRIf (IRVar (icCond ic ++ tag)) (inThen a) (inElse b)) (invDerivs ct) (invDerivs cf)
                               , invReadsAny = sel invReadsAny, invCumValue = sel invCumValue
-                              , invCumGuard = sel invCumGuard }
+                              , invCumGuard = sel invCumGuard, invFree = sel invFree, invCumFree = sel invCumFree }
       seeded toInvCNs (conclusion paramClause)
 
 -- | The chain names the point inverse of the variable bound by the lambda at
@@ -1085,8 +1089,7 @@ picksUserConstruction = go . exposeConstructIR
   where go e = case e of
           IRLetIn _ v b -> picksUserConstruction v || go b
           IRIf _ a b -> any built [a, b] || any go [a, b]
-          IRConstruct _ fs -> any go fs
-          _ -> False
+          _ -> maybe False (\(_, _, fs) -> any go fs) (constructionIR e)
         built e = case constructionIR e of
           Just (_, c : _, _) -> isUpper c && not (isTag e)
           _ -> False
@@ -1237,7 +1240,7 @@ solveReads fcData seeds adtsDecls FieldNodes{fnNodes = nodes, fnReads = fieldRea
       undetermined = foldr (\c rest -> IRIf (clauseApplicability adtsDecls c) rest (IRConst (VBool True)))
                            (IRConst (VBool False)) [ c | c <- concat spines, not (null (sides c)) ]
       readsHole = readsAnyChain fieldClauses adtsDecls (path ++ fillIns)
-      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) fieldDerivs (guardChain [] fieldClauses adtsDecls path)
+      point = pointChain (block (knowledgeExpr known)) (block (foldr1 (IROp OpMult) derivs)) fieldDerivs (guardChain (zeroAtPoint fieldClauses) [] fieldClauses adtsDecls path)
                          (IRIf readsHole (IRConst (VBool True)) (blockUnder undetermined))
       blockUnder e = if any (not . null . sides) (concat spines) then block e else IRConst (VBool False)
   Just point{ invCumValue = noCumulative }
@@ -1431,8 +1434,17 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
   -- derivative ('jacobianClauses').
   let jac = jacobianClauses clauses (map conclusion paramClauses) relevantSortedClauses startCN
   let deriv = derivativeOfPath adtsDecls jac
-  let steps = mapMaybe (derivStep adtsDecls) . reverse <$> spineFrom clauses relevantSortedClauses (map conclusion paramClauses) startCN
+  let spine = spineFrom clauses relevantSortedClauses (map conclusion paramClauses) startCN
+  let steps = mapMaybe (derivStep adtsDecls) . reverse <$> spine
   let cumStep = cumulativeStep adtsDecls relevantSortedClauses jac
+  -- A division by a factor that may be zero on the way to another variable
+  -- only: a zero there says nothing about this one.
+  let needed = Set.fromList (map conclusion (neededClauses relevantSortedClauses))
+  let guarded = reverse (fst (foldl' (\(kept, dropped) c ->
+        if conclusion c `Set.notMember` needed && (isJust (possibleZeroDivisor clauses c) || any (`Set.member` dropped) (premises c))
+          then (kept, Set.insert (conclusion c) dropped) else (c : kept, dropped)) ([], Set.empty) relevantSortedClauses))
+  let atPoint = zeroAtPoint clauses
+  let atBound = zeroAtBound clauses adtsDecls relevantSortedClauses jac
   -- A wildcard a step of the chain itself introduces is passed on, not read
   -- ('injectedWildcards').
   let wild = injectedWildcards adtsDecls relevantSortedClauses
@@ -1443,7 +1455,7 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
     { invValue    = toLetInBlockWith passWild clauses adtsDecls relevantSortedClauses
     , invCoV    = cov
     , invDerivs = maybe (DerivOf cov) (\sts -> derivsAlong cov sts (DerivOf (IRConst (VFloat 1.0)))) steps
-    , invGuard    = guardChain wild clauses adtsDecls relevantSortedClauses
+    , invGuard    = guardChain atPoint wild clauses adtsDecls guarded
     -- Over the needed steps only, as 'computesOnCertainWildcard' is: the
     -- path may hold steps toward other occurrences ('neededClauses'), which
     -- the caller prunes from the inverse ('pruneDeadLetIns'), and a wildcard
@@ -1458,7 +1470,9 @@ toValueSteps clauses paramClauses adtsDecls = let pathTo = toValuePath clauses p
                       then IRConst (VBool True)
                       else readsAnyChain clauses adtsDecls (neededClauses relevantSortedClauses)
     , invCumValue = toLetInBlockWith (\c e -> passWild c (maybe e fst (cumStep c))) clauses adtsDecls relevantSortedClauses
-    , invCumGuard = guardChainWith cumStep wild clauses adtsDecls relevantSortedClauses
+    , invCumGuard = guardChainWith atBound cumStep wild clauses adtsDecls guarded
+    , invFree     = freeChain atPoint spine (const Nothing) wild clauses adtsDecls guarded
+    , invCumFree  = freeChain atBound spine cumStep wild clauses adtsDecls guarded
     }, steps)
 
 -- | The chain names of a path whose runtime value may BE a wildcard that the
@@ -1686,21 +1700,67 @@ passWildApp wild c app = case injectedWildcardTest wild c of
 cumulativeStep :: [ADTDecl] -> [HornClause] -> [HornClause] -> HornClause -> Maybe (IRExpr, IRExpr)
 cumulativeStep adtsDecls path jac c = do
   (floorB, ceilB, app) <- roundedClause
-  sign <- lookup (conclusion c) running
+  sign <- lookup (conclusion c) (runningDerivs adtsDecls path jac)
   return (IRIf (IROp OpGreaterThan sign (IRConst (VFloat 0))) floorB ceilB, app)
   where
-    -- Only spine steps ('jacobianClauses') carry the bound; the others
-    -- compute side operands and contribute no direction.
-    stepDeriv cl
-      | cl `elem` jac = derivativeOfHornClause adtsDecls cl
-      | otherwise = IRConst (VFloat 1.0)
-    running = zip (map conclusion path) (scanl1 (IROp OpMult) (map stepDeriv path))
     roundedClause = case c of
       ExprHornClause preVars _ (InjFInfo name) inv | inv > 0 ->
         let FPair _ invInjF = lookupFPair adtsDecls name
             correctInv = invInjF !! (inv - 1)
         in roundedQuotientInverse (foldr (\(old, new) decl -> renameDecl old new decl) correctInv (zip (inputVars correctInv) preVars))
       _ -> Nothing
+
+-- | The derivative of the chain up to each step, by the step's conclusion: its
+-- sign says which way a bound points there. Only spine steps
+-- ('jacobianClauses') carry the bound; the others compute side operands and
+-- contribute no direction.
+runningDerivs :: [ADTDecl] -> [HornClause] -> [HornClause] -> [(ChainName, IRExpr)]
+runningDerivs adtsDecls path jac = zip (map conclusion path) (scanl1 times (map stepDeriv path))
+  where
+    times a b | b == IRConst (VFloat 1) = a
+              | a == IRConst (VFloat 1) = b
+              | otherwise = IROp OpMult a b
+    stepDeriv cl
+      | cl `elem` jac = derivativeOfHornClause adtsDecls cl
+      | otherwise = IRConst (VFloat 1.0)
+
+-- | The value a step divides by to invert a product, where it may be zero:
+-- the product, the other factor and the zero of their type. 'Nothing' for any
+-- other step and for a factor statically known not to be zero.
+possibleZeroDivisor :: [[HornClause]] -> HornClause -> Maybe (ChainName, ChainName, Value)
+possibleZeroDivisor clauses c = case c of
+  ExprHornClause pres _ (InjFInfo name) inv
+    | inv > 0, Just zero <- lookup name [("mult", VFloat 0), ("multI", VInt 0)]
+    , Just observed <- spineParent clauses c, [factor] <- filter (/= observed) pres
+    , not (nonZero factor) -> Just (observed, factor, zero)
+  _ -> Nothing
+  where
+    nonZero cn = maybe False (/= 0) (staticFloatIn clauses cn) || or [ n /= 0 | n <- constInt cn ]
+    constInt cn = [ n | ExprHornClause [] cn' (ConstantInfo (VInt n)) 0 <- concat clauses, cn' `elem` [cn, untag cn] ]
+
+-- | For a step dividing by a factor that may be zero, whether the observed
+-- product can be zero: then the observation holds whatever the other factor
+-- is, and not for none.
+zeroAtPoint :: [[HornClause]] -> HornClause -> Maybe IRExpr
+zeroAtPoint clauses c = (\(observed, _, zero) -> meets (IRVar observed) zero) <$> possibleZeroDivisor clauses c
+  where
+    meets v zero = case zero of
+      VFloat _ -> IROp OpApprox v (IRConst (valueToIR zero))
+      _ -> IROp OpEq v (IRConst (valueToIR zero))
+
+-- | 'zeroAtPoint' for a bound: whether a product of zero lies within it.
+zeroAtBound :: [[HornClause]] -> [ADTDecl] -> [HornClause] -> [HornClause] -> HornClause -> Maybe IRExpr
+zeroAtBound clauses adtsDecls path jac c
+  | c `notElem` jac = zeroAtPoint clauses c
+  | otherwise = within <$> possibleZeroDivisor clauses c
+  where
+    within (observed, _, zero) =
+      let z = IRConst (valueToIR zero)
+          notAbove a b = IRUnaryOp OpNot (IROp OpGreaterThan a b)
+          upper = notAbove z (IRVar observed)
+      in case lookup observed (runningDerivs adtsDecls path jac) of
+           Nothing -> upper
+           Just sign -> IRIf (IROp OpGreaterThan sign (IRConst (VFloat 0))) upper (notAbove (IRVar observed) z)
 
 -- | A Bool IRExpr, safe to evaluate unconditionally, that is True iff every step
 -- of the chain is within its inverse FDecl's applicability domain -- i.e. the
@@ -1712,22 +1772,97 @@ cumulativeStep adtsDecls path jac c = do
 --
 -- A step reading a chain-introduced wildcard is within its domain
 -- ('passWildApp').
-guardChain :: [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl] -> [HornClause] -> IRExpr
-guardChain = guardChainWith (const Nothing)
+--
+-- Where a step divides by a zero factor and the product observed is zero too
+-- (@zeroMet@, 'zeroAtPoint'), the step is outside its domain because the
+-- observation holds for every value, not because it holds for none. Answering
+-- False called points on the support impossible, so it answers an error (task
+-- zero-coefficient-of-a-draw-makes-support-points-impossible). A caller that
+-- can go on without the value asks 'freeChain' first.
+guardChain :: (HornClause -> Maybe IRExpr) -> [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl] -> [HornClause] -> IRExpr
+guardChain zeroMet = guardChainWith zeroMet (const Nothing)
 
 -- | 'guardChain' with some steps' value and applicability replaced (Just), as
 -- 'cumulativeStep' replaces the rounded ones.
-guardChainWith :: (HornClause -> Maybe (IRExpr, IRExpr)) -> [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl] -> [HornClause] -> IRExpr
-guardChainWith _ _ _ _ [] = IRConst (VBool True)
-guardChainWith override wild clauses adtsDecls (ParameterHornClause _:cs) = guardChainWith override wild clauses adtsDecls cs
-guardChainWith override wild clauses adtsDecls (c:cs) =
-  let (val0, app0) = fromMaybe (hornClauseToIRExpr clauses adtsDecls c, clauseApplicability adtsDecls c) (override c)
-      val = passInjectedWildcard adtsDecls wild c val0
-      app = passWildApp wild c app0
-      rest = IRLetIn (conclusion c) val (guardChainWith override wild clauses adtsDecls cs)
-  in case app of
-    IRConst (VBool True) -> rest
-    appTest -> IRIf appTest rest (IRConst (VBool False))
+guardChainWith :: (HornClause -> Maybe IRExpr) -> (HornClause -> Maybe (IRExpr, IRExpr)) -> [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl] -> [HornClause] -> IRExpr
+guardChainWith zeroMet override wild clauses adtsDecls = walkChain override wild clauses adtsDecls outside (IRConst (VBool True))
+  where
+    outside c = case (possibleZeroDivisor clauses c, zeroMet c) of
+      (Just (_, factor, zero), Just met) ->
+        IRIf (IRIf (isZeroIR factor zero) met (IRConst (VBool False))) singularError (IRConst (VBool False))
+      _ -> IRConst (VBool False)
+
+-- | The refusal of a query whose answer hangs on a value a zero factor leaves
+-- undetermined.
+singularError :: IRExpr
+singularError = IRError ("a value is read through a product with a factor that is 0 here, which leaves it undetermined:"
+  ++ " the distribution is degenerate at this factor"
+  ++ " (task zero-coefficient-of-a-draw-makes-support-points-impossible)")
+
+-- | A guard ('invGuard') as the plain test it is, with, where it can answer
+-- 'singularError', the test that it does. The error itself belongs in the
+-- probability, not in a condition: the batched backend renders it as a NaN,
+-- which is no Boolean.
+splitGuard :: IRExpr -> (IRExpr, Maybe IRExpr)
+splitGuard g
+  | singularError `notElem` universe g = (g, Nothing)
+  | otherwise = (plain g, Just (singular g))
+  where
+    universe e = e : concatMap universe (getIRSubExprs e)
+    true = IRConst (VBool True)
+    false = IRConst (VBool False)
+    ifIR c a b | a == b = a
+               | c == false = b
+               | otherwise = IRIf c a b
+    plain = irMap (\e -> if e == singularError then false else e)
+    singular e
+      | e == singularError = true
+      | singularError `notElem` universe e = false
+      | otherwise = case e of
+          IRIf c a b -> ifIR (plain c) (singular a) (ifIR (singular c) true (singular b))
+          IRLetIn n v b -> IRLetIn n v (singular b)
+          IROp OpAnd a b -> ifIR (plain a) (singular b) (ifIR (singular a) (ifIR (plain b) true (singular b)) false)
+          _ -> error "splitGuard: the error of a zero factor outside a chain's guard"
+
+isZeroIR :: ChainName -> Value -> IRExpr
+isZeroIR cn zero = IROp OpEq (IRVar cn) (IRConst (valueToIR zero))
+
+-- | A Bool IRExpr, safe to evaluate unconditionally, that is True iff the
+-- chain stops at a step of its spine dividing by a zero factor, every step
+-- before it being within its domain, and @zeroMet@ holds there: the variable
+-- is not constrained by the observation the chain starts from.
+freeChain :: (HornClause -> Maybe IRExpr) -> Maybe [HornClause] -> (HornClause -> Maybe (IRExpr, IRExpr)) -> [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl] -> [HornClause] -> IRExpr
+freeChain zeroMet spine override wild clauses adtsDecls path
+  | null upToLast = IRConst (VBool False)
+  | otherwise = pruneDeadLetIns (walkChain override wild clauses adtsDecls outside (IRConst (VBool False)) upToLast)
+  where
+    onSpine c = maybe False (c `elem`) spine
+    divides c = if onSpine c then possibleZeroDivisor clauses c else Nothing
+    upToLast = reverse (dropWhile (isNothing . divides) (reverse path))
+    outside c = case (divides c, zeroMet c) of
+      (Just (_, factor, zero), Just met) -> IRIf (isZeroIR factor zero) met (IRConst (VBool False))
+      _ -> IRConst (VBool False)
+
+-- | A value of a scalar type, for a variable 'invFree' leaves unconstrained.
+anyScalar :: [(RType, IRExpr)]
+anyScalar = [(TFloat, IRConst (VFloat 0.5)), (TInt, IRConst (VInt 1))]
+
+-- | The steps of a chain bound one inside the other, each only where it is
+-- within its domain. @outside@ says what is answered where it is not, @atEnd@
+-- what is answered where every step is.
+walkChain :: (HornClause -> Maybe (IRExpr, IRExpr)) -> [(ChainName, Bool)] -> [[HornClause]] -> [ADTDecl]
+          -> (HornClause -> IRExpr) -> IRExpr -> [HornClause] -> IRExpr
+walkChain override wild clauses adtsDecls outside atEnd = go
+  where
+    go [] = atEnd
+    go (ParameterHornClause _ : cs) = go cs
+    go (c : cs) =
+      let (val0, app0) = fromMaybe (hornClauseToIRExpr clauses adtsDecls c, clauseApplicability adtsDecls c) (override c)
+          val = passInjectedWildcard adtsDecls wild c val0
+          rest = IRLetIn (conclusion c) val (go cs)
+      in case passWildApp wild c app0 of
+        IRConst (VBool True) -> rest
+        appTest -> IRIf appTest rest (outside c)
 
 -- | A Bool IRExpr, safe to evaluate unconditionally, that is True iff some step
 -- of the chain would read a marginal wildcard ('VAny') as an operand. An
@@ -2013,9 +2148,12 @@ stepMonotonicity _ _ = Nothing
 -- result. A tagged chain name (a node of a copied body) is read off its
 -- own clauses where the copy has them and off the untagged node's otherwise.
 staticFloat :: FCData -> ChainName -> Maybe Double
-staticFloat fcData = go (8 :: Int)
+staticFloat = staticFloatIn . hornClauses
+
+staticFloatIn :: [[HornClause]] -> ChainName -> Maybe Double
+staticFloatIn clauses = go (8 :: Int)
   where
-    allClauses = concat (hornClauses fcData)
+    allClauses = concat clauses
     forward cn = find (\hc -> conclusion hc == cn && isExprHornClause hc && inversion hc == 0) allClauses
     go 0 _ = Nothing
     go depth cn = do
@@ -2148,6 +2286,14 @@ mergeExpr varName lambdaCN candidateCNs [] = error $ unlines
   , "IRCompiler). See docs/forward-chaining-recursion-constraint.md for the failure analysis."
   ]
 mergeExpr _ _ _ [x] = x
+-- A read through a product that may have a zero factor ('invFree') does not
+-- give the value there. Another read that never divides by zero does.
+mergeExpr _ _ _ (c : cs)
+  | invFree c /= IRConst (VBool False), not (any (holdsHole . invValue) (c : cs))
+  , sure : _ <- filter (isNothing . snd . splitGuard . invGuard) cs =
+      let free = IRIf (invReadsAny c) (IRConst (VBool False)) (invFree c)
+          pick field = IRIf free (field sure) (field c)
+      in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf free) (invDerivs sure) (invDerivs c)) (pick invGuard) (pick invReadsAny)
 mergeExpr _ _ _ chains
   | not (any (conditional . invValue) chains) = uniteChains True chains
   -- Total reads ('conditional') may know the same, or one of them what another does and
@@ -2248,8 +2394,8 @@ exposeConstructIR = go Map.empty
 mergeExpr2 :: Bool -> (IRExpr -> IRExpr) -> InvChain -> InvChain -> InvChain
 mergeExpr2 uniting bindings c1@InvChain{invValue = IRLetIn n v bodyExpr1} c2 = mergeExpr2 uniting (bindings . IRLetIn n v) c1{invValue = bodyExpr1} c2
 mergeExpr2 uniting bindings c1 c2@InvChain{invValue = IRLetIn n v bodyExpr2} = mergeExpr2 uniting (bindings . IRLetIn n v) c1 c2{invValue = bodyExpr2}
-mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 ds1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 ds2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
-mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1 g1 ra1 _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 ds2 g2 ra2 _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov1 ds1 g1 ra1 _ _ _ _) (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov2 ds2 g2 ra2 _ _ _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
+mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1 g1 ra1 _ _ _ _) (InvChain (IRConstruct TgTuple [IRConst VAny, b]) cov2 ds2 g2 ra2 _ _ _ _) = pointChain (bindings $ IRConstruct TgTuple [a, b]) (IROp OpMult cov1 cov2) (joinDerivs ds1 ds2) (IROp OpAnd g1 g2) (IROp OpOr ra1 ra2)
 -- The same, field by field, for a user-ADT constructor: one path knows the
 -- constructor only (@isDCons ds@ inverts to @DCons ANY ANY@), another a field
 -- of it (@dig ds * 3 == 21@ to @DCons 7 ANY@). Taking the first, as below,
@@ -2257,7 +2403,7 @@ mergeExpr2 _ bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 ds1
 -- digit never constrained (a silent wrong result once that inverse compiled,
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
-mergeExpr2 _ bindings (InvChain e1 cov1 ds1 g1 ra1 _ _) (InvChain e2 cov2 ds2 g2 ra2 _ _)
+mergeExpr2 _ bindings (InvChain e1 cov1 ds1 g1 ra1 _ _ _ _) (InvChain e2 cov2 ds2 g2 ra2 _ _ _ _)
   | Just (c1, fs1) <- constructorSpine e1, Just (c2, fs2) <- constructorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
@@ -2625,10 +2771,69 @@ lambdasToHornClauses lets clauses fns = fixpointLoop fExprs clauses
 
 -- Top level functions act like an apply binding their body to their name
 constructTopLevelEquivalenceClauses :: LetEquivalences -> [[HornClause]] -> [FnDecl] -> [[HornClause]]
-constructTopLevelEquivalenceClauses lets clauses decls = concatMap (constructTopLevelEquivalenceClauses' lets clauses (map snd decls)) decls
+constructTopLevelEquivalenceClauses lets clauses decls =
+  concatMap (constructTopLevelEquivalenceClauses' lets clauses drawing (map snd decls)) decls
+    ++ declarationCopies lets clauses drawing decls
+  where drawing = drawingDecls decls
 
-constructTopLevelEquivalenceClauses' :: LetEquivalences -> [[HornClause]] -> [Expr] -> FnDecl -> [[HornClause]]
-constructTopLevelEquivalenceClauses' lets clauses exprs (name, expr) = case rType (getTypeInfo expr) of
+-- | The clauses of the references to random nullary declarations. Every
+-- reference is a draw of its own, so each is tied to a tagged copy of the body's
+-- clauses, as an invocation of a function is: tied to the one body, a witness of
+-- one reference would count for the others. The parts of a body that draw nothing
+-- are the same value in every copy, and are tied to the original, where all that
+-- is known of them is known (@n = (Normal, f 2.0)@). A reference inside a copied
+-- body has a copy of its own, down to a recursion and up to 'maxCopiedGroups';
+-- one without a copy only knows less.
+declarationCopies :: LetEquivalences -> [[HornClause]] -> Set String -> [FnDecl] -> [[HornClause]]
+declarationCopies lets clauses drawing decls =
+  concat (go maxCopiedGroups [ (Set.empty, "", r) | (_, e) <- decls, r <- references e ] 0)
+  where
+    go :: Int -> [(Set String, String, (String, ChainName))] -> Int -> [[[HornClause]]]
+    go _ [] _ = []
+    go budget ((path, outer, (name, cn)) : rest) num
+      | Just (root, groups, inner) <- Map.lookup name bodies
+      , not (null groups && null inner), name `Set.notMember` path, size groups <= budget
+      = let tag = tagPrefix ++ show num
+            tie = createEquivHornClauseGroup (VariableEquivalence name) (cn ++ outer) (root ++ tag)
+        in (tie : map (copied tag) groups)
+             : go (budget - size groups) (rest ++ [ (Set.insert name path, tag, r) | r <- inner ]) (num + 1)
+      | otherwise = go budget rest num
+    size groups = length groups + 1
+    copied tag (Left c) = createEquivHornClauseGroup AppliedEquivalence (c ++ tag) c
+    copied tag (Right g) = map (tagHornClause tag) g
+    bodies = Map.fromList [ (f, copiedBody b) | (f, b) <- decls, f `Set.member` drawing, not (isArrow b) ]
+    dependentGroups = bodyDependentGroups lets clauses
+    copiedBody b =
+      let known = knownParts b
+          inKnown = Set.unions (map subtreeChainNames known)
+      in ( getChainName b
+         , map (Left . getChainName) known ++ [ Right g | g <- dependentGroups b, all (`Set.notMember` inKnown) (owner g) ]
+         , references b )
+    -- The node a group belongs to: the one it computes, or takes apart.
+    owner g
+      | hasForwardClause g, fc <- getForwardClauseOfGroup g = if isEquivalenceHornClause fc then premises fc else [conclusion fc]
+      | otherwise = concatMap premises (take 1 g)
+    -- The largest parts that draw nothing and read no local of the body.
+    knownParts e
+      | Expr _ (Constant _) <- e = []
+      | drawsNothing e = [e]
+      | otherwise = concatMap knownParts (getSubExprs e)
+    drawsNothing e = not (hasRandomLeaf e) && not (isArrow e)
+      && all (\v -> v `Set.member` topLevel && v `Set.notMember` drawing) (freeVarsExpr e)
+    topLevel = Set.fromList (map fst decls)
+    references = refs Set.empty
+    refs bound (Expr ti (Var n)) = [ (n, chainName ti) | n `Map.member` bodies, n `Set.notMember` bound ]
+    refs bound (Expr _ (Lambda x b)) = refs (Set.insert x bound) b
+    refs bound e = concatMap (refs bound) (getSubExprs e)
+    isArrow e = case rType (getTypeInfo e) of { TArrow _ _ -> True; _ -> False }
+
+-- | How many clause groups 'declarationCopies' makes in all: references to
+-- declarations that refer to others multiply along every path.
+maxCopiedGroups :: Int
+maxCopiedGroups = 500
+
+constructTopLevelEquivalenceClauses' :: LetEquivalences -> [[HornClause]] -> Set String -> [Expr] -> FnDecl -> [[HornClause]]
+constructTopLevelEquivalenceClauses' lets clauses drawing exprs (name, expr) = case rType (getTypeInfo expr) of
   -- A function-typed declaration whose body is not one lambda -- e.g.
   -- @pick = if c then (\\x -> ..) else (\\x -> ..)@, a randomly selected
   -- closure -- has no single body to tag per-invocation copies against, the
@@ -2645,6 +2850,8 @@ constructTopLevelEquivalenceClauses' lets clauses exprs (name, expr) = case rTyp
     (varClauses, applyCnt) <- associateFunctionVariable name (getChainName expr) "" otherExpr
     let taggedDependents = concatMap (\tag -> map (tagGroup tag) dependent) [0..applyCnt - 1]
     return $ varClauses ++ taggedDependents) exprs
+  -- 'declarationCopies'
+  _ | name `Set.member` drawing -> []
   _ -> concatMap (associateVariable name (getChainName expr) "") exprs
   where
     isLambdaDecl (Expr _ Lambda{}) = True

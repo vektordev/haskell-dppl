@@ -1,0 +1,3 @@
+f y x = (y, y)
+g y b a = f y Normal
+main = (g 1.5 Normal Uniform, Uniform)

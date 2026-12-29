@@ -1,0 +1,1 @@
+main = draw x = Normal in draw o = ((if Uniform < 0.3 then Nothing else Just x), Uniform) in (fst o, snd o * 2.0)
