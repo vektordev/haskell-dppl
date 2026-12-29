@@ -54,9 +54,9 @@ caseMaybeContinuous main.prob=3
 caseOnAccessor main.integ=4 main.prob=5
 caseOnAccessorBesideTest main.prob=23 main__m001.prob=15 main__m010.prob=9 main__m011.prob=6 main__m100.prob=3
 caseOnAccessorOfWideScene main.integ=5 main.prob=5
+caseOnAccessorTestedInHelper main.prob=6 main__m01.prob=8
 caseSceneRebuild main.prob=18
 caseSceneRecolor main.prob=16
-caseSingletonOfDrawnList main.prob=6
 caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
 caseTupleOfMaybes main.prob=6
@@ -137,7 +137,7 @@ densityOfPairMadePastUnreadArgument main.prob=30
 densityOfPairMadeUnderCallersName main.integ=23 main.prob=29
 densityOfScaledPairMixtureWithAtoms main.integ=26 main.prob=30
 diffusionToy1D main.prob=9 step.prob=18
-discreteFieldComparedBesideReadFields main.prob=13 main__m001.prob=6 main__m010.prob=24 main__m011.prob=4 main__m101.prob=4 main__m110.prob=14
+discreteFieldComparedBesideReadFields main.prob=13 main__m001.prob=6 main__m010.prob=7 main__m011.prob=4 main__m101.prob=4 main__m110.prob=7
 discreteFloatStrictAtAtomLetFree main.integ=4 main.prob=4
 doubleAliasedDrawParameterScaledSibling main__m01.prob=3
 drawBoundIntChainMixedSignsCdf main.integ=32 main.prob=8
@@ -196,7 +196,7 @@ headAndTailOfDestructuredDraw main.prob=72 main__m001.prob=31 main__m010.prob=31
 headAndTailOfDiscreteListField main.prob=13 main__m01.prob=4 main__m10.prob=4
 headAndTailOfDrawnList main.prob=10 main__m01.prob=5 main__m10.prob=5
 headAndTailOfFieldThroughHelper main.integ=38 main.prob=28
-headAndTailOfMatchedTail main.prob=209
+headAndTailOfMatchedTail main.prob=94
 headAndTailOfTupleField main.prob=20 main__m01.prob=5 main__m10.prob=5
 headAndTailThroughHelper main.integ=17 main.prob=12
 headBesideBranchOnItsField main.prob=84 main__m01.prob=12 main__m10.prob=5
@@ -341,7 +341,7 @@ recordSharedFieldGroupsNoisy main__c1m001.prob=3 main__c1m011.prob=3 main__c1m10
 rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
-scaledFieldBesideFailedEquality main.prob=26 main__m01.prob=8 main__m10.prob=4
+scaledFieldBesideFailedEquality main.prob=13 main__m01.prob=8 main__m10.prob=4
 sceneCountConditionalComposedEdit main.writeLogits=8
 sceneCountConditionalEdit main.writeLogits=8
 sceneSaturatingCountEdit main.writeLogits=8
@@ -394,8 +394,8 @@ tupleDrawFieldAliasInTwoSums main.prob=38 main__m010.prob=33 main__m011.prob=4
 tupleDrawFieldBesideItsSquare main.prob=18 main__m001.prob=6 main__m010.prob=10 main__m011.prob=6 main__m100.prob=9 main__m101.prob=6 main__m110.prob=11
 tupleDrawFieldBesideSumOfFields main.prob=18
 tupleDrawFieldReadInItsOwnSum main.prob=18 main__m001.prob=9 main__m010.prob=10 main__m011.prob=11
-tupleDrawThreeFieldsEqualityTestFalseArm main.prob=64 main__m001.prob=10 main__m010.prob=20 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
-tupleDrawThreeFieldsEqualityTestTrueArm main.prob=64
+tupleDrawThreeFieldsEqualityTestFalseArm main.prob=25 main__m001.prob=10 main__m010.prob=20 main__m011.prob=11 main__m100.prob=7 main__m110.prob=4
+tupleDrawThreeFieldsEqualityTestTrueArm main.prob=25
 tupleDrawTriangularReads h.integ=3 main.prob=37
 tupleDrawWrappedTwice main.prob=36 main__m10.prob=10
 tupleOfEithersAny main.integ=5 main.prob=10

@@ -2041,8 +2041,8 @@ comparisonWorlds meta occs isGT lop rop target
 -- folded, the witness is the construction it is (@Right ANY@) and 'exceptPoint'
 -- sees what it leaves open.
 witnessSet :: IRExpr -> IRExpr -> WSet
-witnessSet value0 cov = case anyExceptSampleShape value of
-  Nothing -> choicesOf value
+witnessSet value cov = case anyExceptSampleShape value of
+  Nothing -> choicesOf (if hasSentinel value then value else foldWildcardTest value)
   Just (binds, shape) ->
     let wrap = generateLetInExpr binds
     in case shape of
@@ -2062,7 +2062,11 @@ witnessSet value0 cov = case anyExceptSampleShape value of
                                      else WChoice (wrap cond) pointSide exceptSide
         in WChoice (IRUnaryOp OpIsAny (wrap cond)) WFull byPolarity
   where
-    value = foldWildcardTest value0
+    -- The point a sentinel excepts is an expression inside a constant, which the
+    -- folding's substitutions don't reach.
+    hasSentinel e = case e of
+      IRConst (VAnyExcept _) -> True
+      _ -> any hasSentinel (getIRSubExprs e)
     -- What a total field read recovers depends on its answer: @Obj ANY x@ for
     -- @px o@ at @Just x@, @Nil@ at 'Nothing'. As a choice of points rather than a
     -- point that is an @if@, each of them meets the other reads' constraints as
