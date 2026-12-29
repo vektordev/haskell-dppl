@@ -1688,6 +1688,25 @@ anyRefusalTests = testGroup "witnessed-inference ANY refusal"
           "g x = (x, if x < 0.5 then Uniform else 2.0)\nmain = g Uniform"
           (VTuple VAny (VFloat 0.3)) "g"
     ]
+  -- The result of a call that is not made for an unobserved argument was
+  -- flagged impossible, and whatever dropped impossible terms dropped the
+  -- refusal with it: 0, at -O2 only (task
+  -- cdf-of-call-with-trailing-argument-drops-other-slots).
+  , testGroup "a CDF refusal survives what is around the call, at every level"
+    [ testCase (src ++ " at -O" ++ show level) $ do
+        msg <- expectRefusalBy runInteg defaultCompilerConfig { optimizerLevel = level } src sample
+        assertBool ("expected the marginal-refusal diagnostic, got: " ++ msg) ("cannot compute marginal" `isInfixOf` msg)
+    | (src, sample) <-
+        let g args = "g " ++ args ++ " = ((x, y + 1.0), (a, Uniform < 0.4))\n"
+            y = "draw y = (if Uniform < 0.4 then 2.0 else 3.0) in "
+            atG = VTuple (VTuple VAny VAny) (VTuple (VFloat 2.0) (VBool True))
+        in [ (g "x y a" ++ "main = draw b = Uniform in " ++ y ++ "g 1.0 b y", atG)
+           , (g "x a y" ++ "main = draw b = Uniform in " ++ y ++ "g 1.0 y b", atG)
+           , (g "x y a" ++ "main = " ++ y ++ "if Uniform < 0.5 then g 1.0 Uniform y else g 1.0 Normal y", atG)
+           , (g "x y a" ++ "main = " ++ y ++ "(g 1.0 Uniform y, Uniform)", VTuple atG (VFloat 0.5))
+           , ( "f y x = ((y * x, Uniform < 0.4), 1.0)\nmain = draw a = Normal in draw k = (if Uniform < 0.7 then 0 else 2) in f a (-2.0)"
+             , VTuple (VTuple VAny (VBool False)) (VFloat 1.0)) ]
+    , level <- [0, 2] ]
   , testGroup "the per-mask dispatcher (default budget)"
     [ testCase "W (ANY, 1.0): a convolution, refused naming the mask and the viable masks" $
         expectMaskRefusal
@@ -1751,9 +1770,12 @@ expectMaskRefusal src sample mask viable = do
       []      -> (str, "")
 
 expectRuntimeRefusal :: CompilerConfig -> String -> IRValue -> IO String
-expectRuntimeRefusal conf src sample = do
+expectRuntimeRefusal = expectRefusalBy runProb
+
+expectRefusalBy :: (CompilerConfig -> Program -> [IRValue] -> IRValue -> Either CompilerError IRValue) -> CompilerConfig -> String -> IRValue -> IO String
+expectRefusalBy run conf src sample = do
   let prog = either (\e -> error ("parse failed: " ++ show e)) id (tryParseProgram "test" src)
-  r <- try (case runProb conf prog [] sample of
+  r <- try (case run conf prog [] sample of
               Left cerr -> return (Left cerr)
               Right v   -> evaluate (length (show v)) >> return (Right v))
   case r of

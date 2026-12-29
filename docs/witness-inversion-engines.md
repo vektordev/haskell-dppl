@@ -781,7 +781,9 @@ tries them as a declared list. The engines:
   copy, and its body factor is the call with the argument replaced by the
   recovered variable. `ANY` in that witness slot is a runtime refusal, unless
   the argument is handed on to that one slot. The cumulative variant is refused
-  where an argument is read more than once. Where this refuses and the argument is the
+  where an argument is read more than once. An argument the function never reads
+  is replaced by a hole first (`withoutUnreadArguments`): it integrates out to
+  one, and generating the call would draw it. Where this refuses and the argument is the
   call's only random one and enumerable, it is enumerated instead
   (`leadingEnumerableArgument`, `enumeration.md`).
 

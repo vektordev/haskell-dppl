@@ -799,7 +799,14 @@ compareValueExpr sr TUnit _ _ = srOne sr
 -- A compound slot can be the wildcard as a whole (@fst@'s inverse discards a
 -- tuple- or Either-valued second component as one ANY), so it is tested before
 -- the comparison destructures it (task cdf-fst-of-nested-tuple-indexes-any).
-compareValueExpr sr (Tuple ft st) v sample = anyBoundsNothing sr sample $ srTimes sr (compareValueExpr sr ft (IRDestruct AcFst v) (IRDestruct AcFst sample)) (compareValueExpr sr st (IRDestruct AcSnd v) (IRDestruct AcSnd sample))
+--
+-- A tuple @v@ builds syntactically is compared field by field, so a field
+-- under a wildcard slot is not evaluated (as in 'equalityGuard').
+compareValueExpr sr (Tuple ft st) v sample = anyBoundsNothing sr sample $
+  srTimes sr (compareValueExpr sr ft a (IRDestruct AcFst sample)) (compareValueExpr sr st b (IRDestruct AcSnd sample))
+  where (a, b) = case constructedTuple v of
+          Just (wrap, x, y) -> (wrap x, wrap y)
+          Nothing -> (IRDestruct AcFst v, IRDestruct AcSnd v)
 compareValueExpr sr (TEither lr rr) v sample = anyBoundsNothing sr sample $
   IRIf (IRDestruct AcIsLeft v)
     (IRIf (IRDestruct AcIsLeft sample) (compareValueExpr sr lr (IRDestruct AcFromLeft v) (IRDestruct AcFromLeft sample)) (srZero sr))

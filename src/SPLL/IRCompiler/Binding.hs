@@ -10,6 +10,7 @@ module SPLL.IRCompiler.Binding (
   bindRenamed,
   deadBindingBodyCN,
   spineAbove,
+  withoutUnreadArguments,
   readsOnlyScope,
   calleeBodyInScope,
   deadBindingBody,
@@ -48,6 +49,7 @@ import SPLL.Typing.ForwardChaining
 import SPLL.Typing.ModalityInfer (reinferGiven, lambdaParamLaw)
 import SPLL.Semiring
 import Control.Monad (forM)
+import Data.Monoid (Any(..))
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import GHC.Stack (HasCallStack)
@@ -219,15 +221,37 @@ deadBindingBodyCN meta l = do
   -- here died on an unbound name (fuzz-admission-oracle-bugs item 7). Such a
   -- binding is left to the general arms. So is one of a top-level function
   -- whose body reads its leading parameters: a variable of this scope may have
-  -- the same name (@f x y a = (a, x)@ called as @f Normal Normal x@), unless it
-  -- is the argument.
+  -- the same name (@f x y a = (a, x)@ called as @f Normal Normal x@).
   let leading = concat (listToMaybe [ ps | (_, e) <- functions (compilingProgram meta), Just ps <- [spineAbove resolvedCN e] ])
-  let isItself (p, arg) = case arg of { Just (Expr _ (Var n)) -> n == p; _ -> False }
-  let capturesNone = all (`Set.notMember` freeVarsExpr (exprWithCN meta bodyCN))
-        [ p | (p, arg) <- zip leading (map Just (snd (flattenApplySpine l)) ++ repeat Nothing), not (isItself (p, arg)) ]
+  let capturesNone = all (`Set.notMember` freeVarsExpr (exprWithCN meta bodyCN)) leading
   if capturesNone && null (fromMaybe [] (Map.lookup resolvedCN (lambdaVarOccurrences fcd))) && readsOnlyScope meta [] (exprWithCN meta bodyCN)
     then Just bodyCN
     else Nothing
+
+-- | A call of a top-level function with a hole for each random argument whose
+-- parameter the function never reads: that argument integrates out to one, and
+-- without it the call is a known value where its other arguments are. With
+-- @everywhere@, also the calls inside the expression. 'Nothing' where there is
+-- none.
+withoutUnreadArguments :: Bool -> CompilerMetadata -> Expr -> Maybe Expr
+withoutUnreadArguments everywhere meta e0 = if changed then Just e1 else Nothing
+  where
+    (Any changed, e1) = go e0
+    go e = do
+      e'@(Expr t n) <- holes e
+      if everywhere then Expr t <$> traverse go n else return e'
+    holes e = case flattenApplySpine e of
+      (Expr _ (Var f), args)
+        | Map.notMember f (lawEnv meta), Just fBody <- lookup f (functions (compilingProgram meta))
+        , unread <- [ not r && pType (getTypeInfo a) /= Deterministic | (a, r) <- zip args (reads' fBody ++ repeat True) ]
+        , or unread -> (Any True, fill (reverse unread) e)
+      _ -> (Any False, e)
+    reads' b = case b of
+      Expr _ (Lambda p inner) -> (p `Set.member` freeVarsExpr inner) : reads' inner
+      _ -> []
+    fill (u : us) (Expr t (Apply g a)) = Expr t (Apply (fill us g) (if u then hole a else a))
+    fill _ x = x
+    hole (Expr t _) = Expr t { pType = Deterministic, tags = [] } (Constant VAny)
 
 -- | The parameters of a curried lambda enclosing the one at a chain name.
 spineAbove :: ChainName -> Expr -> Maybe [String]

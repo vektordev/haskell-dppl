@@ -31,7 +31,7 @@ import SPLL.IRCompiler.Binding
 import PredefinedFunctions (isFieldConstructor)
 import Control.Monad (unless)
 import Control.Monad.Except (catchError)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Map.Lazy as LMap
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -69,7 +69,7 @@ inferWitnessed meta0 cumulative ds0 = go meta0 (mapDerivs literal ds0)
             goInside meta ds' e s')) `catchError` (\_ -> return Nothing)
           case inside of
             -- An argument moved into a call that never reads it would be drawn
-            -- there ('unreadArguments' replaces those it sees).
+            -- there ('withoutUnreadArguments' replaces those it sees).
             Just o | isPureGiven (detGenNames meta) (closeExpr o packResult) -> inline o
             _ | cumulative -> unturned meta ds e sample
                     | otherwise -> byProduct meta ds e sample
@@ -98,24 +98,9 @@ inferWitnessed meta0 cumulative ds0 = go meta0 (mapDerivs literal ds0)
                 m = enteredScope body names (bindRenamed meta [ (q, rType (getTypeInfo a), a) | (q, a) <- known ])
                 m' = m { inPlaceArgs = asFetched ++ inPlaceArgs m }
             -- Annotated anew: a function's body was, with its parameters known.
-            go m' ds (reinferGiven (reinferContext m') (recoveredVars m') (unreadArguments m' (foldr (uncurry substituteVar) renamed random))) sample
+            let placed = foldr (uncurry substituteVar) renamed random
+            go m' ds (reinferGiven (reinferContext m') (recoveredVars m') (fromMaybe placed (withoutUnreadArguments True m' placed))) sample
       _ -> noFields e
-    -- A random argument of a function that never reads that parameter, replaced
-    -- by a hole: the call is a known value where the others are, and running it
-    -- would draw the argument.
-    unreadArguments m = clean
-      where
-        clean e@(Expr t n) = case n of
-          Apply _ _ -> fst (spine e)
-          _ -> Expr t (fmap clean n)
-        spine e@(Expr t n) = case n of
-          Apply g a | (g', reads') <- spine g -> (Expr t (Apply g' (if take 1 reads' == [False] && pt a /= Deterministic then hole a else clean a)), drop 1 reads')
-          Var f | Map.notMember f (lawEnv m), Just body <- lookup f fns -> (e, parametersRead body)
-          _ -> (Expr t (fmap clean n), [])
-        parametersRead e = case e of
-          Expr _ (Lambda p b) -> (p `Set.member` freeVarsExpr b) : parametersRead b
-          _ -> []
-        hole (Expr t _) = Expr t { pType = Deterministic, tags = [] } (Constant VAny)
     -- A name that is no local, or one whose value is fixed here.
     isKnown m n = Map.notMember n (lawEnv m) || n `elem` recoveredVars m
     noFields e = refuse (chainName (getTypeInfo e)) "the fields of the value do not show"

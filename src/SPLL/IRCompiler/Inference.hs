@@ -21,6 +21,7 @@ import Data.List ((\\), find)
 import Data.Functor ((<&>))
 import Control.Applicative ((<|>))
 import SPLL.Typing.ForwardChaining
+import SPLL.Typing.ModalityInfer (reinferGiven)
 import SPLL.Semiring
 import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (catchError, throwError)
@@ -343,6 +344,15 @@ toIRInference meta cumulative e sample
                   (guardedSubInference metaSub [subGuard] (toIRInference metaSub cumulative e exceptExpr))
       let ifSample a na = if isPosAny then IRIf cond a na else IRIf cond na a
       return (zipResult ifSample subRes nonAnyRes)
+-- A known value is generated below, and that would draw a random argument no
+-- called function reads ('withoutUnreadArguments'). The last argument of a call
+-- is left to the 'Apply' arms, which bind it.
+toIRInference meta cumulative e sample
+  | pType (getTypeInfo e) == Deterministic
+  , Just e' <- case e of
+      Expr t (Apply l v) -> (\l' -> Expr t (Apply l' v)) <$> withoutUnreadArguments True meta l
+      _ -> withoutUnreadArguments True meta e =
+  toIRInference meta cumulative (reinferGiven (reinferContext meta) (recoveredVars meta) e') sample
 -- CDFs on Booleans make little sense. We define that False < True. Therefor cdf(True) = 1 and cdf(False) = pdf(False)
 toIRInference meta True expr sample | rType (getTypeInfo expr) == TBool = do
   false <- toIRInference meta False expr (IRConst (VBool False))
@@ -789,6 +799,11 @@ toIRInference meta cumulative (Expr ti (Apply l v)) sample
   | Just l' <- curriedEnumerableCallee meta l v
   , enumerationWithinMaterializationBudget meta (tags (getTypeInfo v)) =
   enumerateCurriedArgument meta cumulative (\x -> Expr ti (Apply l' x)) v sample
+-- A random argument the called function never reads. The last one is left to
+-- the arms below, which bind it.
+toIRInference meta cumulative (Expr t (Apply l v)) sample
+  | Just l' <- withoutUnreadArguments False meta l =
+  toIRInference meta cumulative (reinferGiven (reinferContext meta) (recoveredVars meta) (Expr t (Apply l' v))) sample
 -- Deterministic curried call spine rooted at a known top-level function: build
 -- the WHOLE application (the query sample, plus every source-level argument)
 -- as one contiguous 'IRApply' chain and let-bind it exactly once, instead of

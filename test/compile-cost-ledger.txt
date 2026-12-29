@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=710K/42G b0=710K/46G
+# total O2=710K/42G b0=720K/46G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -211,6 +211,8 @@ cdfMadePairWithExpFieldNegative O2=780/30M b0=780/30M eval-O2=38K eval-O0=130K
 cdfMadePairWithLeadingParameterNegative O2=740/32M b0=740/32M eval-O2=16K eval-O0=47K
 cdfMixtureArmNegativeStepsOfAtoms O2=980/62M b0=980/62M eval-O2=41K eval-O0=250K
 cdfNestedIncreasingHelpersRuntimeSign O2=1.0K/47M b0=1.0K/47M eval-O2=50K eval-O0=180K
+cdfNotOfDrawBesideConstant O2=560/13M b0=560/13M eval-O2=27K eval-O0=78K
+cdfNotOfHelperParam O2=420/8.9M b0=420/8.9M eval-O2=47K eval-O0=100K
 cdfOfDiscardedDrawBesideConstant O2=60/2.2M b0=60/2.2M eval-O2=13K eval-O0=14K
 cdfPairHelperBothFieldsNegative O2=750/67M b0=750/67M eval-O2=61K eval-O0=350K
 cdfPairHelperNegativeScale O2=700/64M b0=700/64M eval-O2=71K eval-O0=420K
@@ -473,6 +475,7 @@ helperParameterPointMassLawNestedDraw O2=120/3.6M b0=120/3.6M eval-O2=21K eval-O
 helperPermutedLU O2=3.8K/640M b0=3.8K/640M eval-O2=81K eval-O0=560K
 helperTupleFieldBesideFreshDraw O2=600/35M b0=600/35M eval-O2=190K eval-O0=350K
 helperTwoParamsBesideFreshDraw O2=450/9.9M b0=450/9.9M eval-O2=150K eval-O0=240K
+helperUnreadRandomArgument O2=610/9.0M b0=610/8.9M eval-O2=91K eval-O0=130K
 helperUnreadRandomArgumentCallerNamesClash O2=600/11M b0=600/11M eval-O2=26K eval-O0=42K
 hoAdtFunctions O2=310/9.1M b0=310/9.1M eval-O2=300K eval-O0=540K
 hoNestedLambdas O2=100/6.0M b0=100/6.0M eval-O2=32K eval-O0=66K

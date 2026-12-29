@@ -555,9 +555,11 @@ applyBinding meta cumulative rt binding sample = do
         let readsBody reads' = reads' readable (adtDecls meta) toInvCN (underOuterVars (bindBody binding))
         -- A call's parameter is read apart where no two of its reads meet, each
         -- field of a pair in one place: the body of a leading argument's binding
-        -- is the call itself, whose reads are followed into the function.
+        -- is the call itself, whose reads are followed into the function. A pair
+        -- with a field that is not recovered is refused: the body would compute
+        -- with the hole (task helper-coefficient-from-caller-parameter-crashes).
         let readApart = singleUse || (bindLeadingArg binding || isJust namedCall)
-              && readsBody readsFieldsApart
+              && readsBody readsFieldsApart && recoversReads clauses localAdts lChainName chain
         let readTwice = not readApart || readsBody readsAFieldTwice
         let bindingIsSink = singleUse && not (containsRandomSource bodyExpr)
         let anyW = IRIf readsAnyW (IRConst (VBool True)) (IRUnaryOp OpIsAny appliedSample)
@@ -686,6 +688,10 @@ applyBinding meta cumulative rt binding sample = do
                       | bindingIsSink = IRIf readsAnyW refusal whenAnySink
                       | otherwise     = refusal
                 let guardAny refusal ok whenAnySink _ = IRIf anyW (whenAny refusal whenAnySink) ok
+                -- Where the call is not made its result is refused, not
+                -- impossible: flagged so, an enumeration or a mixture around
+                -- this result dropped it, and the refusal with it.
+                let unread = mass (srZero sr)
                 let withBody bodyRes = guardedZero (zip3Refusing namedRefusal guardAny (prodP sr scaled bodyRes) bodyRes bodyRes)
                 case rt of
                   -- Inside the closure the call reads its parameters, so its
@@ -693,7 +699,7 @@ applyBinding meta cumulative rt binding sample = do
                   -- same two guards 'closeResult' would have put on it.
                   TArrow _ _ -> do
                     let impossible = packResult (impossibleP sr)
-                    let guardedCall = IRIf guard (IRIf bodyReadable call impossible) impossible
+                    let guardedCall = IRIf guard (IRIf bodyReadable call (packResult unread)) impossible
                     -- Outside the inverse's domain the closure answers an
                     -- impossible event, flagged, as 'guardedZero' does for a
                     -- value result: an unflagged zero made @mk Normal 1.0@
@@ -703,7 +709,7 @@ applyBinding meta cumulative rt binding sample = do
                       (underParams (IRLetIn callVar guardedCall (packResult (withBody (unpackResult callVar)))))
                       (underParams impossible)))
                   _ -> do
-                    bodyRes <- closeResult sr "body_factor" [guard, bodyReadable]
+                    bodyRes <- closeResultWith sr "body_factor" [(guard, impossibleP sr), (bodyReadable, unread)]
                                  (openWith [(callVar, call)] (unpackResult callVar))
                     return (withBody bodyRes)
           TArrow _ _ -> return (detP (IRIf readsAnyW anyRefusal

@@ -28,7 +28,7 @@ aliasInTupleRoundtrip main.prob=25 main__m01.prob=6 main__m10.prob=5
 aliasInWitnessedChainAnyMarginal main__m011.prob=4
 aliasInsideWholeTupleHelper main.integ=13 main.prob=11
 aliasReadTwice main__m10.prob=6
-aliasedParameterOfNestedTupleArgument h.integ=3 main.prob=16
+aliasedParameterOfNestedTupleArgument main.prob=16
 aliasedParameterOfRandomTupleArgument main.prob=8
 aliasedTupleBothFields main.prob=7 main__m01.prob=6 main__m10.prob=6
 anyLeafReadAgainAsCondition main__m10.prob=4
@@ -78,6 +78,7 @@ cdfMadePairWithExpFieldNegative main.integ=28 main.prob=30
 cdfMadePairWithLeadingParameterNegative main.integ=26 main.prob=32
 cdfMixtureArmNegativeStepsOfAtoms main.integ=26 main.prob=32
 cdfNestedIncreasingHelpersRuntimeSign rec.integ=26 rec.prob=22
+cdfNotOfHelperParam g.integ=5 g.prob=4
 cdfPairHelperBothFieldsNegative main.integ=44 main.prob=48
 cdfPairHelperNegativeScale main.integ=44 main.prob=48
 cdfPairHelperTrailingArgument main.integ=15 main.prob=15
@@ -137,7 +138,7 @@ drawBoundIntTimesPositiveCdf main.integ=20 main.prob=8
 drawBoundListElementGuardsEmptyTail main.prob=3
 drawBoundMixtureOverSharedContinuousCondition main__m10.prob=6
 drawBoundSceneIntermediate main.prob=3 main.writeLogits=10
-drawDestructuredAgreementHelperArm pair.integ=8 pair.prob=8
+drawDestructuredAgreementHelperArm pair.integ=4 pair.prob=8
 drawDestructuredShared main.prob=7 main__m01.prob=3 main__m10.prob=3
 drawIntroSwapWrapper f__m10.prob=4 main.prob=7 main__m01.prob=6 main__m10.prob=6
 drawProductReadPerField main.prob=3
@@ -159,7 +160,7 @@ either_mixed_arms main.integ=4 main.prob=8
 either_param main.integ=3 main.prob=3
 enumDeadLetFreshDrawTuple main.integ=3 main.prob=7
 enumLetGatesFreshDrawCondition main.prob=5
-enumLetGatesFreshDrawTwoObs main__m011.prob=7
+enumLetGatesFreshDrawTwoObs main__m011.integ=3 main__m011.prob=7
 enumNeuralDeadBranchFreshDraw main.prob=4
 equals oneOfThree.integ=4 oneOfThree.prob=4
 equalsCoin main.prob=3
@@ -185,14 +186,14 @@ headTail main.integ=8 main.prob=8
 helperDrawnSumOfPairFields main.prob=24
 helperParamInSingleFieldConstructorAny main.integ=5 main.prob=5
 helperParamNonzeroTimesUniform h.integ=3 h.prob=3
-helperParamScaledSideOperand f.integ=3 f.prob=4 main.prob=158
+helperParamScaledSideOperand f.prob=4 main.prob=158
 helperParamShadowsEnumeratedDraw h.prob=3
 helperParamZeroTimesIntChoice h.integ=36 h.prob=3
 helperParamZeroTimesUniform h.integ=3 h.prob=3
 helperParamZeroTimesUniformShifted h.integ=3 h.prob=3
 helperPermutedLU main.prob=98 plu.integ=3 plu.prob=12
 helperTupleFieldBesideFreshDraw g.prob=3 main.integ=7 main.prob=6
-helperUnreadRandomArgumentCallerNamesClash g.prob=5
+helperUnreadRandomArgumentCallerNamesClash g.integ=5 g.prob=5
 hoNestedLambdas main.integ=3 main.prob=3
 if main.integ=4 main.prob=4
 ifRootDeterministicConditionAnyHead main.prob=10 main__m01.prob=10 main__m11.prob=8
@@ -260,8 +261,8 @@ ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.pr
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
 pairMadeThroughBranchingCalls main.integ=37 main.prob=32
-parameterAndAliasFieldDifference h.integ=3 main.prob=36
-parameterAndAliasTriangularReads h.integ=3 main.prob=36
+parameterAndAliasFieldDifference main.prob=36
+parameterAndAliasTriangularReads main.prob=36
 partialInjFMapPlus main.prob=3
 perValueVetoGuardPair parenGuard.prob=3
 planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
@@ -361,7 +362,7 @@ tupleDrawFieldAliasInTwoSums main.prob=38 main__m010.prob=9 main__m011.prob=4
 tupleDrawFieldBesideItsSquare main.prob=18 main__m001.prob=6 main__m010.prob=10 main__m011.prob=6 main__m100.prob=9 main__m101.prob=6 main__m110.prob=11
 tupleDrawFieldBesideSumOfFields main.prob=18
 tupleDrawFieldReadInItsOwnSum main.prob=18 main__m001.prob=9 main__m010.prob=10 main__m011.prob=11
-tupleDrawTriangularReads h.integ=3 main.prob=37
+tupleDrawTriangularReads main.prob=37
 tupleDrawWrappedTwice main.prob=36 main__m10.prob=10
 tupleOfEithersAny main.integ=5 main.prob=10
 tupleRoundtrip main.prob=25 main__m01.prob=4 main__m10.prob=4
