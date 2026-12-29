@@ -170,6 +170,13 @@ data CompilerMetadata = CompilerMetadata {
   -- 'exprWithCN' substitutes it there as well (task
   -- comparison-of-two-witnessed-latents-finite-slot-mask-refused).
   inPlaceArgs :: [(String, Expr, Set.Set ChainName)],
+  -- | The samples enclosing cumulative body factors are asked at, each with
+  -- the sample as observed. The first has a wildcard for every bound the
+  -- factor need not test ('SPLL.IRCompiler.Binding.waiveRecovered'), but the
+  -- inverse of a binding inside the factor may read the value there: that of
+  -- @y@ in @draw y = Normal in f (x, y)@ recovers the whole pair. So point
+  -- inversion reads the observed one.
+  waivedSamples :: [(Varname, IRExpr)],
   -- | The modality engine's certificate for every node of the program, by
   -- chain name ('SPLL.Typing.ModalityInfer.inferProgram'; design
   -- law-carrying-modality §B). Not a 'TypeInfo' field: a 'Law' holds closures.

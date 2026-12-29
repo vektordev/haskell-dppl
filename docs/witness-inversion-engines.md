@@ -748,6 +748,14 @@ tries them as a declared list. The engines:
   (`readsAFieldTwice`), also at a
   call still awaiting arguments (`f Normal 0.7` at `f Normal`) whose result is
   a structure; so is one there with another random argument already bound.
+  A cumulative body factor does not test the slot the witness was recovered
+  from: `g(g⁻¹(s)) <= s` is true, but recomputed in floats it can come out just
+  above `s`, and the exact `<=` made the whole CDF 0. `recoveredSlots` finds
+  that slot in the body (through `draw`s, projections and calls), and the
+  factor, inlined or called, is asked with a wildcard there
+  (`waiveRecovered`). Bindings inside the factor still invert the observed
+  sample (`waivedSamples`). Corpus `let-bindings/cdfThroughTwoStepDrawChain`,
+  `cdfDrawChain*`.
 - **set-valued witnesses** invert through a call the way they invert through a
   nested `draw` (`callBindingAt`, `invertThroughBinding`): a saturated
   non-recursive top-level call binds whichever parameter x reaches, the others

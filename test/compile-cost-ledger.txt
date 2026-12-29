@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=660K/40G b0=640K/42G
+# total O2=680K/41G b0=650K/42G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -178,9 +178,17 @@ caseTupleSceneSlots O2=630/14M b0=630/14M eval-O2=39K eval-O0=41K
 caseTupleUnreadComponent O2=790/31M b0=650/23M eval-O2=320K eval-O0=740K
 caseTupleWholeInOneArm O2=720/30M b0=440/16M eval-O2=150K eval-O0=350K
 categoricalProductFusion O2=280/8.2M b0=70/2.7M eval-O2=470K eval-O0=750K
+cdfDrawChainBesideOtherSlots O2=1.8K/160M b0=1.8K/160M eval-O2=130K eval-O0=450K
+cdfDrawChainInCalledTuple O2=590/20M b0=590/20M eval-O2=60K eval-O0=120K
+cdfDrawChainInList O2=3.0K/230M b0=3.0K/230M eval-O2=110K eval-O0=410K
+cdfDrawChainsThroughPairHelper O2=740/160M b0=740/160M eval-O2=75K eval-O0=650K
 cdfFstOfNestedTuple O2=160/21M b0=160/21M eval-O2=52K eval-O0=280K
 cdfFstOfTupleWithEither O2=160/22M b0=160/22M eval-O2=34K eval-O0=180K
+cdfOfDiscardedDrawBesideConstant O2=60/2.2M b0=60/2.2M eval-O2=13K eval-O0=14K
+cdfThroughDecreasingDrawChain O2=270/20M b0=270/19M eval-O2=120K eval-O0=370K
+cdfThroughDrawChainInHelper O2=200/23M b0=200/23M eval-O2=66K eval-O0=200K
 cdfThroughProjectedDraw O2=60/1.9M b0=60/1.9M eval-O2=28K eval-O0=29K
+cdfThroughTwoStepDrawChain O2=150/24M b0=150/24M eval-O2=47K eval-O0=160K
 clevrEqualLargeMetalSphere O2=3.5K/180M b0=3.3K/240M eval-O2=260 eval-O0=260
 clevrEqualLargeMetalSphereNatural O2=1.9K/74M b0=1.8K/98M eval-O2=260 eval-O0=260
 clevrEqualLargeMetalSphereSplit O2=1.7K/74M b0=1.5K/63M eval-O2=260 eval-O0=260

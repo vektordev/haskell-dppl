@@ -1,0 +1,2 @@
+f p = (fst p * 0.7 + 0.5 + (-1.3), snd p * 0.3 + 0.1 + 0.7)
+main = draw x = Uniform in draw y = Normal in f (x, y)
