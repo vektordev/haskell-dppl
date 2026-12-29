@@ -1,0 +1,2 @@
+f a x = draw u = x * a in u * 0.7 + 0.7
+main = draw x1 = Normal in f 1.9 x1

@@ -6,6 +6,7 @@ module SPLL.Typing.ForwardChaining
   , annotateProg
   , progToFCData
   , InvChain(..)
+  , constructorSpine
   , exposeConstructIR
   , toInvExpr
   , toInvExprMaybe
@@ -885,7 +886,7 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       _ | Just (step, x) <- projected e
         , KnowsFields _ c ks <- go env x
         , Just (_, c', i, _) <- projectionField adtsDecls step, c == c' -> ks !! i
-      _ | Just (c, fs) <- ctorSpine e [] -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
+      _ | Just (c, fs) <- constructorSpine e -> KnowsFields (foldl IRApply (IRVar c)) c (map (go env) fs)
         | holdsHole e -> KnowsSome e
         | otherwise -> KnowsAll e
     projected e = case e of
@@ -897,9 +898,6 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       _ -> Nothing
     fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
     structured k = case k of { KnowsSome _ -> False; _ -> True }
-    ctorSpine (IRApply f x) acc = ctorSpine f (x : acc)
-    ctorSpine (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-    ctorSpine _ _ = Nothing
 
 -- | Whether a hole, or the "any value but this one" of a failed constructor
 -- test or equality, occurs in an expression, also inside a constant.
@@ -958,6 +956,14 @@ recoversReads :: FCData -> [ADTDecl] -> ChainName -> InvChain -> Bool
 recoversReads fcData adtsDecls lambdaCN chain = case inversionSetup fcData lambdaCN of
   Just (_, occs, _) -> knowsReads adtsDecls (fieldNodes fcData occs) (chainKnowledge adtsDecls chain)
   Nothing -> True
+
+-- | An ADT value's constructor and fields, where it is built in place.
+constructorSpine :: IRExpr -> Maybe (String, [IRExpr])
+constructorSpine = go []
+  where
+    go acc (IRApply f x) = go (x : acc) f
+    go acc@(_ : _) (IRVar c@(h : _)) | isUpper h = Just (c, acc)
+    go _ _ = Nothing
 
 -- | The nodes whose value is the value of a variable's occurrences or a field
 -- of it, each with the projections that lead there.
@@ -1991,7 +1997,7 @@ mergeExpr2 bindings (InvChain (IRConstruct TgTuple [a, IRConst VAny]) cov1 g1 ra
 -- fuzz-admission-oracle-bugs item 9). Fields a path leaves ANY carry no
 -- coordinate, so the Jacobian is the product as for the tuple slots.
 mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
-  | Just (c1, fs1) <- ctorSpine e1, Just (c2, fs2) <- ctorSpine e2
+  | Just (c1, fs1) <- constructorSpine e1, Just (c2, fs2) <- constructorSpine e2
   , c1 == c2, length fs1 == length fs2
   , and (zipWith (\a b -> isAnyConst a || isAnyConst b) fs1 fs2)
   , any (not . isAnyConst) fs2
@@ -2000,10 +2006,6 @@ mergeExpr2 bindings (InvChain e1 cov1 g1 ra1 _ _) (InvChain e2 cov2 g2 ra2 _ _)
   where
     isAnyConst (IRConst VAny) = True
     isAnyConst _ = False
-    ctorSpine e = go e []
-      where go (IRApply f x) acc = go f (x : acc)
-            go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
-            go _ _ = Nothing
 -- Expressions are not compatible. Assume they are semantically equal. Then just
 -- take the first -- unless only the second is a whole value. A constructor
 -- test's inverse knows the constructor and nothing else (@Face ANY ANY@, or

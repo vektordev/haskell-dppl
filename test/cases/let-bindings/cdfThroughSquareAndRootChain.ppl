@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw u = sq x in draw v = u * 0.7 + 0.5 in (sqrt v, 2.0)

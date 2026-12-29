@@ -57,6 +57,7 @@ import SPLL.ReservedNames (topKCutoffParamName)
 import SPLL.IntermediateRepresentation
 import SPLL.IRUtil
 import SPLL.IRCompiler.Affine
+import SPLL.IRCompiler.MetBounds (SlotPath)
 import SPLL.CompilerConfig
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
@@ -170,6 +171,12 @@ data CompilerMetadata = CompilerMetadata {
   -- 'exprWithCN' substitutes it there as well (task
   -- comparison-of-two-witnessed-latents-finite-slot-mask-refused).
   inPlaceArgs :: [(String, Expr, Set.Set ChainName)],
+  -- | The samples with some bounds left out ('SPLL.IRCompiler.MetBounds'):
+  -- the sample as observed, and the slots waived. The inverse of a binding
+  -- inside a body factor may read a value there -- that of @y@ in @draw y =
+  -- Normal in f (x, y)@ recovers the whole pair -- so point inversion reads
+  -- the observed one.
+  waivedSamples :: [(Varname, (IRExpr, [SlotPath]))],
   -- | The modality engine's certificate for every node of the program, by
   -- chain name ('SPLL.Typing.ModalityInfer.inferProgram'; design
   -- law-carrying-modality §B). Not a 'TypeInfo' field: a 'Law' holds closures.

@@ -1,0 +1,1 @@
+main = draw x = Uniform in draw u = x * 0.7 + 0.5 in draw f = (\y -> y * 0.7 + 0.5) in f u - 1.3
