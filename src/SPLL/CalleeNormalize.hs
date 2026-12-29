@@ -67,6 +67,8 @@ module SPLL.CalleeNormalize
   ) where
 
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import PredefinedFunctions (partialRead)
+import SPLL.Typing.AlgebraicDataTypes (fieldReads)
 import qualified Data.Set as Set
 
 import SPLL.Lang.Lang
@@ -385,7 +387,7 @@ accessorChain decls = go
       | otherwise = const Nothing e
     go _ = Nothing
     isAccessor acc = acc `elem` ["fst", "snd", "head", "tail", "headPartial", "tailPartial", "fromLeft", "fromRight", "fromLeftPartial", "fromRightPartial"]
-                  || any (\(_, fs) -> acc `elem` map fst fs) (concatMap constructors decls)
+                  || isJust (lookup acc (fieldReads decls)) || isJust (partialRead decls acc)
 
 -- | 'reduceCallee' without the environment: only literal constructor
 -- applications are looked through, so no binding is ever copied.
@@ -430,11 +432,11 @@ reduceCallee decls env l = case reduce [] l of
 -- an accessor of that constructor at all.
 --
 -- The built-in constructors are listed explicitly because their accessors are
--- not named after fields; a user ADT's are read off its declaration, where the
--- field name /is/ the accessor name ('SPLL.PredefinedFunctions.fPairsFromADT'
--- registers one @InjF@ per field under exactly that name).
+-- not named after fields; a user ADT's are read off its declaration
+-- ('fieldReads').
 --
--- Only the /partial/ extractors appear here. @fromLeft@ and @head@ are total and
+-- Only the /partial/ extractors appear here. @fromLeft@, @head@ and the
+-- accessors of a type with several constructors are total and
 -- return a @Maybe@ — @fromLeft (left x)@ is @Right x@, not @x@ — so they are
 -- not projections and must not reduce like one.
 --
@@ -448,14 +450,7 @@ accessorField decls ctor accessor = case (ctor, accessor) of
   ("Cons",  "tailPartial")       -> Just 1
   ("left",  "fromLeftPartial")   -> Just 0
   ("right", "fromRightPartial")  -> Just 0
-  _ -> listToMaybe
-         [ i
-         | decl <- decls
-         , (cName, fields) <- constructors decl
-         , cName == ctor
-         , (i, (fName, _)) <- zip [0 ..] fields
-         , fName == accessor
-         ]
+  _ -> listToMaybe [ i | (name, (cName, i)) <- fieldReads decls, name == accessor, cName == ctor ]
 
 -- | Names a binder shadows: drop its own entry, and any entry whose value
 -- mentions it. Moving such a value inwards would rebind it to the wrong

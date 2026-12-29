@@ -1117,8 +1117,10 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
   let detVars = filter (v1 /=) invVars
   let detEs = map (params !!) detIdxs
 
-  (v1', invPosExpr, invNegExpr) <- case invExpr of
-        IRIf (IRVar v) pos neg -> return (v, pos, neg)
+  -- The sample itself (@isObj@, @==@), or whether it is a @Just@ (a total field read).
+  (v1', cond, invPosExpr, invNegExpr) <- case invExpr of
+        IRIf c@(IRVar v) pos neg -> return (v, c, pos, neg)
+        IRIf c@(IRDestruct AcIsRight (IRVar v)) pos neg -> return (v, c, pos, neg)
         _ -> refuse cnAE ("Form of InjF is not supported, its inverse must be an if on the sample: " ++ name)
   when (v1 /= v1') $ refuse cnAE ("Form of InjF is not supported, sample has to be the condition: " ++ name)
   (isPosAny, nonAnyExpr, exceptExpr) <-
@@ -1143,7 +1145,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
   -- from inside either's own compilation (e.g. a deconstructing inverse
   -- crashing on the untaken arm, or a self-recursive call) must not run
   -- when that arm is not selected.
-  let subResGuard = if isPosAny then IRVar v1 else notIR (IRVar v1)
+  let subResGuard = if isPosAny then cond else notIR cond
   let nonAnyGuard = notIR subResGuard
   -- The subtraction's operands are compiled 'unpruned' (a pruned excepted
   -- mass inflates the difference); the plain arm only needs that when the
@@ -1151,7 +1153,7 @@ toIRInference meta cumulative (Expr TypeInfo {tags=_, chainName=cnAE} (InjF (Nam
   let metaNon = covOperandMeta cumulative invDeriv meta
   let metaSub = unpruned meta
   nonAnyRes <- guardedSubInference metaNon [nonAnyGuard] (probF metaNon cumulative (params !! probIdx) nonAnyExpr)
-  let ifSample a na = if isPosAny then IRIf (IRVar v1) a na else IRIf (IRVar v1) na a
+  let ifSample a na = if isPosAny then IRIf cond a na else IRIf cond na a
   -- The ANY arm is the marginal minus the excepted value's mass; its branch count
   -- is the excepted value's, not a sum (this is a select between the two arms).
   -- A one-constructor pattern leaves an empty, impossible complement ('exceptMeasure').

@@ -58,8 +58,7 @@ module SPLL.ObservationMask
 
 import SPLL.Lang.Lang
 import SPLL.Lang.Types
-import SPLL.IR.ADT (fieldAccessorOwners, findField)
-import SPLL.Typing.AlgebraicDataTypes (irADTDecl)
+import SPLL.Typing.AlgebraicDataTypes (fieldReads)
 import PredefinedFunctions (isObsConstructor)
 import SPLL.ReservedNames (isFrontendBinder)
 
@@ -449,9 +448,7 @@ accessorStep decls f = case f of
   "tailPartial"      -> Just (Accessor "Cons" 1)
   "fromLeftPartial"  -> Just (Accessor "left" 0)
   "fromRightPartial" -> Just (Accessor "right" 0)
-  _ | f `elem` map fst (fieldAccessorOwners (map irADTDecl decls)) ->
-        let (c, i) = findField (map irADTDecl decls) f in Just (Accessor c i)
-    | otherwise -> Nothing
+  _ -> uncurry Accessor <$> lookup f (fieldReads decls)
 
 -- ---------------------------------------------------------------------------
 -- Correlation classes and self-containment

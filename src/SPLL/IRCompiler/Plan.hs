@@ -487,13 +487,10 @@ adtFlagWorlds off ctorPlans slots cons
       [ if g == constTrueIR then pw1 cons else planAddGuard g (pw1 cons) | (0, g) <- slots ]
   | otherwise = [pw1 (insertLeafCon (PLeafCon off slots) cons)]
 
--- | Look up an ADT field accessor name across the declared ADTs: yields the
+-- | Look up a field read ('fieldReads') by name across the declared ADTs: yields the
 -- owning constructor's name and the field's index within it.
 lookupADTAccessor :: [ADTDecl] -> String -> Maybe (String, Int)
-lookupADTAccessor adtDecls' name = listToMaybe
-  [ (cName, fj)
-  | adt <- adtDecls', (cName, fields) <- constructors adt
-  , Just fj <- [elemIndex name (map fst fields)] ]
+lookupADTAccessor adtDecls' name = lookup name (fieldReads adtDecls')
 
 -- | The fields (accessor name and type) of a declared ADT constructor, in field
 -- order -- i.e. "is @name@ a constructor, and what does applying it take?".

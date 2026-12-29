@@ -39,6 +39,7 @@ import SPLL.Typing.Typing (setTags)
 import SPLL.Typing.PType (PType(..))
 import SPLL.Typing.RType (RType(..))
 import PredefinedFunctions
+import SPLL.Typing.AlgebraicDataTypes (fieldReads, isPartialField)
 import Utils
 import SPLL.CompilerConfig (defaultMaterializationCardinality)
 import SPLL.Typing.ForwardChaining (FCData, ExprInfo (LambdaInfo), findEquivalentExpression, findExprWithCN)
@@ -354,6 +355,15 @@ structuralTag adtDecls name = fmap (\rule operands -> if all canonical operands 
             Just fs | all inhabited fs, idx < length fs -> Just (fs !! idx)
             _ -> Nothing
           _ -> Nothing
+    -- Behind its test, as @fromRight@: another constructor gives @left ()@.
+    | Just (owner, idx) <- lookup name maybeAccessors ->
+        Just $ unary $ \case
+          MultiADT cs ->
+            let otherSide = or [ all inhabited fs | (cn, fs) <- cs, cn /= owner ]
+            in Just $ case lookup owner cs of
+              Just fs | all inhabited fs, idx < length fs -> maybeOf otherSide (fs !! idx)
+              _ -> maybeOf otherSide (MultiDiscretes [])
+          _ -> Nothing
     | otherwise -> Nothing
   where
     -- A rule that does not recognise its operand's shape -- or is handed a
@@ -374,7 +384,8 @@ structuralTag adtDecls name = fmap (\rule operands -> if all canonical operands 
                                       (if inhabited payload then payload else MultiDiscretes []))
     constructorNames = [cn | adt <- adtDecls, (cn, _) <- constructors adt]
     ctorTests = [("is" ++ cn, cn) | adt <- adtDecls, (cn, _) <- constructors adt]
-    accessors = [(fName, (cn, idx)) | adt <- adtDecls, (cn, fs) <- constructors adt, (idx, (fName, _)) <- zip [0..] fs]
+    accessors = fieldReads adtDecls
+    maybeAccessors = [(fName, (cn, idx)) | adt <- adtDecls, isPartialField adt, (cn, fs) <- constructors adt, (idx, (fName, _)) <- zip [0..] fs]
 
 -- | The most values a list-valued node's tag may list (see the Cons case of
 -- 'discretesTags'): the default dense-enumeration budget, past which no list

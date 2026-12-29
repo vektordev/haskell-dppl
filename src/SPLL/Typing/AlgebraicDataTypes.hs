@@ -1,4 +1,7 @@
 module SPLL.Typing.AlgebraicDataTypes (
+  isPartialField,
+  fieldRead,
+  fieldReads,
   implicitFunctionRTypes,
   implicitFunctionsRTypeProg,
   adtCdfMessage,
@@ -12,11 +15,32 @@ import SPLL.IRTypeBridge (irTypeOfRType)
 implicitFunctionsRTypeProg :: Program -> [(String, RType)]
 implicitFunctionsRTypeProg Program {adts=adtDecls} = concatMap implicitFunctionRTypes adtDecls
 
-implicitFunctionRTypes :: ADTDecl -> [(String, RType)]
-implicitFunctionRTypes ADTDecl{dataName=name, constructors=constrs} = concatMap (implicitFunctionRTypesConstr name) constrs
+-- | Whether a value of the type may lack its fields: it has several
+-- constructors. The accessors of such a type answer a @Maybe@ in source
+-- (@px :: Object -> Maybe Float@); a single constructor's always find their
+-- field and answer it bare (task @no-partial-functions-total-adt-accessors@).
+isPartialField :: ADTDecl -> Bool
+isPartialField decl = length (constructors decl) > 1
 
-implicitFunctionRTypesConstr :: String -> ADTConstructorDecl -> [(String, RType)]
-implicitFunctionRTypesConstr tyName (name, fields) = constructorRType tyName name (map snd fields): isRType tyName name : map (accessorRType tyName) fields
+-- | The @InjF@ that reads this field of the type and nothing else. That is the
+-- accessor where the type has one constructor. Where it has several, it is the
+-- partial read a @case@ makes behind the constructor's test, whose name
+-- (@px!@) no source can spell.
+fieldRead :: ADTDecl -> String -> String
+fieldRead decl field = if isPartialField decl then field ++ "!" else field
+
+-- | Every such @InjF@, with the constructor it reads and the field's position.
+fieldReads :: [ADTDecl] -> [(String, (String, Int))]
+fieldReads decls = [ (fieldRead decl f, (c, i)) | decl <- decls, (c, fields) <- constructors decl, (i, (f, _)) <- zip [0 ..] fields ]
+
+implicitFunctionRTypes :: ADTDecl -> [(String, RType)]
+implicitFunctionRTypes decl@ADTDecl{dataName=name, constructors=constrs} = concatMap (implicitFunctionRTypesConstr decl name) constrs
+
+implicitFunctionRTypesConstr :: ADTDecl -> String -> ADTConstructorDecl -> [(String, RType)]
+implicitFunctionRTypesConstr decl tyName (name, fields) =
+  constructorRType tyName name (map snd fields) : isRType tyName name
+  : [ accessorRType tyName (fieldRead decl f, rt) | (f, rt) <- fields ]
+  ++ [ accessorRType tyName (f, TEither TUnit rt) | isPartialField decl, (f, rt) <- fields ]
 
 constructorRType :: String -> String -> [RType] -> (String, RType)
 constructorRType tyName name rts = (name, foldr TArrow (TADT tyName) rts)

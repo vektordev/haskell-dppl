@@ -56,6 +56,7 @@ module SPLL.DrawSinking
 
 import Data.List (partition)
 import Data.Maybe (fromMaybe, isJust)
+import SPLL.Typing.AlgebraicDataTypes (fieldRead)
 import qualified Data.Set as Set
 
 import SPLL.Analysis (enumerableDomain)
@@ -233,7 +234,7 @@ splitProductDraw budget adtDecls taken x v letTi b = do
                                    , not (n `Set.member` used) ]
         -- one fresh name per field read, then one for the argument, each
         -- avoiding the names already handed out
-        nameFields fs = foldl (\(acc, used) f -> let n = fresh used (x ++ "_" ++ f)
+        nameFields fs = foldl (\(acc, used) f -> let n = fresh used (x ++ "_" ++ fieldOf f)
                                                    in (acc ++ [(f, n)], Set.insert n used))
                               ([], taken) fs
         accessorTi f = head [ ati | (g, ati) <- uses, g == f ]
@@ -287,6 +288,7 @@ splitProductDraw budget adtDecls taken x v letTi b = do
     if null names || not (any sinks bindings || splitsIntoGroups adtDecls fieldVars body' || unreadFields) then Nothing else
       return (wrapArg withFields)
   where
+    fieldOf = takeWhile (/= '!')   -- 'fieldRead'
     hasEnumerableTag ti = isJust (enumerableDomain (tags ti))
     fieldCardinality ti = enumerableDomain (tags ti) >>= multiValueCardinality
 
@@ -408,7 +410,7 @@ productSource adtDecls v = case v of
     return (ProductRead readTi net arg fieldDecls)
   Expr ti (InjF (Named c) args) -> do
     TADT tyName <- Just (rType ti)
-    [fieldDecls] <- Just [ fs | d <- adtDecls, dataName d == tyName, (c', fs) <- constructors d, c' == c ]
+    [fieldDecls] <- Just [ [ (fieldRead d f, t) | (f, t) <- fs ] | d <- adtDecls, dataName d == tyName, (c', fs) <- constructors d, c' == c ]
     if null fieldDecls || length fieldDecls /= length args then Nothing else
       return (ProductCtor (zip (map fst fieldDecls) args) fieldDecls)
   _ -> Nothing

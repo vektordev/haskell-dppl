@@ -36,7 +36,7 @@ import SPLL.Typing.RType
 import PredefinedFunctions
 import SPLL.Typing.PType
 import Data.Maybe
-import Data.List (nub)
+import Data.List (inits, tails, nub)
 import Data.Functor ((<&>))
 import SPLL.Typing.ForwardChaining
 import SPLL.Semiring
@@ -283,9 +283,9 @@ data WFactor = WFactor (Open PResult)
 addGuard :: IRExpr -> World -> World
 addGuard g w = w { wGuards = g : wGuards w }
 
-intersectW :: World -> World -> World
-intersectW (DrawWorld g1 s1 f1) (DrawWorld g2 s2 f2) =
-  let (g3, s3) = intersectSet s1 s2 in DrawWorld (g1 ++ g2 ++ g3) s3 (f1 ++ f2)
+intersectW :: [ADTDecl] -> World -> World -> World
+intersectW ds (DrawWorld g1 s1 f1) (DrawWorld g2 s2 f2) =
+  let (g3, s3) = intersectSet ds s1 s2 in DrawWorld (g1 ++ g2 ++ g3) s3 (f1 ++ f2)
 
 -- Two constraints on the SAME draw. Point-point must agree: the compatibility
 -- guard is a single 'OpEq' on the whole, undecomposed values -- deliberately
@@ -298,32 +298,32 @@ intersectW (DrawWorld g1 s1 f1) (DrawWorld g2 s2 f2) =
 -- a bare `IRConst VAny` placeholder) would hit that fallback and wrongly
 -- reject an otherwise-valid world -- so the guard stays a single check at this
 -- level, and only the VALUE selection ('mergeWitnessValue') recurses.
-intersectSet :: WSet -> WSet -> ([IRExpr], WSet)
-intersectSet WFull s = ([], s)
-intersectSet s WFull = ([], s)
-intersectSet WEmpty _ = ([], WEmpty)
-intersectSet _ WEmpty = ([], WEmpty)
-intersectSet (WChoice c a b) s = distributeChoice c (intersectSet a s) (intersectSet b s)
-intersectSet s (WChoice c a b) = distributeChoice c (intersectSet s a) (intersectSet s b)
+intersectSet :: [ADTDecl] -> WSet -> WSet -> ([IRExpr], WSet)
+intersectSet _ WFull s = ([], s)
+intersectSet _ s WFull = ([], s)
+intersectSet _ WEmpty _ = ([], WEmpty)
+intersectSet _ _ WEmpty = ([], WEmpty)
+intersectSet ds (WChoice c a b) s = distributeChoice c (intersectSet ds a s) (intersectSet ds b s)
+intersectSet ds s (WChoice c a b) = distributeChoice c (intersectSet ds s a) (intersectSet ds s b)
 -- (s minus p) meet t is (s meet t) minus p: intersect first, then remove the
 -- point from whatever came out ('exceptPoint').
-intersectSet (WExcept s p) t = let (g1, st) = intersectSet s t
-                                   (g2, r)  = exceptPoint p st
-                               in (g1 ++ g2, r)
-intersectSet t (WExcept s p) = let (g1, ts) = intersectSet t s
-                                   (g2, r)  = exceptPoint p ts
-                               in (g1 ++ g2, r)
+intersectSet ds (WExcept s p) t = let (g1, st) = intersectSet ds s t
+                                      (g2, r)  = exceptPoint ds p st
+                                  in (g1 ++ g2, r)
+intersectSet ds t (WExcept s p) = let (g1, ts) = intersectSet ds t s
+                                      (g2, r)  = exceptPoint ds p ts
+                                  in (g1 ++ g2, r)
 -- A point that is the bare marginal wildcard at runtime (the witness recovered
 -- from an ANY slot: @fromRight@ of @Right ANY@) constrains nothing, so the
 -- other point alone survives ('mergeWitnessValue' already picks it); the bare
 -- 'OpEq' answered False there and dropped the world, so
 -- @draw x = .. in if x == 1 then right x else left ()@ at @Right ANY@ was
 -- impossible (task materialization-budget-zero-observe-any-wrong).
-intersectSet (WPoint p1 c1) (WPoint p2 c2) =
-  ([tolerateAny p1 (tolerateAny p2 (IROp OpEq p1 p2))], WPoint (mergeWitnessValue p1 p2) (IROp OpMult c1 c2))
-intersectSet (WPoint p c) (WInterval lo hi) = pointInInterval p c lo hi
-intersectSet (WInterval lo hi) (WPoint p c) = pointInInterval p c lo hi
-intersectSet (WInterval lo1 hi1) (WInterval lo2 hi2) =
+intersectSet ds (WPoint p1 c1) (WPoint p2 c2) =
+  ([tolerateAny p1 (tolerateAny p2 (IROp OpEq p1 p2))], WPoint (mergeWitnessValue ds p1 p2) (IROp OpMult c1 c2))
+intersectSet _ (WPoint p c) (WInterval lo hi) = pointInInterval p c lo hi
+intersectSet _ (WInterval lo hi) (WPoint p c) = pointInInterval p c lo hi
+intersectSet _ (WInterval lo1 hi1) (WInterval lo2 hi2) =
   ([], WInterval (maxWBound lo1 lo2) (minWBound hi1 hi2))
 
 -- | Remove the point @p@ from a set, simplifying where the result is again a
@@ -335,8 +335,8 @@ intersectSet (WInterval lo1 hi1) (WInterval lo2 hi2) =
 -- constrains nothing, so there the result is the point's full set minus @p@,
 -- decided at runtime as in 'pointInInterval'. Everything else keeps the
 -- 'WExcept' and leaves the subtraction to 'measureSet'.
-exceptPoint :: IRExpr -> WSet -> ([IRExpr], WSet)
-exceptPoint _ WEmpty = ([], WEmpty)
+exceptPoint :: [ADTDecl] -> IRExpr -> WSet -> ([IRExpr], WSet)
+exceptPoint _ _ WEmpty = ([], WEmpty)
 -- A remaining point that is itself only partly known -- a constructor test's
 -- @C ANY@ -- is a set, not a point, and removing a point from it leaves the
 -- rest of it: @C ANY@ minus @C 7@ is every @C@ but @C 7@. The disequality
@@ -344,14 +344,15 @@ exceptPoint _ WEmpty = ([], WEmpty)
 -- d x == 7 then 1 else 0) else 0@ lost P(C 1) from p(0); found with
 -- fuzz-admission-oracle-bugs item 9). That shape keeps the subtraction, of the
 -- two points' meet, for 'measureSet' (whose membership guard checks they
--- meet at all).
-exceptPoint p (WPoint q c)
-  | staticallyPartial q = ([], WExcept (WPoint q c) (mergeWitnessValue q p))
-exceptPoint p (WPoint q c) =
+-- meet at all). Two that never meet, @Obj ANY 0.5@ minus @Nil@, leave the first.
+exceptPoint ds p (WPoint q c)
+  | neverMeet q p = ([], WPoint q c)
+  | staticallyPartial q = ([], WExcept (WPoint q c) (mergeWitnessValue ds q p))
+exceptPoint _ p (WPoint q c) =
   ( [tolerateAny q (notIR (IROp OpEq q p))]
   , WChoice (IRUnaryOp OpIsAny q) (WExcept (WPoint q c) p) (WPoint q c) )
-exceptPoint p (WChoice c a b) = distributeChoice c (exceptPoint p a) (exceptPoint p b)
-exceptPoint p s = ([], WExcept s p)
+exceptPoint ds p (WChoice c a b) = distributeChoice c (exceptPoint ds p a) (exceptPoint ds p b)
+exceptPoint _ p s = ([], WExcept s p)
 
 -- | A point constraint meeting an interval one. The point normally wins (it is
 -- the strictly smaller set), guarded by membership -- but when the point is the
@@ -394,8 +395,8 @@ distributeChoice c (ga, sa) (gb, sb) = ([IRIf c (conjIR ga) (conjIR gb)], WChoic
 -- Compatibility is 'intersectSet's job (a single guard on the whole value,
 -- not per field -- see there for why); this function never rejects, only
 -- chooses.
-mergeWitnessValue :: IRExpr -> IRExpr -> IRExpr
-mergeWitnessValue p1 p2 = mergeWitnessFields (exposeConstructIR p1) (exposeConstructIR p2)
+mergeWitnessValue :: [ADTDecl] -> IRExpr -> IRExpr -> IRExpr
+mergeWitnessValue ds p1 p2 = mergeWitnessFields ds (exposeConstructIR p1) (exposeConstructIR p2)
 
 -- | 'mergeWitnessValue' on witnesses whose tuples are syntactic. A witness
 -- read through a structural wrapper (@fst (e, 0.0)@) is a projection of a
@@ -403,28 +404,28 @@ mergeWitnessValue p1 p2 = mergeWitnessFields (exposeConstructIR p1) (exposeConst
 -- sibling's complementary field (task
 -- fst-of-pair-wrapper-loses-structured-draw-constraint), hence
 -- 'exposeConstructIR' first.
-mergeWitnessFields :: IRExpr -> IRExpr -> IRExpr
-mergeWitnessFields (IRConstruct TgTuple [a1, b1]) (IRConstruct TgTuple [a2, b2]) =
-  IRConstruct TgTuple [mergeWitnessFields a1 a2, mergeWitnessFields b1 b2]
+mergeWitnessFields :: [ADTDecl] -> IRExpr -> IRExpr -> IRExpr
+mergeWitnessFields ds (IRConstruct TgTuple [a1, b1]) (IRConstruct TgTuple [a2, b2]) =
+  IRConstruct TgTuple [mergeWitnessFields ds a1 a2, mergeWitnessFields ds b1 b2]
 -- A list cell likewise: two reads of one list witness @h : ANY@ and @ANY : t@
 -- (task test-of-drawn-list-tail-drops-head-density).
-mergeWitnessFields (IRConstruct TgCons fs1) (IRConstruct TgCons fs2) =
+mergeWitnessFields ds (IRConstruct TgCons fs1) (IRConstruct TgCons fs2) =
   IRConstruct TgCons (zipWith merge fs1 fs2)
   where
     -- Without the runtime pick below, which names each side twice: a list
     -- pattern of n elements merges 2n reads n cells deep.
     merge (IRConst VAny) b = b
     merge a (IRConst VAny) = a
-    merge a b = mergeWitnessFields a b
+    merge a b = mergeWitnessFields ds a b
 -- A side of an @Either@: two reads of the payload of one drawn @Maybe@.
-mergeWitnessFields (IRConstruct t [a]) (IRConstruct t' [b]) | t == t', t `elem` [TgLeft, TgRight] =
-  IRConstruct t [mergeWitnessFields a b]
+mergeWitnessFields ds (IRConstruct t [a]) (IRConstruct t' [b]) | t == t', t `elem` [TgLeft, TgRight] =
+  IRConstruct t [mergeWitnessFields ds a b]
 -- A failed @isNull@ witnesses a constant cell, @ANY : ANY@.
-mergeWitnessFields (IRConst (VList AnyList)) p2 = p2
-mergeWitnessFields p1 (IRConst (VList AnyList)) = p1
-mergeWitnessFields p1 p2
-  | Just c1 <- constCell p1, isCell p2 = mergeWitnessFields c1 p2
-  | Just c2 <- constCell p2, isCell p1 = mergeWitnessFields p1 c2
+mergeWitnessFields _ (IRConst (VList AnyList)) p2 = p2
+mergeWitnessFields _ p1 (IRConst (VList AnyList)) = p1
+mergeWitnessFields ds p1 p2
+  | Just c1 <- constCell p1, isCell p2 = mergeWitnessFields ds c1 p2
+  | Just c2 <- constCell p2, isCell p1 = mergeWitnessFields ds p1 c2
   where
     constCell (IRConst (VList (ListCont x xs))) = Just (IRConstruct TgCons [IRConst x, IRConst (VList xs)])
     constCell _ = Nothing
@@ -432,38 +433,59 @@ mergeWitnessFields p1 p2
 -- A total read's witness picks the construction at run time: @head xs@
 -- witnesses @h : ANY@ for @Just h@ and @[]@ for @Nothing@. Where the arms of
 -- two such witnesses clash, 'intersectSet'\'s guard has dropped the world.
-mergeWitnessFields (IRIf c a b) p2 | constructs a, constructs b =
-  IRIf c (mergeWitnessFields a p2) (mergeWitnessFields b p2)
-mergeWitnessFields p1 (IRIf c a b) | constructs a, constructs b =
-  IRIf c (mergeWitnessFields p1 a) (mergeWitnessFields p1 b)
+mergeWitnessFields ds (IRIf c a b) p2 | constructs a, constructs b =
+  IRIf c (mergeWitnessFields ds a p2) (mergeWitnessFields ds b p2)
+mergeWitnessFields ds p1 (IRIf c a b) | constructs a, constructs b =
+  IRIf c (mergeWitnessFields ds p1 a) (mergeWitnessFields ds p1 b)
 -- A user-ADT constructor, field by field, as a tuple: @isDCons ds@ witnesses
 -- @DCons ANY ANY@, @dig ds * 3 == 21@ witnesses @DCons 7 ANY@, and taking the
 -- first whole (it is no wildcard at its root) answered P(DCons) with the digit
 -- never constrained (fuzz-admission-oracle-bugs item 9). A witness built
 -- under let-bindings (an inverse's own temporaries) is merged under them;
 -- chain-named binders are unique, so nothing is captured.
-mergeWitnessFields (IRLetIn n v b) p2 = IRLetIn n v (mergeWitnessFields b p2)
-mergeWitnessFields p1 (IRLetIn n v b) = IRLetIn n v (mergeWitnessFields p1 b)
-mergeWitnessFields p1 p2
+mergeWitnessFields ds (IRLetIn n v b) p2 = IRLetIn n v (mergeWitnessFields ds b p2)
+mergeWitnessFields ds p1 (IRLetIn n v b) = IRLetIn n v (mergeWitnessFields ds p1 b)
+mergeWitnessFields ds p1 p2
   | Just (c1, fs1) <- ctorSpineIR p1, Just (c2, fs2) <- ctorSpineIR p2
   , c1 == c2, length fs1 == length fs2 =
-  foldl IRApply (IRVar c1) (zipWith mergeWitnessFields fs1 fs2)
+  foldl IRApply (IRVar c1) (zipWith (mergeWitnessFields ds) fs1 fs2)
 -- A tuple with a hole against a value read off the observation, which may hold an @ANY@ of
 -- the query's in another field: @snd h == False@ beside @head y@ at @Just (1.651, False)@.
 -- Taken whole, the first dropped the 1.651.
-mergeWitnessFields p1@(IRConstruct TgTuple [_, _]) p2 | staticallyPartial p1, not (constructs p2) =
-  IRIf (IRUnaryOp OpIsAny p2) p1 (mergeWitnessFields p1 (projections p2))
-mergeWitnessFields p1 p2@(IRConstruct TgTuple [_, _]) | staticallyPartial p2, not (constructs p1) =
-  IRIf (IRUnaryOp OpIsAny p1) p2 (mergeWitnessFields (projections p1) p2)
+mergeWitnessFields ds p1@(IRConstruct TgTuple [_, _]) p2 | staticallyPartial p1, not (constructs p2) =
+  IRIf (IRUnaryOp OpIsAny p2) p1 (mergeWitnessFields ds p1 (projections p2))
+mergeWitnessFields ds p1 p2@(IRConstruct TgTuple [_, _]) | staticallyPartial p2, not (constructs p1) =
+  IRIf (IRUnaryOp OpIsAny p1) p2 (mergeWitnessFields ds (projections p1) p2)
+-- The same for a constructor of a user ADT: @l o == Just 0.8@ beside the whole of @o@.
+mergeWitnessFields ds p1 p2
+  | staticallyPartial p1, not (constructs p2), Just (isIt, fields) <- fieldsAs ds p1 p2 =
+      IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf isIt (mergeWitnessFields ds p1 fields) p1)
+  | staticallyPartial p2, not (constructs p1), Just (isIt, fields) <- fieldsAs ds p2 p1 =
+      IRIf (IRUnaryOp OpIsAny p1) p2 (IRIf isIt (mergeWitnessFields ds fields p2) p2)
 -- A bare wildcard on the second side is the least informative witness of all,
 -- so the first wins even when it is only partly known: @isRight m@ witnesses
 -- @Right ANY@, @right m@ at @Right ANY@ witnesses a bare @ANY@, and taking the
 -- latter measured the draw at a sentinel (a type error in its @isLeft@).
-mergeWitnessFields p1 p2 = IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf (irRuntimeContainsAny p1) p2 p1)
+mergeWitnessFields _ p1 p2 = IRIf (IRUnaryOp OpIsAny p2) p1 (IRIf (irRuntimeContainsAny p1) p2 p1)
+
+-- | Whether two witnesses are built by different constructors somewhere.
+neverMeet :: IRExpr -> IRExpr -> Bool
+neverMeet a b = case (built a, built b) of
+  (Just (_, c, fs), Just (_, d, gs)) -> c /= d || or (zipWith neverMeet fs gs)
+  _ -> False
+  where built = constructionIR . snd . splitPrefix . exposeConstructIR
 
 -- | A pair, spelled as the pair of its fields.
 projections :: IRExpr -> IRExpr
 projections e = IRConstruct TgTuple [IRDestruct AcFst e, IRDestruct AcSnd e]
+
+-- | Whether a value has the constructor of a construction, and the value spelled
+-- as that construction of its fields.
+fieldsAs :: [ADTDecl] -> IRExpr -> IRExpr -> Maybe (IRExpr, IRExpr)
+fieldsAs ds built e = do
+  (c, _) <- ctorSpineIR built
+  fs <- listToMaybe [ map fst fs | d <- ds, (c', fs) <- constructors d, c' == c ]
+  Just (IRApply (IRVar ("is" ++ c)) e, foldl IRApply (IRVar c) [ IRApply (IRVar f) e | f <- fs ])
 
 -- | A construction or a constant, picked by an @if@ or not.
 constructs :: IRExpr -> Bool
@@ -472,7 +494,7 @@ constructs e = case e of
   IRConst _ -> True
   IRIf _ a b -> constructs a && constructs b
   IRLetIn _ _ b -> constructs b
-  _ -> False
+  _ -> isUserConstruction e
 
 -- | A witness built with a wildcard inside a constructor (not at its root):
 -- statically a set of values rather than one.
@@ -498,6 +520,12 @@ ctorSpineIR e = go e []
   where go (IRApply f x) acc = go f (x : acc)
         go (IRVar c@(h:_)) acc@(_:_) | isUpper h = Just (c, acc)
         go _ _ = Nothing
+
+-- | A constructor of a user ADT with all its fields, of which there may be none.
+isUserConstruction :: IRExpr -> Bool
+isUserConstruction e = case e of
+  IRVar (h : _) -> isUpper h
+  _ -> isJust (ctorSpineIR e)
 
 -- Membership guards of a point against interval bounds. Every interval is
 -- closed, @[lo, hi]@: for a continuous variable strictness has measure zero,
@@ -1244,10 +1272,25 @@ invertToWorldsStep meta occs (Expr _ (InjF (Named "eq") [lop, rop])) target@(WPo
 -- False the complement of that point ('complementWorlds'). A bare occurrence
 -- (@isC x@) keeps the path that already answers it ('witnessSet').
 invertToWorldsStep meta occs (Expr _ (InjF (Named name) [side])) target@(WPoint _ _)
-  | name /= "eq", hasAnyExcept (adtDecls meta) name
+  | isConstructorTest (adtDecls meta) name, hasAnyExcept (adtDecls meta) name
   , subtreeHasOcc occs side, not (isBareOcc side)
   , FPair _ [FDecl {body = IRIf _ pos (IRConst (VAnyExcept _))}] <- lookupFPair (adtDecls meta) name =
       complementWorlds meta occs side pos target
+  where
+    isBareOcc (Expr ti (Var _)) = chainName ti `elem` occs
+    isBareOcc _ = False
+-- A total field read (@a t@) whose 'Nothing' is a failed test in the same way,
+-- the type having several other constructors. At @Just x@ it is @side@ at the
+-- point @A x@, at 'Nothing' the complement of @A ANY@.
+invertToWorldsStep meta occs (Expr _ (InjF (Named name) [side])) (WPoint s c)
+  | isJust (partialRead (adtDecls meta) name)
+  , subtreeHasOcc occs side, not (isBareOcc side)
+  , FPair _ [FDecl {inputVars = [m], body = IRIf _ pos (IRConst (VAnyExcept [none]))}] <- lookupFPair (adtDecls meta) name = do
+      found <- invertToWorlds meta occs side (WPoint (substIRVar m s pos) c)
+      other <- complementWorlds meta occs side none (WPoint (IRConst (VBool False)) const1)
+      let isAny = IRUnaryOp OpIsAny s
+          answered yes = IRIf isAny constFalseIR (if yes then IRDestruct AcIsRight s else notIR (IRDestruct AcIsRight s))
+      return $ (\ws ws' -> DrawWorld [isAny] WFull [] : map (addGuard (answered True)) ws ++ map (addGuard (answered False)) ws') <$> found <*> other
   where
     isBareOcc (Expr ti (Var _)) = chainName ti `elem` occs
     isBareOcc _ = False
@@ -1277,8 +1320,8 @@ invertToWorldsStep meta occs exprBody target = do
             wsE <- invertToWorlds meta occs e target
             case (cT, cF, wsT, wsE) of
               (Just cts, Just cfs, Just ts, Just es) ->
-                return (Just ([intersectW cw tw | cw <- cts, tw <- ts]
-                           ++ [intersectW cw ew | cw <- cfs, ew <- es]))
+                return (Just ([intersectW (adtDecls meta) cw tw | cw <- cts, tw <- ts]
+                           ++ [intersectW (adtDecls meta) cw ew | cw <- cfs, ew <- es]))
               _ -> return Nothing
       Expr _ (InjF (Named "lt") [lop, rop]) -> comparisonWorlds meta occs False lop rop target
       Expr _ (InjF (Named "gt") [lop, rop]) -> comparisonWorlds meta occs True lop rop target
@@ -1303,8 +1346,8 @@ invertToWorldsStep meta occs exprBody target = do
         bb <- invertBoolToWorlds meta occs b
         case (ab, bb) of
           (Just (at, af), Just (bt, bf)) ->
-            let tw = [intersectW aw bw | aw <- at, bw <- bt]
-                fw = af ++ [intersectW aw bw | aw <- at, bw <- bf]
+            let tw = [intersectW (adtDecls meta) aw bw | aw <- at, bw <- bt]
+                fw = af ++ [intersectW (adtDecls meta) aw bw | aw <- at, bw <- bf]
             in return (Just (boolWorlds target tw fw))
           _ -> return Nothing
       Expr _ (InjF (Named "or") [a, b]) -> do
@@ -1312,8 +1355,8 @@ invertToWorldsStep meta occs exprBody target = do
         bb <- invertBoolToWorlds meta occs b
         case (ab, bb) of
           (Just (at, af), Just (bt, bf)) ->
-            let tw = at ++ [intersectW aw bw | aw <- af, bw <- bt]
-                fw = [intersectW aw bw | aw <- af, bw <- bf]
+            let tw = at ++ [intersectW (adtDecls meta) aw bw | aw <- af, bw <- bt]
+                fw = [intersectW (adtDecls meta) aw bw | aw <- af, bw <- bf]
             in return (Just (boolWorlds target tw fw))
           _ -> return Nothing
       Expr _ (InjF (Named "TCons") [pa, pb]) -> case target of
@@ -1321,7 +1364,7 @@ invertToWorldsStep meta occs exprBody target = do
           wsA <- invertToWorlds meta occs pa (WPoint (IRDestruct AcFst s) const1)
           wsB <- invertToWorlds meta occs pb (WPoint (IRDestruct AcSnd s) const1)
           case (wsA, wsB) of
-            (Just as, Just bs) -> return (Just [intersectW a b | a <- as, b <- bs])
+            (Just as, Just bs) -> return (Just [intersectW (adtDecls meta) a b | a <- as, b <- bs])
             _ -> return Nothing
         -- a multivariate CDF over correlated components is not defined here
         _ -> return Nothing
@@ -1926,7 +1969,7 @@ comparisonWorlds meta occs isGT lop rop target
 -- bindings are re-wrapped around every piece that may read them.
 witnessSet :: IRExpr -> IRExpr -> WSet
 witnessSet value cov = case anyExceptSampleShape value of
-  Nothing -> WPoint value cov
+  Nothing -> choicesOf value
   Just (binds, shape) ->
     let wrap = generateLetInExpr binds
     in case shape of
@@ -1945,6 +1988,33 @@ witnessSet value cov = case anyExceptSampleShape value of
             byPolarity = if isPosAny then WChoice (wrap cond) exceptSide pointSide
                                      else WChoice (wrap cond) pointSide exceptSide
         in WChoice (IRUnaryOp OpIsAny (wrap cond)) WFull byPolarity
+  where
+    -- What a total field read recovers depends on its answer: @Obj ANY x@ for
+    -- @px o@ at @Just x@, @Nil@ at 'Nothing'. As a choice of points rather than a
+    -- point that is an @if@, each of them meets the other reads' constraints as
+    -- the construction it is ('mergeWitnessFields', 'exceptPoint').
+    choicesOf v = case splitConstructionIR (exposeConstructIR v) of
+      Just (c, a, b) -> WChoice c (choicesOf a) (choicesOf b)
+      Nothing -> WPoint v cov
+
+-- | The first @if@ of a witness that picks between constructions of a user ADT,
+-- at the root or in a field, as its condition and the witness with either arm.
+splitConstructionIR :: IRExpr -> Maybe (IRExpr, IRExpr, IRExpr)
+splitConstructionIR e = case e of
+  IRLetIn n v b -> under (IRLetIn n v) <$> splitConstructionIR b
+  IRIf c a b | picked a, picked b -> Just (c, a, b)
+  IRConstruct t fs -> inField (IRConstruct t) fs
+  _ | Just (c, fs) <- ctorSpineIR e -> inField (foldl IRApply (IRVar c)) fs
+  _ -> Nothing
+  where
+    under f (c, a, b) = (f c, f a, f b)
+    picked x = case x of
+      IRLetIn _ _ b -> picked b
+      IRIf _ a b -> picked a && picked b
+      _ -> isUserConstruction x
+    inField build fs = listToMaybe
+      [ (c, build (before ++ a : after), build (before ++ b : after))
+      | (before, f : after) <- zip (inits fs) (tails fs), Just (c, a, b) <- [splitConstructionIR f] ]
 
 -- | Worlds of an @==@ node against a deterministic operand @other@ (value
 -- @b@), the bound variable reaching @side@ through at least one inverse step.
@@ -1983,17 +2053,19 @@ complementWorlds meta occs side b target = do
     -- A transport that may read a wildcard target ('transportDirect') wraps
     -- its point in that runtime choice; @b@ is a deterministic value, not a
     -- query's wildcard, so the point is what it constrains.
-    Just ts@[DrawWorld gs set []] | Just xb <- plainPoint set ->
+    Just ts@[DrawWorld gs set []] | Just others <- complementOf set ->
       -- nested 'IRIf', not 'OpAnd': a guard protects the ones after it
       let g = foldr (\gd acc -> IRIf gd acc constFalseIR) constTrueIR gs
-          fs = [ DrawWorld [g] (WExcept WFull xb) []
+          fs = [ DrawWorld [g] others []
                , DrawWorld [notIR g] WFull [] ]
       in Just (boolWorlds target ts fs)
     _ -> Nothing
   where
-    plainPoint (WPoint xb _) = Just xb
-    plainPoint (WChoice _ WFull (WPoint xb _)) = Just xb
-    plainPoint _ = Nothing
+    complementOf set = case set of
+      WPoint xb _ -> Just (WExcept WFull xb)
+      WChoice _ WFull s -> complementOf s
+      WChoice c s s' -> WChoice c <$> complementOf s <*> complementOf s'
+      _ -> Nothing
 
 -- | The free variables of a subtree that name an ENCLOSING random binding --
 -- the one way the factorization's independence assumption can be violated,

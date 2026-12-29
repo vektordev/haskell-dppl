@@ -20,6 +20,8 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybeKnowing
   , recoversReads
   , missesARead
+  , constructionIR
+  , splitPrefix
   , PointInverses
   , pointInverseTable
   , lookupPointInverse
@@ -60,6 +62,7 @@ import SPLL.IntermediateRepresentation
 import Data.Functor ((<&>))
 import SPLL.Lang.Lang
 import PredefinedFunctions
+import SPLL.Typing.AlgebraicDataTypes (fieldRead)
 import Data.Functor.Identity (Identity(..))
 import Data.List (inits, intercalate, partition)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
@@ -914,11 +917,13 @@ occurrenceValueExprs fcData seeds adtsDecls
       let found = chains Set.empty (hornClauses fcData) occs
           merged = mergeExpr "" "" occs found
           nodes = fieldNodes fcData occs
-      in if null found || hasAnyExceptExpr (invValue merged) || knowsReads adtsDecls nodes (chainKnowledge adtsDecls merged)
+      in if not (null found) && Map.size (fnReads nodes) > 1 && picksUserConstruction (invValue merged) then []
+         else if null found || hasAnyExceptExpr (invValue merged) || knowsReads adtsDecls nodes (chainKnowledge adtsDecls merged)
            then found
            else case solveReads fcData seeds adtsDecls nodes of
              Just c -> [c]
-             Nothing | any (conditional . invValue) found, not (feedsReads fcData adtsDecls nodes (invValue (uniteChains True found))) -> []
+             Nothing | any (conditional . invValue) found
+                     , not (feedsReads fcData adtsDecls nodes (invValue (uniteChains True found))) -> []
                      | otherwise -> found
   | otherwise = mapMaybe (toValueExpr (hornClauses fcData) seeds adtsDecls)
   where
@@ -1007,9 +1012,9 @@ knowledgeOf adtsDecls prefix = go (reverse prefix)
       IRDestruct AcSnd x -> Just ("snd", x)
       IRDestruct AcHead x -> Just ("headPartial", x)
       IRDestruct AcTail x -> Just ("tailPartial", x)
-      IRApply (IRVar f) x | f `elem` fieldNames -> Just (f, x)
+      IRApply (IRVar f) x -> (\read' -> (read', x)) <$> lookup f reads'
       _ -> Nothing
-    fieldNames = [ f | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
+    reads' = [ (f, fieldRead d f) | d <- adtsDecls, (_, fs) <- constructors d, (f, _) <- fs ]
     structured k = case k of { KnowsSome _ -> False; _ -> True }
 
 -- | Whether a hole, or the "any value but this one" of a failed constructor
@@ -1073,6 +1078,20 @@ conditional = go . exposeConstructIR
           IRConstruct _ fs -> any go fs
           _ -> False
 
+-- | Whether an @if@ of a witness picks between constructions of a user ADT, as the
+-- inverse of a total accessor does ('PredefinedFunctions.maybeFieldFPair').
+picksUserConstruction :: IRExpr -> Bool
+picksUserConstruction = go . exposeConstructIR
+  where go e = case e of
+          IRLetIn _ v b -> picksUserConstruction v || go b
+          IRIf _ a b -> any built [a, b] || any go [a, b]
+          IRConstruct _ fs -> any go fs
+          _ -> False
+        built e = case constructionIR e of
+          Just (_, c : _, _) -> isUpper c && not (isTag e)
+          _ -> False
+        isTag e = case e of { IRConstruct _ _ -> True; IRConst v -> case v of { VADT _ _ -> False; _ -> True }; _ -> False }
+
 -- | Whether every read of a value finds what it needs in a witness of it, whichever arm of
 -- its @if@s the run takes: a total read (@head@) needs its field where there is one, a
 -- test (@isNull@) only the constructor, and any other read all that is under it.
@@ -1086,7 +1105,7 @@ feedsReads fcData adtsDecls nodes witness =
     consumers = Map.fromListWith (++) [ (n, [f]) | ExprHornClause ns _ (InjFInfo f) 0 <- concat (hornClauses fcData), [n] <- [ns] ]
     -- The paths under a read that must be known, for each thing done with it.
     needs n = concatMap need (Map.findWithDefault [""] n consumers)
-    need f | Just field <- partialRead f = [[field]]
+    need f | Just field <- partialRead adtsDecls f = [[field]]
            | isConstructorTest adtsDecls f = [[onlyTested]]
            | otherwise = [[]]
     onlyTested = "?"
@@ -1120,8 +1139,9 @@ feedsReads fcData adtsDecls nodes witness =
 missesARead :: FCData -> [ADTDecl] -> ChainName -> ChainName -> Bool
 missesARead fcData adtsDecls seedCN valueCN =
   Map.size (fnReads nodes) > 1
-  && maybe False (not . knowsReads adtsDecls nodes . chainKnowledge adtsDecls) (toSeededInvExpr fcData adtsDecls seedCN valueCN)
+  && maybe False misses (toSeededInvExpr fcData adtsDecls seedCN valueCN)
   where nodes = fieldNodesFrom fcData [valueCN]
+        misses chain = picksUserConstruction (invValue chain) || not (knowsReads adtsDecls nodes (chainKnowledge adtsDecls chain))
 
 -- | Whether the point inverse of the variable a lambda binds leaves no hole
 -- where the program reads a field.
@@ -2206,6 +2226,7 @@ exposeConstructIR = go Map.empty
       _ -> Nothing
       where
         arm x@(IRConst _) = Just x
+        arm x | Just (_, _, []) <- constructionIR x = Just x
         arm x = resolve env x
         field tag i t = case resolve env t of
           Just (IRConstruct tag' fs) | tag' == tag -> Just (fs !! i)

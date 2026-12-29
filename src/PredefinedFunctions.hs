@@ -32,7 +32,7 @@ isCollapse
 import SPLL.Typing.RType (RType(..), Scheme(..), TVarR(..), ClassConstraint(..))
 import SPLL.IntermediateRepresentation (IRExpr, IRExpr(..), Operand(..), UnaryOperand(..), Builtin(..), ConTag(..), Accessor(..), irMap, IREnv (IREnv), getIRSubExprs) --FIXME
 import SPLL.Lang.Lang
-import Data.Maybe (fromJust, fromMaybe)
+import Data.Maybe (fromJust, fromMaybe, isJust, listToMaybe)
 import SPLL.Lang.Types
 import IRInterpreter
 import SPLL.IRTypeCheck (checkIR, showIRTypeError)
@@ -40,7 +40,7 @@ import SPLL.IR.Neural (noNeurals)
 import qualified Data.Bifunctor
 import StandardLibrary (invokeStandardFunction, stdListProd)
 import SPLL.IR.ADT (implicitFunctionApplicable)
-import SPLL.Typing.AlgebraicDataTypes (irADTDecl)
+import SPLL.Typing.AlgebraicDataTypes (irADTDecl, fieldRead, fieldReads, isPartialField)
 
 -- | The placeholder value standing for "anything at all" in the slot typed
 -- @rt@ of a container an inverse reconstructs.
@@ -722,8 +722,10 @@ isObsConstructor adtsDecl name =
     _ -> False
 
 -- | The partial read a total one is, behind its test: @headPartial@ for @head@.
-partialRead :: String -> Maybe String
-partialRead name = if name `elem` ["head", "tail", "fromLeft", "fromRight"] then Just (name ++ "Partial") else Nothing
+partialRead :: [ADTDecl] -> String -> Maybe String
+partialRead adtsDecl name
+  | name `elem` ["head", "tail", "fromLeft", "fromRight"] = Just (name ++ "Partial")
+  | otherwise = listToMaybe [ fieldRead d name | d <- adtsDecl, isPartialField d, (_, fs) <- constructors d, name `elem` map fst fs ]
 
 -- | Whether an InjF asks a value for its constructor and nothing else.
 isConstructorTest :: [ADTDecl] -> String -> Bool
@@ -786,12 +788,18 @@ propagateValuesLazily adtsDecl name values = map (fmap (fmap failConversionRev) 
                    (checkIR [] (IREnv [] (map irADTDecl adtsDecl) []))
     letInBlocks = map (foldr (\(n, p) e -> IRLetIn n (IRConst (fmap failConversionFwd p)) e) fwdExpr) namedParams
     namedParams = map (zip paramNames) applicableProd
-    -- An ADT field accessor / constructor test is partial: it is undefined on a
+    -- An ADT field read / constructor test is partial: it is undefined on a
     -- value of a sibling constructor, and 'implicitFunctionImpl' says so with an
     -- 'error', not a 'Left' this could catch. Enumerating a multi-constructor
     -- domain therefore has to drop those tuples before evaluating, leaving the
-    -- accessor's domain as its own constructor's values.
-    applicableProd = filter (implicitFunctionApplicable (map irADTDecl adtsDecl) name) valueProd
+    -- read's domain as its own constructor's values. A total accessor
+    -- ('maybeFieldFPair') answers for all of them.
+    applicableProd
+      | isJust (partialRead adtsDecl name) = valueProd
+      | otherwise = filter (implicitFunctionApplicable (map irADTDecl adtsDecl) irName) valueProd
+    irName = case lookup name (fieldReads adtsDecl) of
+      Just (c, i) | (f : _) <- [ fst (fs !! i) | d <- adtsDecl, (c', fs) <- constructors d, c' == c ] -> f
+      _ -> name
     valueProd = sequence values
     FPair FDecl {inputVars = paramNames, body = fwdExpr} _ = lookupFPair adtsDecl name
 
@@ -819,14 +827,17 @@ failConversionRev :: IRExpr -> Expr
 failConversionRev = error "Error during value conversion. This should not happen"
 
 fPairsFromADT :: ADTDecl -> [(String, FPair)]
-fPairsFromADT ADTDecl{dataName=name, constructors=constrs} = concatMap (fPairsFromADTConstructor name) constrs
+fPairsFromADT decl = concatMap (fPairsFromADTConstructor decl) (constructors decl)
 
-fPairsFromADTConstructor :: String -> ADTConstructorDecl  -> [(String, FPair)]
-fPairsFromADTConstructor adtName constr@(constrName, fields) = constrFPair:isFunctionFPair:fieldFPairs
+fPairsFromADTConstructor :: ADTDecl -> ADTConstructorDecl  -> [(String, FPair)]
+fPairsFromADTConstructor decl constr@(constrName, fields) = constrFPair:isFunctionFPair:fieldFPairs
   where
     constrFPair = (constrName, FPair fwdConstr (map invConstr fieldNames))
     isFunctionFPair = fPaisOfADTIsFunction adtName constr
-    fieldFPairs = map (fPairFromADTField adtRT constr) fields
+    fieldFPairs = concat [ (fieldRead decl f, fPairFromADTField adtRT constr field)
+                           : [ (f, maybeFieldFPair decl constr field) | isPartialField decl ]
+                         | field@(f, _) <- fields ]
+    adtName = dataName decl
     adtRT = TADT adtName
     fieldNames = map fst fields
     -- The constructor's field parameters are FDecl locals, like its sample
@@ -854,13 +865,36 @@ fPaisOfADTIsFunction adtName (constrName, rTypes) = (isFName, fPair)
     isFName = "is" ++ constrName 
     fPair = FPair fwdIs [invIs]
     fwdIs = FDecl (Forall [] [] (TADT adtName `TArrow` TBool)) [a] [b] (IRApply (IRVar isFName) (IRVar a)) (IRConst $ VBool True) False [(a, IRConst $ VFloat 1)]
-    constrWithAnys = foldl (\e (_, fieldRT) -> IRApply e (IRConst (anyOfType fieldRT))) (IRVar constrName) rTypes  -- One position-correct Any for each parameter
+    constrWithAnys = allAnyFields (constrName, rTypes)
     invIs = FDecl (Forall [] [] (TBool `TArrow` TADT adtName)) [b] [a] (IRIf (IRVar b) constrWithAnys (IRConst $ VAnyExcept [constrWithAnys])) (IRConst $ VBool True) False [(b, IRConst $ VFloat 1)]
     a = templateLocal "a"
     b = templateLocal "b"
 
-fPairFromADTField :: RType -> ADTConstructorDecl -> (String, RType) -> (String, FPair)
-fPairFromADTField adtRT constr@(ownerName, _) (fieldName, fieldRT) = (fieldName, FPair fwd [inv])
+-- | A field of a type with several constructors as source reads it: the field
+-- in a @Just@, or 'Nothing' (@Left ()@) on any other constructor. See 'headFwd'.
+--
+-- What a 'Nothing' says of the value is the sibling constructor with every
+-- field open, where there is one. Where there are several, it is what the
+-- failed constructor test says ('fPaisOfADTIsFunction').
+maybeFieldFPair :: ADTDecl -> ADTConstructorDecl -> (String, RType) -> FPair
+maybeFieldFPair decl constr@(ownerName, _) (fieldName, fieldRT) = FPair fwd [inv]
+  where
+    adtRT = TADT (dataName decl)
+    maybeRT = TEither TUnit fieldRT
+    fwd = FDecl (Forall [] [] (adtRT `TArrow` maybeRT)) [a] [m]
+      (IRIf (IRApply (IRVar ("is" ++ ownerName)) (IRVar a)) (IRConstruct TgRight [IRApply (IRVar fieldName) (IRVar a)]) (IRConstruct TgLeft [IRConst VUnit]))
+      (IRConst $ VBool True) True [(a, IRConst $ VFloat 1)]
+    inv = FDecl (Forall [] [] (maybeRT `TArrow` adtRT)) [m] [a]
+      (IRIf (IRDestruct AcIsRight (IRVar m)) (allAnyFieldsExcept constr fieldName (IRDestruct AcFromRight (IRVar m))) otherwiseBuilt)
+      (IRConst $ VBool True) True [(m, IRConst $ VFloat 1)]
+    otherwiseBuilt = case [ c | c <- constructors decl, fst c /= ownerName ] of
+      [sibling] -> allAnyFields sibling
+      _ -> IRConst (VAnyExcept [allAnyFields constr])
+    a = templateLocal "a"
+    m = templateLocal "m"
+
+fPairFromADTField :: RType -> ADTConstructorDecl -> (String, RType) -> FPair
+fPairFromADTField adtRT constr@(ownerName, _) (fieldName, fieldRT) = FPair fwd [inv]
   where
     -- Reading a field is only applicable to a sample carrying the constructor
     -- that declares it; see 'invConstr'.
@@ -878,6 +912,10 @@ fPairFromADTField adtRT constr@(ownerName, _) (fieldName, fieldRT) = (fieldName,
 isConstrGuard :: String -> IRExpr -> IRExpr
 isConstrGuard cName v =
   IRIf (IRUnaryOp OpIsAny v) (IRConst $ VBool True) (IRApply (IRVar ("is" ++ cName)) v)
+
+-- | A value of the constructor with every field a position-correct wildcard.
+allAnyFields :: ADTConstructorDecl -> IRExpr
+allAnyFields (constrName, fields) = foldl IRApply (IRVar constrName) [ IRConst (anyOfType rt) | (_, rt) <- fields ]
 
 allAnyFieldsExcept :: ADTConstructorDecl -> String -> IRExpr -> IRExpr
 allAnyFieldsExcept (constrName, fields) toFill fillExpr = foldl IRApply (IRVar constrName) fieldValues

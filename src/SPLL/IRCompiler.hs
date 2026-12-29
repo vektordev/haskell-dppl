@@ -594,9 +594,7 @@ generateTupleComponentNormalFunctions meta baseName expr =
     lambdaParams _ = Set.empty
     ctorNames = [ c | decl <- adtDecls meta, (c, _) <- constructors decl ]
     ctorTests = [ "is" ++ c | c <- ctorNames ]
-    fieldPaths = [ (field, "_" ++ c ++ "_" ++ show j)
-                 | decl <- adtDecls meta, (c, fields) <- constructors decl
-                 , (j, (field, _)) <- zip [0 :: Int ..] fields ]
+    fieldPaths = [ (field, "_" ++ c ++ "_" ++ show j) | (field, (c, j)) <- fieldReads (adtDecls meta) ]
     occurrences = walk [] [] outBody
     -- env: draw-bound variables whose value is a read projection, resolved.
     walk env path e@(Expr _ f) = case f of

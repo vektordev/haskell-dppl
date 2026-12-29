@@ -40,6 +40,7 @@ import SPLL.Semiring (Semiring (..), mkSemiring, fromLinearSR, scaledNormalDensi
 
 import Data.List (find, elemIndex, intercalate, isPrefixOf)
 import Utils
+import SPLL.Typing.AlgebraicDataTypes (fieldReads)
 import Data.Maybe (fromJust, isJust, listToMaybe, maybeToList)
 import Data.Either (isRight)
 
@@ -926,4 +927,4 @@ planProjectedReadOf prog v = case v of
   _ -> (\(n, plan, sym) -> (n, plan, sym, v)) <$> planReadOf prog v
   where
     isAccessor nm = nm `elem` ["fst", "snd"]
-      || any (\(_, fields) -> nm `elem` map fst fields) (concatMap constructors (adts prog))
+      || isJust (lookup nm (fieldReads (adts prog)))

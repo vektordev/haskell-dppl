@@ -40,6 +40,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import SPLL.Lang.Lang (setSubExprs)
 import SPLL.Lang.Types
 import SPLL.Prelude
+import SPLL.Typing.AlgebraicDataTypes (fieldRead)
 import SPLL.Typing.RType
 
 data Pattern
@@ -129,7 +130,7 @@ maybeFamily = [maybeNothing, maybeJust]
 adtFamily :: ADTDecl -> [Constructor]
 adtFamily decl = family
   where
-    family = [ Constructor c c (test c) [ injF f . (: []) | (f, _) <- fields ] (applied c) (adtType (map snd fields)) family
+    family = [ Constructor c c (test c) [ injF (fieldRead decl f) . (: []) | (f, _) <- fields ] (applied c) (adtType (map snd fields)) family
              | (c, fields) <- constructors decl ]
     test c | length (constructors decl) == 1 = Only
            | otherwise = Is (injF ("is" ++ c) . (: []))
