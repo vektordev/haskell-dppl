@@ -77,6 +77,7 @@ cdfMixtureArmNegativeStepsOfAtoms main.integ=26 main.prob=32
 cdfNestedIncreasingHelpersRuntimeSign rec.integ=26 rec.prob=22
 cdfPairHelperBothFieldsNegative main.integ=24 main.prob=48
 cdfPairHelperNegativeScale main.integ=24 main.prob=48
+cdfPairMadeInGuardedCallNegative h.integ=3 h.prob=6 main.integ=26 main.prob=32
 cdfPairMadeUnderCoinNegative main.integ=26 main.prob=32
 cdfScalarBesideUnreadDraw main.integ=7 main.prob=5
 cdfThroughDecreasingDrawChain main.integ=10 main.prob=8
@@ -117,6 +118,9 @@ curriedHelperEnumArg match.integ=3 match.prob=3
 decreasingRecursionEnumeratedArgumentDensity loop.prob=5 main.prob=5
 deepRecursiveAdtConstant main.prob=4
 defineDestructured main.integ=8 main.prob=10
+densityOfPairMadeInGuardedCall main.integ=26 main.prob=32
+densityOfPairMadePastUnreadArgument main.prob=30
+densityOfPairMadeUnderCallersName main.integ=23 main.prob=29
 densityOfScaledPairMixtureWithAtoms main.integ=26 main.prob=30
 diffusionToy1D main.prob=9 step.prob=18
 discreteFieldComparedBesideReadFields main.prob=13 main__m001.prob=6 main__m010.prob=61 main__m011.prob=4 main__m101.prob=4 main__m110.prob=14
@@ -247,6 +251,7 @@ ouChainRecursiveAliasedTime main.prob=12 step.prob=12
 ouChainUnrolled main.prob=38 main__m001.prob=11 main__m010.prob=28 main__m100.prob=28 main__m101.prob=7 main__m110.prob=20
 overDeterminedSharedLatent main.prob=18 main__m001.prob=15 main__m010.prob=15 main__m011.prob=4
 ownDrawSlotsSelfContained main.integ=3 main.prob=3
+pairMadeThroughBranchingCalls main.integ=26 main.prob=32
 parameterAndAliasFieldDifference h.integ=3 main.prob=36
 parameterAndAliasTriangularReads h.integ=3 main.prob=36
 partialInjFMapPlus main.prob=3

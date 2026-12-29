@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=700K/42G b0=700K/45G
+# total O2=710K/42G b0=710K/46G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accumulatedPosition O2=580/30M b0=580/30M eval-O2=17K eval-O0=22K
 accumulatedSumBesideDrawFourthSlot O2=1.1K/42M b0=1.1K/42M eval-O2=18K eval-O0=22K
@@ -208,6 +208,7 @@ cdfNestedIncreasingHelpersRuntimeSign O2=1.0K/47M b0=1.0K/47M eval-O2=50K eval-O
 cdfOfDiscardedDrawBesideConstant O2=60/2.2M b0=60/2.2M eval-O2=13K eval-O0=14K
 cdfPairHelperBothFieldsNegative O2=750/67M b0=750/67M eval-O2=61K eval-O0=350K
 cdfPairHelperNegativeScale O2=700/64M b0=700/64M eval-O2=71K eval-O0=420K
+cdfPairMadeInGuardedCallNegative O2=1.4K/66M b0=1.4K/66M eval-O2=17K eval-O0=61K
 cdfPairMadeUnderCoinNegative O2=710/37M b0=710/37M eval-O2=17K eval-O0=54K
 cdfScalarBesideUnreadDraw O2=130/14M b0=130/14M eval-O2=52K eval-O0=160K
 cdfThroughDecreasingDrawChain O2=270/20M b0=270/19M eval-O2=120K eval-O0=370K
@@ -280,6 +281,9 @@ defineContinuousProduct O2=140/2.9M b0=140/2.9M eval-O2=27K eval-O0=29K
 defineDestructured O2=630/63M b0=630/63M eval-O2=72K eval-O0=330K
 defineIndependentDraws O2=92/4.2M b0=92/4.1M eval-O2=29K eval-O0=45K
 degenerateSameLatentSum O2=260/8.9M b0=260/8.8M eval-O2=28K eval-O0=55K
+densityOfPairMadeInGuardedCall O2=1.2K/44M b0=1.2K/44M eval-O2=30K eval-O0=70K
+densityOfPairMadePastUnreadArgument O2=1.0K/39M b0=1.0K/39M eval-O2=51K eval-O0=130K
+densityOfPairMadeUnderCallersName O2=830/41M b0=830/41M eval-O2=28K eval-O0=67K
 densityOfScaledPairMixtureWithAtoms O2=740/36M b0=740/36M eval-O2=49K eval-O0=120K
 dice O2=740/19M b0=740/19M eval-O2=400K eval-O0=680K
 diffusionToy1D O2=800/150M b0=800/150M eval-O2=300K eval-O0=1.2M
@@ -697,6 +701,7 @@ ouChainRecursiveAliasedTime O2=640/400M b0=640/400M eval-O2=210K eval-O0=960K
 ouChainUnrolled O2=2.8K/160M b0=2.8K/160M eval-O2=130K eval-O0=390K
 overDeterminedSharedLatent O2=720/50M b0=720/50M eval-O2=83K eval-O0=340K
 ownDrawSlotsSelfContained O2=4.1K/130M b0=28/4.7M eval-O2=350K eval-O0=470K
+pairMadeThroughBranchingCalls O2=3.8K/130M b0=3.8K/130M eval-O2=170K eval-O0=22M
 paramPairHelperFst O2=330/21M b0=330/21M eval-O2=43K eval-O0=67K
 parameterAndAliasFieldDifference O2=710/65M b0=710/65M eval-O2=53K eval-O0=220K
 parameterAndAliasTriangularReads O2=1.1K/79M b0=1.1K/79M eval-O2=47K eval-O0=220K
