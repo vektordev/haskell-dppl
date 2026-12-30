@@ -2,18 +2,19 @@ module SPLL.Validator (
   validateProgram
 ) where
 import SPLL.Lang.Types (Program(..), GenericValue(..), FnDecl, NeuralDecl, MultiValue, GenericMultiValue(..), ADTDecl(..))
-import SPLL.Lang.Lang (Expr(..), ExprF(..), getSubExprs, getFunctionNames, InjFName(..), isNeuralInputType, containsTensor, prettyRType)
+import SPLL.Lang.Lang (Expr(..), ExprF(..), getSubExprs, getFunctionNames, InjFName(..), isNeuralInputType, containsTensor, prettyRType, resolveNeuralAnnotation)
 import SPLL.Typing.RType (RType(..), shapeRank)
 import Data.Maybe (isJust, isNothing)
 import PredefinedFunctions (globalFEnv, parameterCount)
-import Data.List (intersect, groupBy, sortOn, nub, intercalate)
+import Data.List ((\\), intersect, groupBy, sortOn, nub, intercalate)
 import Data.Function (on)
+import PrettyPrint (pPrintValue)
 import SPLL.ReservedNames (distributionPrimitiveNames, internalNameReason, groupNameCollisions)
 
 -- This function returns nothing if the program is valid and an error else
 validateProgram :: Program -> Either String ()
 -- We sequence the either monads so we either have a list of errors(Lefts) or discard the Rights
-validateProgram p@Program{functions=fn, neurals=nrls, writeLogitsDecls=enc, adts=adtsDecl} = sequence_ (validateMainExists fn : validateReservedNames p : validateNoNameCollisions adtsDecl fn : validateWriteLogitsDecls enc : map (validateNeuralShape adtsDecl) nrls ++ map validateAnnotation (nrls ++ [ ("writeLogits", ty, Just mv) | (ty, mv) <- enc ]) ++ exprValidations)
+validateProgram p@Program{functions=fn, neurals=nrls, writeLogitsDecls=enc, adts=adtsDecl} = sequence_ (validateMainExists fn : validateReservedNames p : validateNoNameCollisions adtsDecl fn : validateWriteLogitsDecls enc : map (validateNeuralShape adtsDecl) nrls ++ map (validateAnnotation adtsDecl enc) nrls ++ [ validateValues "writeLogits" mv | (_, mv) <- enc ] ++ exprValidations)
   where
     -- Validate all expressions potentially unsing the context of their top level declaration and their program
     exprValidations = concatMap (\(_, expr) -> validateAllSubexpressions p expr expr) fn
@@ -64,21 +65,31 @@ validateNeuralShape _ (name, ty, _) =
   Left ("Compiler Error: neural declaration '" ++ name ++ "' has type " ++ show ty
         ++ ", but neural declarations must have the form (input -> target).")
 
--- | A network has to have a value to answer with: an @of@ clause that enumerates none for a slot
--- leaves the sampler nothing to draw, and a registered layout without a place for the output.
-validateAnnotation :: NeuralDecl -> Either String ()
-validateAnnotation (name, _, annotation)
-  | maybe False noValues annotation =
-      Left ("Compiler Error: the 'of' clause of the neural declaration '" ++ name ++ "' lists no value for a slot of "
-            ++ "the output. Give each slot at least one value or constructor, e.g. of [0, 1].")
-  | otherwise = Right ()
+-- | The annotation of a network's output as every consumer reads it: written, or derived
+-- from the type where it is left out. One that can't be derived is reported by those.
+validateAnnotation :: [ADTDecl] -> [(RType, MultiValue)] -> NeuralDecl -> Either String ()
+validateAnnotation decls registry nrl@(name, _, _) =
+  either (const (Right ())) (validateValues name) (resolveNeuralAnnotation decls registry nrl)
+
+-- | A network has to have a value to answer with: a slot without one leaves the sampler nothing
+-- to draw, and a registered layout without a place for the output. And each value has one
+-- weight: of two equal ones the density would read the first, and the sampler draw both.
+validateValues :: String -> MultiValue -> Either String ()
+validateValues name annotation = case annotation of
+  MultiDiscretes [] -> none
+  MultiDiscretes vs | (v : _) <- vs \\ nub vs -> twice (pPrintValue v)
+  MultiTuple a b -> validateValues name a >> validateValues name b
+  MultiEither a b -> validateValues name a >> validateValues name b
+  MultiADT [] -> none
+  MultiADT cs
+    | (c : _) <- map fst cs \\ nub (map fst cs) -> twice c
+    | otherwise -> mapM_ (mapM_ (validateValues name) . snd) cs
+  _ -> Right ()
   where
-    noValues mv = case mv of
-      MultiDiscretes vs -> null vs
-      MultiTuple a b    -> noValues a || noValues b
-      MultiEither a b   -> noValues a || noValues b
-      MultiADT cs       -> null cs || any (any noValues . snd) cs
-      _                 -> False
+    none = Left ("Compiler Error: the neural declaration '" ++ name ++ "' leaves a slot of its type without a value. "
+                 ++ "An 'of' clause must list at least one value or constructor for each slot, e.g. of [0, 1], and a "
+                 ++ "recursive type needs a constructor that doesn't recurse.")
+    twice v = Left ("Compiler Error: the 'of' clause of the neural declaration '" ++ name ++ "' lists " ++ v ++ " twice for one slot.")
 
 -- | The tensors a neural output may hold (task tensor-gaussian-heads-rd-diffusion):
 -- a rank-1 @Tensor[n] Float@, a diagonal Gaussian head, as the whole output or

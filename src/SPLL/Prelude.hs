@@ -124,7 +124,7 @@ import qualified SPLL.Typing.RType as R
 import SPLL.ObservationMask
 import SPLL.MaskVariants
 import SPLL.Semiring (mkSemiring)
-import SPLL.AutoNeural (topLevelWriteLogitsPlan, fitPlanToSupport)
+import SPLL.AutoNeural (LayoutGap(..), topLevelWriteLogitsPlan, fitPlanToSupport, layoutGaps)
 import SPLL.CompileWarnings
 import SPLL.IntermediateRepresentation
 import SPLL.OptimizerProjection (optimizerConfig)
@@ -1245,6 +1245,15 @@ compiledWarnings _ p checked
                              (rType (getTypeInfo (stripLambdas body))) Nothing]
            , let unverified = snd (fitPlanToSupport (getValuesFromExpr (stripLambdas body)) plan)
            , not (null unverified) ]
+           ++
+           [ WriteLogitsConstructorGap n (nub [ (gapType g, gapConstructor g) | g <- gaps ])
+           | (n, body) <- fenv
+           , n `elem` candidates
+           , let support = getValuesFromExpr (stripLambdas body)
+           , Just plan <- [topLevelWriteLogitsPlan decls (writeLogitsDecls named)
+                             (rType (getTypeInfo (stripLambdas body))) support]
+           , let gaps = layoutGaps decls support plan
+           , not (null gaps) ]
   where
     IREnv groups _ _ = checkedEnv checked
     candidates = [ groupName g | g <- groups, isJust (writeLogitsFun g) ]

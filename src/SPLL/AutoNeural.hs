@@ -18,6 +18,8 @@ module SPLL.AutoNeural(
 , makeTopLevelWriteLogitsFun
 , topLevelWriteLogitsPlan
 , fitPlanToSupport
+, LayoutGap (..)
+, layoutGaps
 , neuralReadLogitsSuffix
 , deadSlotFill
 , stripDeadSlotFills
@@ -38,7 +40,7 @@ import SPLL.ReservedNames (neuralReadLogitsSuffix, queryParamName, topKCutoffNam
 import StandardLibrary
 import SPLL.Semiring (Semiring (..), mkSemiring, fromLinearSR, scaledNormalDensity, sumAllSR)
 
-import Data.List (find, elemIndex, intercalate, isPrefixOf)
+import Data.List (find, elemIndex, intercalate, isPrefixOf, nub, transpose, zip4)
 import Utils
 import SPLL.Typing.AlgebraicDataTypes (fieldReads)
 import Data.Maybe (fromJust, isJust, listToMaybe, maybeToList)
@@ -719,12 +721,24 @@ concatIR xs = case filter (not . isEmptyIR) xs of
 -- Build the writeLogits function body, wrapped in one lambda per outer parameter of main.
 -- writeLogits(p1)(p2)... derives the logit vector from compiled SPLL inference functions
 -- (main_prob, main_normal) — it does NOT call the NN or accept a sample argument.
-makeWriteLogits :: [ADTDecl] -> CompilerConfig -> PartitionPlan -> String -> String -> [String] -> IRExpr
-makeWriteLogits _adtDecls conf plan probFnName normalFnName paramNames =
-  foldr IRLambda body paramNames
+--
+-- A constructor the layout has no place for ('LayoutGap') has no faithful vector, and
+-- dropping its mass would write the law given that it doesn't occur. The gaps are what the
+-- function may produce by its over-approximated support, so whether one does occur is asked
+-- of the prob function, at the arguments: the body raises, naming the constructor.
+makeWriteLogits :: CompilerConfig -> PartitionPlan -> [LayoutGap] -> String -> String -> String -> [String] -> IRExpr
+makeWriteLogits conf plan gaps fnName probFnName normalFnName paramNames =
+  foldr IRLambda (foldr guardGap body gaps) paramNames
   where
     outerArgs = map IRVar paramNames
     body = makeWriteLogitsPlan id probFnName normalFnName Nothing (topKProbArgs conf) plan outerArgs
+    guardGap gap rest =
+      IRIf (IROp OpGreaterThan (IRDestruct AcFst (foldl IRApply (IRVar probFnName) (IRConst (gapSample gap) : topKProbArgs conf ++ outerArgs))) negligible)
+        (IRError ("the writeLogits of '" ++ fnName ++ "' has no slot for constructor '" ++ gapConstructor gap
+                  ++ "' of '" ++ gapType gap ++ "' at " ++ gapPosition gap ++ ", which has a positive probability here. Lay it out in the 'of' clause of that type, or keep it out of the output"))
+        rest
+    -- The mass of an impossible constructor may be a rounding error of a complement.
+    negligible = IRConst (VFloat (if logSpace conf then log 1e-9 else 1e-9))
 
 -- | The arguments a writeLogits body passes its prob function after the sample.
 -- Under 'topKThreshold' a prob function also takes the accumulated path
@@ -801,7 +815,7 @@ makeTopLevelWriteLogitsFun adtDecls conf registry fnName rty support paramNames 
       Nothing -> Nothing
       Just plan
         | normalsOk plan && probOk plan ->
-            Just (makeWriteLogits adtDecls conf plan probFnName normalFnName paramNames, doc plan)
+            Just (makeWriteLogits conf plan (layoutGaps adtDecls support plan) fnName probFnName normalFnName paramNames, doc plan)
         | otherwise -> Nothing
   where
     probFnName   = fnName ++ "_prob"
@@ -878,6 +892,62 @@ fitPlanToSupport support plan = case plan of
   Discretes _ _ -> (plan, [])
   where
     both k (p1, u1) (p2, u2) = (k p1 p2, u1 ++ u2)
+
+-- | A constructor that a plan has no place for at some position, though the function may
+-- produce it there: the @of@ clause leaves it out, or a depth limit dropped it.
+data LayoutGap = LayoutGap
+  { gapType :: String
+  , gapConstructor :: String
+  , gapPosition :: String
+    -- ^ An accessor chain (@fst@, a field name), or @the output@ itself.
+  , gapSample :: IRValue
+    -- ^ The marginal query for the constructor at that position, @ANY@ elsewhere.
+  } deriving (Eq, Show)
+
+-- | The gaps of a plan against the function's output support (its @DiscreteValues@ tag).
+-- The support over-approximates: it is the union of a @case@'s arms, also of those that
+-- no value reaches, and it is absent where nothing is known statically (a recursion), in
+-- which case every constructor that the plan lacks is a gap.
+layoutGaps :: [ADTDecl] -> Maybe MultiValue -> PartitionPlan -> [LayoutGap]
+layoutGaps decls = go id []
+  where
+    go wrap path support plan = case plan of
+      TuplePlan a b ->
+        let (sa, sb) = case support of
+              Just (MultiTuple x y) -> (Just x, Just y)
+              Just (MultiDiscretes vs) | Just ps <- mapM (\v -> case v of { VTuple x y -> Just (x, y); _ -> Nothing }) vs
+                -> (discretes (map fst ps), discretes (map snd ps))
+              _ -> (Nothing, Nothing)
+        in go (\v -> wrap (VTuple v VAny)) ("fst" : path) sa a ++ go (\v -> wrap (VTuple VAny v)) ("snd" : path) sb b
+      EitherPlan a b ->
+        let (sa, sb) = case support of
+              Just (MultiEither x y) -> (Just x, Just y)
+              Just (MultiDiscretes vs) | Just es <- mapM (\v -> case v of { VEither e -> Just e; _ -> Nothing }) vs
+                -> (discretes [ x | Left x <- es ], discretes [ y | Right y <- es ])
+              _ -> (Nothing, Nothing)
+        in go (wrap . VEither . Left) ("fromLeft" : path) sa a ++ go (wrap . VEither . Right) ("fromRight" : path) sb b
+      ADTPlan name ctors ->
+        let declared = constructors (lookupADTDecl name decls)
+            produced = case support of
+              Just (MultiADT cs) -> Just [ (c, map Just fs) | (c, fs) <- cs ]
+              Just (MultiDiscretes vs) | Just xs <- mapM (\v -> case v of { VADT c fs -> Just (c, fs); _ -> Nothing }) vs
+                -> Just [ (c, map discretes (transpose [ fs | (c', fs) <- xs, c' == c ])) | c <- nub (map fst xs) ]
+              _ -> Nothing
+            open n = replicate n VAny
+            at j n v = take j (open n) ++ [v] ++ drop (j + 1) (open n)
+            missing = [ LayoutGap name c (position path) (wrap (VADT c (open (length fs))))
+                      | (c, fs) <- declared, c `notElem` map fst ctors, maybe True (isJust . lookup c) produced ]
+            inside = concat
+              [ go (\v -> wrap (VADT c (at j (length fps) v))) (field : path) s fp
+              | (c, fps) <- ctors, Just fs <- [lookup c declared]
+              , supports <- case produced of
+                  Nothing -> [map (const Nothing) fps]
+                  Just cs -> [ ss ++ replicate (length fps - length ss) Nothing | Just ss <- [lookup c cs] ]
+              , (j, fp, s, (field, _)) <- zip4 [0 ..] fps supports fs ]
+        in missing ++ inside
+      _ -> []
+    discretes vs = Just (MultiDiscretes (nub vs))
+    position path = if null path then "the output" else intercalate "." (reverse path)
 
 -- | Whether a registered discrete domain already lists every value of its type,
 -- so no output support can reach outside it: a 'TBool' (or a tuple of them)

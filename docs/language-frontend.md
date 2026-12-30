@@ -192,7 +192,8 @@ every predefined function that source can name to a grid of arguments):
   reads are internal.
 - **`error "..."`** is refused, pointing to `Nothing`. It used to raise.
 - **Arithmetic** is IEEE 754 (principle `ir-floats-are-ieee-754`): `x / 0.0` is an
-  infinity, `0.0 / 0.0`, `log` and `sqrt` of a negative number are NaN, `log 0.0` is
+  infinity, `log` and `sqrt` of a negative number are NaN, `0.0 / 0.0` should be too (it
+  answers `0.0` where the numerator is statically zero: known issue `zeroByZeroIsZero`), `log 0.0` is
   `-inf`, `exp` saturates. These are values of the output law like any other. `p(ANY)`
   counts them, and a comparison with NaN is `False`. `Int` has no division, and wraps
   around at 64 bits in the interpreter.
@@ -200,13 +201,16 @@ every predefined function that source can name to a grid of arguments):
   type that holds one of them (`No instance for (Eq ..)`, `Lang.hasEquality`).
   `<` and `>` compare numbers only.
 - **A network** answers at any output. Its sampler takes the last value or constructor
-  if the weights are all 0. An `of` clause must list a value for every slot, and a
-  `data` declaration a constructor.
+  if the weights are all 0. An `of` clause must list a value for every slot, none twice,
+  a recursive output type needs a constructor that doesn't recurse, and a `data`
+  declaration a constructor.
 
 **What can still raise** is an argument that does not fit the program: a theta tree
 without the entry that `theta t @ k` or `subtree t @ k` reads (a negative `k` is a parse
 error), or a network whose output is shorter than its declared layout. The sampler and
-every query, and `writeLogits`, raise on it where they read it.
+every query, and `writeLogits`, raise on it where they read it. `writeLogits` also raises
+where the output has a constructor that its layout has no slot for (`neural.md`,
+"Constructors without a slot").
 
 ## `observe` (Maybe-valued conditioning)
 

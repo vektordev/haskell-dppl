@@ -72,7 +72,7 @@ valuesOf decls ty = case ty of
   TEither a b -> [ "(left " ++ x ++ ")" | x <- valuesOf decls a ] ++ [ "(right " ++ y ++ ")" | y <- valuesOf decls b ]
   TADT n -> [ "(" ++ unwords (c : fs) ++ ")" | d <- decls, dataName d == n, (c, fields) <- constructors d
                                             , fs <- mapM (take 2 . valuesOf decls . snd) fields ]
-  _ -> ["0.0", "(-1.5)", "(1.0 / 0.0)", "(0.0 / 0.0)"]
+  _ -> ["0.0", "(-1.5)", "(1.0 / 0.0)", "(log (-1.0))"]
 
 -- | The spellings of a partial operation, and what is said of each.
 refusedSpellingTests :: TestTree
@@ -94,9 +94,13 @@ refusedSpellingTests = testGroup "refused spellings"
       , ("equality of functions in a field", "data F = F fn :: (Float -> Float)\nmain = F (\\x -> x) == F (\\x -> x)", "No instance for (Eq F)")
       , ("equality of theta trees", "main ths = ths == (subtree ths @ 0)", "No instance for (Eq ThetaTree)")
       , ("a data type without values", "data V =\nmain = 1", "expecting")
-      , ("a network without an answer", "neural r :: (Symbol -> Int) of []\nmain s = r s", "lists no value for a slot")
-      , ("a network without an answer in one field", "neural r :: (Symbol -> (Bool, Int)) of (_, [])\nmain s = r s", "lists no value for a slot")
-      , ("a layout without a slot", "neural writeLogits :: Int of []\nmain = 1", "lists no value for a slot")
+      , ("a network without an answer", "neural r :: (Symbol -> Int) of []\nmain s = r s", "without a value")
+      , ("a network without an answer in one field", "neural r :: (Symbol -> (Bool, Int)) of (_, [])\nmain s = r s", "without a value")
+      , ("a network of a type that has no finite value", "data T = N lf::T, rt::Float depth 3\nneural net :: (Symbol -> T)\nmain s = net s", "without a value")
+      , ("a network of a type that has no finite value, spelled out", "data T = N lf::T, rt::Float depth 3\nneural net :: (Symbol -> T) of _\nmain s = net s", "without a value")
+      , ("a value listed twice", "neural r :: (Symbol -> Int) of [1, 1, 2]\nmain s = r s", "lists 1 twice")
+      , ("a constructor listed twice", "data C = A | B\nneural r :: (Symbol -> C) of {A | B | A}\nmain s = r s", "lists A twice")
+      , ("a layout without a slot", "neural writeLogits :: Int of []\nmain = 1", "without a value")
       -- The example of task no-partial-functions: its vector was the law given success.
       , ("a scene rebuilt by a field that may be missing"
         , "data Color = Red | Green\ndata Object = Nil | Obj color::Color, px::Float\ndata Scene = Scene ob1::Object, ob2::Object\n\
