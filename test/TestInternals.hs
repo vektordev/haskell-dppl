@@ -8074,7 +8074,7 @@ gatherPassTests = testGroup "one-hot read as a gather (batched-mask-variant-neur
             -- per-value-neural-equality-unrolled-sum ('PLeafEq'), which the
             -- optimizer inlines the network call into; one call either way.
             assertBool "no nn_gather in Main__m01"
-              (any (\l -> any (`isInfixOf` l) ["nn_gather(l_0_nn_raw, (sample)[0])", "nn_gather(lmA(ctxA), (sample)[0])"]) m01)
+              (any (\l -> any (`isInfixOf` l) ["nn_gather(l_0_nn_raw, l_1_obs_slot)", "nn_gather(lmA(ctxA), l_1_obs_slot)"]) m01)
             let calls str
                   | null str = 0 :: Int
                   | "lmA(ctxA)" `isPrefixOf` str = 1 + calls (drop 9 str)
