@@ -19,6 +19,7 @@ import SPLL.Prelude
 import SPLL.Parser (tryParseProgram)
 import SPLL.IntermediateRepresentation
 import SPLL.IR.PResult (pattern VProbDim)
+import SPLL.TrySync (trySync)
 import SPLL.CompilerConfig
 import SPLL.Typing.PType (PType(..))
 import SPLL.Typing.RType (RType(..))
@@ -33,8 +34,8 @@ import qualified SPLL.CodeGenPyTorch
 import Control.Exception (try, evaluate, SomeException, ErrorCall(..), fromException)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.Random (evalRand)
-import Data.List (find, sort, isInfixOf, isPrefixOf, intercalate)
-import Data.Maybe (isJust, isNothing)
+import Data.List (find, sort, isInfixOf, isPrefixOf, intercalate, nub, (\\))
+import Data.Maybe (catMaybes, isJust, isNothing)
 import qualified Data.Set as Set
 import System.Random (mkStdGen)
 import Test.Tasty (TestTree, testGroup)
@@ -455,11 +456,11 @@ applyMask m v = foldr (\s acc -> acc >>= setSlot s VAny) (Just v) (Set.toList m)
 -- | A few forward samples of a zero-parameter function, from fixed seeds.
 forwardSamples :: VariantProgram -> String -> IO [IRValue]
 forwardSamples vp fname = fmap concat $ forM [1 .. 3 :: Int] $ \seed -> do
-  r <- try (evaluate (forceValue (evalRand (runGenNamedC (vpProg vp) (vpEnv vp) fname []) (mkStdGen seed))))
+  r <- trySync (evaluate (forceValue (evalRand (runGenNamedC (vpProg vp) (vpEnv vp) fname []) (mkStdGen seed))))
   return $ case r of
     Right v | not (isError v) -> [v]
     Right _ -> []
-    Left (_ :: SomeException) -> []
+    Left _ -> []
   where
     isError (VError _) = True
     isError _ = False
@@ -479,7 +480,7 @@ nullary prog fname = case lookup fname (functions prog) of
 -- exception propagates: that is a crash.
 probQuery :: VariantProgram -> String -> IRValue -> IO (Either String IRValue)
 probQuery vp fname q = do
-  r <- try (case runProbNamedC (vpProg vp) (vpEnv vp) fname [] q of
+  r <- trySync (case runProbNamedC (vpProg vp) (vpEnv vp) fname [] q of
               Left err -> return (Left err)
               Right v  -> Right <$> evaluate (forceValue v))
   case r of
@@ -487,22 +488,19 @@ probQuery vp fname q = do
     Left ex -> case fromException ex of
       Just (ErrorCall msg)
         | "Error during interpretation" `isPrefixOf` msg -> return (Left msg)
-        | Just ticket <- knownCrash msg -> return (Left (knownPrefix ++ ticket ++ ": " ++ msg))
+        | (ticket : _) <- [ t | (n, needle, t) <- knownMaskCrashes, n == vpName vp, needle `isInfixOf` msg ] -> return (Left (knownPrefix ++ ticket ++ ": " ++ msg))
       _ -> ioError (userError ("crash: " ++ show (ex :: SomeException)))
-  where
-    knownCrash msg = case [ t | (needle, t) <- knownMaskCrashes, needle `isInfixOf` msg ] of
-      (t : _) -> Just t
-      []      -> Nothing
 
 -- | Crashes a masked query reaches that are filed defects of the engines, not
--- of the dispatcher, each with its tracking docs task. A masked program is an
+-- of the dispatcher: the program, a part of the message, and the tracking docs
+-- task. The totality sweep fails on an entry it no longer meets. A masked program is an
 -- ordinary program, so a variant can expose an engine crash its unmasked
 -- function never reached. The entry goes in the commit that fixes it.
-knownMaskCrashes :: [(String, String)]
+knownMaskCrashes :: [(String, String, String)]
 knownMaskCrashes =
-  -- interleavedEitherAndObjectReads with its last slot open: the object is then read by
+  -- With its last slot open: the object is then read by
   -- `fromMaybe 7.0 (ox (fst e))` only, under an `if`, and the draw is recovered without it.
-  [ ("isO: constructor test on an unobserved value", "structured-draw-field-read-under-an-if-loses-its-density") ]
+  [ ("interleavedEitherAndObjectReads", "isO: constructor test on an unobserved value", "structured-draw-field-read-under-an-if-loses-its-density") ]
 
 knownPrefix :: String
 knownPrefix = "KNOWN CRASH "
@@ -692,18 +690,22 @@ variantCorpusTests corpus = sequence
       , sweepNote = "every masked forward sample answers or refuses, never crashes" } $ \es ->
     return $ testCase "totality per mask: every masked forward sample answers or refuses" $ do
       vps <- corpusWithVariants es
-      checked <- overPrograms vps $ \vp ->
-        fmap sum $ forM [ f | f@(n, _) <- vpFns vp, nullary (vpProg vp) n ] $ \(fname, slots) -> do
+      let listed = nub [ n | (n, _, _) <- knownMaskCrashes ]
+      assertEqual "programs of knownMaskCrashes that are not swept" [] (listed \\ map vpName vps)
+      checked <- overPrograms vps $ \vp -> do
+        answers <- fmap concat $ forM [ f | f@(n, _) <- vpFns vp, nullary (vpProg vp) n ] $ \(fname, slots) -> do
           samples <- forwardSamples vp fname
-          fmap sum $ forM samples $ \x ->
-            fmap sum $ forM (masksOver slots) $ \m -> case applyMask m x of
-              Nothing -> return (0 :: Int)
-              Just q -> do
-                r <- try (probQuery vp fname q)
-                case r of
-                  Left (ex :: SomeException) ->
-                    assertFailure (vpName vp ++ "." ++ fname ++ " at " ++ show q ++ ": " ++ show ex)
-                  Right _ -> return 1
+          fmap catMaybes $ forM [ (x, m) | x <- samples, m <- masksOver slots ] $ \(x, m) -> case applyMask m x of
+            Nothing -> return Nothing
+            Just q -> do
+              r <- trySync (probQuery vp fname q)
+              case r of
+                Left ex -> assertFailure (vpName vp ++ "." ++ fname ++ " at " ++ show q ++ ": " ++ show ex)
+                Right a -> return (Just a)
+        let met = or [ knownPrefix `isPrefixOf` e | Left e <- answers ]
+        when (vpName vp `elem` listed && not met) $
+          assertFailure "known mask crash no longer observed -- fixed? remove its entry"
+        return (length answers)
       assertBool ("too few masked queries checked: " ++ show checked) (checked >= 300)
 
   , corpusSweepAll corpus SweepSpec
@@ -730,8 +732,9 @@ variantCorpusTests corpus = sequence
                       let probs = [ p | Just (Right (VProbDim p d)) <- terms, p /= 0, d == dAny ]
                           -- A density beside a mass doesn't count: (ANY, 7.0) of
                           -- (isNil o, fromMaybe 7.0 (px o)) is the atom of Nil, and
-                          -- (False, 7.0) a density. A smaller dim would win the ANY.
-                          stray = [ t | Just t@(Right (VProbDim p d)) <- terms, p /= 0, d < dAny ]
+                          -- (False, 7.0) a density. A smaller dim would win the ANY, and
+                          -- without a mass the density is the ANY's own.
+                          stray = [ t | Just t@(Right (VProbDim p d)) <- terms, p /= 0, d /= dAny, d < dAny || null probs ]
                           known = [ e | Just (Left e) <- terms, knownPrefix `isPrefixOf` e ]
                           refused = [ e | Just (Left e) <- terms, not (knownPrefix `isPrefixOf` e) ]
                       -- With every enumerated slot masked the ANY query is
@@ -745,7 +748,7 @@ variantCorpusTests corpus = sequence
                       if not (null known) || (totalMass && not (null refused)) then return 0 else do
                         when (not (null refused)) $
                           assertFailure (vpName vp ++ ": the ANY query answers but a point refuses: " ++ head refused)
-                        assertEqual (vpName vp ++ ": no point at a smaller dim") [] (map show stray)
+                        assertEqual (vpName vp ++ ": points at another dim") [] (map show stray)
                         assertBool (vpName vp ++ "." ++ fname ++ " at " ++ show qAny ++ ": "
                                     ++ show (sum probs) ++ " summed vs " ++ show pAny)
                           (abs (sum probs - pAny) <= 1e-9 * max 1 (abs pAny))
@@ -758,8 +761,8 @@ variantCorpusTests corpus = sequence
 -- reported together, one program each.
 overPrograms :: [VariantProgram] -> (VariantProgram -> IO Int) -> IO Int
 overPrograms vps check = do
-  rs <- forM vps $ \vp -> try (check vp)
-  let failed = [ vpName vp ++ ": " ++ show e | (vp, Left (e :: SomeException)) <- zip vps rs ]
+  rs <- forM vps $ \vp -> trySync (check vp)
+  let failed = [ vpName vp ++ ": " ++ show e | (vp, Left e) <- zip vps rs ]
   if null failed then return (sum [ n | Right n <- rs ]) else assertFailure (unlines failed)
 
 -- | The enumerated slots of a function whose leaf has a finite domain, and the

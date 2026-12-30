@@ -573,7 +573,7 @@ generateTupleComponentNormalFunctions :: CompilerMetadata -> String -> Expr -> [
 generateTupleComponentNormalFunctions meta baseName expr =
   catMaybes
     [ generateComponentNormalFunction meta (baseName ++ "_normal" ++ concat path) (wrap leaf) (getTypeInfo leaf)
-    | (env, path, leaf) <- occurrences, not (null path), soleProducer path
+    | (env, _, path, leaf) <- occurrences, not (null path), soleProducer path
     , isNothing (readProjection env leaf)
     , Set.null (freeVarsExpr leaf `Set.intersection` Set.fromList (map fst env)) ]
   -- A network read's fields are Gaussian by the read-logits plan itself (each field
@@ -581,8 +581,9 @@ generateTupleComponentNormalFunctions meta baseName expr =
   -- projected position is one.
   ++ [ (componentNormalGroup fullName
          (compileNormalWith (\m e -> readNNSlotNormal m k e) meta (wrap readE)), True)
-     | (env, path, leaf) <- occurrences, soleProducer path
-     , Just (readE, plan, acc) <- [readProjection env leaf]
+     | (env, _, path, leaf) <- occurrences, soleProducer path
+     , Just r@ReadSlice { sliceRead = readE, slicePlan = plan, slicePath = acc } <- [readProjection env leaf]
+     , headAnswers path r
      , (slotSteps, k) <- continuousSlotPaths plan
      , Just below <- [stripPrefix acc slotSteps]
      , not (null path && null below)
@@ -601,21 +602,38 @@ generateTupleComponentNormalFunctions meta baseName expr =
     totalFieldPaths = [ (field, "_" ++ c ++ "_" ++ show j)
                       | decl <- adtDecls meta, length (constructors decl) > 1
                       , (c, fields) <- constructors decl, (j, (field, _)) <- zip [0 :: Int ..] fields ]
-    occurrences = walk [] [] outBody
+    -- Each leaf with its scope, its position and the conditions it is under.
+    occurrences = walk [] [] [] outBody
     -- env: draw-bound variables whose value is a read projection, resolved.
-    walk env path e@(Expr _ f) = case f of
-      InjF (Named "TCons") [a, b] -> walk env (path ++ ["_fst"]) a ++ walk env (path ++ ["_snd"]) b
-      InjF (Named "left") [a]     -> walk env (path ++ ["_left"]) a
-      InjF (Named "right") [a]    -> walk env (path ++ ["_right"]) a
+    walk env conds path e@(Expr _ f) = case f of
+      InjF (Named "TCons") [a, b] -> walk env conds (path ++ ["_fst"]) a ++ walk env conds (path ++ ["_snd"]) b
+      InjF (Named "left") [a]     -> walk env conds (path ++ ["_left"]) a
+      InjF (Named "right") [a]    -> walk env conds (path ++ ["_right"]) a
       InjF (Named c) args | c `elem` ctorNames ->
-        concat [ walk env (path ++ ["_" ++ c ++ "_" ++ show j]) a | (j, a) <- zip [0 :: Int ..] args ]
-      IfThenElse c a b | conditionOk env c -> walk env path a ++ walk env path b
+        concat [ walk env conds (path ++ ["_" ++ c ++ "_" ++ show j]) a | (j, a) <- zip [0 :: Int ..] args ]
+      IfThenElse c a b | conditionOk env c -> concatMap (walk env ((env, c) : conds) path) [a, b]
       Apply (Expr _ (Lambda x drawBody)) arg
-        | Just r <- projection env arg -> walk ((x, r) : env) path drawBody
+        | Just (m, r) <- projection env arg ->
+            walk ((x, (m, r { sliceDraw = Just (fromMaybe x (sliceDraw r)) })) : env) conds path drawBody
         -- A draw nothing reads: the tail of a list literal a @case@ takes the head of.
-        | x `Set.notMember` freeVarsExpr drawBody -> walk env path drawBody
-      _ -> [(env, path, e)]
-    soleProducer path = length [ () | (_, q, _) <- occurrences, q `isPrefixOf` path ] == 1
+        | x `Set.notMember` freeVarsExpr drawBody -> walk env conds path drawBody
+      _ -> [(env, conds, path, e)]
+    soleProducer path = length [ () | (_, _, q, _) <- occurrences, q `isPrefixOf` path ] == 1
+    -- @head@ over a slice of a drawn read (task plan-engine-refuses-head-of-list-literal).
+    -- The prob function recovers the draw from another output position then, and where
+    -- that one reads other slices of it only, it does not answer the marginals a
+    -- writeLogits asks. A condition is read by the positions under it.
+    headAnswers path r = case (sliceDraw r, sliceHead r) of
+      (Just draw, Just taken) ->
+        let positions = nub [ q | (_, _, q, _) <- occurrences, not (q `isPrefixOf` path), not (path `isPrefixOf` q) ]
+            slicesAt q = [ s | (env, conds, q', leaf) <- occurrences, q' == q, (env', x) <- (env, leaf) : conds, s <- slicesOf draw env' x ]
+            overlaps s = s `isPrefixOf` taken || taken `isPrefixOf` s
+        in null positions || all overlaps (slicesAt path) && and [ null ss || any overlaps ss | q <- positions, let ss = slicesAt q ]
+      _ -> True
+    -- The slices of a draw that an expression reads.
+    slicesOf draw env e = case projection env e of
+      Just (_, r) -> [ slicePath r | sliceDraw r == Just draw ]
+      Nothing -> concatMap (slicesOf draw env) (getSubExprs e)
     -- The network read a projection chain ends in, its plan, and the chain's path
     -- in the plan's slot naming scheme.
     readProjection env e = case projection env e of
@@ -626,20 +644,18 @@ generateTupleComponentNormalFunctions meta baseName expr =
     projection env e@(Expr _ f) = case f of
       ReadNN _ _
         | Just (_, plan, _) <- planReadOf meta e
-        , freeVarsExpr e `Set.isSubsetOf` outerParams -> Just (False, (e, plan, []))
+        , freeVarsExpr e `Set.isSubsetOf` outerParams -> Just (False, ReadSlice e plan [] Nothing Nothing)
       Var x -> lookup x env
       InjF (Named "fst") [a] -> (,) False . extend "_fst" <$> readProjection env a
       InjF (Named "snd") [a] -> (,) False . extend "_snd" <$> readProjection env a
-      -- Not over a drawn read's slots: the prob function doesn't answer there, and a
-      -- writeLogits asks it (task plan-engine-refuses-head-of-list-literal).
-      InjF (Named "head") [Expr _ (InjF (Named "Cons") [a, _])]
-        | Set.null (freeVarsExpr a `Set.intersection` Set.fromList (map fst env)) -> (,) True <$> readProjection env a
+      InjF (Named "head") [Expr _ (InjF (Named "Cons") [a, _])] ->
+        (\r -> (True, r { sliceHead = Just (slicePath r) })) <$> readProjection env a
       InjF (Named "fromRightPartial") [a] | Just (True, r) <- projection env a -> Just (False, r)
       InjF (Named n) [a]
         | Just step <- lookup n fieldPaths -> (,) False . extend step <$> readProjection env a
         | Just step <- lookup n totalFieldPaths -> (,) True . extend step <$> readProjection env a
       _ -> Nothing
-      where extend step (r, plan, acc) = (r, plan, acc ++ [step])
+      where extend step r = r { slicePath = slicePath r ++ [step] }
     -- A condition may read a draw-bound read only through constructor tests.
     conditionOk env c = Set.null (freeVarsExpr (stripTests env c) `Set.intersection` Set.fromList (map fst env))
     stripTests env (Expr ti f) = case f of
@@ -647,6 +663,15 @@ generateTupleComponentNormalFunctions meta baseName expr =
       -- Whether the field is there is the constructor's test.
       InjF (Named t) [a] | t `elem` ["isLeft", "isRight"], Just (True, _) <- projection env a -> Expr ti (Constant (VBool True))
       _ -> Expr ti (fmap (stripTests env) f)
+
+-- | A part of a network read that an output holds.
+data ReadSlice = ReadSlice
+  { sliceRead :: Expr
+  , slicePlan :: PartitionPlan
+  , slicePath :: [String]        -- ^ from the read to the part, in the plan's slot naming scheme
+  , sliceDraw :: Maybe String    -- ^ the variable a @draw@ bound the read to
+  , sliceHead :: Maybe [String]  -- ^ the path to the list element, if a @head@ took it out of a list literal
+  }
 
 -- | Generate a single per-component normal function if the expression is extractable and PNormal/PLogNormal.
 -- Stored in normalFun field and registered via _component_ prefix in reduceIREnv (bare name, no suffix).

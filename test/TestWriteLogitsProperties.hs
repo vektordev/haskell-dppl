@@ -49,7 +49,7 @@ import SPLL.IntermediateRepresentation
 import SPLL.IR.PResult (pattern VProbDim)
 import SPLL.CompilerConfig
 import SPLL.Typing.RType (RType(..), shapeNumel)
-import IRInterpreter (generateDet)
+import IRInterpreter (generateDet, generateRandE)
 import MockNN (evaluateMockNN, programMockOracle)
 import TestCaseParser (TestCase(..), Backend(..))
 import TestTolerances (probTolerance)
@@ -1112,6 +1112,16 @@ readPassthroughTests = testGroup "readPassthrough"
   , wrote "headOfListOfReads"
       "Scene (case head [ob1 (readScene sym), Nil] of { Just o -> o; Nothing -> Nil }) (ob2 (readScene sym))"
       (ob1 ++ ob2)
+  -- A drawn read under a head, alone or beside a read of the same slice.
+  , wrotePart "headOfListOfDrawnSlot" "draw sc = readScene sym in fromMaybe Nil (head [ob1 sc, Nil])" ob1
+  , wrotePart "headOfListOfDraw" "draw o = ob1 (readScene sym) in fromMaybe Nil (head [o])" ob1
+  , wrotePart "headOfListOfDrawAndConstant" "draw o = ob1 (readScene sym) in fromMaybe Nil (head [o, Nil])" ob1
+  , wrotePart "caseOnHeadOfListOfDraw" "draw o = ob1 (readScene sym) in case head [o, Nil] of { Just x -> x; Nothing -> Nil }" ob1
+  , wrote "headOfListBesideItsDraw" "draw o = ob1 (readScene sym) in Scene (fromMaybe Nil (head [o])) o" (ob1 ++ ob1)
+  , wrotePart "headOfListBesideItsTest" "draw sc = readScene sym in (fromMaybe Nil (head [ob1 sc]), isObj (ob1 sc))" (ob1 ++ [0.7, 0.3])
+  , wrotePart "headOfListUnderTestOfOtherSlot" "draw sc = readScene sym in if isObj (ob2 sc) then fromMaybe Nil (head [ob1 sc]) else Nil"
+      [0.2 + 0.8 * 0.3, 0.8 * 0.7, 0.4, 0.6, 1.5, 0.5]
+  , wrote "headOfListBesideAnotherRead" "draw sc = readScene sym in draw sd = readScene sym in Scene (fromMaybe Nil (head [ob1 sc])) (ob2 sd)" (ob1 ++ ob2)
   , testCase "tupleProjections" $ do
       prog  <- parseOrFail (unlines [ "neural readP :: (Symbol -> (Float, Float))"
                                     , "main sym = draw p = readP sym in (snd p, fst p)" ])
@@ -1123,8 +1133,10 @@ readPassthroughTests = testGroup "readPassthrough"
   , refused "transformedMaybePayload" "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> Obj Red (x - 1.0); Nothing -> Nil }) (ob2 sc)"
   , refused "conditionOnTheMaybePayload"
       "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> if x > 0.0 then Obj Red x else Nil; Nothing -> Nil }) (ob2 sc)"
-  -- Its prob function has no engine, or a wrong one (task plan-engine-refuses-head-of-list-literal).
-  , refused "headOfListOfDrawnSlots" "draw sc = readScene sym in Scene (fromMaybe Nil (head [ob1 sc, Nil])) (ob2 sc)"
+  -- The other position reads another slice of the draw: the prob function doesn't answer the
+  -- marginals, or answers 0 (task plan-engine-refuses-head-of-list-literal).
+  , refused "headOfListBesideOtherSlot" "draw sc = readScene sym in Scene (fromMaybe Nil (head [ob1 sc, Nil])) (ob2 sc)"
+  , refused "headOfListUnderTestOfOtherSlot" "draw sc = readScene sym in Scene (if isObj (ob2 sc) then fromMaybe Nil (head [ob1 sc]) else Nil) (ob1 sc)"
   , refused "slotMixedAcrossArms"
       "draw sc = readScene sym in Scene (if Uniform < 0.5 then (case ob1 sc of { Obj _ x -> Obj Red x; Nil -> Nil }) else (case ob2 sc of { Obj _ x -> Obj Red x; Nil -> Nil })) (ob2 sc)"
   ]
@@ -1140,6 +1152,15 @@ readPassthroughTests = testGroup "readPassthrough"
       prog  <- parseOrFail (source body)
       slots <- writeLogitsSlots prog [mockLiteral (ob1 ++ ob2)]
       checkVector label expected slots
+    -- An output that is no whole Scene: run directly, since 'runWriteLogitsC' holds main to
+    -- the layout of the declared network.
+    wrotePart label body expected = testCase label $ do
+      prog <- parseOrFail (source body)
+      env@(CheckedEnv (IREnv groups _ _)) <- compileOrFail prog
+      let encs = [ enc | g <- groups, groupName g == mainTarget, Just (enc, _) <- [writeLogitsFun g] ]
+      case [ evalRand (generateRandE (programMockOracle prog) env [IRConst (mockLiteral (ob1 ++ ob2))] enc) (mkStdGen 0) | enc <- encs ] of
+        [Right (VList l)] -> checkVector label expected [ x | VFloat x <- toList l ]
+        other -> assertFailure ("no vector: " ++ show other)
     refused label body = testCase ("refuses." ++ label) $ do
       prog <- parseOrFail (source body)
       assertBool "expected no writeLogits for a slot that is not the read's own Gaussian"
