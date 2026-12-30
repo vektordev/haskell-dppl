@@ -1,0 +1,4 @@
+data C = Red | Green
+data O = Nil | O oc::C, ox::Float
+data L = End | Con hd::Float, tl::O
+main = draw o = (if Uniform < 0.6 then Con Uniform (if Uniform < 0.6 then Nil else O Red Normal) else End) in (case o of { Con _ x -> Just x; _ -> Nothing }, (case o of { Con x _ -> x; _ -> 7.0 }, case o of { Con _ v -> isNil v; _ -> False }))

@@ -19,7 +19,7 @@ import SPLL.Typing.RType
 import SPLL.Typing.PType
 import Data.Maybe
 import Data.Either (partitionEithers)
-import Data.List (isPrefixOf, find, elemIndex, nub, intercalate)
+import Data.List (isPrefixOf, isSuffixOf, find, elemIndex, nub, intercalate)
 import Data.Functor ((<&>))
 import SPLL.AutoNeural hiding (planReadOf, planProjectedReadOf)
 import qualified SPLL.AutoNeural as AutoNeural
@@ -29,6 +29,7 @@ import SPLL.Semiring
 import PredefinedFunctions (partialRead)
 import Control.Monad (forM, unless, void, zipWithM)
 import Control.Monad.State.Strict (StateT, runStateT, get, gets, put, modify, lift)
+import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad
@@ -299,6 +300,9 @@ data PlanState = PlanState
     -- offset ('planRegionSlots'): what 'planAnySplitM' needs to allow a whole
     -- region under a wildcard.
   , psRegionSlots :: Map.Map Int Int
+    -- | The variables bound to the slots read off the observation, by what they
+    -- are bound to ('planSlot').
+  , psSlots :: [(IRExpr, String)]
   }
 
 -- | The state a traversal starts from: one read, bound at @nnRaw@, whose plan
@@ -306,7 +310,7 @@ data PlanState = PlanState
 emptyPlanState :: Semiring -> String -> PartitionPlan -> Bool -> Bool -> PlanState
 emptyPlanState sr nnRaw plan merge factor =
   PlanState Map.empty Map.empty [] [(0, nnRaw)] (getSize plan) merge [] sr (merge && factor) False
-            (Map.fromList (planRegionSlots 0 plan))
+            (Map.fromList (planRegionSlots 0 plan)) []
 
 -- | The discrete regions of a plan placed at @off@, as (flat offset, slot
 -- count): an ADT's constructor flags (none for a lone constructor) and an
@@ -326,7 +330,7 @@ planRegionSlots off p = case p of
 
 -- ('CompilerM', the unapplied form: 'CompilerMonad' would be an unsaturated
 -- synonym application here.)
-type PlanM a = StateT PlanState CompilerM a
+type PlanM = StateT PlanState CompilerM
 
 planAddGuard :: IRExpr -> PlanWorld -> PlanWorld
 planAddGuard g w = w { wGuards = g : wGuards w }
@@ -353,9 +357,9 @@ intersectLeafCon (PLeafCon b s1) (PLeafCon _ s2) =
 intersectLeafCon (PLeafIvl b lo1 hi1) (PLeafIvl _ lo2 hi2) =
   PLeafIvl b (maxWBound lo1 lo2) (minWBound hi1 hi2)
 intersectLeafCon (PLeafPt b v cov gs) (PLeafIvl _ lo hi) =
-  PLeafPt b v cov (gs ++ boundGuards v lo hi)
+  PLeafPt b v cov (gs ++ heldGuards v lo hi)
 intersectLeafCon (PLeafIvl _ lo hi) (PLeafPt b v cov gs) =
-  PLeafPt b v cov (gs ++ boundGuards v lo hi)
+  PLeafPt b v cov (gs ++ heldGuards v lo hi)
 -- Two points: keep the first, guarded on the second agreeing with it. Both
 -- come from one observation, but not necessarily from the same component of
 -- it -- @Scene (f (o1 sc)) (f (o1 sc))@ pins o1's leaf to the query's px of
@@ -374,6 +378,11 @@ intersectLeafCon c c' = error ("plan leaf region at offset " ++ show (plcBase c)
   where isDisc PLeafCon{} = True
         isDisc PLeafEq{}  = True
         isDisc _          = False
+
+-- | 'boundGuards' of a point that may be an open slot, whose worlds are split off by a
+-- guard of their own: batched code and a density's flag evaluate this one regardless.
+heldGuards :: IRExpr -> WBound -> WBound -> [IRExpr]
+heldGuards v lo hi = map (planOpenOr v constTrueIR) (boundGuards v lo hi)
 
 insertLeafCon :: PLeafCon -> [PLeafCon] -> [PLeafCon]
 insertLeafCon c [] = [c]
@@ -520,11 +529,39 @@ planIsCtor nm y = IRIf (IRUnaryOp OpIsAny y) (IRConst (VBool False)) (planIsCtor
 
 -- | What is read off an observation that may be a wildcard, as 'planIsCtor' and
 -- 'planSafeField' read a user ADT: @open@ where it is one. The query itself is none (a
--- whole @ANY@ is answered before the traversal), nor are the variables that bind it.
+-- whole @ANY@ is answered before the traversal), nor is a value bound of the program;
+-- a bound slot of the query may be ('planSlot').
 planOpenOr :: IRExpr -> IRExpr -> IRExpr -> IRExpr
-planOpenOr y open readOff = case y of
-  IRVar _ -> readOff
-  _ -> pickIR (isAnyIR y) open readOff
+planOpenOr y open readOff
+  | mayBeOpen y = pickIR (isAnyIR y) open readOff
+  | otherwise = readOff
+
+mayBeOpen :: IRExpr -> Bool
+mayBeOpen y = case y of
+  IRVar v -> slotName `isSuffixOf` v
+  _ -> True
+
+-- | Bind a slot read off the observation. A slot is read several times (its wildcard
+-- test, the value, each slot below it), so unbound it is copied at every level of a
+-- nested query, exponentially in the depth. The binding is evaluated ahead of the
+-- world's guards; the read is total ('planOpenOr', 'planSafeField').
+planSlot :: IRExpr -> PlanM IRExpr
+planSlot sub = case sub of
+  IRVar _ -> return sub
+  IRConst _ -> return sub
+  _ -> do
+    known <- gets (lookup sub . psSlots)
+    case known of
+      Just v -> return (IRVar v)
+      Nothing -> do
+        v <- lift (mkVariable slotName)
+        lift (setVariables [(v, sub)])
+        modify (\st -> st { psSlots = (sub, v) : psSlots st })
+        return (IRVar v)
+
+-- | What the variables of 'planSlot' end in.
+slotName :: String
+slotName = "obs_slot"
 
 -- | @is<Ctor>@ itself, for a @y@ already known not to be a wildcard.
 planIsCtorRaw :: String -> IRExpr -> IRExpr
@@ -560,6 +597,10 @@ planSafeField adtDecls' nm f fty y = do
                  (planCanonicalValue adtDecls' [] fty)
   return (IRIf (IRUnaryOp OpIsAny y) (IRConst VAny)
                  (IRIf (planIsCtorRaw nm y) (IRApply (IRVar f) y) (IRConst dummy)))
+
+-- | 'planSafeField', bound ('planSlot').
+slotOfField :: [ADTDecl] -> String -> String -> RType -> IRExpr -> ExceptT String PlanM IRExpr
+slotOfField adtDecls' nm f fty y = either throwError (lift . planSlot) (planSafeField adtDecls' nm f fty y)
 
 -- | Some well-formed value of an RType, used only as a discarded placeholder
 -- (see 'planSafeField'). For an ADT it prefers a nullary constructor, which is
@@ -659,9 +700,9 @@ planEvalRef meta env = go
 -- region's fields are kept factored one level up instead ('planRefConj').
 -- The slice's own observation is never a wildcard: a whole @ANY@ is answered
 -- before the traversal, and an enclosing component split guards it.
-planRefWorlds :: [ADTDecl] -> PlanRef -> [PLeafCon] -> PTarget -> Either String [PlanWorld]
+planRefWorlds :: [ADTDecl] -> PlanRef -> [PLeafCon] -> PTarget -> ExceptT String PlanM [PlanWorld]
 planRefWorlds _ (PlanRef (Discretes rty (MultiDiscretes vals)) off) cons tgt =
-  Right [pw1 (insertLeafCon (con [ (i, planDetGuard rty (IRConst (valueToIR v)) tgt) | (i, v) <- zip [0..] vals ]) cons)]
+  return [pw1 (insertLeafCon (con [ (i, planDetGuard rty (IRConst (valueToIR v)) tgt) | (i, v) <- zip [0..] vals ]) cons)]
   where con = case tgt of
           PTPoint s -> discreteEqCon off vals s True
           PTUpTo _  -> PLeafCon off
@@ -670,15 +711,17 @@ planRefWorlds adtDecls' (PlanRef (TuplePlan a b) off) cons (PTPoint s) = do
   wb <- component (PlanRef b (off + getSize a)) (IRDestruct AcSnd s)
   return [ intersectPlanW x y | x <- [pw1 cons], y <- liveIntersects wa wb ]
   where
-    component ref sub0 = let sub = planOpenOr s (IRConst VAny) sub0 in planAnySplit sub <$> planRefWorlds adtDecls' ref [] (PTPoint sub)
+    component ref sub0 = do
+      sub <- lift (planSlot (planOpenOr s (IRConst VAny) sub0))
+      planAnySplit sub <$> planRefWorlds adtDecls' ref [] (PTPoint sub)
 planRefWorlds _ (PlanRef (ADTPlan _ ctorPlans) off) cons (PTPoint s)
   | all (null . snd) ctorPlans =
-      Right (adtFlagWorlds off ctorPlans [ (i, planIsCtor cn s) | (i, (cn, _)) <- zip [0..] ctorPlans ] cons)
+      return (adtFlagWorlds off ctorPlans [ (i, planIsCtor cn s) | (i, (cn, _)) <- zip [0..] ctorPlans ] cons)
 planRefWorlds adtDecls' (PlanRef (ADTPlan adtName ctorPlans) off) cons (PTPoint s) =
   concat <$> mapM ctorWorlds (zip3 [0 ..] ctorPlans (adtCtorBases off ctorPlans))
   where
     ctorWorlds (ci, (cn, fps), cbase) = do
-      fields <- maybe (Left (missing cn)) Right (lookupADTConstructor adtDecls' cn)
+      fields <- maybe (throwError (missing cn)) return (lookupADTConstructor adtDecls' cn)
       -- The flag slot carries the guard, so a world for the wrong constructor
       -- measures zero; the field reads below are individually safe anyway
       -- ('planSafeField'), since floated bindings escape the guard.
@@ -686,16 +729,16 @@ planRefWorlds adtDecls' (PlanRef (ADTPlan adtName ctorPlans) off) cons (PTPoint 
       fieldWorlds <- mapM (fieldW cn cbase fps) (zip3 [0 ..] fps fields)
       return (foldl liveIntersects flagWorlds fieldWorlds)
     fieldW cn cbase fps (j, fp, (fname, fty)) = do
-      sub <- planSafeField adtDecls' cn fname fty s
+      sub <- slotOfField adtDecls' cn fname fty s
       planAnySplit sub <$> planRefWorlds adtDecls' (PlanRef fp (cbase + sum (map getSize (take j fps)))) [] (PTPoint sub)
     missing cn = "constructor " ++ cn ++ " of ADT " ++ adtName ++ " is in the partition plan "
                  ++ "but not among the declared constructors"
 planRefWorlds _ (PlanRef Continuous off) cons (PTPoint s) =
-  Right [pw1 (insertLeafCon (PLeafPt off s const1 []) cons)]
+  return [pw1 (insertLeafCon (PLeafPt off s const1 []) cons)]
 planRefWorlds _ (PlanRef Continuous off) cons (PTUpTo s) =
-  Right [pw1 (insertLeafCon (PLeafIvl off WNegInf (WFinite s)) cons)]
+  return [pw1 (insertLeafCon (PLeafIvl off WNegInf (WFinite s)) cons)]
 planRefWorlds _ (PlanRef sub _) _ _ =
-  Left ("this plan slice cannot be matched against the observation directly: " ++ head (words (show sub)))
+  throwError ("this plan slice cannot be matched against the observation directly: " ++ head (words (show sub)))
 
 -- | One peeled step of a monotone chain over a continuous plan leaf, in the
 -- direction the observation travels: observed value -> the step's operand.
@@ -898,12 +941,12 @@ planInvert meta env planBody target
       (Left why, _) -> return (Left why)
       -- A point observation of a product region whose fields each split into
       -- several worlds: summed field by field, not crossed ('conjFlatten').
-      (Right (ref, cons), PTPoint y) -> case planRefConj (adtDecls meta) ref cons y of
+      (Right (ref, cons), PTPoint y) -> runExceptT (planRefConj (adtDecls meta) ref cons y) >>= \ksE -> case ksE of
         Left why -> return (Left why)
         Right ks
           | conjMultiCount ks > 1 -> Right <$> conjFlatten ks
           | otherwise -> return (Right (foldl liveIntersects [pw1 []] ks))
-      (Right (ref, cons), _) -> return (planRefWorlds (adtDecls meta) ref cons target)
+      (Right (ref, cons), _) -> runExceptT (planRefWorlds (adtDecls meta) ref cons target)
 -- A plan-dependent value shared by several children of this node is
 -- enumerated once and the node traversed per value ('planShareSplit').
 --
@@ -1040,9 +1083,11 @@ planInvertNode meta env planBody target = case planBody of
               (bnd, cov0, imgGs0) <- peelPoint steps s
               let cov = if cov0 == const1 then cov0 else planOpenOr s const1 cov0
                   imgGs = map (planOpenOr s constFalseIR) imgGs0
-              bv <- lift (mkVariable "obs_bnd")
-              lift (setVariables [(bv, planOpenOr s (IRConst VAny) bnd)])
-              return (Right [pw1 (insertLeafCon (PLeafPt off (IRVar bv) cov imgGs) cons)])
+              at <- if mayBeOpen s then planSlot (planOpenOr s (IRConst VAny) bnd) else do
+                bv <- lift (mkVariable "obs_bnd")
+                lift (setVariables [(bv, bnd)])
+                return (IRVar bv)
+              return (Right [pw1 (insertLeafCon (PLeafPt off at cov imgGs) cons)])
             PTUpTo s -> do
               bnd <- peelBound steps s
               bv <- lift (mkVariable "obs_bnd")
@@ -1088,7 +1133,7 @@ planInvertNode meta env planBody target = case planBody of
         -- A cumulative target orders values; a constructed ADT has no such order
         -- to push through its fields.
         PTUpTo _ -> return (Left ("cumulative target on the constructed ADT value " ++ nm))
-        PTPoint y -> case mapM (\(f, fty) -> planSafeField (adtDecls meta) nm f fty y) fields of
+        PTPoint y -> runExceptT (mapM (\(f, fty) -> slotOfField (adtDecls meta) nm f fty y) fields) >>= \subs -> case subs of
           Left why -> return (Left why)
           Right subTargets -> do
             fieldsE <- zipWithM (\a s -> planInvert meta env a (PTPoint s) >>= traverse (planAnySplitM s)) args subTargets
@@ -1108,7 +1153,9 @@ planInvertNode meta env planBody target = case planBody of
     planInvertFields what guardY comps = case target of
       PTUpTo _ -> return (Left ("cumulative target on the constructed " ++ what ++ " value"))
       PTPoint y -> do
-        fieldsE <- mapM (\(e, sub0) -> let sub = planOpenOr y (IRConst VAny) (sub0 y) in planInvert meta env e (PTPoint sub) >>= traverse (planAnySplitM sub)) comps
+        fieldsE <- forM comps $ \(e, sub0) -> do
+          sub <- planSlot (planOpenOr y (IRConst VAny) (sub0 y))
+          planInvert meta env e (PTPoint sub) >>= traverse (planAnySplitM sub)
         case sequence fieldsE of
           Left why -> return (Left why)
           Right wss -> do
@@ -1389,13 +1436,13 @@ planInvertConj :: CompilerMetadata -> PlanEnv -> Expr -> PTarget -> PlanM (Eithe
 planInvertConj meta env e target@(PTPoint y)
   | subtreeHasOcc (planEnvOccs env) e
   , Just (Right (ref, cons)) <- planEvalRef meta env e =
-      return (planRefConj (adtDecls meta) ref cons y)
+      runExceptT (planRefConj (adtDecls meta) ref cons y)
   | Expr _ (InjF (Named nm) args) <- e
   , subtreeHasOcc (planEnvOccs env) e
   , Nothing <- planEvalRef meta env e
   , Just fields <- lookupADTConstructor (adtDecls meta) nm
   , length fields == length args =
-      case mapM (\(f, fty) -> planSafeField (adtDecls meta) nm f fty y) fields of
+      runExceptT (mapM (\(f, fty) -> slotOfField (adtDecls meta) nm f fty y) fields) >>= \subs -> case subs of
         Left why -> return (Left why)
         Right subTargets -> do
           fieldsE <- zipWithM (\a s -> planInvertConj meta env a (PTPoint s) >>= traverse (mapM (planAnySplitM s))) args subTargets
@@ -1407,15 +1454,15 @@ planInvertConj meta env e target = fmap (: []) <$> planInvert meta env e target
 -- fields are independent regions, so each is its own conjunct. A field's
 -- sub-observation may be a wildcard, so each of its conjuncts is split on it
 -- ('conjAnySplit').
-planRefConj :: [ADTDecl] -> PlanRef -> [PLeafCon] -> IRExpr -> Either String PlanConj
+planRefConj :: [ADTDecl] -> PlanRef -> [PLeafCon] -> IRExpr -> ExceptT String PlanM PlanConj
 planRefConj adtDecls' (PlanRef (ADTPlan adtName [(cn, fps)]) off) cons s
   | not (null fps) = do
-      fields <- maybe (Left ("constructor " ++ cn ++ " of ADT " ++ adtName ++ " is in the partition plan but not among the declared constructors")) Right
+      fields <- maybe (throwError ("constructor " ++ cn ++ " of ADT " ++ adtName ++ " is in the partition plan but not among the declared constructors")) return
                       (lookupADTConstructor adtDecls' cn)
       let flagWorlds = adtFlagWorlds off [(cn, fps)] [(0, planIsCtor cn s)] cons
           cbase = head (adtCtorBases off [(cn, fps)])
       fieldConjs <- forM (zip3 [0 ..] fps fields) $ \(j, fp, (fname, fty)) -> do
-        sub <- planSafeField adtDecls' cn fname fty s
+        sub <- slotOfField adtDecls' cn fname fty s
         conjAnySplit sub <$> planRefConj adtDecls' (PlanRef fp (cbase + sum (map getSize (take j fps)))) [] sub
       return (conjAll ([flagWorlds] : fieldConjs))
 planRefConj adtDecls' ref cons s = (: []) <$> planRefWorlds adtDecls' ref cons (PTPoint s)

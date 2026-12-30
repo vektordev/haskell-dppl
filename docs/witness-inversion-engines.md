@@ -1170,6 +1170,8 @@ answers:
 - What a failed test or a `Nothing` takes away stays as it is written (`exceptPoint`),
   and `measureSet` subtracts what it has in common with the rest, also of two that
   overlap in part: `Nothing` from a field of each component of a pair.
+  A field that the query may leave open is asked at run time (`openedAt`): `Con 0.62 ANY`
+  equals the `Con ANY End` of a failed `isEnd (tl o)`, and is more than that.
 - The plan engine reads `px o` as `if isObj o then right (px! o) else left ()`, and a
   test or read of that answer as the constructor's test or the field
   (`Plan.testedReads`), also through the draw that `case` and `fromMaybe` make of it
@@ -1177,6 +1179,9 @@ answers:
   What it reads off a slot that a query leaves open is a wildcard again, and a shape
   test there is False (`planOpenOr`, `planSafeField`, `planIsCtor`): a world's guard
   keeps such a read out of the answer, but the read may be bound or shared ahead of it.
+  Each slot is bound to a variable (`planSlot`): its read names the slot around it, and it
+  is itself read several times, so that copied it doubled the observation at each level of
+  a nested query. Eleven fields of a neural record took 19 s to compile.
 
 Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 `nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,

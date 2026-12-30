@@ -1,0 +1,3 @@
+data S = S fa::Float, fb::Float, fc::Float, fd::Float, fe::Float, ff::Float, fg::Float, fh::Float, fi::Float, fj::Float, fk::Float, fl::Float
+neural rd :: (Symbol -> S)
+main s = draw o = rd s in (fa o, (fb o, (fc o, (fd o, (fe o, (ff o, (fg o, (fh o, (fi o, (fj o, (fk o, fl o)))))))))))

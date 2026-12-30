@@ -1,0 +1,6 @@
+data C = Red | Green
+data O = Nil | Obj col::C, px::Float
+data Sc = Sc s1::O, s2::O
+neural rd :: (Symbol -> Sc)
+f o = (if col (s1 o) == Just Red then px (s1 o) else Nothing, fromMaybe 7.0 (px (s1 o)) < 0.3)
+main s = draw o = rd s in f o

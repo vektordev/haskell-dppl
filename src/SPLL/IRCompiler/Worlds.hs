@@ -531,10 +531,15 @@ exceptPoint _ _ WEmpty = ([], WEmpty)
 exceptPoint ds p (WPoint q c)
   | neverMeet q p = ([], WPoint q c)
   | covers p q = ([], WEmpty)
-  | staticallyPartial (exposeConstructIR q) = ([ notIR g | let g = coversAt ds p q, g /= constFalseIR ], WExcept (WPoint q c) p)
-exceptPoint _ p (WPoint q c) =
-  ( [tolerateAny q (notIR (IROp OpEq q p))]
-  , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
+  | staticallyPartial (exposeConstructIR q) = partial
+  -- A field read off the observation may be open too, in the query's @(Just ANY, 0.62)@:
+  -- the @Con 0.62 ANY@ it makes is equal to @Con ANY End@ and yet not all of it.
+  | open <- openedAt ds p q, open /= constFalseIR = distributeChoice open partial point
+  | otherwise = point
+  where
+    partial = ([ notIR g | let g = coversAt ds p q, g /= constFalseIR ], WExcept (WPoint q c) p)
+    point = ( [tolerateAny q (notIR (IROp OpEq q p))]
+            , pickSet (isAnyIR q) (WExcept (WPoint q c) p) (WPoint q c) )
 exceptPoint ds p (WChoice c a b) = distributeChoice c (exceptPoint ds p a) (exceptPoint ds p b)
 -- Every constructor of the type taken away from the whole of it.
 exceptPoint ds p s
@@ -741,6 +746,25 @@ coversAt ds p q
     scalar e = case e of
       IRConst v -> case v of { VInt _ -> True; VBool _ -> True; VSymbol _ -> True; VFloat _ -> True; VUnit -> True; _ -> False }
       _ -> False
+
+-- | Bool IR: whether a field of the second witness, a construction, is an @ANY@ where the
+-- first asks for a value.
+openedAt :: [ADTDecl] -> IRExpr -> IRExpr -> IRExpr
+openedAt ds p q = case (built p, built q) of
+  (Just (_, c, fs), Just (binds, d, gs)) | c == d ->
+    let o = foldr (either_ . uncurry field) constFalseIR (zip fs gs)
+    in foldr (\(n, v) b -> if freeInIR n b then IRLetIn n v b else b) o binds
+  _ -> constFalseIR
+  where
+    built e = let (binds, core) = splitPrefix (exposeConstructIR e) in (\(_, c, fs) -> (binds, c, fs)) <$> constructionIR core
+    either_ a b = if constTrueIR `elem` [a, b] then constTrueIR else pickIR a constTrueIR b
+    field f g
+      | f `elem` [IRConst VAny, IRConst (VList AnyList)] = constFalseIR
+      | Just _ <- built g = openedAt ds f g
+      | Just _ <- built f, Just (isIt, fields) <- fieldsAs ds (snd (splitPrefix (exposeConstructIR f))) g
+      , below <- openedAt ds f fields, below /= constFalseIR =
+          either_ (isAnyIR g) (pickIR isIt below constFalseIR)
+      | otherwise = isAnyIR g
 
 -- | A pair, spelled as the pair of its fields.
 projections :: IRExpr -> IRExpr

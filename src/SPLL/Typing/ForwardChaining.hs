@@ -2425,6 +2425,7 @@ exposeConstructIR = go Map.empty
                 (Just _, Just (_, c, _)) | c /= show tag -> builtBy a
                 (Just (_, c, _), Just _) | c /= show tag -> builtBy b
                 _ -> Nothing
+              IRLetIn n w b -> IRLetIn n w <$> builtBy b
               _ | Just (_, c, fs) <- constructionIR v, c == show tag -> Just (fs !! i)
                 | otherwise -> Nothing
         named vars v = case v of

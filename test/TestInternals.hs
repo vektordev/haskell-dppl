@@ -2344,6 +2344,15 @@ test_totalReadsCompileTimePolynomial = testGroup "totalReadsCompileTimePolynomia
         ++ rightNested (take k (cycle ["px e", "col e", "fromMaybe 7.0 (px e)", "case col e of { Just c -> isRed c; Nothing -> False }"])) ++ "\n"
   , grows "k reads of a list" 4.5 [2, 4, 6, 8] oneBody $ \k ->
       "main = draw e = (if Uniform < 0.3 then [Normal] else [Normal, Normal]) in " ++ rightNested (take k (cycle ["head e", "tail e"])) ++ "\n"
+  -- Each slot of the query is read off the one around it, and several times.
+  , grows "k fields of a neural record, right-nested" 3 [4, 8, 16] oneBody $ \k ->
+      record k ++ "main s = draw o = rd s in " ++ rightNested (reads_ "o" k) ++ "\n"
+  , grows "k fields of a neural record, left-nested" 3 [4, 8, 16] oneBody $ \k ->
+      record k ++ "main s = draw o = rd s in " ++ foldl1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")") (reads_ "o" k) ++ "\n"
+  , grows "k fields of a neural record in a list" 3 [4, 8, 16] oneBody $ \k ->
+      record k ++ "main s = draw o = rd s in [" ++ intercalate ", " (reads_ "o" k) ++ "]\n"
+  , grows "k fields each of two neural records" 3 [2, 4, 8] oneBody $ \k ->
+      record k ++ "main s = draw a = rd s in draw b = rd s in " ++ rightNested (reads_ "a" k ++ reads_ "b" k) ++ "\n"
   ]
   where
     -- The variants per open slot ("SPLL.MaskVariants") are 2^k up to their budget.
@@ -2351,6 +2360,8 @@ test_totalReadsCompileTimePolynomial = testGroup "totalReadsCompileTimePolynomia
     objectDecls = "data C = Red | Green\ndata Obj = Nil | Obj col::C, px::Float\n"
     object = "(if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal)"
     rightNested = foldr1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")")
+    record k = "data S = S " ++ intercalate ", " [ "f" ++ show i ++ "::Float" | i <- [1 .. k] ] ++ "\nneural rd :: (Symbol -> S)\n"
+    reads_ o k = [ "f" ++ show i ++ " " ++ o | i <- [1 .. k] ]
     grows :: String -> Double -> [Int] -> CompilerConfig -> (Int -> String) -> TestTree
     grows name bound sizes cfg source = testCase name $ do
       verdict <- climb bound sizes (compileAlloc cfg . source)

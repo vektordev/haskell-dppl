@@ -13,15 +13,16 @@
 #
 # program  group.variant=M ...
 absNTopLevelSetWitness absN.prob=3 main.integ=3
-accessorEqualsColorRebuildsSlot main.prob=22
-accessorInMaybeBesideWholeDraw main.prob=65 main__m01.prob=14 main__m10.prob=10
-accessorInMaybeThroughPair main.prob=60 main__m01.prob=40 main__m10.prob=10
+accessorInConstructorBesideWholeDraw main.prob=4 main__m01.prob=4 main__m10.prob=4
+accessorInMaybeBesideWholeDraw main.prob=65 main__m01.prob=7 main__m10.prob=10
+accessorInMaybeThroughPair main.prob=60 main__m01.prob=50 main__m10.prob=10
 accessorOfObjectOfLatentCondition main__m10.prob=8
+accessorOfRedBesideBoundOnIt f.prob=10 main.prob=10
 accessorsContradict main.prob=28 main__m01.prob=4
 accessorsContradictInMixture main.prob=28
-accessorsInNestedPairOpen main.prob=72 main__m01.prob=6 main__m11.prob=6
+accessorsInNestedPairOpen main.prob=12
 accessorsOfListElement main.prob=4
-accessorsOfNeuralScene main.prob=132 main__m01.prob=6 main__m11.prob=6
+accessorsOfNeuralScene main.prob=12
 accessorsOfRecordSlotOneOpen main.prob=4 main__m001.prob=4 main__m010.prob=4 main__m011.prob=4 main__m100.prob=8 main__m101.prob=22 main__m110.prob=22
 accessorsOfRecordSlots main.prob=20 main__m001.prob=10 main__m010.prob=10 main__m011.prob=10 main__m100.prob=20 main__m101.prob=22 main__m110.prob=8
 accessorsOfThreeConstructors main.prob=22 main__m0001.prob=15 main__m0010.prob=8 main__m0011.prob=3 main__m0100.prob=8 main__m0101.prob=3 main__m0110.prob=3 main__m1000.prob=9 main__m1001.prob=5 main__m1010.prob=3 main__m1100.prob=3
@@ -60,10 +61,7 @@ betaBernoulliTwoFlips main__m011.prob=7
 call distr.integ=3 distr.prob=3
 caseFieldBesideTestOfIt main.prob=12 main__m01.prob=4 main__m10.prob=8
 caseOnAccessorOfWideScene main.integ=5 main.prob=5
-caseOnAccessorRebuildsSlot main.prob=22
 caseOnObjectOfLatentConditionBool main.integ=8 main.prob=8
-caseSceneRebuild main.prob=22
-caseSceneRecolor main.prob=18
 caseSingletonOfDrawnList main.prob=6
 caseTupleCoinAfterDraw main.prob=5
 caseTupleConstantComponent main.prob=3
@@ -135,11 +133,11 @@ constructorTestThenFieldTestBesideContinuousField main.integ=4 main.prob=4
 contradictoryTestsBesideField main__m001.prob=4 main__m101.prob=6
 contradictoryTestsBesideWholeDensity main.prob=28
 contradictoryTestsInMixture main.prob=4
-countConditionalComposedHelperSceneEdit main.prob=288 main.writeLogits=8
+countConditionalComposedHelperSceneEdit main.prob=16 main.writeLogits=8
 countFoldRelateDigitEncoded hit.integ=3 hit.prob=3 main.integ=10 main.prob=10
-crossSlotConditionalSceneEditExceedsParserNesting main.prob=3 main.writeLogits=4 main__m01.prob=144
-crossSlotIntFieldSwapPassThroughSlot main.prob=976 main.writeLogits=6 main__m01.prob=24 main__m10.prob=24 main__m11.prob=288
-crossSlotIntFieldSwapSceneEdit main.prob=720 main.writeLogits=4 main__m01.prob=432 main__m10.prob=432
+crossSlotConditionalSceneEditExceedsParserNesting main.prob=3 main.writeLogits=4 main__m01.prob=8
+crossSlotIntFieldSwapPassThroughSlot main.prob=40 main.writeLogits=6 main__m01.prob=24 main__m10.prob=24 main__m11.prob=16
+crossSlotIntFieldSwapSceneEdit main.prob=40 main.writeLogits=4 main__m01.prob=24 main__m10.prob=24
 ctorRebuildUnderIntFieldComparison finish.prob=3
 ctorTestBesideFstOfPairedDraw main__m01.prob=4
 ctorTestOfAliasedAdtDraw main__m01.prob=4
@@ -322,6 +320,10 @@ ofRealLeafCountingCurriedThreshold match.integ=3 match.prob=3
 ofRealLeafCountingReadsPosition match.integ=3 match.prob=3
 ofRealLeafCountingSharedPredicate match.integ=3 match.prob=3
 openHeadBetweenReadsOfOtherList main.prob=195 main__m0001.prob=18 main__m0010.prob=72 main__m0011.prob=31 main__m0100.prob=89 main__m0101.prob=5 main__m0110.prob=20 main__m0111.prob=5 main__m1000.prob=5 main__m1001.prob=13 main__m1010.prob=72 main__m1011.prob=14 main__m1100.prob=17 main__m1101.prob=6 main__m1110.prob=32
+openObjectBesideHeadAndTest main.prob=16 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=12 main__m101.prob=4 main__m110.prob=8
+openTailBesideHeadAndNestedTest main.prob=28 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=28 main__m101.prob=4 main__m110.prob=12
+openTailBesideHeadAndTest main.prob=16 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=12 main__m101.prob=4 main__m110.prob=8
+openTailBesideHeadAndTestAccessors main.prob=28 main__m001.prob=4 main__m010.prob=28 main__m011.prob=14 main__m100.prob=8 main__m101.prob=4 main__m110.prob=8
 openTailBesideOtherField main.prob=12 main__m001.prob=6 main__m010.prob=5 main__m011.prob=5 main__m100.prob=4 main__m101.prob=4
 oppositeEitherArms main.integ=4 main.prob=8
 orWithDeterministicOperand main.integ=8 main.prob=16
@@ -338,8 +340,7 @@ partialInjFMapPlus main.prob=3
 perValueVetoGuardPair parenGuard.prob=3
 piecewiseDivideByNegativeCdf main.integ=3 main.prob=4
 piecewiseFoldingTransformCdf main.integ=3 main.prob=4
-planCrossSlotConditionalAllAny main.writeLogits=3 main__m11.prob=6
-planCtorFieldPartialAny main.prob=18
+planCrossSlotConditionalAllAny main.writeLogits=3
 planEnumContFree existsRed.integ=3 existsRed.prob=3
 planEnumRecChain existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
 planEnumRecChainMaterialized existsRed.integ=3 existsRed.prob=3 goOne.integ=3 goOne.prob=3
@@ -368,12 +369,7 @@ planOverBudgetTupleConst main.integ=3 main.prob=3 numRed.prob=4
 planOverBudgetTupleOuter main.integ=3 main.prob=3 main__m1.integ=3 main__m1.prob=3 numRed.prob=4
 planRecursiveHelperOnDrawnRead main.integ=3 main.prob=3
 planRecursiveHelperOnInlineRead main.integ=3 main.prob=3
-planSceneFloatPassthroughFactored main.prob=18
-planSceneFloatPassthroughSharedSlot main.prob=136 main__m01.prob=18 main__m10.prob=18
-planSceneRebuildHelperTwoReads main.prob=3
-planSceneRebuildPerFieldDraws main.prob=22
-planSceneRebuildShiftedFloatLeaf main.prob=7
-planSlicePartialAny main.prob=22
+planSceneFloatPassthroughSharedSlot main.prob=5
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
@@ -401,6 +397,7 @@ recursiveValueReadThreeTimes main.prob=4 main__m001.prob=4 main__m010.prob=14 ma
 rewriteProbeHelperIfGate f.prob=3
 rewriteProbeHelperTwoArgs main.prob=4
 runtimeNameBinders g.integ=3 g.prob=3
+scaledAccessorBesideItsDefault main.prob=4
 scaledFieldBesideFailedEquality main.prob=12 main__m01.prob=8 main__m10.prob=4
 sceneCountConditionalComposedEdit main.writeLogits=8
 sceneCountConditionalEdit main.writeLogits=8
@@ -503,7 +500,6 @@ witnessThroughDrawBoundIfThen main.prob=12 main__m01.prob=12 main__m10.prob=8
 wrappedHoAdt main.prob=4
 writeLogits_continuous_under_sum side.integ=4 side.prob=8
 writeLogits_dead_arm side.integ=3 side.prob=6
-writeLogits_read_passthrough guarded.prob=22 main.prob=22 swap.prob=22
 zeroDivisorStaticSet main.integ=4 main.prob=4
 zeroDivisorStaticSetFinite main.integ=4 main.prob=4
 zeroScaledArgumentsOfHelper main.integ=9 main.prob=9
