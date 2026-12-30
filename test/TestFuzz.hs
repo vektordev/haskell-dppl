@@ -58,7 +58,7 @@ import Test.Tasty (TestTree, testGroup, localOption)
 import Test.Tasty.QuickCheck (testProperties, testProperty, QuickCheckMaxRatio(..))
 import Test.Tasty.HUnit (testCase, assertEqual, assertBool, assertFailure)
 import Control.Exception (evaluate, SomeException)
-import Control.Monad (replicateM, unless, void, forM_)
+import Control.Monad (replicateM, unless, void, forM, forM_)
 import Control.Monad.Random (evalRandIO)
 import System.Timeout (timeout)
 import Control.Concurrent (threadDelay)
@@ -352,11 +352,16 @@ prop_Fuzz_TypedCompileNeverCrashes = withMaxSuccess (fuzzCases 40) $ forAllShrin
   case compiled of
     Left _ -> return $ property True
     Right irEnv -> do
-      forM_ (fuzzArgSets d) $ \args -> do
+      -- The generator reads a partial field only behind its test, so no draw may fail
+      -- (principle partial-operations-and-failure-mass).
+      failures <- forM (fuzzArgSets d) $ \args -> do
         sample <- drawSampleAt p args irEnv
         unless (isRuntimeFailure sample) $
           void (evaluate (fmap forceShow (runProbC p irEnv args sample)))
-      emitEveryBackend defaultCompilerConfig p irEnv
+        return [ (args, sample) | isRuntimeFailure sample ]
+      emitted <- emitEveryBackend defaultCompilerConfig p irEnv
+      return $ counterexample ("a total program failed at run time: " ++ show (concat failures)) (null (concat failures))
+        .&&. emitted
 
 -- | 'prop_Fuzz_TypedCompileNeverCrashes' over programs whose float constants
 -- are partly extreme-magnitude or non-finite ('genExtremeProgram'; task

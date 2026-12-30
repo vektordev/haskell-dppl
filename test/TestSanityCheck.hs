@@ -35,7 +35,7 @@ import SPLL.Prelude (StageSnapshot(..), StageValue(..), compile, compileStagesCh
 import SPLL.SanityCheck
 import SPLL.SanityCheck.Backends (backendAgrees, backendArguments)
 import SPLL.SanityCheck.Admission
-  ( AdmissionOpts(..), AdmissionReport(..), admissionCheck, admissionReport, admissionVerdicts, ownRaise, ownRaises, renderViolation, violations )
+  ( AdmissionOpts(..), AdmissionReport(..), admissionCheck, admissionReport, admissionVerdicts, ownRaises, renderViolation, violations )
 import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Invariants hiding (close)
 import SPLL.SanityCheck.SampleDensity
@@ -437,7 +437,7 @@ check' :: CompilerConfig -> (SanityOpts -> SanityOpts) -> String -> IO SanityRep
 check' conf f src = parsed src >>= sanityCheck (f (testOpts conf))
 
 -- | 'check'' with the field accessors and list reads of the source made the internal
--- partial ones ('partialReads'), for a program that raises other than by an @error@.
+-- partial ones ('partialReads'), for a program that raises.
 checkPartial :: CompilerConfig -> (SanityOpts -> SanityOpts) -> String -> IO SanityReport
 checkPartial conf f src = parsed src >>= sanityCheck (f (testOpts conf)) . partialReads
 
@@ -653,17 +653,17 @@ verdictTests = testGroup "honest verdicts"
       r <- check' defaultCompilerConfig (\o -> o { soArgs = Just [VInt 1] }) "main :: Float -> Float\nmain x = Normal * x"
       assertEqual (renderSanityReport r) (Incomplete, []) (sanityStatus r, failedChecks r)
   , testCase "6: --mayFail covers the density, but not a crash" $ do
-      let src = "main = if Uniform < 0.5 then error \"mine\" else 1"
+      let src = obj ++ "main = if Uniform < 0.5 then size Nil else 1"
           may o = o { soMayFail = True }
-      sequence_ [ do r <- check' defaultCompilerConfig (\o -> may o { soSeed = seed }) src
+      sequence_ [ do r <- checkPartial defaultCompilerConfig (\o -> may o { soSeed = seed }) src
                      assertEqual (renderSanityReport r) [] (failedChecks r)
                      case outcomeOf SamplesInSupport Densities r of
-                       Just (NotChecked NoValue why) | "mine" `isInfixOf` why -> return ()
+                       Just (NotChecked NoValue why) | "No match in field accessor" `isInfixOf` why -> return ()
                        o -> assertFailure (show o)
                 | seed <- [1 .. 3] ]
-      r <- check' defaultCompilerConfig id src
+      r <- checkPartial defaultCompilerConfig id src
       fails r [SamplesInSupport, SamplerNeverRaises, AdmissionHolds]
-      crash <- parsed src >>= \p -> sanityCheck (may (testOpts defaultCompilerConfig)) { soCompile = \conf _ -> tamper (onProb "main" (const (IRVar "nowhere"))) (compileStagesChecked conf p) } p
+      crash <- partialReads <$> parsed src >>= \p -> sanityCheck (may (testOpts defaultCompilerConfig)) { soCompile = \conf _ -> tamper (onProb "main" (const (IRVar "nowhere"))) (compileStagesChecked conf p) } p
       assertBool (renderSanityReport crash) (sanityStatus crash == Violated)
   , testCase "6: every way for a program to raise is known by its text" $
       sequence_ [ do r <- checkPartial defaultCompilerConfig (\o -> o { soMayFail = True, soSeconds = 0.3 }) (obj ++ "main = " ++ body)
@@ -671,7 +671,7 @@ verdictTests = testGroup "honest verdicts"
                      p <- partialReads <$> parsed (obj ++ "main = " ++ body)
                      c <- either assertFailure (\env -> surveyDraws 60 (programSubject p env []) 1 50) (compile defaultCompilerConfig p)
                      assertBool (body ++ show c) (drawsRaised c > 0 && drawsCrashed c == 0)
-                | body <- [ "size (if Uniform < 0.5 then Nil else Obj 1)", "if Uniform < 0.5 then error \"mine\" else 1" ] ]
+                | body <- [ "size (if Uniform < 0.5 then Nil else Obj 1)" ] ]
   ]
   where
     obj = "data Obj = Nil | Obj size :: Int\n"
@@ -720,9 +720,6 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
       assertBool (headlineOf r) (all (`isInfixOf` headlineOf r) ["the theta tree is too small", "pass others with -p"])
       given <- check' defaultCompilerConfig (\o -> o { soArgs = Just [VThetaTree (ThetaTree [0.5] [])] }) src
       assertEqual (renderSanityReport given) Violated (sanityStatus given)
-      -- No tree has such an index.
-      negative <- check' defaultCompilerConfig id "main ths = Normal + (theta ths @ -1)"
-      assertEqual (renderSanityReport negative) Violated (sanityStatus negative)
   , testCase "2: a helper without parameters that raises, in every way there is" $
       sequence_ [ do let src = "data Obj = Nil | Obj size :: Int\nhelper = " ++ body ++ "\nmain = Uniform < 0.3"
                      r <- checkPartial defaultCompilerConfig id src
@@ -730,12 +727,6 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                      r' <- checkPartial defaultCompilerConfig (\o -> o { soMayFail = True }) src
                      assertEqual (body ++ "\n" ++ renderSanityReport r') Passed (sanityStatus r')
                 | body <- [ "size Nil == 1", "if Uniform < 0.5 then size Nil else 1" ] ]
-  , testCase "2: an error written into a helper is meant, unless it reaches main" $ do
-      let with use = check' defaultCompilerConfig id ("nothing = error \"unreachable\"\nmain = " ++ use)
-      sequence_ [ with use >>= \r -> assertEqual (use ++ "\n" ++ renderSanityReport r) Passed (sanityStatus r)
-                | use <- [ "Uniform < 0.3", "if Uniform < 2.0 then Normal else nothing" ] ]
-      reached <- with "if Uniform < 0.5 then 1 else nothing"
-      assertBool (renderSanityReport reached) (all (`elem` failedChecks reached) [SamplerNeverRaises, AdmissionHolds])
   , testCase "3: a sum of probabilities that is cut short is no evidence" $ do
       r <- check' defaultCompilerConfig id "flips n = if n == 0 then [] else (Uniform < 0.5) : flips (n - 1)\nmain = flips 300"
       case outcomeOf SumsToOne Whole r of
@@ -768,23 +759,22 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                        o -> assertFailure (show o)
                 | helper <- ["post :: Int -> (Enumerated Int, Float)\npost m", "post :: (Enumerated Int, Float)\npost"] ]
   , testCase "the program's own raise in a cumulative query is a violation, and allowed it is none" $
-      sequence_ [ do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const fault)) (compileStagesChecked conf p) }) mine
-                     findsBy text SamplesInSupport Cumulative =<< run' False
+                  do let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant (onInteg "main" (const headOfNothing)) (compileStagesChecked conf p) }) aCoin
+                     findsBy "head of an empty list" SamplesInSupport Cumulative =<< run' False
                      allowed <- run' True
                      noFailure allowed
                      outcomeOf SamplesInSupport Cumulative allowed `is` NoAnswer
-                | (fault, text) <- [(IRError "mine", "mine"), (headOfNothing, "head of an empty list")] ]
   , testCase "a raise in only one of two compiles is no disagreement where it is allowed, and else is one" $ do
       let run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p ->
-            (if optimizerLevel conf == 0 then plant (onProb "main" (const (IRError "mine"))) else id) (compileStagesChecked conf p) }) mine
-      findsBy "mine" SameUnoptimized Densities =<< run' False
+            (if optimizerLevel conf == 0 then plant (onProb "main" (const headOfNothing)) else id) (compileStagesChecked conf p) }) aCoin
+      findsBy "head of an empty list" SameUnoptimized Densities =<< run' False
       allowed <- run' True
       outcomeOf SameUnoptimized Densities allowed `is` NoAnswer
   , testCase "check 7: P(ANY) may raise under --mayFail, and not else" $ do
-      let onAny f = case f of { IRLambda x b -> IRLambda x (IRIf (IRUnaryOp OpIsAny (IRVar x)) (IRError "mine") b); e -> e }
+      let onAny f = case f of { IRLambda x b -> IRLambda x (IRIf (IRUnaryOp OpIsAny (IRVar x)) headOfNothing b); e -> e }
           anyRaises = onGroup "main" (\g -> g { probFun = fmap (\(e, doc) -> (onAny e, doc)) (probFun g) })
-          run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant anyRaises (compileStagesChecked conf p) }) mine
-      findsBy "mine" MarginalAnyIsOne Whole =<< run' False
+          run' may = check' defaultCompilerConfig (\o -> o { soMayFail = may, soCompile = \conf p -> plant anyRaises (compileStagesChecked conf p) }) aCoin
+      findsBy "head of an empty list" MarginalAnyIsOne Whole =<< run' False
       allowed <- run' True
       noFailure allowed
       outcomeOf MarginalAnyIsOne Whole allowed `is` NoAnswer
@@ -793,13 +783,9 @@ pickedAndSlowTests = testGroup "picked arguments and slow programs"
                     "loop n = loop (n + 1)\nxs n = if n == 0 then [] else (Normal * 1000.0) : xs (n - 1)\nmain = xs 110"
       outcomeOf SamplesInSupport Densities r `is` OutOfTime
       assertEqual (renderSanityReport r) Incomplete (sanityStatus r)
-  , testCase "an error is known by its whole message, an empty one included" $
-      sequence_ [ do p <- parsed ("main = if Uniform < 0.5 then error \"" ++ m ++ "\" else 1")
-                     assertEqual (show (m, said)) own (ownRaise p ("Error during interpretation: " ++ said))
-                | (m, said, own) <- [ ("", "", True), ("", "no cumulative distribution", False), ("no", "no cumulative distribution", False), ("no", "no", True) ] ]
   ]
   where
-    mine = "main = if Uniform < 0.0 then error \"mine\" else (if Uniform < 0.3 then 1 else 2)"
+    aCoin = "main = if Uniform < 0.3 then 1 else 2"
     slowSum = "f n = if n == 0 then Normal else (if Uniform < 0.5 then f (n - 1) else (f (n - 1)) + 1.0)\n"
     headOfNothing = IRDestruct AcHead (IRConst (constructVList []))
     plant change (snaps, final) = (snaps, passOver "planted fault" change <$> final) :: ([StageSnapshot], Either CompilerError CheckedIR)
@@ -1157,10 +1143,10 @@ sanityBackendTests = testGroup "the emitted Python, run"
       -- topK prunes the density of one draw in twenty, and half the draws raise by design.
       pruned <- run defaultCompilerConfig { topKThreshold = Just 0.2 } id "main = if Uniform < 0.05 then 1 else 2"
       assertBool (renderSanityReport pruned) (all held (drawn pruned))
-      allowed <- run defaultCompilerConfig (\o -> o { soMayFail = True }) "main = if Uniform < 0.5 then error \"mine\" else 1"
+      allowed <- runPartial defaultCompilerConfig (\o -> o { soMayFail = True }) (obj ++ "main = if Uniform < 0.5 then size Nil else 1")
       noFailure allowed
       -- Without '--mayFail' it is the program that fails, not the modules.
-      raising <- run defaultCompilerConfig id "main = if Uniform < 0.5 then error \"mine\" else 1"
+      raising <- runPartial defaultCompilerConfig id (obj ++ "main = if Uniform < 0.5 then size Nil else 1")
       assertBool (renderSanityReport raising) (SamplerNeverRaises `elem` failedChecks raising && all (`notElem` failedChecks raising) [PythonAgrees, BatchedAgrees])
       -- A function has no form outside the module. Check 5 judges the program.
       function <- run defaultCompilerConfig id "main = (\\y -> (\\x -> x, y)) 1.0"
@@ -1172,20 +1158,19 @@ sanityBackendTests = testGroup "the emitted Python, run"
       assertEqual (renderSanityReport tiny) [Just NoEvidence, Just NoAnswer] (map reason (drawn tiny))
       noFailure =<< run defaultCompilerConfig (\o -> o { soSeed = 7 }) (xs 3)
   , testCase "the module's own raise counts like the interpreter's" $ do
-      let raising o = o { soEmit = \conf e -> (++ "\ndef _raise(*a): raise Exception('mine')\nmain.generate = _raise\n") <$> realEmit conf e }
-          src = "main = if Uniform < 0.0 then error \"mine\" else (if Uniform < 0.3 then 1 else 2)"
+      let raising o = o { soEmit = \conf e -> (++ "\ndef _raise(*a): raise Exception('head of an empty list')\nmain.generate = _raise\n") <$> realEmit conf e }
       -- The interpreter's sampler never raises, so the module is wrong to.
-      r <- run defaultCompilerConfig raising src
+      r <- run defaultCompilerConfig raising aCoin
       fails r [PythonAgrees, BatchedAgrees]
       -- '--mayFail' does not change that.
-      allowed <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) src
+      allowed <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) aCoin
       fails allowed [PythonAgrees, BatchedAgrees]
       findsBy "the interpreter's sampler raised in none of " PythonAgrees Drawn allowed
       -- It is excused where the interpreter raises too.
-      shared <- run defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) "main = if Uniform < 0.3 then error \"mine\" else 1"
+      shared <- runPartial defaultCompilerConfig (raising . (\o -> o { soMayFail = True })) (obj ++ "main = if Uniform < 0.3 then size Nil else 1")
       noFailure shared
       -- At a picked argument there is no telling whose fault it is.
-      picked <- run defaultCompilerConfig (raising . (\o -> o { soArgs = Nothing })) "main x = if x < 0.0 then error \"mine\" else Normal + x"
+      picked <- run defaultCompilerConfig (raising . (\o -> o { soArgs = Nothing })) "main x = Normal + x"
       noFailure picked
       assertEqual (renderSanityReport picked) Incomplete (sanityStatus picked)
   , testCase "a module that reads past the end of a theta tree is excused where the interpreter does so too" $ do
@@ -1196,16 +1181,16 @@ sanityBackendTests = testGroup "the emitted Python, run"
       r <- run defaultCompilerConfig (\o -> (mayFail o) { soArgs = Nothing }) src
       assertBool (renderSanityReport r) (all (`notElem` failedChecks r) [PythonAgrees, BatchedAgrees])
       -- Not where the interpreter never does, nor in a program that reads no tree.
-      sequence_ [ do wrong <- run defaultCompilerConfig (past . (\o -> (mayFail o) { soArgs = Just as })) other
+      sequence_ [ do wrong <- runPartial defaultCompilerConfig (past . (\o -> (mayFail o) { soArgs = Just as })) other
                      findsBy "list index out of range" PythonAgrees Drawn wrong
-                | (as, other) <- [([VThetaTree (ThetaTree [0.5] [])], "main ths = Normal + (theta ths @ 0)"), ([], "main = if Uniform < 0.3 then error \"mine\" else 1")] ]
+                | (as, other) <- [([VThetaTree (ThetaTree [0.5] [])], "main ths = Normal + (theta ths @ 0)"), ([], obj ++ "main = if Uniform < 0.3 then size Nil else 1")] ]
   , testCase "a sampler that raises only in batches is wrong, and a rare raise in one is not" $ do
       let inBatches c = if not (batched c) then "" else "_gen = main.generate\ndef _batch(*a):\n  if a[-1] > 1: raise IndexError('list index out of range')\n  return _gen(*a)\nmain.generate = _batch\n"
       wrong <- run defaultCompilerConfig (appending inBatches) "main = if Uniform < 0.3 then 1 else 0"
       fails wrong [BatchedAgrees]
       findsBy "only in batches" BatchedAgrees Drawn wrong
       -- Single draws made in place of a batch are others, so they rarely repeat its raise.
-      sequence_ [ do r <- run defaultCompilerConfig (\o -> o { soMayFail = True, soSeed = seed }) "main = if Uniform < 0.01 then error \"mine\" else Normal"
+      sequence_ [ do r <- runPartial defaultCompilerConfig (\o -> o { soMayFail = True, soSeed = seed }) "data Obj = Nil | Obj size :: Float\nmain = if Uniform < 0.01 then size Nil else Normal"
                      assertEqual (renderSanityReport r) [] (failedChecks r)
                 | seed <- [1, 2] ]
   , testCase "few draws of the interpreter's: a module that always raises is still wrong" $ do
@@ -1230,10 +1215,6 @@ sanityBackendTests = testGroup "the emitted Python, run"
       r <- run defaultCompilerConfig (appending (\c -> if batched c then "main.generate = lambda n: T(torch.full((n,), 1.0343795897633257, dtype=torch.float64), T(torch.full((n,), 6.240748315828748e-2, dtype=torch.float64), torch.full((n,), 0.9719721066050383, dtype=torch.float64)))" else ""))
                "main = draw x = Uniform in draw y = Uniform in (x+y, (x, y))"
       findsBy "and its own density there is 0.0, but its log is 0.0" BatchedAgrees Drawn r
-  , testCase "known issue: batched-generate-raises-for-an-untaken-error-helper" $ do
-      r <- run defaultCompilerConfig id "nothing = error \"unreachable\"\nmain = if Uniform < 2.0 then Normal else nothing"
-      findsBy "ValueError: nothing.generate: result is an unmasked poison()" BatchedAgrees Drawn r
-      assertBool (renderSanityReport r) (held (outcomeOf PythonAgrees Drawn r))
   , testCase "nothing is agreement where there is nothing to compare" $ do
       -- 2^-60 is below what a probability's tolerance can show.
       r <- run defaultCompilerConfig id "xs n = if n == 0 then [] else (Uniform < 0.5) : xs (n - 1)\nmain = xs 60"
@@ -1243,6 +1224,8 @@ sanityBackendTests = testGroup "the emitted Python, run"
     aCoin = "main = if Uniform < 0.3 then 1 else 2"
     real o = o { soEmit = realEmit }
     run conf f = check' conf (f . real)
+    runPartial conf f = checkPartial conf (f . real)
+    obj = "data Obj = Nil | Obj size :: Int\n"
     held o = case o of { Just (Held _) -> True; _ -> False }
     both = [ (c, p) | c <- [PythonAgrees, BatchedAgrees], p <- [Densities, Cumulative] ]
     appending text o = o { soEmit = \conf e -> (++ "\n" ++ text conf) <$> realEmit conf e }

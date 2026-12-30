@@ -30,7 +30,7 @@ import SPLL.ReservedNames (distributionPrimitiveNames, perValueHelperSuffixes)
 --import SPLL.Typing.PType( PType(..) )
 import SPLL.InferenceRule
 import PredefinedFunctions (globalFEnv, FPair(..), FDecl(..))
-import SPLL.Lang.Types (FnDecl, FnSignature(..), ADTDecl, CompilerError, GenericValue(..), SourceSpan(..), Ascription(..), spanPretty)
+import SPLL.Lang.Types (FnDecl, FnSignature(..), ADTDecl, CompilerError, SourceSpan(..), Ascription(..), spanPretty)
 import SPLL.Typing.AlgebraicDataTypes
 import SPLL.Typing.Monomorphize (monomorphize)
 import Data.Bifunctor
@@ -264,18 +264,29 @@ basicTEnv adtsDecl = Map.fromList $ (adtRTs ++ injFRTs ++ distRTs)
         freeVars = Set.toList $ ftv rty
 
 
+-- | Whether a type is an instance of a class. A type that still holds type
+-- variables is judged by the rest of it: 'inferGeneralized' then leaves the
+-- variables to the check of the cloned program, where they are resolved.
+satisfiesClass :: [ADTDecl] -> ClassConstraint -> RType -> Bool
+satisfiesClass decls cc ty = case cc of
+  CNum _        -> ty `elem` [TFloat, TInt]
+  CFractional _ -> ty == TFloat
+  COrd _        -> ty `elem` [TFloat, TInt]
+  CEq _         -> hasEquality decls ty
+  CDiscrete _   -> case ty of { TADT _ -> True; _ -> ty `elem` [TBool, TSymbol, TInt] }
+
 -- | After solving, check that all emitted class constraints are satisfied.
 -- For each constraint, resolve the TVarR using the final substitution.
 -- A still-free TV after solving means the type is ambiguous.
-checkClassConstraints :: Subst -> [(ClassConstraint, Maybe Provenance)] -> Either RTypeError ()
-checkClassConstraints subst cs = mapM_ check cs
+checkClassConstraints :: [ADTDecl] -> Subst -> [(ClassConstraint, Maybe Provenance)] -> Either RTypeError ()
+checkClassConstraints decls subst cs = mapM_ check cs
   where
     check (cc, prov) =
       let tv = constraintTV cc
           resolved = apply subst (TVarR tv)
       in case resolved of
            TVarR _ -> Right ()  -- still free = genuinely polymorphic, constraint is deferred
-           t       -> if satisfiesClass cc t
+           t       -> if satisfiesClass decls cc t
                       then Right ()
                       else Left $ ClassConstraintViolation cc t prov
 
@@ -332,7 +343,7 @@ addRTypeInfoMono verbosity p =
                   ++ "\n\nconstraints = \n" ++ (unlines $ map showConstraint cs)
                   ++ "\n\nsimplified prog = \n" ++ (unlines $ prettyPrintProgRTyOnly (subst `apply` p2))
                   ++ "\n\nleftover constraints = \n" ++ (unlines $ map showConstraint leftoverConstraints)
-      Right subst -> case checkClassConstraints subst classCs of
+      Right subst -> case checkClassConstraints (adts p) subst classCs of
         Left err -> Left (renderRTypeError err)
         Right () -> Right (apply subst p2)
 
@@ -346,7 +357,7 @@ tryAddRTypeInfoMono :: Program -> Either RTypeError Program
 tryAddRTypeInfoMono p@(Program _ _ adtsDecl _ _) = do
   (cs, classCs, prog) <- runInfer (basicTEnv adtsDecl) (inferProg p)
   subst <- runSolve cs
-  checkClassConstraints subst classCs
+  checkClassConstraints adtsDecl subst classCs
   return $ apply subst prog
 
 -- | Why the generalising pass rejected a program.
@@ -409,7 +420,7 @@ inferGeneralized p = do
             let resolved = [ (applyCC subst cc, apply subst (TVarR (constraintTV cc)), prov) | (cc, prov) <- classCs ]
             forM_ resolved $ \(cc, t, prov) -> case t of
               TVarR _ -> return ()
-              _ -> unless (satisfiesClass cc t) (throwError (ClassConstraintViolation cc t prov))
+              _ -> unless (satisfiesClass adtsDecl cc t) (throwError (ClassConstraintViolation cc t prov))
             let generalise ty =
                   let vs = Set.toList (ftv ty)
                   in Forall vs [ cc | (cc, TVarR v, _) <- resolved, v `elem` vs ] ty
@@ -517,11 +528,6 @@ inferNode adtsDecl expr
     | specialTreatment expr =
       --we're dealing with StubConstant here.
       case expr of
-        (Expr ty (Constant (VError msg))) -> do
-          -- An error can occur in place of any type, so its type is unconstrained.
-          tVal <- fresh
-          let constraint = Constraint (rType ty) tVal (provenanceOf expr)
-          return (rType ty, [constraint], Expr ty (Constant (VError msg)))
         (Expr ty (Constant val)) -> do
           tVal <- freshenNullLists (getRType val)
           let constraint = Constraint (rType ty) tVal (provenanceOf expr)

@@ -247,8 +247,8 @@ deferDefine x e body = letIn x' e (substituteVar x (var x') body)
 -- reads compared in a chain were 10^6 joint terms). Every other @define@ is
 -- substituted. A free variable not bound locally is a top-level declaration
 -- or a built-in such as @Uniform@, a fresh draw at each read, so it keeps the
--- substitution; so does a partial operator (a list head), which a shared draw
--- would evaluate where the substitution may not.
+-- substitution; so does a function outside @totalOps@ (a @case@'s read of a
+-- field), which a shared draw would evaluate where the substitution may not.
 --
 -- A parked @case@ scrutinee ('caseScrutineeName') is decided here too, for the
 -- same reason: a local variable names one value and a literal is one, so the
@@ -681,13 +681,19 @@ pObserve adts_ = do
       binderId <- demandUniqueNumber
       return $ observe (observeBinderPrefix ++ show binderId) base predicate
 
-pError :: MonadParser m => m Expr
-pError = do
+-- | @error "..."@ is no expression any more: a program whose run can fail has no
+-- proper output distribution (principle partial-operations-and-failure-mass). The
+-- string is read, so that the parse goes on and reports every use, as for 'retiredLet'.
+retiredError :: MonadParser m => m Expr
+retiredError = do
+  off <- getOffset
   _ <- keyword "error"
-  _ <- char '"'
-  message <- many (noneOf "\"")
-  _ <- char '"'
-  return (Expr makeTypeInfo (Constant (VError message)))
+  _ <- optional (lexeme (char '"' *> many (noneOf "\"\n") *> char '"'))
+  registerParseError $ FancyError off $ Set.singleton $ ErrorFail $
+       "`error` is no longer an expression: a program cannot fail at run time.\n"
+    ++ "Make the failure part of the result, `Nothing` where there is no answer and `Just e` where there is one:\n"
+    ++ "  if ok then Just e else Nothing"
+  return (Expr makeTypeInfo (Constant VUnit))
 
 pExpr :: MonadParser m => [ADTDecl] -> m Expr
 pExpr = expr
@@ -698,17 +704,24 @@ pTheta :: MonadParser m => [ADTDecl] -> m Expr
 pTheta adts_ = dbg "theta" $ do
   _ <- keyword "theta"
   thetaExpr <- pExpr adts_
-  _ <- symbol "@"
-  ix <- pInt
-  return $ theta thetaExpr ix
+  theta thetaExpr <$> pTreeIndex
 
 pSubtree :: MonadParser m => [ADTDecl] -> m Expr
 pSubtree adts_ = dbg "subtree" $ do
   _ <- keyword "subtree"
   thetaExpr <- pExpr adts_
+  subtree thetaExpr <$> pTreeIndex
+
+-- | The @\@ k@ of a theta tree read. No tree has an entry at a negative index (Python
+-- would count from the end).
+pTreeIndex :: MonadParser m => m Int
+pTreeIndex = do
   _ <- symbol "@"
+  off <- getOffset
   ix <- pInt
-  return $ subtree thetaExpr ix
+  when (ix < 0) $ registerParseError $ FancyError off $ Set.singleton $ ErrorFail
+    ("the entries of a theta tree are numbered from 0, so there is none @ " ++ show ix)
+  return ix
 
 construct1 :: (Expr -> Expr) -> [Expr] -> Expr
 construct1 constructor [arg] = constructor arg
@@ -1189,7 +1202,7 @@ pADT = dbg "ADT" $ do
   _ <- keyword "data"
   name <- pTypeIdentifier
   _ <- symbol "="
-  constrs <- pADTConstructor `sepBy` symbol "|"
+  constrs <- pADTConstructor `sepBy1` symbol "|"
   -- Optional trailing `depth N`: the default unroll depth used when a neural net
   -- auto-derives an enumeration of this (recursive) type. See ADTDecl.adtDepth.
   depth <- optional (keyword "depth" *> pInt)
@@ -1333,7 +1346,7 @@ keywordExpr adts_ = dbg "keywordExpr" $ choice [
     pTheta adts_,
     pSubtree adts_,
     pObserve adts_,
-    pError
+    retiredError
   ] <* sc
 
 -- | Lambda expressions

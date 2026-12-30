@@ -491,13 +491,17 @@ slotToValue [VBool a, VBool b] slot | a /= b =
 slotToValue values slot =
   IRBuiltin (BIndex 0) [IRBuiltin (BTensor [EFixed (length values)]) (map IRConst values), slot]
 
+-- | Draw one constructor with probability proportional to its flag. The last one is what is
+-- left, so there is an answer whatever the network says: at flags that are all 0 (or NaN) it
+-- is the last constructor, as 'BCategoricalIndex' answers the last value.
 constructorLottery :: [ADTDecl] -> [(String, [PartitionPlan])] -> Int -> Int -> IRExpr
-constructorLottery _adtDecls [] _flagIx _valueIx = IRError "No element was sampled. There was an error calculating weights!"
-constructorLottery adtDecls (plan:plans) flagIx valueIx = IRIf (IROp OpLessThan (IRSample IRUniform) (wtfirst))
-  (makeGenADTConstr adtDecls (snd plan) (fst plan) valueIx)
-  (constructorLottery adtDecls plans (flagIx + 1) (valueIx + totalSize plan))
-  where
-    wtfirst = IROp OpDiv (vecAt flagIx) (totalWeight (length plans + 1) flagIx)
+constructorLottery adtDecls plans flagIx valueIx = case plans of
+  [] -> error "constructorLottery: a plan without constructors (refused by the Validator)"
+  [plan] -> build plan
+  plan : rest -> IRIf (IROp OpLessThan (IRSample IRUniform) (IROp OpDiv (vecAt flagIx) (totalWeight (length plans) flagIx)))
+    (build plan)
+    (constructorLottery adtDecls rest (flagIx + 1) (valueIx + totalSize plan))
+  where build (name, fields) = makeGenADTConstr adtDecls fields name valueIx
 
 -- Encode dispatch: lay one plan (sub-)tree out into its slice of the flat logit vector.
 --

@@ -1,7 +1,7 @@
 module SPLL.Validator (
   validateProgram
 ) where
-import SPLL.Lang.Types (Program(..), GenericValue(..), FnDecl, NeuralDecl, MultiValue, ADTDecl(..))
+import SPLL.Lang.Types (Program(..), GenericValue(..), FnDecl, NeuralDecl, MultiValue, GenericMultiValue(..), ADTDecl(..))
 import SPLL.Lang.Lang (Expr(..), ExprF(..), getSubExprs, getFunctionNames, InjFName(..), isNeuralInputType, containsTensor, prettyRType)
 import SPLL.Typing.RType (RType(..), shapeRank)
 import Data.Maybe (isJust, isNothing)
@@ -13,7 +13,7 @@ import SPLL.ReservedNames (distributionPrimitiveNames, internalNameReason, group
 -- This function returns nothing if the program is valid and an error else
 validateProgram :: Program -> Either String ()
 -- We sequence the either monads so we either have a list of errors(Lefts) or discard the Rights
-validateProgram p@Program{functions=fn, neurals=nrls, writeLogitsDecls=enc, adts=adtsDecl} = sequence_ (validateMainExists fn : validateReservedNames p : validateNoNameCollisions adtsDecl fn : validateWriteLogitsDecls enc : map (validateNeuralShape adtsDecl) nrls ++ exprValidations)
+validateProgram p@Program{functions=fn, neurals=nrls, writeLogitsDecls=enc, adts=adtsDecl} = sequence_ (validateMainExists fn : validateReservedNames p : validateNoNameCollisions adtsDecl fn : validateWriteLogitsDecls enc : map (validateNeuralShape adtsDecl) nrls ++ map validateAnnotation (nrls ++ [ ("writeLogits", ty, Just mv) | (ty, mv) <- enc ]) ++ exprValidations)
   where
     -- Validate all expressions potentially unsing the context of their top level declaration and their program
     exprValidations = concatMap (\(_, expr) -> validateAllSubexpressions p expr expr) fn
@@ -63,6 +63,22 @@ validateNeuralShape decls (name, TArrow inp target, _)
 validateNeuralShape _ (name, ty, _) =
   Left ("Compiler Error: neural declaration '" ++ name ++ "' has type " ++ show ty
         ++ ", but neural declarations must have the form (input -> target).")
+
+-- | A network has to have a value to answer with: an @of@ clause that enumerates none for a slot
+-- leaves the sampler nothing to draw, and a registered layout without a place for the output.
+validateAnnotation :: NeuralDecl -> Either String ()
+validateAnnotation (name, _, annotation)
+  | maybe False noValues annotation =
+      Left ("Compiler Error: the 'of' clause of the neural declaration '" ++ name ++ "' lists no value for a slot of "
+            ++ "the output. Give each slot at least one value or constructor, e.g. of [0, 1].")
+  | otherwise = Right ()
+  where
+    noValues mv = case mv of
+      MultiDiscretes vs -> null vs
+      MultiTuple a b    -> noValues a || noValues b
+      MultiEither a b   -> noValues a || noValues b
+      MultiADT cs       -> null cs || any (any noValues . snd) cs
+      _                 -> False
 
 -- | The tensors a neural output may hold (task tensor-gaussian-heads-rd-diffusion):
 -- a rank-1 @Tensor[n] Float@, a diagonal Gaussian head, as the whole output or

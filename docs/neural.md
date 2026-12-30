@@ -209,7 +209,8 @@ declaration and runs it. Two things are still V-deep: `main`'s own
 200-parenthesis limit at V = 200 (docs-repo task
 `writelogits-cons-chain-nests-v-deep`); and `constructorLottery`, the same
 if-chain over an ADT's constructors, which only bites an ADT with ~100
-constructors and is left as it is.
+constructors and is left as it is. Its last constructor is what remains, without a
+test, so weights that are all 0 pick the last one, as the categorical index does.
 
 ## The CDF of a read sums its point masses
 

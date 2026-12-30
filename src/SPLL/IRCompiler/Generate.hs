@@ -39,7 +39,6 @@ toIRGenerate meta (Expr _ (ThetaI a ix)) = do
 toIRGenerate meta (Expr _ (Subtree a ix)) = do
   a' <- toIRGenerate meta a
   return $ IRDestruct (AcSubtree ix) a'
-toIRGenerate _ (Expr _ (Constant (VError e))) = return $ IRError e
 toIRGenerate _ (Expr _ (Constant x)) = return (IRConst (fmap failConversion x))
 -- Distribution primitives (reserved-name Vars): each occurrence is a fresh draw.
 toIRGenerate _ (Expr _ (Var "Uniform")) = return $ IRSample IRUniform

@@ -60,18 +60,17 @@ module SPLL.SanityCheck.Admission
   , renderViolation
   , irErrorRaise
   , ownRaise
-  , errorMessages
   , cutAtMadeUp
   ) where
 
 import Control.Exception (evaluate, SomeException)
 import Control.Monad.Random (evalRand)
-import Data.List (find, isInfixOf, isPrefixOf, isSuffixOf)
+import Data.List (find, isInfixOf, isPrefixOf)
 import Data.Maybe (isJust, isNothing)
 import System.Random (StdGen, mkStdGen, split)
 
 import SPLL.Lang.Types
-import SPLL.Lang.Lang (getSubExprs, getTypeInfo)
+import SPLL.Lang.Lang (getTypeInfo)
 import SPLL.Typing.RType (RType(..))
 import SPLL.Typing.PType (PType(..))
 import SPLL.IntermediateRepresentation
@@ -102,13 +101,12 @@ data Outcome
     -- ^ A Haskell exception (@error@, a failed pattern match, ...). The
     -- violation this oracle exists for.
   | OwnRaise String
-    -- ^ The program itself failed at run time (a partial destructor out of its domain, or
-    -- an @error@ that reaches @main@), with no made-up argument to blame. A well-typed program may, so it is
-    -- no violation of this contract; what else it is, the caller decides ('ownRaises').
+    -- ^ The program itself failed at run time (a read past the end of a theta tree), with no
+    -- made-up argument to blame. That is no violation of this contract; what else it is,
+    -- the caller decides ('ownRaises').
   | Skipped String
     -- ^ Nothing to check: no argument could be built for a parameter, or the
-    -- program raised at one that was made up, or that may raise by design ('aoMayRaise',
-    -- or an @error@ written into a helper).
+    -- program raised at one that was made up, or that may raise by design ('aoMayRaise').
   | Unfinished
     -- ^ Cut short by the caller's limit ('aoEval'), so nothing is known. A helper that
     -- does not finish at an argument made up for it is 'Skipped' instead: it may be one
@@ -299,8 +297,8 @@ admissionReport opts conf p mainArgSets tp compiled = do
               Nothing -> return [Check nm pt ModeGenerate (cutShort as)]
               Just (Left e) -> do
                 msg <- describe e
-                return [Check nm pt ModeGenerate (thrown nm (mayRaise as) Skipped msg)]
-              Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (raised nm (mayRaise as) msg)]
+                return [Check nm pt ModeGenerate (thrown (mayRaise as) Skipped msg)]
+              Just (Right (VError msg)) -> return [Check nm pt ModeGenerate (raised (mayRaise as) msg)]
               Just (Right x)
                 | admitted pt -> do
                     pr <- infer as ModeProbability (runProbNamedC p env nm as x)
@@ -329,33 +327,30 @@ admissionReport opts conf p mainArgSets tp compiled = do
           -- would only answer 'Left' with the reason.
           infer as m r
             | not (wanted m) || or [ not present | (m', _, present) <- variants, m' == m ] = return []
-            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome nm (mayRaise as) (cutShort as) r
+            | otherwise = (\o -> [Check nm pt m o]) <$> evalOutcome (mayRaise as) (cutShort as) r
 
-    evalOutcome nm excused cut r = do
+    evalOutcome excused cut r = do
       out <- aoEval opts (trySync (evaluate (forceShow r)))
       case out of
         Nothing -> return cut
         Just (Left e) -> do
           msg <- describe e
-          return (thrown nm excused Refusal msg)
-        Just (Right (Left err))         -> return (answeredNot nm excused err)
-        Just (Right (Right (VError m))) -> return (answeredNot nm excused m)
+          return (thrown excused Refusal msg)
+        Just (Right (Left err))         -> return (answeredNot excused err)
+        Just (Right (Right (VError m))) -> return (answeredNot excused m)
         Just (Right (Right _))          -> return Value
 
     -- What an exception means. The compiler's own 'IRError' is what @refusal@ makes of it.
     -- An accessor's raise without an excuse stays a crash: the interpreter throws it.
-    thrown nm excused refusal msg
-      | own msg, excused || isJust (irErrorRaise msg) = raised nm excused msg
+    thrown excused refusal msg
+      | excused, ownRaise msg = raised excused msg
       | Just m <- irErrorRaise msg = refusal m
       | otherwise = Crash msg
-    -- An @error@ that the author wrote into a helper is meant, as for a case that no caller
-    -- reaches. One that does reach @main@ is reported there.
-    raised nm excused msg
-      | excused || nm /= "main" && ownError p msg = Skipped ("raised: " ++ line)
+    raised excused msg
+      | excused = Skipped ("raised: " ++ line)
       | otherwise = OwnRaise line
       where line = takeWhile (/= '\n') msg
-    answeredNot nm excused msg = if own msg then raised nm excused msg else Refusal msg
-    own = ownRaise p
+    answeredNot excused msg = if ownRaise msg then raised excused msg else Refusal msg
 
     perValue = [ sigName sg | sg <- signatures p, not (null (sigEnumerated sg)) ]
 
@@ -406,30 +401,17 @@ cutAtMadeUp :: String
 cutAtMadeUp = "did not finish at the argument made up for it"
 
 -- | Is this message of an exception, or of a query without an answer, a raise that the
--- program means: a partial operation outside its domain, or its own @error@? A refusal
--- of the compiler's is not one, though an 'IRError' makes it too.
+-- program means, a partial operation outside its domain? Source has one, the read past the
+-- end of a theta tree. A refusal of the compiler's is not one.
 --
 -- By the text, since that is all the interpreter gives (its @raise@ sites, and
--- 'SPLL.IR.ADT.accessorMismatchMessage'). The reads of an
+-- 'SPLL.IR.ADT.accessorMismatchMessage'). The reads of a field and of an
 -- empty list are here although the surface's are total: only the compiler can put one
 -- where it raises, and a raise is reported where a refusal would pass. Its other two
 -- raises, @fromLeft@ and @fromRight@ of the wrong side, are the compiler's too.
---
--- The message of an @error@ must match as a whole: it may be empty, or begin like one of
--- the compiler's.
-ownRaise :: Program -> String -> Bool
-ownRaise p = \msg -> any (`isInfixOf` takeWhile (/= '\n') msg) partial || ownError p msg
-  where
-    partial = [ "No match in field accessor ", "head of an empty list", "tail of an empty list", thetaTreeTooSmall ]
-
--- | Is it an @error@ of the program's?
-ownError :: Program -> String -> Bool
-ownError p msg = any (`isSuffixOf` takeWhile (/= '\n') msg) (map ("Error during interpretation: " ++) (errorMessages p))
-
--- | The messages of the program's @error@s, the first line of each.
-errorMessages :: Program -> [String]
-errorMessages p = concatMap (errorsIn . snd) (functions p)
-  where errorsIn e = [ takeWhile (/= '\n') m | Constant (VError m) <- [node e] ] ++ concatMap errorsIn (getSubExprs e)
+ownRaise :: String -> Bool
+ownRaise msg = any (`isInfixOf` takeWhile (/= '\n') msg)
+  [ "No match in field accessor ", "head of an empty list", "tail of an empty list", thetaTreeTooSmall ]
 
 -- | The parameter types of a binding, read off its leading lambdas.
 paramTypes :: Expr -> [RType]

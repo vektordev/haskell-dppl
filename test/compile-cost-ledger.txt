@@ -285,7 +285,7 @@ collapseMixture O2=72/24M b0=72/24M eval-O2=77K eval-O0=220K
 collapseMixtureDrawBoundCondition O2=72/24M b0=72/24M eval-O2=77K eval-O0=220K
 collapseProduct O2=76/5.9M b0=76/5.8M eval-O2=48K eval-O0=68K
 colorOfObjectBesideWholeMaybe O2=4.7K/220M b0=4.7K/220M eval-O2=120K eval-O0=360K
-comparedFieldBesideTestBothOpen O2=1.2K/24M b0=1.2K/24M
+comparedFieldBesideTestBothOpen O2=1.2K/24M b0=1.2K/24M eval-O2=110K eval-O0=110K
 comparisonAgainstInnerWitnessedLatent O2=320/11M b0=320/11M eval-O2=47K eval-O0=75K
 comparisonOfTwoWitnessedLatents O2=970/47M b0=970/47M eval-O2=97K eval-O0=200K
 comparisonSiblingJacobian O2=320/12M b0=320/12M eval-O2=16K eval-O0=30K
@@ -301,7 +301,7 @@ consLevelsIntCompareMixed O2=1.7K/39M b0=1.7K/39M eval-O2=90K eval-O0=96K
 consLevelsIntLessThan O2=1.4K/30M b0=1.4K/30M eval-O2=76K eval-O0=77K
 constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
 constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
-constantPairBesideTestPartlyOpen O2=500/6.6M b0=500/6.6M
+constantPairBesideTestPartlyOpen O2=500/6.6M b0=500/6.6M eval-O2=70K eval-O0=72K
 constructorTestBesideAccessor O2=4.0K/78M b0=4.0K/78M eval-O2=450K eval-O0=1.1M
 constructorTestBesideFieldOfPairedRecord O2=1.5K/93M b0=1.5K/93M eval-O2=380K eval-O0=3.2M
 constructorTestOfListElement O2=1.1K/32M b0=1.1K/32M eval-O2=320K eval-O0=1.3M

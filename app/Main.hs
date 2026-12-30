@@ -316,7 +316,7 @@ parseSanityCheckOpts = SanityCheckCmd
             <> help "Parameters passed to main, separated by commas: -p '2.0, [1, 2], (0, 7)'. A Float needs its decimal point. A Symbol is a mock network, in one of three forms: (0, SEED), a random one; (1, (VALUE, SEED)), one that favours VALUE; (2, [P, ...]), one with exactly these outputs, as many as the network has. A parameter of function type cannot be given. Without -p they are drawn from the parameters' types, and the report names them. The checks speak only for the parameters that main was at."))
         <*> switch
             ( long "mayFail"
-            <> help "The program may fail by design (a partial operation): a draw or a query that raises is no failure, and probabilities may sum to less than 1.")
+            <> help "The program may raise (a read past the end of a theta tree): a draw or a query that raises is no failure, and probabilities may sum to less than 1.")
   where
     positiveSeconds = auto >>= \s ->
       if s > 0 && s <= 1e9 then return s else readerError "the time must be a positive number of seconds"

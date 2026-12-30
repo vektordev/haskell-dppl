@@ -59,6 +59,7 @@ module SPLL.Lang.Lang (
 , neuralInputType
 , isNeuralInputType
 , containsTensor
+, hasEquality
 , elementAt
 , getFunctionNames
 , lookupNeural
@@ -704,6 +705,21 @@ containsTensor decls = go Set.empty
                , (_, fields) <- cs, (_, ty) <- fields ]
     go _    _             = False
 
+-- | Whether values of a type can be compared with @==@: a function cannot, nor a
+-- theta tree, nor anything that holds one.
+hasEquality :: [ADTDecl] -> RType -> Bool
+hasEquality decls = go Set.empty
+  where
+    go seen ty = case ty of
+      TArrow _ _  -> False
+      TThetaTree  -> False
+      Tuple a b   -> go seen a && go seen b
+      TEither a b -> go seen a && go seen b
+      ListOf a    -> go seen a
+      TADT n | n `Set.notMember` seen ->
+        and [ go (Set.insert n seen) t
+            | ADTDecl{dataName = d, constructors = cs} <- decls, d == n, (_, fields) <- cs, (_, t) <- fields ]
+      _ -> True
 
 getRType :: Value -> RType
 getRType (VBool _) = TBool

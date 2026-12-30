@@ -272,6 +272,14 @@ knownFixtureFailures =
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])
   , ("planRecursiveHelperOnDrawnRead", [ExpectedFailure "python" pythonHoist [7]])
   , ("planRecursiveHelperOnInlineRead", [ExpectedFailure "python" pythonHoist [7]])
+  -- The attributes of a network's object: those whose lottery Python spills into
+  -- statements are drawn before the two-constructor ones left in the expression.
+  , ("accessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
+  , ("caseOnAccessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
+  , ("countConditionalComposedHelperSceneEdit", [ExpectedFailure "python" pythonHoist [2]])
+  , ("crossSlotConditionalSceneEditExceedsParserNesting", [ExpectedFailure "python" pythonHoist [1]])
+  , ("crossSlotIntFieldSwapPassThroughSlot", [ExpectedFailure "python" pythonHoist [13]])
+  , ("crossSlotIntFieldSwapSceneEdit", [ExpectedFailure "python" pythonHoist [10]])
   ]
   where
     textBackends ticket qs = [ ExpectedFailure b ticket qs | b <- ["python", "julia"] ]

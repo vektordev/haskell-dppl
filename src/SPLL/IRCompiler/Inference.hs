@@ -496,7 +496,6 @@ toIRInference meta False (Expr _ (Var "Uniform")) sample =
   return (impossibleWhen (outsideUnitInterval sample) (density (distDensity (semiringOf meta) IRUniform sample) sample))
 toIRInference meta True (Expr _ (Var "Normal")) sample = return (mass (distCumulative (semiringOf meta) IRNormal sample))
 toIRInference meta True (Expr _ (Var "Uniform")) sample = return (mass (distCumulative (semiringOf meta) IRUniform sample))
-toIRInference _ _ (Expr _ (Constant (VError e))) _ = return (detP (IRError e))
 toIRInference meta False (Expr TypeInfo {rType=rt} (Constant value)) sample = do
   let comp = equalityGuard rt (IRConst (fmap failConversion value)) sample
   return (indicatorP (semiringOf meta) comp)
