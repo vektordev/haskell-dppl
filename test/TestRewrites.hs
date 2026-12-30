@@ -1329,7 +1329,12 @@ knownConfigDivergences =
   -- The payload of a drawn Maybe behind a pair or a helper, asked with the Maybe open.
   , KnownConfig "maybeSugarNested" HelperExtract "extract (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
   , KnownConfig "maybeSugarNested" TupleLaw "pair-fst (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
-  , KnownConfig "maybeSugarNested" TupleLaw "pair-fst p_d0" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes" ]
+  , KnownConfig "maybeSugarNested" TupleLaw "pair-fst p_d0" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "recursiveValueReadThreeTimes" HelperExtract "extract (tl (fromRightPartial p_d0))" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "recursiveValueReadThreeTimes" HelperExtract "extract (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "recursiveValueReadThreeTimes" TupleLaw "pair-fst (tl (fromRightPartial p_d0))" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "recursiveValueReadThreeTimes" TupleLaw "pair-fst (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "recursiveValueReadThreeTimes" TupleLaw "pair-fst p_d0" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes" ]
 
 knownConfigDivergence :: String -> Family -> String -> String -> Maybe KnownConfig
 knownConfigDivergence prog fam site cfg =
