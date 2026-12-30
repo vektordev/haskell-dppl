@@ -1123,6 +1123,8 @@ readPassthroughTests = testGroup "readPassthrough"
   , refused "transformedMaybePayload" "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> Obj Red (x - 1.0); Nothing -> Nil }) (ob2 sc)"
   , refused "conditionOnTheMaybePayload"
       "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> if x > 0.0 then Obj Red x else Nil; Nothing -> Nil }) (ob2 sc)"
+  -- Its prob function has no engine, or a wrong one (task plan-engine-refuses-head-of-list-literal).
+  , refused "headOfListOfDrawnSlots" "draw sc = readScene sym in Scene (fromMaybe Nil (head [ob1 sc, Nil])) (ob2 sc)"
   , refused "slotMixedAcrossArms"
       "draw sc = readScene sym in Scene (if Uniform < 0.5 then (case ob1 sc of { Obj _ x -> Obj Red x; Nil -> Nil }) else (case ob2 sc of { Obj _ x -> Obj Red x; Nil -> Nil })) (ob2 sc)"
   ]

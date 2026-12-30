@@ -306,7 +306,7 @@ constant O2=60/1.4M b0=60/1.4M eval-O2=21K eval-O0=22K
 constantListCdfComponentwise O2=220/18M b0=220/18M eval-O2=69K eval-O0=280K
 constantPairBesideTestPartlyOpen O2=500/6.6M b0=500/6.6M eval-O2=70K eval-O0=73K
 constructorTestBesideAccessor O2=4.0K/78M b0=4.0K/78M eval-O2=450K eval-O0=1.1M
-constructorTestBesideFieldOfPairedRecord O2=1.5K/93M b0=1.5K/93M eval-O2=380K eval-O0=3.2M
+constructorTestBesideFieldOfPairedRecord O2=2.4K/130M b0=2.4K/130M eval-O2=140K eval-O0=2.0M
 constructorTestOfListElement O2=1.1K/32M b0=1.1K/32M eval-O2=320K eval-O0=1.3M
 constructorTestOfTupleComponent O2=770/18M b0=770/18M eval-O2=290K eval-O0=950K
 constructorTestThenFieldTestBesideContinuousField O2=360/20M b0=360/20M eval-O2=33K eval-O0=940K

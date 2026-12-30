@@ -2401,6 +2401,24 @@ test_openTailBesideOtherFieldAnswers = testCase "openTailBesideOtherFieldAnswers
        ++ "main = draw e = ([Normal, Uniform], if Uniform < 0.3 then Nil else Obj Normal) in "
        ++ "(tail (fst e), (isNil (snd e), case fst e of { [] -> 0; [_] -> 1; _ -> 2 }))\n"
 
+-- | The corpus program @constructorTestBesideFieldOfPairedRecord@ with a @case@ for its
+-- accessor. It is no corpus program because it crashes where the test is left open (known
+-- issue @caseFieldBesideOpenConstructorTest@), which the mask sweeps ask.
+test_caseFieldBesideConstructorTestAnswers :: TestTree
+test_caseFieldBesideConstructorTestAnswers = testCase "caseFieldBesideConstructorTestAnswers" $ do
+  prog <- either (\e -> assertFailure ("parse error: " ++ show e)) return (tryParseProgram "caseField" src)
+  forM_ [ (VFloat 0.5, 2 :: Int), (VAny, 1) ] $ \(x, dim) ->
+    case runProb defaultCompilerConfig prog [] (VTuple x (VTuple (VBool True) (VFloat 0.5))) of
+      Right res -> do
+        let (p, d) = probDimOf res
+        assertBool ("expected 0.352065, got " ++ show p) (abs (p - 0.3520653267642995) < 1e-9)
+        assertEqual "dim" dim d
+      Left e -> assertFailure e
+  where
+    src = "data T = L a::Float, b::Float | M c::Float\n"
+       ++ "main = draw e = (Uniform, L Normal Uniform) in draw r = e in "
+       ++ "(fst r, (isL (snd e), case snd r of { L x _ -> x; M _ -> 0.0 }))\n"
+
 -- | Task short-gaussian-trajectory-module-larger-than-long: a function with at
 -- most @--marginalSlots@ correlated slots gets a probability variant per mask,
 -- each compiled from the program with the masked slots unobserved. The
@@ -3934,7 +3952,7 @@ test_planHelperOnFoldResultMatchesDense = testCase "planHelperOnFoldResultMatche
         [ ("value",     3, "main sym = draw ds = readDigits sym in isValid (checksumSum 1 ds)")
         , ("bool",      3, "main sym = draw ds = readDigits sym in if isValidB (checksumSum 1 ds) then 1 else 0")
         , ("cmp",       3, "main sym = draw ds = readDigits sym in if isValid (checksumSum 1 ds) > 0 then 1 else 0")
-        , ("shared",    2, "agree ds s = if isDCons ds then (if dig ds == s then 1 else 0) else 0\nmain sym = draw ds = readDigits sym in agree ds (checksumSum 1 ds)")
+        , ("shared",    2, "agree ds s = case ds of { DCons d _ -> if d == s then 1 else 0; DEnd -> 0 }\nmain sym = draw ds = readDigits sym in agree ds (checksumSum 1 ds)")
         , ("twoSplits", 2, "same a b = if a == b then 1 else 0\nmain sym = draw ds = readDigits sym in same (checksumSum 1 ds) (digitSum ds + 5)")
         ]
       -- per level: DEnd/DCons flags, then the ten digit slots
@@ -3984,7 +4002,7 @@ test_planSharedFoldValueMatchesDense = testCase "planSharedFoldValueMatchesDense
         , ("boundOnce", 3, "main sym = draw ds = readDigits sym in draw s = checksumSum 1 ds in if (s == 0) || (s == 10) then 1 else 0")
         , ("doubled",   3, "main sym = draw ds = readDigits sym in if (checksumSum 1 ds) + (checksumSum 1 ds) > 20 then 1 else 0")
         , ("viaHelper", 3, "main sym = draw ds = readDigits sym in if isValidB (digitSum ds) || ((digitSum ds) > 12) then 1 else 0")
-        , ("clashing",  2, "headOr ds = if isDCons ds then dig ds else 0\nmain sym = draw ds = readDigits sym in if ((checksumSum 1 ds) == 0) || ((checksumSum 1 ds) == headOr ds) then 1 else 0")
+        , ("clashing",  2, "headOr ds = case ds of { DCons d _ -> d; DEnd -> 0 }\nmain sym = draw ds = readDigits sym in if ((checksumSum 1 ds) == 0) || ((checksumSum 1 ds) == headOr ds) then 1 else 0")
         ]
       logits = [ 0.1818, 0.8182, 0.1356, 0.1525, 0.0678, 0.0508, 0.1525, 0.1356, 0.0508, 0.0339, 0.1356, 0.0849
                , 0.1429, 0.8571, 0.2143, 0.0238, 0.1667, 0.1905, 0.0714, 0.0238, 0.2143, 0.0476, 0.0238, 0.0238
@@ -7826,6 +7844,7 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_drawChainCompileTimePolynomial
   , test_totalReadsCompileTimePolynomial
   , test_openTailBesideOtherFieldAnswers
+  , test_caseFieldBesideConstructorTestAnswers
   , test_shortGaussianTrajectoryVariantsCompact
   , test_nestedEqualityChainAnyArmConstant
   , test_setWitnessNestedDrawIfLinear

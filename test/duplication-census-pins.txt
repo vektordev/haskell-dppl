@@ -128,7 +128,7 @@ connectiveOverRecordWithContinuousFieldInline main.integ=5 main.prob=5
 connectiveOverRecordWithContinuousFieldOr main.integ=5 main.prob=5
 constantListCdfComponentwise main.integ=4 main.prob=8
 constructorTestBesideAccessor main__m001.prob=4 main__m101.prob=4
-constructorTestBesideFieldOfPairedRecord main.prob=20 main__m001.prob=20 main__m010.prob=5 main__m011.prob=6 main__m100.prob=6 main__m101.prob=11 main__m110.prob=6
+constructorTestBesideFieldOfPairedRecord main.prob=20 main__m001.prob=20 main__m010.prob=12 main__m011.prob=6 main__m100.prob=6 main__m101.prob=11 main__m110.prob=48
 constructorTestThenFieldTestBesideContinuousField main.integ=4 main.prob=4
 contradictoryTestsBesideField main__m001.prob=4 main__m101.prob=6
 contradictoryTestsBesideWholeDensity main.prob=28

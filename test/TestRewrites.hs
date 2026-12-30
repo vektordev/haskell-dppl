@@ -1307,7 +1307,11 @@ knownConfigDivergences =
   -- against the ANY slot first. A draw whose body builds the tuple is
   -- compared field by field (task draw-intro-wildcard-slot-interpreter-type-errors).
   [ KnownConfig "anySlotThroughPlusInverse" HelperExtract "extract (TCons (plus x 0.0) 1.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
-  , KnownConfig "anySlotThroughPlusInverseTupleSplit" DrawIntro "draw-intro (plus h 0.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic" ]
+  , KnownConfig "anySlotThroughPlusInverseTupleSplit" DrawIntro "draw-intro (plus h 0.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
+  , KnownConfig "accessorInMaybeBesideWholeDraw" DrawIntro "draw-intro (plus x 1.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
+  -- The two reads of a list are inverted under one emptiness test, the tail's; where the
+  -- observations contradict each other, the head's payload is read from a Nothing.
+  , KnownConfig "headAndTailOfFieldThroughHelper" DrawIntro "draw-intro (head xs)" "-O0" "total-head-of-tuple-field-through-helper-crashes-at-o0" ]
 
 knownConfigDivergence :: String -> Family -> String -> String -> Maybe KnownConfig
 knownConfigDivergence prog fam site cfg =

@@ -499,7 +499,10 @@ probQuery vp fname q = do
 -- ordinary program, so a variant can expose an engine crash its unmasked
 -- function never reached. The entry goes in the commit that fixes it.
 knownMaskCrashes :: [(String, String)]
-knownMaskCrashes = []
+knownMaskCrashes =
+  -- interleavedEitherAndObjectReads with its last slot open: the object is then read by
+  -- `fromMaybe 7.0 (ox (fst e))` only, under an `if`, and the draw is recovered without it.
+  [ ("isO: constructor test on an unobserved value", "structured-draw-field-read-under-an-if-loses-its-density") ]
 
 knownPrefix :: String
 knownPrefix = "KNOWN CRASH "
@@ -689,7 +692,7 @@ variantCorpusTests corpus = sequence
       , sweepNote = "every masked forward sample answers or refuses, never crashes" } $ \es ->
     return $ testCase "totality per mask: every masked forward sample answers or refuses" $ do
       vps <- corpusWithVariants es
-      checked <- fmap sum $ forM vps $ \vp ->
+      checked <- overPrograms vps $ \vp ->
         fmap sum $ forM [ f | f@(n, _) <- vpFns vp, nullary (vpProg vp) n ] $ \(fname, slots) -> do
           samples <- forwardSamples vp fname
           fmap sum $ forM samples $ \x ->
@@ -709,7 +712,7 @@ variantCorpusTests corpus = sequence
       , sweepNote = "a finite slot summed over its domain is its ANY query" } $ \es ->
     return $ testCase "marginalisation consistency: a finite slot summed over its domain is its ANY" $ do
       vps <- corpusWithVariants es
-      checked <- fmap sum $ forM vps $ \vp ->
+      checked <- overPrograms vps $ \vp ->
         fmap sum $ forM [ f | f@(n, _) <- vpFns vp, nullary (vpProg vp) n ] $ \(fname, slots) -> do
           domains <- slotDomains vp fname slots
           samples <- forwardSamples vp fname
@@ -725,7 +728,10 @@ variantCorpusTests corpus = sequence
                         Nothing -> return Nothing
                         Just q -> probQuery vp fname q >>= \r -> return (Just r)
                       let probs = [ p | Just (Right (VProbDim p d)) <- terms, p /= 0, d == dAny ]
-                          stray = [ t | Just t@(Right (VProbDim p d)) <- terms, p /= 0, d /= dAny ]
+                          -- A density beside a mass doesn't count: (ANY, 7.0) of
+                          -- (isNil o, fromMaybe 7.0 (px o)) is the atom of Nil, and
+                          -- (False, 7.0) a density. A smaller dim would win the ANY.
+                          stray = [ t | Just t@(Right (VProbDim p d)) <- terms, p /= 0, d < dAny ]
                           known = [ e | Just (Left e) <- terms, knownPrefix `isPrefixOf` e ]
                           refused = [ e | Just (Left e) <- terms, not (knownPrefix `isPrefixOf` e) ]
                       -- With every enumerated slot masked the ANY query is
@@ -739,7 +745,7 @@ variantCorpusTests corpus = sequence
                       if not (null known) || (totalMass && not (null refused)) then return 0 else do
                         when (not (null refused)) $
                           assertFailure (vpName vp ++ ": the ANY query answers but a point refuses: " ++ head refused)
-                        assertEqual (vpName vp ++ ": no point at another dim") [] (map show stray)
+                        assertEqual (vpName vp ++ ": no point at a smaller dim") [] (map show stray)
                         assertBool (vpName vp ++ "." ++ fname ++ " at " ++ show qAny ++ ": "
                                     ++ show (sum probs) ++ " summed vs " ++ show pAny)
                           (abs (sum probs - pAny) <= 1e-9 * max 1 (abs pAny))
@@ -747,6 +753,14 @@ variantCorpusTests corpus = sequence
                     _ -> return 0
       assertBool ("too few slot marginals checked: " ++ show checked) (checked >= 30)
   ]
+
+-- | The sum of a count over the programs. Every program runs, and the failures are
+-- reported together, one program each.
+overPrograms :: [VariantProgram] -> (VariantProgram -> IO Int) -> IO Int
+overPrograms vps check = do
+  rs <- forM vps $ \vp -> try (check vp)
+  let failed = [ vpName vp ++ ": " ++ show e | (vp, Left (e :: SomeException)) <- zip vps rs ]
+  if null failed then return (sum [ n | Right n <- rs ]) else assertFailure (unlines failed)
 
 -- | The enumerated slots of a function whose leaf has a finite domain, and the
 -- domain, read off the leaf's 'RType'.

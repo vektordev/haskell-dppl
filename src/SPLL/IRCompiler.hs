@@ -630,7 +630,10 @@ generateTupleComponentNormalFunctions meta baseName expr =
       Var x -> lookup x env
       InjF (Named "fst") [a] -> (,) False . extend "_fst" <$> readProjection env a
       InjF (Named "snd") [a] -> (,) False . extend "_snd" <$> readProjection env a
-      InjF (Named "head") [Expr _ (InjF (Named "Cons") [a, _])] -> (,) True <$> readProjection env a
+      -- Not over a drawn read's slots: the prob function doesn't answer there, and a
+      -- writeLogits asks it (task plan-engine-refuses-head-of-list-literal).
+      InjF (Named "head") [Expr _ (InjF (Named "Cons") [a, _])]
+        | Set.null (freeVarsExpr a `Set.intersection` Set.fromList (map fst env)) -> (,) True <$> readProjection env a
       InjF (Named "fromRightPartial") [a] | Just (True, r) <- projection env a -> Just (False, r)
       InjF (Named n) [a]
         | Just step <- lookup n fieldPaths -> (,) False . extend step <$> readProjection env a

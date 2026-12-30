@@ -328,8 +328,10 @@ the data flow rather than for "encode"/"decode" — those words used to collide
 - **A network's own Gaussian passed through** keeps its `(mu, sigma)`: a field read
   off a network's output, directly, through a `draw`, by a `case`, or as the payload of the
   `Maybe` that `px o` answers (`case px o of { Just x -> Obj Red x; Nothing -> Nil }`),
-  also where the object comes out of a list literal
-  (`IRCompiler.generateTupleComponentNormalFunctions`). A field that is computed with, or
+  also where a `case` takes the object out of a list literal, or `head` out of one of
+  network reads (`IRCompiler.generateTupleComponentNormalFunctions`). `head` over the slots
+  of a drawn read (`draw sc = r s in .. head [ob1 sc, ob2 sc] ..`) gets no writeLogits, the
+  probability query having no engine there (task `plan-engine-refuses-head-of-list-literal`). A field that is computed with, or
   that a condition reads, has no such parameters, and a helper's body is not entered: then
   there is no writeLogits.
 - **Correlated slots are encoded independently, with a warning** (task

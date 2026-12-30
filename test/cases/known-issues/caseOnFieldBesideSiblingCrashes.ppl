@@ -1,0 +1,2 @@
+data T = L a::Float, b::Float | M c::Float
+main = draw e = (Uniform, L Normal Uniform) in (fst e, case snd e of { L x _ -> x; M _ -> 0.0 })
