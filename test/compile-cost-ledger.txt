@@ -11,7 +11,7 @@
 # floor 5.0M), updated with
 #   NEST_UPDATE_COST_LEDGER=1 stack test haskell-dppl:test:haskell-dppl-test --ta '-p /Interpreter/'
 # ghc 9.6.7 x86_64-linux
-# total O2=1.3M/64G b0=1.3M/65G
+# total O2=1.3M/63G b0=1.3M/64G
 absNTopLevelSetWitness O2=530/26M b0=530/26M eval-O2=67K eval-O0=84K
 accessorBesideItsDefault O2=1.7K/48M b0=1.7K/48M eval-O2=120K eval-O0=140K
 accessorBesideTestOpen O2=1.1K/28M b0=1.1K/28M eval-O2=130K eval-O0=270K
@@ -589,7 +589,7 @@ intTimesNegativeInlineCdf O2=250/61M b0=250/61M eval-O2=62K eval-O0=690K
 interleavedColorsAndTest O2=13K/360M b0=13K/360M eval-O2=210K eval-O0=630K
 interleavedConstructorTests O2=23K/570M b0=23K/570M eval-O2=120K eval-O0=1.5M
 interleavedEitherAndObjectReads O2=11K/450M b0=11K/450M eval-O2=140K eval-O0=370K
-interleavedListAndObjectTests O2=16K/780M b0=16K/780M eval-O2=86K eval-O0=630K
+interleavedListAndObjectTests O2=14K/400M b0=14K/400M eval-O2=88K eval-O0=320K
 interleavedReadsThenTests O2=15K/380M b0=15K/380M eval-O2=190K eval-O0=460K
 interleavedTestsAndFields O2=14K/360M b0=14K/360M eval-O2=250K eval-O0=830K
 isLeftAndFromLeftOfTupleField O2=1.7K/57M b0=1.7K/57M eval-O2=61K eval-O0=160K
@@ -808,7 +808,7 @@ ofRealLeafCountingCurriedThreshold O2=1.1K/35M b0=1.1K/34M eval-O2=120K eval-O0=
 ofRealLeafCountingInlineReads O2=900/28M b0=900/28M eval-O2=120K eval-O0=140K
 ofRealLeafCountingReadsPosition O2=1.1K/34M b0=1.1K/34M eval-O2=120K eval-O0=140K
 ofRealLeafCountingSharedPredicate O2=1.2K/35M b0=1.3K/46M eval-O2=680K eval-O0=890K
-openHeadBetweenReadsOfOtherList O2=18K/630M b0=18K/630M eval-O2=57K eval-O0=130K
+openHeadBetweenReadsOfOtherList O2=11K/340M b0=11K/340M eval-O2=54K eval-O0=98K
 openObjectBesideHeadAndTest O2=9.6K/440M b0=9.6K/440M eval-O2=400K eval-O0=7.0M
 openTailBesideHeadAndNestedTest O2=11K/530M b0=11K/530M eval-O2=300K eval-O0=3.3M
 openTailBesideHeadAndTest O2=9.6K/430M b0=9.6K/430M eval-O2=480K eval-O0=12M
@@ -922,7 +922,7 @@ productSceneDiscreteCount O2=9.6K/290M b0=7.5K/190M eval-O2=3.1G eval-O0=21G
 projectionDiscardsTransformedDraw O2=88/2.0M b0=88/2.0M eval-O2=7.7K eval-O0=8.0K
 randomLeadingArgumentIntoMutualRecursion O2=1.1K/140M b0=280/72M eval-O2=150K eval-O0=290K
 readme O2=900/33M b0=900/33M eval-O2=76K eval-O0=170K
-readsOfMixtureOfScenes O2=4.4K/580M b0=4.4K/580M eval-O2=360K eval-O0=62M
+readsOfMixtureOfScenes O2=8.5K/410M b0=8.5K/410M eval-O2=1.9M eval-O0=42M
 readsOfTwoObjectsInScene O2=2.3K/140M b0=2.3K/140M eval-O2=1.1M eval-O0=24M
 recipAcrossPoleAtoms O2=330/48M b0=330/48M eval-O2=74K eval-O0=640K
 recipAcrossPoleCdf O2=150/6.7M b0=150/6.7M eval-O2=63K eval-O0=77K

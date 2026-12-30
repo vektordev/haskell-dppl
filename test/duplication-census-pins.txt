@@ -252,7 +252,7 @@ intTimesNegativeInlineCdf main.integ=48 main.prob=4
 interleavedColorsAndTest main.prob=4 main__m0010.prob=3 main__m0111.prob=9 main__m1000.prob=4 main__m1011.prob=22 main__m1110.prob=22
 interleavedConstructorTests main.prob=12 main__m0001.prob=6 main__m0010.prob=4 main__m0011.prob=4 main__m0100.prob=10 main__m0110.prob=4 main__m0111.prob=3 main__m1000.prob=6 main__m1001.prob=4 main__m1100.prob=4
 interleavedEitherAndObjectReads main__m0010.prob=4 main__m0111.prob=4 main__m1010.prob=4 main__m1110.prob=22
-interleavedListAndObjectTests main.prob=4 main__m0001.prob=4 main__m0010.prob=4 main__m0011.prob=4 main__m0100.prob=4 main__m0101.prob=4 main__m0110.prob=4 main__m0111.prob=4 main__m1000.prob=4 main__m1001.prob=4 main__m1100.prob=4 main__m1101.prob=4
+interleavedListAndObjectTests main.prob=12 main__m0001.prob=6 main__m0010.prob=12 main__m0011.prob=6 main__m0100.prob=4 main__m0101.prob=4 main__m0110.prob=4 main__m0111.prob=4 main__m1000.prob=12 main__m1001.prob=6 main__m1010.prob=49 main__m1011.prob=5 main__m1100.prob=4 main__m1101.prob=4 main__m1110.prob=26
 interleavedReadsThenTests main.prob=6 main__m0100.prob=6 main__m0111.prob=9 main__m1000.prob=4 main__m1011.prob=22 main__m1100.prob=4
 interleavedTestsAndFields main.prob=4 main__m0010.prob=4 main__m0011.prob=4 main__m0110.prob=4 main__m0111.prob=3 main__m1000.prob=4 main__m1011.prob=22 main__m1110.prob=22
 isLeftAndFromLeftOfTupleField main.prob=22 main__m01.prob=4 main__m10.prob=4
@@ -319,7 +319,7 @@ observePredicateParameterLambda main.prob=4
 ofRealLeafCountingCurriedThreshold match.integ=3 match.prob=3
 ofRealLeafCountingReadsPosition match.integ=3 match.prob=3
 ofRealLeafCountingSharedPredicate match.integ=3 match.prob=3
-openHeadBetweenReadsOfOtherList main.prob=195 main__m0001.prob=18 main__m0010.prob=72 main__m0011.prob=31 main__m0100.prob=89 main__m0101.prob=5 main__m0110.prob=20 main__m0111.prob=5 main__m1000.prob=5 main__m1001.prob=13 main__m1010.prob=72 main__m1011.prob=14 main__m1100.prob=17 main__m1101.prob=6 main__m1110.prob=32
+openHeadBetweenReadsOfOtherList main.prob=99 main__m0010.prob=14 main__m0011.prob=14 main__m0100.prob=22 main__m0110.prob=14 main__m0111.prob=4 main__m1010.prob=14 main__m1011.prob=11 main__m1110.prob=26
 openObjectBesideHeadAndTest main.prob=16 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=12 main__m101.prob=4 main__m110.prob=8
 openTailBesideHeadAndNestedTest main.prob=28 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=28 main__m101.prob=4 main__m110.prob=12
 openTailBesideHeadAndTest main.prob=16 main__m001.prob=4 main__m010.prob=12 main__m011.prob=4 main__m100.prob=12 main__m101.prob=4 main__m110.prob=8
@@ -373,7 +373,7 @@ planSceneFloatPassthroughSharedSlot main.prob=5
 planSumWithSunkDiscreteDraw main.integ=3 main.prob=3 numRed.prob=4
 productSceneDiscreteCount main.integ=19 main.prob=19
 readme main.integ=4 main.prob=4
-readsOfMixtureOfScenes main.prob=56 main__m001.prob=16 main__m010.prob=28 main__m011.prob=8 main__m100.prob=56 main__m101.prob=16 main__m110.prob=28
+readsOfMixtureOfScenes main.prob=48 main__m001.prob=16 main__m010.prob=24 main__m011.prob=8 main__m100.prob=48 main__m101.prob=16 main__m110.prob=14
 readsOfTwoObjectsInScene main.prob=26 main__m01.prob=8 main__m10.prob=4
 recipAcrossPoleAtoms main.integ=3 main.prob=4
 recipArgumentDrawNamesakeCdf main.integ=13 main.prob=13

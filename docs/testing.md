@@ -1157,8 +1157,9 @@ things on it:
 A variant known to diverge under a config is listed in
 `knownConfigDivergences` with its tracking task. An entry that stops
 diverging fails. There is no `known-issues/` pin for these, because a
-`broken` pin runs at the default `-O2` only. Cost is about 220 s wall on 4
-cores, most of it `gaussianTrajectory4`'s 235 variants.
+`broken` pin runs at the default `-O2` only. Cost is about 1700 s wall on 4
+cores (2026-12-30): four compiles of each variant, so a program with a hundred sites
+and a large compile takes a minute alone.
 
 ## Slow and Aspirational tests
 
@@ -1657,12 +1658,11 @@ a location (ghc-prim's cons cell, typically) was allocated inside a library:
 a `String` built by `readFile`, `show`, `lines` or the like.
 
 **The bound.** A full `NEST_SLOW_TESTS=1 NEST_FULL_TESTS=1` run of the
-main binary peaks at 4.5 GB of anonymous memory, children included, and 4.8 GB
-with page cache (1.5 GB maximum residency, 4.1 GB GHC heap, 4472 s): one run
-on 2026-12-28, at commit `8ca24692`, on a claude.ai cloud VM (4 cores, 15 GB,
+main binary peaks at 5.0 GB of anonymous memory, children included, and 5.1 GB
+with page cache (1.8 GB maximum residency, 4.8 GB GHC heap, 4458 s): one run
+on 2026-12-30, on branch `no-partial-functions` after `e483fead`, on a claude.ai cloud VM (4 cores, 15 GB,
 no swap), in a cgroup v1 limited to 7 GB, `total_rss` sampled every 0.5 s,
-GB = 1000 MiB (docs-repo task
-`sanity-check-endless-module-test-grows-a-list`). Peaks differ between
+GB = 1000 MiB. The rewrite sweeps are not what sets it: alone, they peak at 1.2 GB. Peaks differ between
 machines, so compare only runs from the same one (docs-repo investigation
 `slow-tier-main-binary-exceeds-7g-cap-again`). The corpus binary peaks at
 1.4 GB (527 s; 2026-12-12, investigation `slow-tier-memory-slimming`). More
