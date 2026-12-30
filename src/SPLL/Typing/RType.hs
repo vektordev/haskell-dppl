@@ -14,7 +14,6 @@ module SPLL.Typing.RType
   , Scheme(..)
   , matches
   , greaterType
-  , satisfiesClass
   , constraintTV
   ) where
 
@@ -94,23 +93,6 @@ greaterType (ListOf t1) NullList = Just $ ListOf t1
 greaterType NullList (ListOf t1)  = Just $ ListOf t1
 greaterType t1 t2 | t1 `matches` t2 =  Just t1
 greaterType _ _ = Nothing
-
-satisfiesClass :: ClassConstraint -> RType -> Bool
-satisfiesClass (CNum _)        TFloat = True
-satisfiesClass (CNum _)        TInt   = True
-satisfiesClass (CFractional _) TFloat = True
-satisfiesClass (COrd _)        TFloat = True
-satisfiesClass (COrd _)        TInt   = True
-satisfiesClass (CEq _)         TFloat = True
-satisfiesClass (CEq _)         TInt   = True
-satisfiesClass (CEq _)         TBool  = True
-satisfiesClass (CEq _)         TSymbol = True
-satisfiesClass (CEq _)         (TADT _) = True
-satisfiesClass (CDiscrete _)   TBool  = True
-satisfiesClass (CDiscrete _)   TSymbol = True
-satisfiesClass (CDiscrete _)   (TADT _) = True
-satisfiesClass (CDiscrete _)   TInt   = True
-satisfiesClass _               _      = False
 
 -- Extract the TVarR from any ClassConstraint
 constraintTV :: ClassConstraint -> TVarR

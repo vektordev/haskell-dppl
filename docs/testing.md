@@ -232,8 +232,8 @@ It checks any program (`SPLL.SanityCheck`). The program's own samples are the qu
   `(2, [P, ...])`, one with exactly these outputs, as many as the network has. A parameter of
   function type cannot be given. Without `-p` the command picks a value of each type, and the report names them
   (`main at:`). The checks speak only for the parameters that `main` was at.
-- `--mayFail`: the program raises by design (a partial operation, `error`), and that is no
-  failure.
+- `--mayFail`: the program may raise (a read past the end of a theta tree, all that is left in
+  source), and that is no failure.
 - `--seed N` (0): of the draws and of the picked parameters.
 - The options for all commands go before `sanity-check`. `-I` leaves the cumulative variant
   out. Many programs whose answer, or a helper's, is an ADT or a tuple need it to pass check
@@ -275,7 +275,7 @@ linear, scalar one at the given `-O`.
 | 7 | P(ANY) is not 1 | `Invariants.anyIsOne`: `Corpus.MarginalAnyIsOne`, `TestFuzz` |
 | 8 | a discrete program's probabilities don't sum to 1 | `Invariants.massProblem`: `End2End.Normalization` |
 | 9 | log space answers differently | `Invariants.logMatchesLinear`: `Corpus.LogSpaceMatchesLinear` |
-| 10 | the compiler crashes, an admitted query type is refused, crashes or is missing, or a function raises with no made-up argument to blame, but for an `error` written into a helper | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
+| 10 | the compiler crashes, an admitted query type is refused, crashes or is missing, or a function raises with no made-up argument to blame | `SanityCheck.Admission`: `prop_Fuzz_AdmissionTotality` |
 | 11 | the IR contract is broken before or after the optimizer, in any compile made | `SanityCheck.Contract`: `IRContract` |
 | 12 | an emitted module does not compile in `python3`, or passes a limit that the backends keep (`Kept`) | `SPLL.TestKit.PythonLimits`: `End2End.PythonLimits` |
 | `-k` | topK at threshold 0 differs, or at the cutoff raises a probability | `Invariants.sameAnswer`, `neverInflates`: `Corpus.TopK*`, `TestFuzz` |
@@ -307,8 +307,8 @@ too (`SPLL.TestKit.PythonSession`, `nest-ir/python_session.py`).
   interpreter's log-space compile tells (`linearLoses`, as in check 5). So a program whose
   density is 0 at its own draws fails here as well as in check 5. This sees a value that the
   program cannot give, not one that comes too often: always drawing 1 from a coin passes.
-- **Its own raises.** A raise of the kind that the program itself can make (a partial operation,
-  `error`, a read past a theta tree) is excused if the interpreter's sampler raised in this
+- **Its own raises.** A raise of the kind that the program itself can make (a read past a
+  theta tree) is excused if the interpreter's sampler raised in this
   run, whatever the two raises are, or at picked arguments. Otherwise the module
   is blamed, once chance does not explain it: with `m` draws by the module, `n` by the
   interpreter, and each draw as likely to raise, `k` raises are all the module's with
@@ -379,8 +379,9 @@ behind the other. Check 3 has a third, for the module's own draws.
 | refused | `refused` | exit 0; the headline names it (`ok; no verdict: check 9 (cumulative)`) |
 | no evidence | `no evidence` | the same |
 
-What leads to each, by check. "Raises" is the program's own raise: a partial operation
-outside its domain, or `error` (`Admission.ownRaise`). "Picked" means that the command made
+What leads to each, by check. "Raises" is the program's own raise: a read past the end
+of a theta tree (`Admission.ownRaise`; it also knows the partial reads that only the compiler
+can make). "Picked" means that the command made
 up `main`'s arguments, without `-p`.
 
 | check | violated | does not apply | refused | no evidence | out of time | no value |
@@ -396,7 +397,7 @@ up `main`'s arguments, without `-p`.
 | 6 | raises, or crashes | | | | no draw finished; one took over half the time | raises at a picked argument; under `--mayFail`, every draw raises |
 | 7 | not 1 (under `--mayFail`: above 1), or no answer | `--pruneAnyChecks` | raises under `--mayFail` | | no answer in time | as check 1 |
 | 8 | the sum is above 1, or below it once nothing new turns up (not under `--mayFail`) | a density; over 1000 values | no probability at a draw (check 5 judges that) | the draws may not have found every value, in the time or in 20000 draws | no value was judged in the time | as check 1 |
-| 10 | the compiler crashes; an admitted query is missing, refused statically or crashes; a raise in a helper without parameters, but for an `error` of its own, or in `main` without picked arguments (not under `--mayFail`) | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
+| 10 | the compiler crashes; an admitted query is missing, refused statically or crashes; a raise in a helper without parameters, or in `main` without picked arguments (not under `--mayFail`) | | | | an evaluation of `main`, or of a helper without parameters, is cut short | `main` raises at a picked argument |
 | 11 | an environment does not type-check | | nothing was compiled | | | |
 | per-value | a vector disagrees with the point queries | | the function is refused; a helper raises at made-up arguments | every element too small to compare | as check 2 | as check 1 |
 
@@ -425,8 +426,7 @@ fails there.
   are not taken. A helper's arguments are made
   up too, and `-p` does not set them; the report names them. A helper without parameters has
   none to blame, and its raise fails check 10
-  (`Admission.ownRaises`). Its own `error` does not: the author wrote it, as for a case that
-  nobody reaches, and one that does reach `main` is reported there. Any other exception is a crash, and always a violation.
+  (`Admission.ownRaises`). Any other exception is a crash, and always a violation.
 - **Tolerance** (`configTolerance`). Two compiles may differ by 1e-6 relatively.
   Probabilities and cumulative values (dim 0) also by 1e-14 absolutely, for the rounding of
   `1 - p`. Densities get no such floor: in many dimensions they are tiny. An agreement

@@ -209,7 +209,8 @@ declaration and runs it. Two things are still V-deep: `main`'s own
 200-parenthesis limit at V = 200 (docs-repo task
 `writelogits-cons-chain-nests-v-deep`); and `constructorLottery`, the same
 if-chain over an ADT's constructors, which only bites an ADT with ~100
-constructors and is left as it is.
+constructors and is left as it is. Its last constructor is what remains, without a
+test, so weights that are all 0 pick the last one, as the categorical index does.
 
 ## The CDF of a read sums its point masses
 
@@ -351,6 +352,16 @@ the data flow rather than for "encode"/"decode" — those words used to collide
   harness's `End2EndTesting.endpointPlan` resolves the same fitted plan.
   Pinned by `WriteLogits.outputSupport` and
   `test/cases/neural/writeLogits_sum_wider_than_registry`.
+- **Constructors without a slot** (task `no-partial-functions-audit-remaining`). A layout
+  may lack a constructor: an `of` clause that leaves it out, or a depth limit. If the
+  function's support does not exclude it at that position (`AutoNeural.layoutGaps`), the
+  compile warns (`CompileWarnings.WriteLogitsConstructorGap`), and the writeLogits first
+  asks the function's own prob for its mass there and raises, naming it, if that is
+  above 1e-9. Without it the vector was silently the law given that the constructor
+  doesn't occur. It is not a static refusal because the support over-approximates: a
+  `case` has to write an arm for the constructor the network never answers
+  (`case r s of { A -> B; B -> A; D -> D }` with `of {A | B}`), and a recursion over a
+  depth-limited read has no known support, and both write a right vector.
 - A third, historical direction (`source -> Symbol`, once called "Encoder")
   named an external network with no SPLL call site; it has been removed and
   is rejected at validation (`SPLL.Validator.validateNeuralShape`).

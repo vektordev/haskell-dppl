@@ -99,7 +99,7 @@ import SPLL.Prelude
 import SPLL.ReservedNames (perValuePointSuffix)
 import SPLL.Rewrites (allRewrites)
 import SPLL.SanityCheck.Admission
-  ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, cutAtMadeUp, errorMessages, irErrorRaise, overPromises, ownRaise, ownRaises
+  ( AdmissionOpts(..), AdmissionReport(Checked), admissionReport, admissionVerdicts, cutAtMadeUp, irErrorRaise, overPromises, ownRaise, ownRaises
   , renderViolation, unfinished, violations )
 import qualified SPLL.SanityCheck.Admission as Admission
 import SPLL.SanityCheck.Backends
@@ -336,8 +336,8 @@ within opts seconds act = do
     Left e | Just why <- outgrew e -> performMajorGC >> return (Left why)
            | otherwise -> throwIO e
 
--- | What a raise of the program's own means: a partial operation outside its domain, or
--- its @error@ ('ownRaise').
+-- | What a raise of the program's own means: a partial operation outside its domain
+-- ('ownRaise').
 data Raising
   = RaiseFails
   | RaiseAllowed    -- ^ @--mayFail@: it is counted and reported.
@@ -545,7 +545,6 @@ askWhy :: Either CompilerError IRValue -> IO (Either Unanswered IRValue)
 askWhy q = do
   r <- trySync (evaluate (either (\e -> length e `seq` q) (\v -> length (show v) `seq` q) q))
   return (case r of
-    -- With the prefix of an 'IRError', which 'ownRaise' looks for.
     Left e -> Left ((if isJust (irErrorRaise (show e)) then RefusedQuery else CrashedQuery) (firstLine (show e)))
     Right (Left err) -> Left (RefusedQuery (firstLine err))
     Right (Right v) -> either (Left . RefusedQuery) Right (answered (Right v)))
@@ -765,7 +764,7 @@ runQueries opts prog conf raising seen env sawUnoptimized args = do
     prob e = runProbWith oracle e point args
     cdf e = runIntegWith oracle e point args
     otherLevel = if optimizerLevel conf == 0 then 2 else 0
-    excused err = raising /= RaiseFails && ownRaise prog err
+    excused err = raising /= RaiseFails && ownRaise err
 
     hasCdf = isJust (integFun (lookupIREnv point (checkedEnv env)))
     parts = Densities : [ Cumulative | hasCdf ]
@@ -834,7 +833,7 @@ runQueries opts prog conf raising seen env sawUnoptimized args = do
       return $ case r of
         Right v -> Compared (at <$> cumulativeProblem v)
         Left no | excused (noAnswerText no) -> Raises (at (noAnswerText no))
-        Left (RefusedQuery why) | not (ownRaise prog why) -> Declined (at why)
+        Left (RefusedQuery why) | not (ownRaise why) -> Declined (at why)
         Left no -> Compared (Just (at ("no answer: " ++ noAnswerText no)))
 
     withCompile config@(name, _) k = do
@@ -885,7 +884,7 @@ runQueries opts prog conf raising seen env sawUnoptimized args = do
         checkAt stream rule as
           | isNothing (probFun (lookupIREnv f (checkedEnv env))) =
               return (NotChecked NoAnswer (firstLine (either id (const "") (runProbWith oracle env f as VAny))))
-          | otherwise = named <$> overSamples opts rule stream (subjectWith prog oracle env (f, pointName prog f) as) [Whole]
+          | otherwise = named <$> overSamples opts rule stream (subjectWith oracle env (f, pointName prog f) as) [Whole]
                                               [perValueAt rule as VAny] (\x -> [perValueAt rule as x])
         named os = case os of
           [(_, Held how)] -> Held (f ++ ": " ++ how)
@@ -901,7 +900,7 @@ runQueries opts prog conf raising seen env sawUnoptimized args = do
           return $ case either (\e -> [firstLine (show e)]) id problems of
             [] | tiny -> Lost
                | otherwise -> Compared Nothing
-            m : _ | rule /= RaiseFails && ownRaise prog m -> Raises (at m)
+            m : _ | rule /= RaiseFails && ownRaise m -> Raises (at m)
                   | otherwise -> Compared (Just (at m))
 
 -- ---------------------------------------------------------------------------
@@ -1085,7 +1084,7 @@ moduleAgrees opts prog raising seen exact drawn mode conf reference args src
 
     judge method f x expected answer = case (expected, answer) of
       -- What may raise by design still raises in both.
-      (Left why, Right _) | raising == RaiseAllowed, RefusedQuery _ <- why, ownRaise prog (noAnswerText why) -> onlyModule why
+      (Left why, Right _) | raising == RaiseAllowed, RefusedQuery _ <- why, ownRaise (noAnswerText why) -> onlyModule why
       (Left why, _) | noFault why -> Raises (at (noAnswerText why))
       (Left why, Left _) -> Declined (at (noAnswerText why))
       (Left why, Right _) -> onlyModule why
@@ -1102,15 +1101,14 @@ moduleAgrees opts prog raising seen exact drawn mode conf reference args src
 
     -- At an argument that the command picked, neither a raise nor a crash of the
     -- interpreter says anything of the module.
-    noFault why = raising /= RaiseFails && ownRaise prog (noAnswerText why)
+    noFault why = raising /= RaiseFails && ownRaise (noAnswerText why)
                || picked && (case why of { CrashedQuery _ -> True; RefusedQuery _ -> False })
 
     -- The module may evaluate an arm that the interpreter does not take, and a picked
     -- argument may be outside the domain of a partial operation there. The batched
     -- runtime has one message for a head, a tail and an index. A theta tree is a plain
     -- list, whose end only a batched module reads past where the interpreter does not.
-    raisesOwn why = ownRaise prog why || "IndexError: InferenceList index out of range" `isInfixOf` why
-                 || why `elem` map ("Exception: " ++) (errorMessages prog)
+    raisesOwn why = ownRaise why || "IndexError: InferenceList index out of range" `isInfixOf` why
                  || (mode == Batched && "IndexError: list index out of range" `isInfixOf` why)
 
     -- Have the module draw, and ask its own density at the draws, with topK pruning
@@ -1138,14 +1136,14 @@ moduleAgrees opts prog raising seen exact drawn mode conf reference args src
         return (none ++ found)
 
     -- A raise of so many draws at once. One of the program's own kind is counted, and may be
-    -- excused ('excusedAtPicked', or the interpreter's sampler raised in this run) or
+    -- excused ('raisesOwn', or the interpreter's sampler raised in this run) or
     -- blamed ('raiseProblem') in the end.
     noDraw raises n why
       | "unexpected answer: ?function" `isPrefixOf` why = return (Declined "the module draws a function, which has no form here")
       | "NotImplementedError: batched generate: " `isPrefixOf` why = return (Declined said)
       | not (drawsOwn why) = return (Compared (Just said))
       | otherwise = do
-          if picked && excusedAtPicked why then return () else evaluate (length said) >>
+          if picked && raisesOwn why then return () else evaluate (length said) >>
             modifyIORef' raises (\o -> o { orDraws = orDraws o + n, orRaised = orRaised o + 1, orBatches = orBatches o + fromEnum (n > 1), orFirst = orFirst o <|> Just said })
           -- Without '--mayFail', check 6 judges the program for it.
           return ((if raising == RaiseFails then Declined else Raises) said)
@@ -1157,11 +1155,7 @@ moduleAgrees opts prog raising seen exact drawn mode conf reference args src
 
     -- A read past the end of a theta tree is an IndexError of a plain list, and nothing
     -- else in a scalar module is.
-    drawsOwn why = excusedAtPicked why || (readsThetas && "IndexError: list index out of range" `isInfixOf` why)
-
-    -- A batched module has no other word for an @error@ of the program's that is reached.
-    excusedAtPicked why = raisesOwn why
-                || (mode == Batched && not (null (errorMessages prog)) && "generate: result is an unmasked poison()" `isInfixOf` why)
+    drawsOwn why = raisesOwn why || (readsThetas && "IndexError: list index out of range" `isInfixOf` why)
 
     ownDensity doubted v answer = case answer of
       Right (VProbDim p _) -> positive p
@@ -1456,17 +1450,17 @@ brief s = case splitAt 200 s of
 -- per-value @main@ answers its own query with a vector, so the density is its point
 -- query ('pointName').
 programSubject :: Program -> CheckedIR -> [IRValue] -> Subject
-programSubject prog env = subjectWith prog (checkOracle prog) env ("main", pointName prog "main")
+programSubject prog env = subjectWith (checkOracle prog) env ("main", pointName prog "main")
 
 -- | The sampler of one compiled function and the density of another, at the same
 -- arguments.
-subjectWith :: Program -> NeuralOracle -> CheckedIR -> (String, String) -> [IRValue] -> Subject
-subjectWith prog oracle env (gen, prob) args = Subject
+subjectWith :: NeuralOracle -> CheckedIR -> (String, String) -> [IRValue] -> Subject
+subjectWith oracle env (gen, prob) args = Subject
   { subjectDraw = evalRand (runGenWith oracle env gen args)
   , subjectDensity = \x -> runProbWith oracle env prob args x >>= \r -> case r of
       VProbDim p d -> Right (p, d)
       v -> Left ("not a probability result: " ++ show v)
-  , subjectRaises = ownRaise prog
+  , subjectRaises = ownRaise
   }
 
 -- | The program's mock networks, with outputs that are distributions. A mock with a

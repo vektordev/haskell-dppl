@@ -146,17 +146,16 @@ cliTests = testGroup "CLI"
           withSpoiled src [] ["-t", "1", "--seed", "1"] [] raising $ \code out ->
             assertBool out (code == ExitFailure 1 && "the module VTuple (VFloat 0.123)" `isInfixOf` out)
       , testCase "7: a module that answers where the interpreter raises exits 1, --mayFail or not" $ do
-          let src = "main :: [Float] -> Bool\nmain xs = if Uniform < 0.5 then (case xs of { x : _ -> x == 1.0; [] -> error \"mine\" }) else False"
-          withSanityCheck src ["-t", "1", "--mayFail", "-p", "[]"] $ \code out ->
+          let src = "main ths = if Uniform < 0.5 then theta ths @ 3 > 0.0 else False"
+              tree = ["-t", "1", "--mayFail", "-p", "ThetaTree [0.5] []"]
+          withSanityCheck src tree $ \code out ->
             assertBool out (code /= ExitFailure 1)
-          withSpoiled src [] ["-t", "1", "--mayFail", "-p", "[]"] [] "_f = main.forward\ndef _g(x, *a):\n  try: return _f(x, *a)\n  except Exception: return T(0.5, T(0, False))\nmain.forward = _g" $ \code out ->
-            assertBool out (code == ExitFailure 1 && "the interpreter does not answer (Error during interpretation: mine), the module does" `isInfixOf` out)
+          withSpoiled src [] tree [] "_f = main.forward\ndef _g(x, *a):\n  try: return _f(x, *a)\n  except Exception: return T(0.5, T(0, False))\nmain.forward = _g" $ \code out ->
+            assertBool out (code == ExitFailure 1 && "the interpreter does not answer (the theta tree is too small: it has no theta @ 3, only 1), the module does" `isInfixOf` out)
       , testCase "8: a network with a Tensor[2,2] input is checked" $
           withSanityCheck "neural net :: (Tensor[2,2] Float -> Int) of [0, 1, 2]\nmain x = net x" ["-t", "1"] $ \code out -> do
             passes code out
             assertBool out (all (`elem` checked "check 3 (Python)" out) ["densities", "cumulative", "draws"])
-      , testCase "11: an error that a helper holds for a case nobody reaches is no violation" $
-          withSanityCheck "nothing = error \"unreachable\"\nmain = Uniform < 0.3" ["-t", "1"] passes
       , testCase "11: only a batched module is excused for reading past the end of a picked tree" $ do
           let src = "main ths = if theta ths @ 0 > 5.0 then Normal + (theta ths @ 20000) else Normal"
           withSanityCheck src ["-t", "1"] $ \code out ->
@@ -174,11 +173,12 @@ cliTests = testGroup "CLI"
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out ("NOT RUN" `isInfixOf` out)
       , testCase "a program that raises fails check 6, and --mayFail allows it" $ do
-          let src = "main = if Uniform < 0.5 then left (error \"mine\") else right Uniform"
-          withSanityCheck src ["-t", "1"] $ \code out -> do
+          let src = "main ths = if Uniform < 0.5 then left (theta ths @ 3) else right Uniform"
+              tree = ["-p", "ThetaTree [0.5] []"]
+          withSanityCheck src (["-t", "1"] ++ tree) $ \code out -> do
             assertBool ("expected exit 1:\n" ++ out) (code == ExitFailure 1)
             assertBool out (all (`isInfixOf` last (lines out)) ["FAILED (", "check 6"])
-          withSanityCheck src ["-t", "1", "--mayFail"] $ \code out ->
+          withSanityCheck src (["-t", "1", "--mayFail"] ++ tree) $ \code out ->
             passes code out
       , testCase "a program whose density does not finish exits 2" $
           withSanityCheck "g n = if Uniform < 0.5 then n else g (n + 1)\nmain = g 0" ["-t", "1"] $ \code out -> do

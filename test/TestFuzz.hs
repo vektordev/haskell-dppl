@@ -358,6 +358,20 @@ prop_Fuzz_TypedCompileNeverCrashes = withMaxSuccess (fuzzCases 40) $ forAllShrin
           void (evaluate (fmap forceShow (runProbC p irEnv args sample)))
       emitEveryBackend defaultCompilerConfig p irEnv
 
+-- | No draw of a well-typed program fails at run time (principle
+-- partial-operations-and-failure-mass): the generator reads a partial field only behind
+-- its test, as a @case@ does. Without the inference variants, whose compile crashes are
+-- 'prop_Fuzz_TypedCompileNeverCrashes'' business.
+prop_Fuzz_TypedSamplesNeverFail :: Property
+prop_Fuzz_TypedSamplesNeverFail = withMaxSuccess (fuzzCases 100) $ forAllShrink (genDraw (resize fuzzSize genTypedProgram)) shrinkDraw $ \d@(p, _) -> ioProperty $ withinBudgetScaled "prop_Fuzz_TypedSamplesNeverFail" (argsBudget 1 (fuzzArgSets d)) $ do
+  compiled <- compileSafe defaultCompilerConfig { noProbability = True, noIntegrate = True } p
+  case compiled of
+    Just irEnv | isJust (genFun (lookupIREnv "main" irEnv)) -> do
+      samples <- sequence [ (,) args <$> drawSampleAt p args irEnv | args <- fuzzArgSets d, _ <- [1 .. 5 :: Int] ]
+      let failures = [ s | s@(_, v) <- samples, isRuntimeFailure v ]
+      return $ counterexample ("a draw failed: " ++ show failures) (null failures)
+    _ -> return discardVacuous
+
 -- | 'prop_Fuzz_TypedCompileNeverCrashes' over programs whose float constants
 -- are partly extreme-magnitude or non-finite ('genExtremeProgram'; task
 -- fuzz-extreme-magnitude-leaves). Compile, one sample, one probability query,

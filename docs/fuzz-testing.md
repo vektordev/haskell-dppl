@@ -27,6 +27,9 @@ rather than `property True`, so QuickCheck's own discard-ratio accounting
 reports this honestly instead of it being invisible inside an inflated
 success count.
 
+`prop_Fuzz_TypedSamplesNeverFail` draws from typed programs and fails on a draw that raises:
+no expression can fail at run time (`language-frontend.md`, "No partial operations").
+
 The two crash-freedom properties (`prop_Fuzz_CompileNeverCrashes` on raw
 draws, `prop_Fuzz_TypedCompileNeverCrashes` on typed ones) go all the way
 through codegen: a draw that compiles is also emitted as scalar Python, Julia

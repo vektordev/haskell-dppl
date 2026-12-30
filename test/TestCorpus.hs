@@ -779,7 +779,7 @@ checkSamplesInSupport envs n mayFail p params samples = ioProperty $ do
   let compiledEnv = either error id (lookupCompiled envs n)
   seed <- getRandomR (0, maxBound)
   -- The clock is only there for a hang: a cut-short survey misses its count.
-  counts <- surveyDraws 600 (subjectWith p (programMockOracle p) compiledEnv ("main", "main") params) seed samples
+  counts <- surveyDraws 600 (subjectWith (programMockOracle p) compiledEnv ("main", "main") params) seed samples
   return $ counterexample ("seed " ++ show seed) $ drawsMade counts === samples .&&. holds (raisedProblem mayFail counts) .&&. holds (supportProblem counts)
 
 -- | The window an atom is matched in: wide enough for float noise like

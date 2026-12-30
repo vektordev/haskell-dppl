@@ -31,6 +31,7 @@ module TestWriteLogitsProperties
 
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertBool, assertEqual, assertFailure)
+import Control.Exception (evaluate)
 import Control.Monad (forM_, replicateM)
 import Control.Monad.Random (evalRand)
 import System.Random (mkStdGen)
@@ -40,6 +41,7 @@ import Data.Maybe (isJust)
 
 import SPLL.Prelude (runWriteLogits, compile, runWriteLogitsC, runWriteLogitsRandC, runProbNamedC, runGenNamedC, compiledWarnings, CompileWarning(..), warningFunction)
 import SPLL.Parser (tryParseProgram)
+import SPLL.TrySync (trySync)
 import SPLL.Lang.Types
 import SPLL.Lang.Lang (constructVList)
 import SPLL.AutoNeural (makeAutoNeural, makePartitionPlan, makeProb, getSize, planLayoutString, PartitionPlan(..), adtFlagSlots, stripDeadSlotFills)
@@ -911,7 +913,48 @@ outputSupportTests = testGroup "outputSupport"
       assertEqual "support warnings"
         [ WriteLogitsSupportUnverified "geo" [TInt], WriteLogitsSupportUnverified "main" [TInt] ]
         [ w | w@WriteLogitsSupportUnverified{} <- compiledWarnings defaultCompilerConfig prog env ]
+  , testGroup "a constructor without a slot"
+      -- The layout leaves out a constructor by its `of` clause or its depth. A vector without
+      -- its mass was the law given that it doesn't occur (no-partial-functions-audit-remaining).
+      [ testCase "past the depth limit" $
+          raises (chain ++ "main s = O True (scene s)") [mockLiteral [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]] ["O"] "constructor 'O' of 'L' at rest.rest"
+      , testCase "the same program where the network keeps clear of the limit" $
+          writes (chain ++ "main s = O True (scene s)") [mockLiteral [0.5, 0.5, 0.9, 0.1, 1, 0, 0.9, 0.1]] ["O"] $ \v ->
+            checkVector "flags and bits" [0, 1, 1, 0, 0.5, 0.5, 0.9, 0.1] v
+      , testCase "left out by the clause, on a lone constructor" $
+          raises "data Ob = Nil | Obj sz::Bool\nneural r :: (Symbol -> Ob) of {Obj _}\nmain = if Uniform < 0.5 then Nil else Obj (Uniform < 0.3)" [] ["Nil"] "constructor 'Nil' of 'Ob' at the output"
+      , testCase "left out by the clause, beside others" $
+          raises (three ++ "main = if Uniform < 0.5 then A else (if Uniform < 0.5 then B else D)") [] ["D"] "constructor 'D' of 'T' at the output"
+      , testCase "in a component of a tuple" $
+          raises (three ++ "neural writeLogits :: (Bool, T) of (_, {A | B})\nmain = (Uniform < 0.3, if Uniform < 0.5 then A else D)") [] ["D"] "constructor 'D' of 'T' at snd"
+      , testCase "an arm that no value reaches keeps its vector" $
+          writes (three ++ "main s = case r s of { A -> B; B -> A; D -> D }") [mockLiteral [0.3, 0.7]] ["D"] (checkVector "swapped" [0.7, 0.3])
+      , testCase "a recursion, whose support is unknown, keeps its vector" $
+          writes (chain ++ "inv l = case l of { E -> E; O b r -> O (not b) (inv r) }\nmain s = inv (scene s)") [mockLiteral [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]] ["O"] $
+            checkVector "bits flipped" [0.5, 0.5, 0.1, 0.9, 0.5, 0.5, 0.1, 0.9]
+      , testCase "a read passed through can't leave the layout" $
+          writes (chain ++ "main s = scene s") [mockLiteral [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]] [] $
+            checkVector "read" [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]
+      ]
   ]
+  where
+    chain = "data L = E | O big::Bool, rest::L\nneural scene :: (Symbol -> L) of 2x.{E | O [True, False] x}\n"
+    three = "data T = A | B | D\nneural r :: (Symbol -> T) of {A | B}\n"
+    -- The constructors that main's warning names.
+    warned prog env = concat [ map snd gaps | WriteLogitsConstructorGap "main" gaps <- compiledWarnings defaultCompilerConfig prog env ]
+    raises src args ctors needle = do
+      prog <- parseOrFail src
+      env <- compileOrFail prog
+      assertEqual "warned of" ctors (warned prog env)
+      r <- trySync (evaluate (let v = runWriteLogitsC prog env "main" args in length (show v) `seq` v))
+      case r of
+        Left e -> assertBool (show e) (needle `isInfixOf` show e)
+        Right v -> assertFailure ("wrote " ++ show v)
+    writes src args ctors check = do
+      prog <- parseOrFail src
+      env <- compileOrFail prog
+      assertEqual "warned of" ctors (warned prog env)
+      check =<< writeLogitsSlots prog args
 
 ------------------------------------------------------------------------
 -- `collapse` (task encode-07-collapse-operator): the Gaussian with its operand's mean and

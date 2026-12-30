@@ -25,9 +25,9 @@ they give different distributions, so the author has to pick:
   (`test/cases/let-bindings/defineBoundSumsCompared`: three sums of two
   neural reads compared in a chain cost D^6 per query substituted, about D^3
   bound). A name not bound locally (a top-level declaration, `Uniform`) is a
-  fresh draw at each read, and a partial operator (`/`) may fail where the
-  substitution would not evaluate it, so either keeps the substitution, as
-  does a bare alias.
+  fresh draw at each read, and a function that is not such an operator (`head`,
+  a call) might cost or raise where the substitution would not evaluate it, so
+  either keeps the substitution, as does a bare alias.
 
 Both accept a destructuring pattern that matches every value: a tuple, or the
 constructor of a type that has just one, nested (`draw (Vec x _, b) = e in ..`).
@@ -179,6 +179,38 @@ pattern for several values.
 both a b = case (a, b) of { (Just x, Just y) -> Just (x + y); _ -> Nothing }
 step m   = case m of { Just n -> half n; Nothing -> Nothing }
 ```
+
+## No partial operations
+
+An operation undefined on part of its input would make the output law a
+sub-probability: `generate` fails on some of the mass, and there is no faithful
+vector to write for `writeLogits`. So no expression can fail at run time
+(principle `partial-operations-and-failure-mass`; `test/TestTotality.hs` applies
+every predefined function that source can name to a grid of arguments):
+
+- **Taking a value apart** answers a `Maybe`, or is a `case` (above). The partial
+  reads are internal.
+- **`error "..."`** is refused, pointing to `Nothing`. It used to raise.
+- **Arithmetic** is IEEE 754 (principle `ir-floats-are-ieee-754`): `x / 0.0` is an
+  infinity, `log` and `sqrt` of a negative number are NaN, `0.0 / 0.0` should be too (it
+  answers `0.0` where the numerator is statically zero: known issue `zeroByZeroIsZero`), `log 0.0` is
+  `-inf`, `exp` saturates. These are values of the output law like any other. `p(ANY)`
+  counts them, and a comparison with NaN is `False`. `Int` has no division, and wraps
+  around at 64 bits in the interpreter.
+- **`==`** needs a type with equality: a function has none, nor has a theta tree or a
+  type that holds one of them (`No instance for (Eq ..)`, `Lang.hasEquality`).
+  `<` and `>` compare numbers only.
+- **A network** answers at any output. Its sampler takes the last value or constructor
+  if the weights are all 0. An `of` clause must list a value for every slot, none twice,
+  a recursive output type needs a constructor that doesn't recurse, and a `data`
+  declaration a constructor.
+
+**What can still raise** is an argument that does not fit the program: a theta tree
+without the entry that `theta t @ k` or `subtree t @ k` reads (a negative `k` is a parse
+error), or a network whose output is shorter than its declared layout. The sampler and
+every query, and `writeLogits`, raise on it where they read it. `writeLogits` also raises
+where the output has a constructor that its layout has no slot for (`neural.md`,
+"Constructors without a slot").
 
 ## `observe` (Maybe-valued conditioning)
 

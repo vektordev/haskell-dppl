@@ -5433,12 +5433,12 @@ setWitnessIntBoundaryTests = testGroup "set-witness Int comparison boundaries (b
       -- ten reference draws, and a backend's seed then took it (Julia raises,
       -- Python returns None).
       let caseOf src = do
-            prog <- parseOrFail src
+            prog <- partialReads <$> parseOrFail ("data Obj = Nil | Obj size :: Int\n" ++ src)
             env <- either (\e -> assertFailure (src ++ ": " ++ show e)) return (compile defaultCompilerConfig prog)
             return (AgreementCase prog env [] [] [ (QGen k TInt [], Generates) | k <- [1 .. 4] ])
-      rare <- caseOf "main = if Uniform < 0.95 then 1 else error \"mine\""
+      rare <- caseOf "main = if Uniform < 0.95 then 1 else size Nil"
       total <- caseOf "main = if Uniform < 0.5 then 1 else 2"
-      always <- caseOf "main = if Uniform < 2.0 then error \"mine\" else 1"
+      always <- caseOf "main = if Uniform < 2.0 then size Nil else 1"
       rareFails <- interpreterGenerateFails rare []
       assertBool "a 5% failing arm is found" rareFails
       totalFails <- interpreterGenerateFails total []

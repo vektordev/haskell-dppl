@@ -21,7 +21,7 @@ import Control.Exception (SomeException, evaluate, try)
 import Control.Monad (forM, unless)
 import Data.IORef
 import Data.List (isPrefixOf, nub)
-import Data.Maybe (catMaybes)
+import Data.Maybe (mapMaybe, catMaybes)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -272,13 +272,30 @@ knownFixtureFailures =
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])
   , ("planRecursiveHelperOnDrawnRead", [ExpectedFailure "python" pythonHoist [7]])
   , ("planRecursiveHelperOnInlineRead", [ExpectedFailure "python" pythonHoist [7]])
+  -- The fields of a network's object: those whose draw Python spills into statements
+  -- come before the ones left in the expression (a lottery of two constructors is one
+  -- conditional expression). Julia keeps the order.
+  , ("accessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
+  , ("caseOnAccessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
+  , ("countConditionalComposedHelperSceneEdit", [ExpectedFailure "python" pythonHoist [2]])
+  , ("crossSlotConditionalSceneEditExceedsParserNesting", [ExpectedFailure "python" pythonHoist [1, 2, 3]])
+  , ("crossSlotIntFieldSwapPassThroughSlot", [ExpectedFailure "python" pythonHoist [13]])
+  , ("crossSlotIntFieldSwapSceneEdit", [ExpectedFailure "python" pythonHoist [10]])
+  , ("planEnumContRec", [ExpectedFailure "python" pythonHoist [4]])
+  , ("planEnumRecChain", [ExpectedFailure "python" pythonHoist [8]])
+  , ("planEnumRecChainMaterialized", [ExpectedFailure "python" pythonHoist [8]])
+  , ("planEnumRecDeepOne", [ExpectedFailure "python" pythonHoist [2]])
+  , ("planEnumRecDeepScan", [ExpectedFailure "python" pythonHoist [4]])
+  , ("planOverBudgetIntMult", [ExpectedFailure "python" pythonHoist [2]])
   ]
   where
     textBackends ticket qs = [ ExpectedFailure b ticket qs | b <- ["python", "julia"] ]
-    pythonHoist = "python-let-hoisting-reorders-draws"
     shortCircuit = "ir-and-or-strict-in-interpreter-short-circuit-in-backends"
     uncurried = "text-backends-uncurry-lambdas-and-application-chains"
     consOrder = "interpreter-cons-evaluates-its-tail-before-its-head"
+
+pythonHoist :: String
+pythonHoist = "python-let-hoisting-reorders-draws"
 
 -- | Write one program's fixture (unless one is there and parses, see the
 -- module header). Answers one report line, @name: <outcome>@.
@@ -334,8 +351,16 @@ programFixture which name conf p rows expected = do
       tabs <- tables
       return (Right IRFixture { fxName = name, fxEnv = checkedEnv checked, fxNeurals = tabs
                               , fxQueries = qs ++ gens
-                              , fxExpectedFailures = expected ++ concat (lookup name knownFixtureFailures) })
+                              , fxExpectedFailures = expected ++ mapMaybe (replayedOnly (qs ++ gens)) (concat (lookup name knownFixtureFailures)) })
+
   where
+    -- A changed draw order shows only where the draws are replayed. The index of such a
+    -- query shifts by the rows before it that ran out of time, so its entry may list several.
+    replayedOnly qs e
+      | efTicket e /= pythonHoist = Just e
+      | otherwise = case [ j | j <- efQueries e, q <- take 1 (drop j qs), fqKind q `elem` [QGenerate, QWriteLogits] ] of
+          [] -> Nothing
+          js -> Just e { efQueries = js }
     forceE r = length (either show (show . checkedEnv) r) `seq` r
     isMainQuery tc = case tc of
       ProbTestCase {} -> True

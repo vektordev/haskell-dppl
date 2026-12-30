@@ -31,6 +31,7 @@ import TestPattern (patternTests)
 import TestIRTypeCheck (irTypeCheckTests)
 import TestIRContract (irContractTests, slowIrContractTests)
 import TestRejection (rejectionTests)
+import TestTotality (totalityTests)
 import TestModality (modalityTests)
 import TestModalityInfer (modalityInferTests)
 import TestDeterminism (determinismTests)
@@ -690,6 +691,7 @@ main = do
         , fuzzScalingTests
         , injFCatalogTests
         , rejectionTests
+        , totalityTests
         , monomorphizeTests
         , patternTests
         , irTypeCheckTests

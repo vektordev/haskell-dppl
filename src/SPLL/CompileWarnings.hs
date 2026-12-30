@@ -65,6 +65,10 @@ data CompileWarning
     -- the function produces there: mass outside the domain would be dropped
     -- (task writelogits-int-output-truncated-to-registry-domain;
     -- 'SPLL.AutoNeural.fitPlanToSupport'). One entry per leaf.
+  | WriteLogitsConstructorGap String [(String, String)]
+    -- ^ The function may produce these constructors (type, constructor), which
+    -- its writeLogits layout has no slot for ('SPLL.AutoNeural.layoutGaps').
+    -- The writeLogits raises at arguments where one has a positive probability.
   deriving (Eq, Show)
 
 -- | A group of writeLogits slots that are correlated, and why.
@@ -97,6 +101,7 @@ warningFunction (MarginalSlotsOverBudget f _ _)  = f
 warningFunction (CorrelatedWriteLogitsSlots f _) = f
 warningFunction (ChartDependentDensity f _)      = f
 warningFunction (WriteLogitsSupportUnverified f _) = f
+warningFunction (WriteLogitsConstructorGap f _)    = f
 
 -- | The one-paragraph text a warning prints as, prefixed @Warning: @.
 renderCompileWarning :: CompileWarning -> String
@@ -121,6 +126,10 @@ renderCompileWarning w = "Warning: " ++ case w of
     ++ " output over the domain registered for that type, but the values '" ++ f
     ++ "' produces there are not statically bounded: any probability of a value outside "
     ++ "that domain is dropped, and the vector can sum to less than one. Compiled anyway."
+  WriteLogitsConstructorGap f gaps ->
+    "the writeLogits of '" ++ f ++ "' has no slot for " ++ intercalate ", " [ "'" ++ c ++ "' of '" ++ t ++ "'" | (t, c) <- gaps ]
+    ++ " at every place where '" ++ f ++ "' may produce it, by the layout registered for the type or its depth limit. "
+    ++ "It raises at arguments where such a constructor has a positive probability. Compiled anyway."
   where
     chartClause (ChartClass slots k latents witnesses) =
       "slots " ++ intercalate ", " slots ++ " depend on only " ++ show k
