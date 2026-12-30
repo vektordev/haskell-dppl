@@ -73,11 +73,18 @@ mainTarget = "main"
 
 -- Run writeLogits and return the flat list of slot values, asserting success.
 writeLogitsSlots :: Program -> [IRValue] -> IO [Double]
-writeLogitsSlots prog args =
-  case runWriteLogits defaultCompilerConfig prog mainTarget args of
-    Left err        -> assertFailure ("runWriteLogits failed: " ++ err ++ "\n" ++ show prog) >> return []
-    Right (VList l) -> return [x | VFloat x <- toList l]
-    Right other     -> assertFailure ("writeLogits returned non-list: " ++ show other) >> return []
+writeLogitsSlots prog args = do
+  slots <- slotsWith defaultCompilerConfig
+  -- The vector holds probabilities in every compile, dead slots (one fixed seed) included.
+  logSlots <- slotsWith defaultCompilerConfig { logSpace = True }
+  assertEqual "slots of the log-space compile" (length slots) (length logSlots)
+  forM_ (zip [0 ..] slots) $ \(i, x) -> checkSlot "log-space compile" logSlots i x 1e-9
+  return slots
+  where
+    slotsWith conf = case runWriteLogits conf prog mainTarget args of
+      Left err        -> assertFailure ("runWriteLogits failed: " ++ err ++ "\n" ++ show prog) >> return []
+      Right (VList l) -> return [x | VFloat x <- toList l]
+      Right other     -> assertFailure ("writeLogits returned non-list: " ++ show other) >> return []
 
 checkSlot :: String -> [Double] -> Int -> Double -> Double -> IO ()
 checkSlot label slots i expected tol =
@@ -932,6 +939,10 @@ outputSupportTests = testGroup "outputSupport"
       , testCase "a recursion, whose support is unknown, keeps its vector" $
           writes (chain ++ "inv l = case l of { E -> E; O b r -> O (not b) (inv r) }\nmain s = inv (scene s)") [mockLiteral [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]] ["O"] $
             checkVector "bits flipped" [0.5, 0.5, 0.1, 0.9, 0.5, 0.5, 0.1, 0.9]
+      , testCase "a certain constructor is not a dead one" $
+          -- In log space its mass is 0, which was taken for a dead arm's (and filled with noise).
+          writes "data L = E | O big::Bool, rest::L\nneural r :: (Symbol -> L) of 1x.{E | O _ x}\nmain s = draw o = r s in O True o" [mockLiteral [1, 0, 0.5, 0.5]] ["O"] $
+            checkVector "O True E" [0, 1, 1, 0]
       , testCase "a read passed through can't leave the layout" $
           writes (chain ++ "main s = scene s") [mockLiteral [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]] [] $
             checkVector "read" [0.5, 0.5, 0.9, 0.1, 0.5, 0.5, 0.9, 0.1]

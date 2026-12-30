@@ -38,7 +38,7 @@ import SPLL.Typing.RType
 import SPLL.Lang.Lang
 import SPLL.ReservedNames (neuralReadLogitsSuffix, queryParamName, topKCutoffName)
 import StandardLibrary
-import SPLL.Semiring (Semiring (..), mkSemiring, fromLinearSR, scaledNormalDensity, sumAllSR)
+import SPLL.Semiring (Semiring (..), mkSemiring, conditionalSR, fromLinearSR, toLinearSR, scaledNormalDensity, sumAllSR)
 
 import Data.List (find, elemIndex, intercalate, isPrefixOf, nub, transpose, zip4)
 import Utils
@@ -527,6 +527,10 @@ constructorLottery adtDecls plans flagIx valueIx = case plans of
 -- P(Left), since P(Right) is its complement; an ADTPlan contributes one per constructor,
 -- or none for a lone constructor -- 'adtFlagSlots').
 --
+-- The prob function answers in the compile's semiring, and so do the let-bound arm
+-- probabilities; the slots are probabilities in every compile, as a network's own output
+-- is ('toLinearSR'; task writelogits-answers-log-probabilities-under-logspace).
+--
 -- outerArgs: IRExprs for the outer lambda parameters already in scope (e.g. [IRVar "sym"]
 -- for `main sym = ...`; [] for `main = expr`).  These are forwarded as trailing arguments
 -- to the compiled SPLL inference functions (prob, normal).
@@ -536,7 +540,8 @@ constructorLottery adtDecls plans flagIx valueIx = case plans of
 -- zero-stubbed every composite one, so an ADT field of any non-Discretes plan (a nested
 -- enum ADT, a tuple, an Either) was written as zeros while still occupying its slots.  Keeping
 -- them separate is what let the arm walker fall behind; hence the single function.
-makeWriteLogitsPlan :: (IRValue -> IRValue)  -- ^ wrap: rebuild the full sample value for a marginal query
+makeWriteLogitsPlan :: Semiring              -- ^ of the prob function's answers
+               -> (IRValue -> IRValue)  -- ^ wrap: rebuild the full sample value for a marginal query
                -> String                -- ^ prob function name
                -> String                -- ^ normal function name for this position
                -> Maybe IRExpr          -- ^ arm normaliser: P(enclosing arm), or Nothing at the root
@@ -544,7 +549,7 @@ makeWriteLogitsPlan :: (IRValue -> IRValue)  -- ^ wrap: rebuild the full sample 
                -> PartitionPlan
                -> [IRExpr]              -- ^ outer parameters in scope
                -> IRExpr
-makeWriteLogitsPlan wrap probFnName normalFnName norm probExtra plan outerArgs = case plan of
+makeWriteLogitsPlan sr wrap probFnName normalFnName norm probExtra plan outerArgs = case plan of
   Discretes _ (MultiDiscretes vals) ->
     irList [ slot (marginal (wrap (valueToIR v))) | v <- vals ]
 
@@ -611,11 +616,11 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm probExtra plan outerArgs =
   -- ('requiredNormalFns'), so every writeLogits over one is refused before this.
   TensorPlan _ _ -> error "makeWriteLogitsPlan: a tensor plan has no writeLogits (refused by requiredNormalFns)"
   where
-    rec w nf n p = makeWriteLogitsPlan w probFnName nf n probExtra p outerArgs
+    rec w nf n p = makeWriteLogitsPlan sr w probFnName nf n probExtra p outerArgs
     irList       = irListE
     emptyList    = IRConst (VList EmptyList)
     marginal s   = IRDestruct AcFst (foldl IRApply (IRVar probFnName) (IRConst s : probExtra ++ outerArgs))
-    slot p       = maybe p (IROp OpDiv p) norm
+    slot p       = toLinearSR sr (maybe p (conditionalSR sr p) norm)
 
     -- An arm whose probability is exactly zero is dead: its conditional slots would be
     -- 0/0.  Its slots get 'deadSlotFill' instead (task writelogits-dead-arm-nan).  Only
@@ -623,7 +628,7 @@ makeWriteLogitsPlan wrap probFnName normalFnName norm probExtra plan outerArgs =
     -- though rounding-noisy, are its own.  A statically empty arm has nothing to guard.
     guardArm pVar fill live
       | isEmptyList live = live
-      | otherwise        = IRIf (IROp OpEq (IRVar pVar) (IRConst (VFloat 0))) fill live
+      | otherwise        = IRIf (IROp OpEq (IRVar pVar) (srZero sr)) fill live
 
     -- Statically-empty segments are dropped before folding rather than concatenated
     -- with: a fieldless constructor contributes one, and every nesting level would
@@ -698,11 +703,11 @@ softmaxNoise pre k =
 -- slots and the guards' conditions in place.  For the compile-time purity guard
 -- ('IRCompiler.requireNoGenerateBacked') only: the dead-slot noise is the one randomness a
 -- writeLogits body is allowed, and every live slot must still be exact.  Recognises exactly
--- the guard 'makeWriteLogitsPlan' emits -- an @if l_wlarm_* == 0@ -- which no user program
+-- the guard 'makeWriteLogitsPlan' emits -- an @if l_wlarm_* == 0@ (the semiring's zero) -- which no user program
 -- can spell, the @l_@ prefix being reserved.
 stripDeadSlotFills :: IRExpr -> IRExpr
 stripDeadSlotFills e = case e of
-  IRIf c@(IROp OpEq (IRVar v) (IRConst (VFloat 0))) _ live
+  IRIf c@(IROp OpEq (IRVar v) (IRConst (VFloat _))) _ live
     | deadArmPrefix `isPrefixOf` v -> IRIf c (irListE []) (stripDeadSlotFills live)
   _ -> irDescend stripDeadSlotFills e
 
@@ -731,14 +736,15 @@ makeWriteLogits conf plan gaps fnName probFnName normalFnName paramNames =
   foldr IRLambda (foldr guardGap body gaps) paramNames
   where
     outerArgs = map IRVar paramNames
-    body = makeWriteLogitsPlan id probFnName normalFnName Nothing (topKProbArgs conf) plan outerArgs
+    sr = mkSemiring SRSumProduct (logSpace conf)
+    body = makeWriteLogitsPlan sr id probFnName normalFnName Nothing (topKProbArgs conf) plan outerArgs
     guardGap gap rest =
       IRIf (IROp OpGreaterThan (IRDestruct AcFst (foldl IRApply (IRVar probFnName) (IRConst (gapSample gap) : topKProbArgs conf ++ outerArgs))) negligible)
         (IRError ("the writeLogits of '" ++ fnName ++ "' has no slot for constructor '" ++ gapConstructor gap
                   ++ "' of '" ++ gapType gap ++ "' at " ++ gapPosition gap ++ ", which has a positive probability here. Lay it out in the 'of' clause of that type, or keep it out of the output"))
         rest
     -- The mass of an impossible constructor may be a rounding error of a complement.
-    negligible = IRConst (VFloat (if logSpace conf then log 1e-9 else 1e-9))
+    negligible = fromLinearSR sr (IRConst (VFloat 1e-9))
 
 -- | The arguments a writeLogits body passes its prob function after the sample.
 -- Under 'topKThreshold' a prob function also takes the accumulated path

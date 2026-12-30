@@ -45,7 +45,7 @@ module SPLL.IR.Semiring (
   Semiring(..), SemiringFamily(..), mkSemiring, linearSemiring, logSemiring, semiringGroupInfix,
   maxLinearSemiring, maxLogSemiring,
   semiringSuffix,
-  negInfIR, logSumExpIR, logSubExpIR, maskSR, fromLinearSR, toLinearSR, measureDiffSR, sumAllSR,
+  negInfIR, logSumExpIR, logSubExpIR, maskSR, fromLinearSR, toLinearSR, conditionalSR, measureDiffSR, sumAllSR,
   distDensity, distCumulative, scaledNormalDensity, upperTailComplement, complementWhen,
   -- * IR boolean/constant helpers
   const0, const1, dim0, dim1, constTrueIR, constFalseIR, notIR, orIR, andIR,
@@ -579,6 +579,11 @@ fromLinearSR sr x = if srLogSpace sr then IRUnaryOp OpLog x else x
 -- 'IRCompiler.momentsOf').
 toLinearSR :: Semiring -> IRExpr -> IRExpr
 toLinearSR sr x = if srLogSpace sr then IRUnaryOp OpExp x else x
+
+-- | The probability of an event given one that contains it: @a / b@, a difference in log
+-- space. @b@ must not be the semiring's zero.
+conditionalSR :: Semiring -> IRExpr -> IRExpr -> IRExpr
+conditionalSR sr = IROp (if srLogSpace sr then OpSub else OpDiv)
 
 -- | The measure of a set difference @a \ b@ with @b@ inside @a@ -- a CDF
 -- difference @F(hi) - F(lo)@. Deliberately not 'srMinus': that is the

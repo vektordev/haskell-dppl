@@ -169,7 +169,7 @@ Auto-derivation (`_`, or an omitted clause) fills slots from the RType
 (`Float`→`Real`, `Bool`→`[True, False]`, `Tuple`/`Either`/non-recursive
 `ADT`→recurse); `Int`/`Symbol` need an explicit enumeration, and a
 recursive `ADT` only auto-derives with a default depth on its `data`
-declaration (`data T = … depth N`) — otherwise give a depth-bounded
+declaration (`data T = … depth N`, N at least 1) — otherwise give a depth-bounded
 override (`3x.{...}`) or compilation errors. Only *direct* self-recursion
 is auto-detected.
 
@@ -292,6 +292,9 @@ the data flow rather than for "encode"/"decode" — those words used to collide
   include nullary normal functions), and a tuple component's normal function was
   defined under its group's name rather than the one the IR calls it by
   (`ReservedNames.componentNormalName` is the one spelling of that rule).
+- **The slots are probabilities in every compile**, also under `--logSpace`, as a
+  network's own output is: the arm probabilities stay in the compile's semiring, and each
+  slot is converted as it is written (`Semiring.toLinearSR`).
 - **Dead arms** (task `writelogits-dead-arm-nan`): an Either/ADT arm whose
   probability is *exactly* zero has no conditional, so its slots are filled with
   iid N(0, 1) noise pushed through each slot's link (softmax for a discrete/ADT

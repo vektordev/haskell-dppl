@@ -1146,11 +1146,19 @@ pMultiContinuous = dbg "multiContinuous" $ do
 
 pMultiTypeDef :: MonadParser m => m MultiValue
 pMultiTypeDef = do
-  depth <- pInt
+  depth <- pDepth
   name <- pTypeIdentifier
   _ <- symbol "."
   inner <- pNeuralMultiValue
   return (resolveMultiValueTypeDecl depth inner (name, inner))
+
+-- | How many levels of constructors a recursive type is unrolled to.
+pDepth :: MonadParser m => m Int
+pDepth = do
+  off <- getOffset
+  depth <- pInt
+  if depth >= 1 then return depth else parseError $ FancyError off $ Set.singleton $ ErrorFail $
+    "a depth counts the levels of constructors a network can answer, so it is at least 1, not " ++ show depth
 
 pMultiTypeRef :: MonadParser m => m MultiValue
 pMultiTypeRef = pTypeIdentifier <&> MultiTypeRef
@@ -1205,7 +1213,7 @@ pADT = dbg "ADT" $ do
   constrs <- pADTConstructor `sepBy1` symbol "|"
   -- Optional trailing `depth N`: the default unroll depth used when a neural net
   -- auto-derives an enumeration of this (recursive) type. See ADTDecl.adtDepth.
-  depth <- optional (keyword "depth" *> pInt)
+  depth <- optional (keyword "depth" *> pDepth)
   return $ ADTDecl {dataName=name, constructors=constrs, adtDepth=depth}
 
 pADTConstructor :: MonadParser m => m ADTConstructorDecl
