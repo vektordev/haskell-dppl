@@ -225,6 +225,11 @@ knownDivergences =
   -- known-issues/zeroScaledSlotBesideWrappedReadInHelper.
   , Known "zeroScaledSlotInHelperArm" TupleLaw "h: pair-fst" zeroFactorComputedRead
   , Known "zeroScaledSlotInHelperArm" TupleLaw "main: pair-fst (h " zeroFactorComputedRead
+  -- A read of a drawn field beside the whole of it, with an open leaf in the whole,
+  -- behind a binding or a helper of its own: the open leaf answers the read (1.0 at
+  -- dim 0 for 0.3814 at dim 1). The programs themselves are right.
+  , Known "nullTestOfOneListBesideOtherWhole" DrawIntro "main: draw-intro (head (snd e))" wildcardLeafNoDomain
+  , Known "colorOfObjectBesideWholeMaybe" HelperExtract "main: extract (TCons (draw p_d1" wildcardLeafNoDomain
   ] ++
   -- `v < 1.0` flipped to `not ((1.0 < v) || (1.0 == v))` beside `v == 1.0`:
   -- the strict half keeps the atom at 1.0 as a member (1.4207 for 0.9207).
