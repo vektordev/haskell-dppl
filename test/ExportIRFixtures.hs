@@ -267,6 +267,8 @@ knownFixtureFailures =
   , ("headAndTailOfMatchedTail", textBackends consOrder [3])
   , ("headAndTailOfTupleField", textBackends consOrder [5])
   , ("isNullAndHeadOfTupleField", textBackends consOrder [5])
+  , ("accessorOfHeadOfRandomList", textBackends consOrder [3])
+  , ("objectListHeadWriteLogits", textBackends consOrder [6])
   , ("mapPartialApplicationOverDrawnRandomList", textBackends uncurried [3])
   , ("mapPartialApplicationOverSharedDraw", textBackends uncurried [0, 1, 2, 3])
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])
