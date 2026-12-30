@@ -61,7 +61,7 @@ import StandardLibrary (standardEnv)
 import Control.Monad (forM, forM_, unless, when, zipWithM_, foldM)
 import Control.Monad.State.Strict (StateT, evalStateT, get, gets, put, modify', lift)
 import Data.Graph (stronglyConnComp, flattenSCC)
-import Data.List (nub)
+import Data.List (foldl', nub)
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -166,13 +166,24 @@ fresh = do
 defer :: IRExpr -> Constraint -> TC ()
 defer e c = modify' (\s -> s { tcPending = Pending e c : tcPending s })
 
--- | Resolve the outermost variable binding.
+-- | Resolve the outermost variable binding. The variables passed on the way are bound
+-- to the end of their chain: a type every branch of a conditional unifies again
+-- moves on to the newest variable each time, and walking those chains whole was 85 %
+-- of the compile of a program with many branches.
 shallow :: IRType -> TC IRType
 shallow t@(ITVar i) = do
   sub <- gets tcSubst
   case IM.lookup i sub of
-    Just t' -> shallow t'
     Nothing -> return t
+    Just t' -> do
+      let (passed, end) = follow sub [i] t'
+          stale = drop 1 passed  -- the last one is bound to the end already
+      unless (null stale) $ modify' (\s -> s { tcSubst = foldl' (\m v -> IM.insert v end m) sub stale })
+      return end
+  where
+    follow sub passed u = case u of
+      ITVar k | Just next <- IM.lookup k sub -> follow sub (k : passed) next
+      _ -> (passed, u)
 shallow t = return t
 
 zonk :: IRType -> TC IRType

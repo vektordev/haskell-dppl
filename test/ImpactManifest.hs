@@ -53,6 +53,7 @@ module ImpactManifest
   , cachedProperty
   , cachedBatch
   , cachedAction
+  , hasPass
   , cachedItems
   , manifestStats
   , hashKey
@@ -201,6 +202,11 @@ lookupPass :: Manifest -> String -> String -> String -> Maybe String
 lookupPass m check prog key
   | mFull m = Nothing
   | otherwise = lookup key (Map.findWithDefault [] (slotOf check prog) (mOld m))
+
+-- | Whether there is a recorded pass a key of this check could hit. Where there is
+-- none, a caller can make the key and run the check in one go.
+hasPass :: Manifest -> String -> String -> Bool
+hasPass m check prog = not (mFull m) && Map.member (slotOf check prog) (mOld m)
 
 -- | 'lookupPass', and on a hit make the key the slot's most recent, so the
 -- keys a slot keeps are the ones it was last checked under.

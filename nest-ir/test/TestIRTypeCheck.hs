@@ -13,7 +13,9 @@ import SPLL.IRTypeCheck
 import SPLL.IR.Type (IRADTDecl(..))
 import SPLL.IR.Value
 
+import Control.Exception (evaluate)
 import Data.List (isInfixOf)
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, assertEqual, assertFailure, Assertion)
 
@@ -23,6 +25,7 @@ irTypeCheckTests = testGroup "IRTypeCheck"
   , builtinTests
   , rejectionTests
   , environmentTests
+  , costTests
   ]
 
 -- | The type of a closed expression, printed.
@@ -259,3 +262,15 @@ environmentTests = testGroup "environments"
         (envTypes [] (IREnv [] [] [("TOP_K_CUTOFF", VFloat 0.1)] `withGroups` envOf [] [("main", v "TOP_K_CUTOFF")]))
   ]
   where withGroups (IREnv _ d c) (IREnv g _ _) = IREnv g d c
+
+-- | A wildcard compared again and again has a type no comparison decides, and each
+-- moves it on to a new variable. The chain of variables was walked whole each time
+-- (85 % of the compile of a program with many reads). The walk allocates nothing, so
+-- the measure is time: 70 s then, 0.03 s now.
+costTests :: TestTree
+costTests = testGroup "cost"
+  [ testCase "a type unified many times is not looked up through every variable it had" $
+      timeout 15000000 (evaluate (either (const 0) length (typeOf (compared 16000)))) >>= assertEqual "typed Bool" (Just 4)
+  ]
+  where
+    compared n = IRLetIn "w" (IRConst VAny) (foldr (\_ rest -> IRIf (IROp OpEq (v "w") (IRConst VAny)) rest (b False)) (b True) [1 .. n :: Int])

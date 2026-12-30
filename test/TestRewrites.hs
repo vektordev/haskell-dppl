@@ -29,7 +29,7 @@ module TestRewrites (rewriteTests, rewriteCorpusTests, rewriteSequenceTests, rew
 
 import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Concurrent.QSem (newQSem, signalQSem, waitQSem)
+import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
 import Control.Exception (AllocationLimitExceeded(..), SomeException, bracket_, evaluate, finally, fromException, throwIO, try)
 import Control.Monad (foldM, forM, replicateM)
 import Control.Monad.Random.Lazy (runRand)
@@ -39,6 +39,7 @@ import Data.Int (Int64)
 import Data.List (intercalate, isInfixOf, isPrefixOf, nub, (\\))
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Set as Set
+import System.IO.Unsafe (unsafePerformIO)
 import System.Timeout (timeout)
 import System.Mem (setAllocationCounter, enableAllocationLimit, disableAllocationLimit)
 import Test.Tasty (TestTree, testGroup)
@@ -328,12 +329,13 @@ compileTimed = compileTimedWith defaultCompilerConfig
 -- | 'compileTimed' under another config.
 compileTimedWith :: CompilerConfig -> Program -> IO (Either String CheckedIR)
 compileTimedWith conf p = do
-  r <- timedTry stepCap (20 * 1000000) (evaluate (compile conf p))
+  r <- timedTry stepCap (20 * 1000000) $ evaluate $ case compile conf p of
+    Left err -> let why = "refused: " ++ refusalLine err in length why `seq` Left why
+    Right env -> Right env
   return $ case r of
     Nothing -> Left "timeout (20s)"
     Just (Left ex) -> Left (crashLine ex)
-    Just (Right (Left err)) -> Left ("refused: " ++ refusalLine err)
-    Just (Right (Right env)) -> Right env
+    Just (Right res) -> res
 
 -- | Answer every query on a compile from 'compileTimed', under a 20 s timeout.
 runCompiled :: Program -> Either String CheckedIR -> [Query] -> IO Outcome
@@ -371,8 +373,8 @@ timedTry cap n act = do
 -- compiled environment for the impact key may allocate. Measured 2026-11-03
 -- over the Slow rewrite sweep: the largest compile that finishes (to WHNF)
 -- allocates 1.6 GB, and the setWitnessContinuousEqualsThenInterval runaway
--- passes 3 GB in a few seconds, retaining about 1 GB by then. Many of these
--- run at once (one per capability in each of tasty's parallel tests), so
+-- passes 3 GB in a few seconds, retaining about 1 GB by then. One runs per
+-- capability ('concurrently') beside the originals of tasty's parallel tests, so
 -- this cap is what bounds the sweep's memory. Rendering forces every part of
 -- the environment, also those no query reads, and that is where most of a
 -- lazy runaway's work happens. It legitimately costs more for one large
@@ -599,26 +601,28 @@ within eps (VTuple e1 e2) (VTuple a1 a2) = within eps e1 a1 && within eps e2 a2
 within _ _ _ = False
 
 -- | Every variant of every family of one program, judged.
+--
+-- A variant's compile is dropped once it is judged. A program has up to ~140
+-- variants, and holding all their compiles made the sweeps' memory grow with the
+-- size of a program times its rewrite sites.
 sweep :: String -> Program -> [Query] -> IO [(Family, Verdict)]
-sweep prog p qs = do
-  (orig, vs) <- compileSweep p
-  sweepCompiled prog p qs orig vs
+sweep prog p qs = snd <$> sweepWith (const (return ())) prog p qs
 
--- | The default compile ('compileTimed') of a program and of every variant of
--- every family of it, the variants concurrently.
-compileSweep :: Program -> IO (Either String CheckedIR, [(Variant, Either String CheckedIR)])
-compileSweep p = do
-  orig <- compileTimed p
-  vs <- concurrently [ (,) v <$> compileTimed (variantProgram v) | fam <- allFamilies, v <- variants fam p ]
-  return (orig, vs)
+-- | 'sweep', with what the given action makes of each compile, the original's
+-- first and the variants' in their order.
+sweepWith :: (Either String CheckedIR -> IO a) -> String -> Program -> [Query] -> IO ([a], [(Family, Verdict)])
+sweepWith digest prog p qs = do
+  (o, origOut) <- compileTimed p >>= \c -> (,) <$> digest c <*> runCompiled p c qs
+  judged <- concurrently
+    [ do c <- compileTimed (variantProgram v)
+         d <- digest c
+         verdict <- judgeCompiled prog (variantFamily v) (variantSite v) origOut (variantProgram v) c qs
+         (,) d . (,) (variantFamily v) <$> isolated p (variantProgram v) qs verdict
+    | v <- allVariants p ]
+  return (o : map fst judged, map snd judged)
 
--- | 'sweep' on the compiles from 'compileSweep'.
-sweepCompiled :: String -> Program -> [Query] -> Either String CheckedIR -> [(Variant, Either String CheckedIR)] -> IO [(Family, Verdict)]
-sweepCompiled prog p qs orig vs = do
-  origOut <- runCompiled p orig qs
-  concurrently [ (,) (variantFamily v) <$> (judgeCompiled prog (variantFamily v) (variantSite v) origOut (variantProgram v) c qs
-                                              >>= isolated p (variantProgram v) qs)
-               | (v, c) <- vs ]
+allVariants :: Program -> [Variant]
+allVariants p = [ v | fam <- allFamilies, v <- variants fam p ]
 
 -- ---------------------------------------------------------------------------
 -- Isolation: the stage-diff driver on a mismatching pair
@@ -650,18 +654,24 @@ isolated a b qs v = case v of
   where
     indentReport = concatMap ("\n      " ++) . lines
 
+variantSlots :: QSem
+variantSlots = unsafePerformIO (getNumCapabilities >>= newQSem)
+{-# NOINLINE variantSlots #-}
+
 firstStage :: StageReport -> String
 firstStage r = maybe "none" fst (firstDivergence r)
 
--- | Run the actions concurrently, at most one per capability, and return
--- their results in order (rethrowing the first exception). A program's
--- variants are independent compiles; run one after another, a program with
--- many sites (gaussianTrajectory8: 136 variants) was a single ~35 s test on
--- one core, the longest in the suite. The cap keeps 'runQueries'' timeout
--- measuring a variant's own work rather than oversubscription.
+-- | Run the actions concurrently and return their results in order (rethrowing
+-- the first exception). A program's variants are independent compiles; run one
+-- after another, a program with many sites (gaussianTrajectory8: 136 variants)
+-- was a single ~35 s test on one core, the longest in the suite. At most one
+-- runs per capability ('variantSlots'), over all tests together: that keeps
+-- 'runQueries'' timeout measuring a variant's own work rather than
+-- oversubscription, and bounds how many large compiles are live at once.
+-- An action must not call this itself.
 concurrently :: [IO a] -> IO [a]
 concurrently acts = do
-  sem <- newQSem =<< getNumCapabilities
+  let sem = variantSlots
   vars <- forM acts $ \act -> do
     v <- newEmptyMVar
     _ <- forkIO (bracket_ (waitQSem sem) (signalQSem sem) (try act) >>= putMVar v)
@@ -1076,8 +1086,9 @@ rewriteTests = testGroup "RewriteInvariance" [unitTests, probeTests, mapSpelling
 -- program's own probability query points (both possible and impossible rows).
 --
 -- The program and its variants are always compiled; their queries run only
--- when 'rewriteKey' differs from the one recorded at the program's last pass
--- ('ImpactManifest').
+-- when 'rewriteKey' differs from the ones recorded at the program's last passes
+-- ('ImpactManifest'). The key needs every variant's compile, and none is kept
+-- ('sweep'), so a program that has a recorded pass and changed is compiled twice.
 rewriteCorpusTests :: Corpus -> Manifest -> IO TestTree
 rewriteCorpusTests corpus manifest = corpusSweepAll corpus SweepSpec
   { sweepName = "Slow.RewriteInvarianceCorpus", sweepTier = Slow, sweepSlow = IgnoreSlow
@@ -1089,10 +1100,14 @@ rewriteCorpusTests corpus manifest = corpusSweepAll corpus SweepSpec
    perProgram e =
     testCaseInfo (ceName e) $ do
       let n = ceName e; p = ceProgram e; qs = queries e
-      (orig, vs) <- compileSweep p
-      r <- cachedAction manifest "Slow.RewriteInvarianceCorpus" n (rewriteKey manifest p qs orig vs)
-             (sweepCompiled n p qs orig vs >>= report n)
+      r <- if hasPass manifest check n
+        then cachedAction manifest check n (compileDigests p >>= rewriteKey manifest p qs)
+               (sweep n p qs >>= report n)
+        else do
+          (ds, verdicts) <- sweepWith compileDigest n p qs
+          cachedAction manifest check n (rewriteKey manifest p qs ds) (report n verdicts)
       return (either ("skipped: unchanged since " ++) id r)
+   check = "Slow.RewriteInvarianceCorpus"
    queries = corpusQueries
 
 -- | Every 'knownDivergences' entry names a program this sweep runs. An entry
@@ -1106,8 +1121,7 @@ knownDivergencesSwept swept = testCase "knownDivergences programs are swept" $
 
 -- | The programs the rewrite sweeps take: interpreter-routed, not neural,
 -- with at least one probability row, and not a backend-limit stressor
--- ('backendLimitStressor': a program with a few hundred sites has every
--- variant compiled and held at once by 'compileSweep').
+-- ('backendLimitStressor': a program with a few hundred sites).
 rewritePool :: CorpusEntry -> Bool
 rewritePool e = Interpreter `elem` ceBackends e && null (neurals (ceProgram e)) && not (null (corpusQueries e))
                 && not (backendLimitStressor e)
@@ -1346,11 +1360,11 @@ rewriteIntegrationTests corpus = corpusSweep corpus SweepSpec
   , sweepNote = "agreeing rewritten variants keep agreeing under -O0, topK 0 and branch counting, sample as they measure, and keep main's PType" } $ \e ->
     testCaseInfo (ceName e) $ do
       let n = ceName e; p = ceProgram e; qs = corpusQueries e; sf = sampledFlags e
-      (orig, vs) <- compileSweep p
-      origOut <- runCompiled p orig qs
+      origOut <- runQueries p qs
       origBC <- compileTimedWith branchCountConfig p >>= \c -> branchCounts p c qs
       let origPT = mainPTypeOf p
-      checked <- concurrently [ integrate n origOut origBC origPT qs sf v c | (v, c) <- vs ]
+          vs = allVariants p
+      checked <- concurrently [ integrate n origOut origBC origPT qs sf v | v <- vs ]
       let hard = concat [ h | (h, _, _, _) <- checked ]
           logs = concat [ l | (_, l, _, _) <- checked ]
           matched = concat [ k | (_, _, k, _) <- checked ]
@@ -1366,12 +1380,15 @@ rewriteIntegrationTests corpus = corpusSweep corpus SweepSpec
 
 -- | Cross one variant: (hard failures, log lines, the known config
 -- divergences it matched, whether it was crossed at all).
-integrate :: String -> Outcome -> Maybe [Double] -> Maybe PType -> [Query] -> [Bool] -> Variant -> Either String CheckedIR
+integrate :: String -> Outcome -> Maybe [Double] -> Maybe PType -> [Query] -> [Bool] -> Variant
           -> IO ([String], [String], [KnownConfig], Bool)
-integrate prog origOut origBC origPT qs sf v c = do
+integrate prog origOut origBC origPT qs sf v = do
+  c <- compileTimed rp
   out <- runCompiled rp c qs
   case (origOut, out, c) of
     (Answered as, Answered bs, Right env) | and (zipWith agrees as bs), isNothing (knownDivergence prog fam site) -> do
+      -- First, so that the default compile is not held through the others.
+      sampled <- samplingCheck rp env [ r | (r, True) <- zip (zip qs bs) sf ]
       cfgs <- forM integrationConfigs $ \(lbl, conf) -> do
         c' <- compileTimedWith conf rp
         o <- runCompiled rp c' qs
@@ -1380,8 +1397,8 @@ integrate prog origOut origBC origPT qs sf v c = do
               Answered cs | and (zipWith agrees bs cs) -> Nothing
                           | otherwise -> Just (tag ++ " under " ++ lbl ++ ": " ++ show bs ++ " vs " ++ show cs)
               Refused why -> Just (tag ++ " refuses under " ++ lbl ++ ": " ++ why)
+        _ <- evaluate (maybe 0 length problem)
         return (lbl, problem, bc)
-      sampled <- samplingCheck rp env [ r | (r, True) <- zip (zip qs bs) sf ]
       let vBC = case [ bc | (lbl, _, bc) <- cfgs, lbl == branchCountLabel ] of
             (bc : _) -> bc
             [] -> Nothing
@@ -1394,7 +1411,11 @@ integrate prog origOut origBC origPT qs sf v c = do
           ptFail = [ tag ++ ": PType of main " ++ show origPT ++ " -> " ++ show vPT | origPT /= vPT ]
           bcLog = [ tag ++ ": branch counts " ++ show origBC ++ " -> " ++ show vBC | origBC /= vBC ]
           knownLog = [ "known: " ++ m ++ " [" ++ kcDoc k ++ "]" | (k, m) <- known ]
-      return (newCfg ++ samplingFail ++ ptFail, knownLog ++ bcLog, map fst known, True)
+          hard = newCfg ++ samplingFail ++ ptFail
+          logs = knownLog ++ bcLog
+      -- Unevaluated they hold the variant's stages until the test ends.
+      _ <- evaluate (length (concat (hard ++ logs)))
+      return (hard, logs, map fst known, True)
     _ -> return ([], [], [], False)
   where
     fam = variantFamily v
@@ -1435,35 +1456,34 @@ rewriteCheckVersion = "rewrite-invariance-v1"
 -- its message, as it is deterministic. A compile that timed out, or whose
 -- environment crashes or runs out of time while shown, leaves the program
 -- without a key, so the sweep runs.
-rewriteKey :: Manifest -> Program -> [Query] -> Either String CheckedIR -> [(Variant, Either String CheckedIR)] -> IO (Maybe String)
-rewriteKey m p qs orig vs
-  | any timedOut (orig : map snd vs) = return Nothing
-  | otherwise = do
-      shown <- mapM renderTimed (orig : map snd vs)
-      case sequence shown of
-        Nothing -> return Nothing
-        Just (o : cs) -> do
-          h <- harnessFingerprint m
-          src <- sourcesFingerprint m ["test/TestRewrites.hs", "src/SPLL/Rewrites.hs"]
-          i <- interpreterFingerprint m
-          return $ Just $ hashKey $
-            [rewriteCheckVersion, h, src, i, show qs, programRuntimeFields p, o]
-            ++ concat [ [familyName (variantFamily v), variantSite v, programRuntimeFields (variantProgram v), c]
-                      | ((v, _), c) <- zip vs cs ]
-        Just [] -> return Nothing
-  where
-    timedOut c = case c of
-      Left why -> "timeout" `isPrefixOf` why
-      Right _ -> False
-    renderTimed c = do
-      -- Each compile's digest, not its text: a shown IREnv is a String of
-      -- up to megabytes, and a program has up to ~140 variants, all held
-      -- until the key is hashed.
-      r <- timedTry stepCap (20 * 1000000) (evaluate (let d = hashKey [show c] in length d `seq` d))
-      return $ case r of
-        Just (Right str) -> Just str
-        Just (Left (_ :: SomeException)) -> Nothing
-        Nothing -> Nothing
+rewriteKey :: Manifest -> Program -> [Query] -> [Maybe String] -> IO (Maybe String)
+rewriteKey m p qs digests = case sequence digests of
+  Just (o : cs) -> do
+    h <- harnessFingerprint m
+    src <- sourcesFingerprint m ["test/TestRewrites.hs", "src/SPLL/Rewrites.hs"]
+    i <- interpreterFingerprint m
+    return $ Just $ hashKey $
+      [rewriteCheckVersion, h, src, i, show qs, programRuntimeFields p, o]
+      ++ concat [ [familyName (variantFamily v), variantSite v, programRuntimeFields (variantProgram v), c]
+                | (v, c) <- zip (allVariants p) cs ]
+  _ -> return Nothing
+
+-- | The digests 'rewriteKey' takes: of the original's compile, then of every
+-- variant's.
+compileDigests :: Program -> IO [Maybe String]
+compileDigests p = concurrently [ compileTimed q >>= compileDigest | q <- p : map variantProgram (allVariants p) ]
+
+-- | The digest of a compile from 'compileTimed' as shown, not its text: a
+-- shown IREnv is a String of up to megabytes, and a program has up to ~140
+-- variants. 'Nothing' if the compile timed out, or the environment
+-- crashes or runs out of time while shown.
+compileDigest :: Either String CheckedIR -> IO (Maybe String)
+compileDigest (Left why) | "timeout" `isPrefixOf` why = return Nothing
+compileDigest c = do
+  r <- timedTry stepCap (20 * 1000000) (evaluate (let d = hashKey [show c] in length d `seq` d))
+  return $ case r of
+    Just (Right str) -> Just str
+    _ -> Nothing
 
 -- ---------------------------------------------------------------------------
 -- of-clause toggling

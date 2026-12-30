@@ -1692,11 +1692,15 @@ What the measurements found, and the rules that follow:
   collecting the strings and hashing them together: a `String` costs about
   40 bytes a character, and a program with 140 variants held all of them.
 - **A program's size multiplies in a sweep that runs it many times.** The
-  rewrite sweeps compile every variant of a program before judging any
-  (`compileSweep`), so their memory grows with the number of rewrite sites.
-  A program whose point is its size (a 250-deep chain) goes in
-  `test/cases/python-limits/`, which those sweeps skip (above, "Python
-  limits").
+  rewrite sweeps compile every variant of a program, up to ~140 of them. They
+  judge each and drop it before the next (`TestRewrites.sweepWith`), at most
+  one per capability over all tests together (`concurrently`). Held until the
+  last one was judged, the variants of a dozen 0.5 GB compiles took 6.4 GB, and
+  the main binary went over 7 GB. What such a test returns per variant (a digest,
+  a verdict, a log line) is evaluated first, or it holds the compile after all.
+  The time still grows with size times sites. A program whose point is its size (a
+  250-deep chain) goes in `test/cases/python-limits/`, which those sweeps
+  skip (above, "Python limits").
 - **Tasty keeps the tree.** What a `TestTree` closure captures stays live
   until the run ends (the reason `Corpus` is its own binary, above). Build
   per-program data inside the test's action, not when the tree is built.
