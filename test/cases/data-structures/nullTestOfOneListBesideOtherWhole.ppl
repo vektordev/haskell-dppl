@@ -1,0 +1,1 @@
+main = draw e = ([Normal, Normal], [Normal]) in (isNull (fst e), (head (snd e), snd e))

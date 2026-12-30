@@ -1,0 +1,1 @@
+main = draw e = ([Normal], [Normal]) in (tail (snd e), (head (fst e), (case snd e of { [h] -> h; _ -> 7.0 }, head (snd e))))

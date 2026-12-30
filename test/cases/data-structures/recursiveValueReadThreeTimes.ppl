@@ -1,0 +1,2 @@
+data Lst = End | Con hd::Float, tl::Lst
+main = draw o = (if Uniform < 0.6 then Con Normal End else End) in (case tl o of { Just t -> Just (tl t); Nothing -> Nothing }, (case tl o of { Just t -> isCon t; Nothing -> False }, case o of { Con h _ -> h; End -> 7.0 }))

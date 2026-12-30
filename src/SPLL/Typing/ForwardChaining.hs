@@ -23,7 +23,6 @@ module SPLL.Typing.ForwardChaining
   , toInvExprMaybeKnowing
   , recoversReads
   , missesARead
-  , constructionIR
   , splitPrefix
   , PointInverses
   , pointInverseTable
@@ -80,6 +79,7 @@ import Data.Foldable
 import Data.Char (isUpper)
 import Utils
 import SPLL.Typing.RType
+import SPLL.Typing.WitnessFold
 import SPLL.Typing.PType (PType(Deterministic))
 import SPLL.ReservedNames (uniformName, normalName)
 import Control.Applicative ((<|>))
@@ -2336,7 +2336,11 @@ mergeExpr _ _ _ chains
             backwards = uniteChains True (reverse cs)
             (outermostFirst, v) = splitPrefix (invValue forwards)
             sameValue = v == snd (splitPrefix (invValue backwards))
-    choose c a b = let pick field = IRIf c (field a) (field b)
+    -- Under a condition its outcome is known, and what the other chains ask of the
+    -- same slots with it: unfolded, the tests of k reads nest in each other.
+    choose test a b = let c = foldStatic test
+                          under holds = foldGiven (assume c holds)
+                          pick field = pickIR c (under True (field a)) (under False (field b))
                    in pointChain (pick invValue) (pick invCoV) (derivsByArm (IRIf c) (invDerivs a) (invDerivs b)) (pick invGuard) (pick invReadsAny) (pick invDomain)
 
 -- | The chains merged pair by pair ('mergeExpr2'), whichever of them a query leaves open.
@@ -2525,22 +2529,6 @@ openAt e = case e of
     | Just (_, _, fs) <- constructionIR e -> foldr (\f acc -> let o = openAt f in if o == no then acc else IRIf o (IRConst (VBool True)) acc) no fs
     | otherwise -> IRUnaryOp OpIsAny e
   where no = IRConst (VBool False)
-
--- | A construction: how to build it, its name and its fields.
-constructionIR :: IRExpr -> Maybe ([IRExpr] -> IRExpr, String, [IRExpr])
-constructionIR e = case e of
-  IRConstruct t fs -> Just (IRConstruct t, show t, fs)
-  IRConst (VTuple x y) -> Just (IRConstruct TgTuple, show TgTuple, map IRConst [x, y])
-  IRConst (VEither (Left x)) -> Just (IRConstruct TgLeft, show TgLeft, [IRConst x])
-  IRConst (VEither (Right x)) -> Just (IRConstruct TgRight, show TgRight, [IRConst x])
-  IRConst (VList EmptyList) -> Just (const e, "[]", [])
-  IRConst (VList (ListCont x xs)) -> Just (IRConstruct TgCons, show TgCons, [IRConst x, IRConst (VList xs)])
-  IRConst (VADT c fs) -> Just (foldl IRApply (IRVar c), c, map IRConst fs)
-  _ -> spine e []
-  where
-    spine (IRApply f x) acc = spine f (x : acc)
-    spine (IRVar c@(h : _)) acc | isUpper h = Just (foldl IRApply (IRVar c), c, acc)
-    spine _ _ = Nothing
 
 -- Takes a list of Horn clauses and converts them to nested letIn expressions.
 -- We do this by declaring a new variable named after the conclusion of the clause

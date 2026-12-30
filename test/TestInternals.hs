@@ -2327,6 +2327,69 @@ test_drawChainCompileTimePolynomial = testGroup "drawChainCompileTimePolynomial"
         return (cap - toInteger remaining)
       return (either Capped (\bytes -> Measured (fromInteger bytes / fromIntegral nodes)) result)
 
+-- | Compiling the reads of a drawn list or object costs polynomially in their number
+-- (task total-reads-compile-time). Every read of a value of several constructors
+-- leaves cases of it (it was @Nil@, or an object; the slot is open, or not), and
+-- the set-witness engine measured the drawn value once per combination of the
+-- cases of all reads, compiled in place each time: five reads of one object took
+-- minutes. The metric is the bytes the compile allocates; an exponential family
+-- passes the bound between its last two points, or hits the cap. The number of
+-- fields that are read is another matter (known issues @readsOf*Growth@).
+test_totalReadsCompileTimePolynomial :: TestTree
+test_totalReadsCompileTimePolynomial = testGroup "totalReadsCompileTimePolynomial"
+  [ grows "k reads of one object" 3 [2, 4, 6, 8] oneBody $ \k ->
+      objectDecls ++ "main = draw e = " ++ object ++ " in " ++ rightNested (replicate k "fromMaybe 7.0 (px e)") ++ "\n"
+  , grows "k reads of an object's two fields" 4.5 [2, 4, 6, 8] oneBody $ \k ->
+      objectDecls ++ "main = draw e = " ++ object ++ " in "
+        ++ rightNested (take k (cycle ["px e", "col e", "fromMaybe 7.0 (px e)", "case col e of { Just c -> isRed c; Nothing -> False }"])) ++ "\n"
+  , grows "k reads of a list" 4.5 [2, 4, 6, 8] oneBody $ \k ->
+      "main = draw e = (if Uniform < 0.3 then [Normal] else [Normal, Normal]) in " ++ rightNested (take k (cycle ["head e", "tail e"])) ++ "\n"
+  ]
+  where
+    -- The variants per open slot ("SPLL.MaskVariants") are 2^k up to their budget.
+    oneBody = defaultCompilerConfig { marginalSlots = 1 }
+    objectDecls = "data C = Red | Green\ndata Obj = Nil | Obj col::C, px::Float\n"
+    object = "(if Uniform < 0.3 then Nil else Obj (if Uniform < 0.4 then Red else Green) Normal)"
+    rightNested = foldr1 (\a b -> "(" ++ a ++ ", " ++ b ++ ")")
+    grows :: String -> Double -> [Int] -> CompilerConfig -> (Int -> String) -> TestTree
+    grows name bound sizes cfg source = testCase name $ do
+      verdict <- climb bound sizes (compileAlloc cfg . source)
+      case verdict of
+        WithinBound _ -> return ()
+        Exceeds why -> assertFailure ("compile allocation grows faster than k^" ++ show bound ++ ": " ++ why)
+        Unmeasurable why -> assertFailure why
+    compileAlloc cfg src = case tryParseProgram "totalReads" src of
+      Left err -> assertFailure ("parse error: " ++ show err) >> error "unreachable"
+      Right prog -> do
+        let cap = 6 * 10 ^ (9 :: Int) :: Integer
+        result <- allocFirst cap $ do
+          n <- evaluate (either (const 0) (length . show) (compile cfg prog))
+          remaining <- getAllocationCounter
+          return (n, cap - toInteger remaining)
+        case result of
+          Left why -> return (Capped why)
+          Right (0, _) -> assertFailure "the program did not compile" >> error "unreachable"
+          Right (_, bytes) -> return (Measured (fromInteger bytes))
+
+-- | The query of an open tail beside a read of another field and a match on the list
+-- (corpus program @openTailBesideOtherField@). It is no row of that program because the
+-- batched backend answers it impossible: the open tail is read as a value by the match
+-- (known issue @openTailBesideLength@).
+test_openTailBesideOtherFieldAnswers :: TestTree
+test_openTailBesideOtherFieldAnswers = testCase "openTailBesideOtherFieldAnswers" $
+  case tryParseProgram "openTail" src of
+    Left err -> assertFailure ("parse error: " ++ show err)
+    Right prog -> case runProb defaultCompilerConfig prog [] query of
+      Right res@(VTuple (VFloat p) _) -> do
+        assertBool ("expected 0.7, got " ++ show p) (abs (p - 0.7) < 1e-9)
+        assertEqual "possible" (Just False) (resultImpossible res)
+      other -> assertFailure ("expected a probability tuple, got: " ++ show other)
+  where
+    query = VTuple (VEither (Right VAny)) (VTuple (VBool False) (VInt 2))
+    src = "data Obj = Nil | Obj px::Float\n"
+       ++ "main = draw e = ([Normal, Uniform], if Uniform < 0.3 then Nil else Obj Normal) in "
+       ++ "(tail (fst e), (isNil (snd e), case fst e of { [] -> 0; [_] -> 1; _ -> 2 }))\n"
+
 -- | Task short-gaussian-trajectory-module-larger-than-long: a function with at
 -- most @--marginalSlots@ correlated slots gets a probability variant per mask,
 -- each compiled from the program with the masked slots unobserved. The
@@ -7750,6 +7813,8 @@ internalsGroup untaggedShortCircuit structuralPropagation = testGroup "Internals
   , test_branchCountingDoesNotMultiplyIR
   , test_gaussianChainIRNotExponential
   , test_drawChainCompileTimePolynomial
+  , test_totalReadsCompileTimePolynomial
+  , test_openTailBesideOtherFieldAnswers
   , test_shortGaussianTrajectoryVariantsCompact
   , test_nestedEqualityChainAnyArmConstant
   , test_setWitnessNestedDrawIfLinear

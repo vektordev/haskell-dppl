@@ -34,6 +34,7 @@ import qualified Data.Set as Set
 import SPLL.IRCompiler.Monad
 import SPLL.IRCompiler.Binding
 import SPLL.IRCompiler.Worlds
+import SPLL.Typing.WitnessFold (isAnyIR, pickIR)
 
 equalityGuardStatic :: RType -> IRExpr -> IRExpr -> IRExpr
 equalityGuardStatic = equalityGuardBody equalityGuardStatic
@@ -416,7 +417,11 @@ liveIntersects ws1 ws2 = filter (not . pwUnsat) [ intersectPlanW a b | a <- ws1,
 -- none of them (task
 -- plan-det-guard-compares-composite-values-with-greater-than).
 planDetGuard :: RType -> IRExpr -> PTarget -> IRExpr
-planDetGuard rt val (PTPoint s) = equalityGuardStatic rt s val
+-- A float comparison is not defined at a wildcard, which an open slot is.
+planDetGuard rt val (PTPoint s)
+  | isFloat rt = planOpenOr s constFalseIR (equalityGuardStatic rt s val)
+  | otherwise = equalityGuardStatic rt s val
+  where isFloat ty = case ty of { TFloat -> True; TVarR _ -> True; _ -> False }
 planDetGuard rt val (PTUpTo s) = planUpToGuard rt val s
 
 -- | 'planDetGuard' on a cumulative target: Bool IR for @val <= s@.
@@ -512,6 +517,14 @@ lookupADTConstructor adtDecls' name = listToMaybe
 -- total instead.
 planIsCtor :: String -> IRExpr -> IRExpr
 planIsCtor nm y = IRIf (IRUnaryOp OpIsAny y) (IRConst (VBool False)) (planIsCtorRaw nm y)
+
+-- | What is read off an observation that may be a wildcard, as 'planIsCtor' and
+-- 'planSafeField' read a user ADT: @open@ where it is one. The query itself is none (a
+-- whole @ANY@ is answered before the traversal), nor are the variables that bind it.
+planOpenOr :: IRExpr -> IRExpr -> IRExpr -> IRExpr
+planOpenOr y open readOff = case y of
+  IRVar _ -> readOff
+  _ -> pickIR (isAnyIR y) open readOff
 
 -- | @is<Ctor>@ itself, for a @y@ already known not to be a wildcard.
 planIsCtorRaw :: String -> IRExpr -> IRExpr
@@ -657,7 +670,7 @@ planRefWorlds adtDecls' (PlanRef (TuplePlan a b) off) cons (PTPoint s) = do
   wb <- component (PlanRef b (off + getSize a)) (IRDestruct AcSnd s)
   return [ intersectPlanW x y | x <- [pw1 cons], y <- liveIntersects wa wb ]
   where
-    component ref sub = planAnySplit sub <$> planRefWorlds adtDecls' ref [] (PTPoint sub)
+    component ref sub0 = let sub = planOpenOr s (IRConst VAny) sub0 in planAnySplit sub <$> planRefWorlds adtDecls' ref [] (PTPoint sub)
 planRefWorlds _ (PlanRef (ADTPlan _ ctorPlans) off) cons (PTPoint s)
   | all (null . snd) ctorPlans =
       Right (adtFlagWorlds off ctorPlans [ (i, planIsCtor cn s) | (i, (cn, _)) <- zip [0..] ctorPlans ] cons)
@@ -873,7 +886,12 @@ planInvert meta env planBody target
       if pType (getTypeInfo planBody) == Deterministic
         then do
           bIR <- planGenDet meta env planBody
-          return (Right [planAddGuard (planDetGuard (rType (getTypeInfo planBody)) bIR target) (pw1 [])])
+          let rt = rType (getTypeInfo planBody)
+              -- A constructed observation may be open in part, @(ANY, 2)@.
+              guard = case target of
+                PTPoint s | not (planScalarType rt) -> equalityGuard rt bIR s
+                _ -> planDetGuard rt bIR target
+          return (Right [planAddGuard guard (pw1 [])])
         else planFactorFree meta env planBody target
 planInvert meta env planBody target
   | Just refE <- planEvalRef meta env planBody = case (refE, target) of
@@ -1017,9 +1035,13 @@ planInvertNode meta env planBody target = case planBody of
         case peelM of
           Just (Right (PlanRef _ off, cons, steps, dir)) -> case target of
             PTPoint s -> do
-              (bnd, cov, imgGs) <- peelPoint steps s
+              -- The arithmetic is bound ahead of the world's guards, so a wildcard is
+              -- passed on.
+              (bnd, cov0, imgGs0) <- peelPoint steps s
+              let cov = if cov0 == const1 then cov0 else planOpenOr s const1 cov0
+                  imgGs = map (planOpenOr s constFalseIR) imgGs0
               bv <- lift (mkVariable "obs_bnd")
-              lift (setVariables [(bv, bnd)])
+              lift (setVariables [(bv, planOpenOr s (IRConst VAny) bnd)])
               return (Right [pw1 (insertLeafCon (PLeafPt off (IRVar bv) cov imgGs) cons)])
             PTUpTo s -> do
               bnd <- peelBound steps s
@@ -1086,12 +1108,12 @@ planInvertNode meta env planBody target = case planBody of
     planInvertFields what guardY comps = case target of
       PTUpTo _ -> return (Left ("cumulative target on the constructed " ++ what ++ " value"))
       PTPoint y -> do
-        fieldsE <- mapM (\(e, sub) -> planInvert meta env e (PTPoint (sub y)) >>= traverse (planAnySplitM (sub y))) comps
+        fieldsE <- mapM (\(e, sub0) -> let sub = planOpenOr y (IRConst VAny) (sub0 y) in planInvert meta env e (PTPoint sub) >>= traverse (planAnySplitM sub)) comps
         case sequence fieldsE of
           Left why -> return (Left why)
           Right wss -> do
             ws <- planFieldProduct wss
-            return (Right (maybe ws (\g -> map (planAddGuard (g y)) ws) guardY))
+            return (Right (maybe ws (\g -> map (planAddGuard (planOpenOr y constFalseIR (g y))) ws) guardY))
     planDep = subtreeHasOcc occs
     isDetSide  x = not (subtreeHasOcc occs x) && pType (getTypeInfo x) == Deterministic
     ctorTestName nm

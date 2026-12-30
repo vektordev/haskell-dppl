@@ -1171,12 +1171,51 @@ answers:
   test or read of that answer as the constructor's test or the field
   (`Plan.testedReads`), also through the draw that `case` and `fromMaybe` make of it
   and where it is compared with another `Maybe`.
+  What it reads off a slot that a query leaves open is a wildcard again, and a shape
+  test there is False (`planOpenOr`, `planSafeField`, `planIsCtor`): a world's guard
+  keeps such a read out of the answer, but the read may be bound or shared ahead of it.
 
 Corpus: `data-structures/accessor*`, `constructorTestBesideAccessor`,
 `nothingOfTwoTupleFields`, `pattern-matching/caseOnAccessor*`,
 `plan-enumeration/accessor*OfNeuralScene`, `*OfWideScene`.
 
-Not covered (task `structured-draw-reread-through-helper-still-drops-field`):
+### What many reads cost
+
+Each read of a list, an `Either` or an object of several constructors leaves cases of
+the drawn value: the slot is open, or it was `Nil`, or an object. Measuring the value once
+per combination of the cases of all reads, compiled in place, is exponential in the reads
+(task `total-reads-compile-time`: five reads of one object took minutes). Three things keep
+it polynomial:
+
+- **Worlds are decided as they are formed** (`Worlds.groupWorlds`,
+  `Typing.WitnessFold.foldGiven`). A guard is folded knowing that those before it hold, a
+  choice's side knowing the choice, and a world whose guard fails or whose set is empty is
+  dropped. The point inverses that `mergeExpr` picks from are folded the same way. The
+  condition of a bound closure (`closeNullExcept`) is never decided: it is a marker.
+- **A slot that may be open is part of the point** (`OpenPoint`, `intersectOpen`,
+  `joinOpenWorlds`), not a world or a choice of its own: `Obj ANY s` where `s` may be `ANY`
+  at run time. Reads of one constructor then stay one point however many there are, and a
+  read that answers a `Maybe` is a world per constructor (`meetWorlds`). Only for a drawn
+  value whose parts are drawn apart (`partsApart`): where two parts share a latent, a
+  part left open has to be known when the value is compiled.
+- **One compiled density per shape of point** (`sharePoints`). The points that are left
+  often differ only in what they read off the observation. The drawn value is compiled once
+  per shape, as a local function, where in place it would be copied more than
+  `maxCopiedNodes` nodes; a long part of a point is bound before it is used. Not in batched
+  code.
+
+Compile allocation is pinned by `Internals/totalReadsCompileTimePolynomial`.
+
+The number of *fields* that are read is still exponential (known issues
+`readsOf*Growth`): the engine inverts onto the whole record, so the cases of one field meet
+those of the others, and there are up to 2^slots variants per query mask (`--marginalSlots`).
+Drawing a pair as one `draw` per field is no way out as the engines stand: it was tried and
+taken back, because nested draws whose reads interleave are refused, a wildcard inside a
+whole field hid what another read knew of it, and an open slot raised.
+
+### Not covered
+
+Task `structured-draw-reread-through-helper-still-drops-field`:
 
 - A read behind a second call (`h q = fst q; g x = h x` with `(g e, snd
   e)`). A per-invocation copy of `g`'s body stops at the call to `h`

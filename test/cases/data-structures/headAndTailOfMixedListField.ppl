@@ -1,0 +1,1 @@
+main = draw e = (if Uniform < 0.3 then [Uniform < 0.7, Uniform < 0.2] else [Uniform < 0.2, Uniform < 0.7], Normal) in (snd e, (tail (fst e), case head (fst e) of { Just h -> h; Nothing -> False }))

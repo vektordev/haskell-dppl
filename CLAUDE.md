@@ -157,6 +157,7 @@ Each pass checks its own output (`passOver`) and raises, naming the pass.
 - `Typing/RType`, `Typing/PType`, `Typing/Typing` — type and annotation (`TypeInfo`, `Tag`) definitions.
 - `Typing/AlgebraicDataTypes` — implicit ADT functions (constructors, accessors, tests).
 - `Typing/ForwardChaining` — chain names and invertibility certificates (point inversion).
+- `Typing/WitnessFold` — constructions in the IR, and folding what is decided of an inversion's guards and witnesses.
 - `Typing/Determinism` — forward determinism dataflow with a call-graph fixpoint.
 - `Typing/Modality`, `Typing/ModalityInfer` — the capability lattice and its inference, projected to `PType`.
 - `Typing/Infer` — legacy all-in-one typing entry point, used by tests.
