@@ -107,7 +107,7 @@ import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.IRSelectPass (selectPassEnv)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, oneLine, probAgrees)
-import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, qualifyConstructors, findJulia, noJulia, withJulia, findTorchPython, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, qualifyConstructors, findJulia, noJulia, withJulia, findTorchPython, noTorch, runBounded, runJulia, forcedSource,
                            stubTorch, batchedRefusalReason, answerLookup, runModuleBatch, runOnTorchWorker)
 import SPLL.TestKit.Census (irConstructs, irEnvConstructs, inferenceBodies)
 import Data.Either (rights, isLeft)
@@ -2246,7 +2246,7 @@ runIRCasesPython = runCases "python" emitPython ".py" pythonIRDriver
 
 runIRCasesJulia :: FilePath -> [(IRCase, [([IRValue], InterpOutcome)])] -> IO ([String], [IRDisagreement])
 runIRCasesJulia julia cases = runCases "julia" emit ".jl" juliaIRDriver
-  (\f -> (\(_, o, e) -> (o, e)) <$> runBounded julia (juliaTestFlags ++ [f])) cases
+  (\f -> (\(_, o, e) -> (o, e)) <$> runJulia julia f) cases
   where
     emit i c = fmap (fmap (\src -> "module Prog" ++ show i ++ "\nusing ..JuliaSPPLLib\n"
                                   ++ "rand() = Main._jrand()\nrandn() = Main._jrandn()\n" ++ src ++ "\nend\n"))

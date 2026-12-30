@@ -27,6 +27,7 @@ module SPLL.TestKit.Runner
   , torchPythonCandidates
   , noTorch
   , runBounded
+  , runJulia
     -- * Emitting
   , forcedSource
   , stubTorch
@@ -172,6 +173,15 @@ runBounded :: String -> [String] -> IO (ExitCode, String, String)
 runBounded exe args = do
   r <- timeout processTimeoutMicros (readProcessWithExitCode exe args "")
   return (fromMaybe (ExitFailure 124, "", exe ++ " exceeded " ++ show processTimeoutMicros ++ "us") r)
+
+-- | 'runBounded' for a julia script, with 'juliaTestFlags' and a 64 MB stack. Julia parses
+-- on the main thread's stack, and the usual 8 MB overflow at an expression nested about 400
+-- deep, which a scene program reaches. It falls back to its old parser then, but only after
+-- some 100 s of rendering the overflow, so three such modules in one process ran into its
+-- time limit (docs-repo task julia-module-with-deep-nesting-takes-minutes-to-load).
+runJulia :: FilePath -> FilePath -> IO (ExitCode, String, String)
+runJulia julia script =
+  runBounded "sh" (["-c", "ulimit -s 65536 2>/dev/null; exec \"$0\" \"$@\"", julia] ++ juliaTestFlags ++ [script])
 
 -- ---------------------------------------------------------------------------
 -- Emitting

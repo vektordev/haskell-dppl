@@ -101,7 +101,7 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import PrettyPrint (pPrintProg)
 import SPLL.TestKit.Answer
-import SPLL.TestKit.Runner (runtimeDir, juliaTestFlags, runBounded, forcedSource, stubTorch, qualifyConstructors,
+import SPLL.TestKit.Runner (runtimeDir, runBounded, runJulia, forcedSource, stubTorch, qualifyConstructors,
                            batchedRefusalReason, answerLookup, runModuleBatch)
 import SPLL.TestKit.Census (inferenceBodies)
 import End2EndTesting (SampleBatch(..), batchSamples, noEnumCtors,
@@ -574,7 +574,7 @@ runJuliaBatch julia = fmap fst . runJuliaBatchWith julia
 
 -- | 'runJuliaBatch', with every generate query's outcome ('runBatch').
 runJuliaBatchWith :: FilePath -> [AgreementCase] -> IO ([Disagreement], [String])
-runJuliaBatchWith julia = runBatch "julia" Jl.juliaMangle emit wrap ".jl" juliaDriver (\f -> outErr <$> runBounded julia (juliaTestFlags ++ [f]))
+runJuliaBatchWith julia = runBatch "julia" Jl.juliaMangle emit wrap ".jl" juliaDriver (\f -> outErr <$> runJulia julia f)
   where
     emit c = forcedSource (return (Jl.generateFunctions (acEnv c)))
     -- 'juliaDriver' calls the i-th loaded module @Prog<i>@.

@@ -92,7 +92,7 @@ import qualified SPLL.CodeGenPyTorch as Py
 import qualified SPLL.CodeGenJulia as Jl
 import SPLL.CodeGenPyTorchBatched (generateFunctionsBatched)
 import SPLL.TestKit.Answer (Answer(..), pythonSerializer, juliaSerializer, readNum, probAgrees, probTolerance)
-import SPLL.TestKit.Runner (runtimeDir, findJulia, juliaTestFlags, noJulia, noTorch, runBounded, forcedSource,
+import SPLL.TestKit.Runner (runtimeDir, findJulia, noJulia, noTorch, runBounded, runJulia, forcedSource,
                            stubTorch, qualifyConstructors, batchedRefusalReason, runModuleBatch, runOnTorchWorker)
 
 -- ---------------------------------------------------------------------------
@@ -945,7 +945,7 @@ runProcess backend exe toRun = case backend of
         byPos = [ (pos, fx) | (pos, (_, fx, _)) <- zip [0 ..] cases ]
         sources = [ Right (if julia then juliaModule pos fx src else src) | (pos, (_, fx, src)) <- zip [0 ..] cases ]
         driver = (if julia then juliaDriver else pythonDriver) byPos
-        run f = (\(_, o, e) -> (o, e)) <$> runBounded exe ((if julia then juliaTestFlags else []) ++ [f])
+        run f = (\(_, o, e) -> (o, e)) <$> (if julia then runJulia exe f else runBounded exe [f])
     look <- runModuleBatch ("fixtures-" ++ backend) ext driver run sources
     let byIndex = Map.fromList [ (i, pos) | (pos, (i, _, _)) <- zip [0 :: Int ..] cases ]
     return (\i j -> maybe (Raised "not run") (\pos -> look pos j) (Map.lookup i byIndex))
