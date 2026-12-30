@@ -106,6 +106,10 @@ refusedSpellingTests = testGroup "refused spellings"
         , "data Color = Red | Green\ndata Object = Nil | Obj color::Color, px::Float\ndata Scene = Scene ob1::Object, ob2::Object\n\
           \neural readScene :: (Symbol -> Scene)\nmain sym = draw sc = readScene sym in Scene (Obj Red (px (ob1 sc))) (ob2 sc)"
         , "Couldn't match type 'Float' with 'Either () Float'")
+      -- The old partial spellings meet a type error, which says what to write instead.
+      , ("a partial head", "f xs = if isNull xs then 0.0 else head xs + 1.0\nmain = f [Normal]", "case e of { Just x -> ...; Nothing -> ... }")
+      , ("a partial accessor", "data O = Nil | Obj px::Float\nf o = if isObj o then px o else 0.0\nmain = f (Obj Normal)", "fromMaybe d e")
+      , ("fromJust", "main = fromJust (head [1])", "there is no 'fromJust'")
       ] ]
 
 -- | A network's sampler answers whatever the network says: weights that are all 0 pick the

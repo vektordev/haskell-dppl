@@ -1,0 +1,1 @@
+main = draw p = (Normal, Uniform < 0.6) in (fromMaybe 0.0 (head [fst p]), snd p)

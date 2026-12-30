@@ -563,7 +563,9 @@ compileNormalWith extract meta expr = do
 -- variable condition the leaf: an @if@ whose condition reads it is opaque (a
 -- stopped-at expression), unless the condition reads it only through
 -- constructor tests (@isObj (ob1 sc)@), which condition no Continuous slot
--- beyond the constructor its law is already given. A leaf that transforms a
+-- beyond the constructor its law is already given. The Maybe of a total accessor
+-- (@case px o of { Just x -> .. }@) is followed the same way: its payload is the
+-- slot, and @isRight@ of it the constructor's test. A leaf that transforms a
 -- read (@px (ob1 sc) - 1.0@) is not a projection and stays refused, as does a
 -- position two arms produce.
 -- Functions are registered via the _component_ prefix mechanism in reduceIREnv.
@@ -595,6 +597,10 @@ generateTupleComponentNormalFunctions meta baseName expr =
     ctorNames = [ c | decl <- adtDecls meta, (c, _) <- constructors decl ]
     ctorTests = [ "is" ++ c | c <- ctorNames ]
     fieldPaths = [ (field, "_" ++ c ++ "_" ++ show j) | (field, (c, j)) <- fieldReads (adtDecls meta) ]
+    -- The accessors that answer a Maybe.
+    totalFieldPaths = [ (field, "_" ++ c ++ "_" ++ show j)
+                      | decl <- adtDecls meta, length (constructors decl) > 1
+                      , (c, fields) <- constructors decl, (j, (field, _)) <- zip [0 :: Int ..] fields ]
     occurrences = walk [] [] outBody
     -- env: draw-bound variables whose value is a read projection, resolved.
     walk env path e@(Expr _ f) = case f of
@@ -605,25 +611,38 @@ generateTupleComponentNormalFunctions meta baseName expr =
         concat [ walk env (path ++ ["_" ++ c ++ "_" ++ show j]) a | (j, a) <- zip [0 :: Int ..] args ]
       IfThenElse c a b | conditionOk env c -> walk env path a ++ walk env path b
       Apply (Expr _ (Lambda x drawBody)) arg
-        | Just r <- readProjection env arg -> walk ((x, r) : env) path drawBody
+        | Just r <- projection env arg -> walk ((x, r) : env) path drawBody
+        -- A draw nothing reads: the tail of a list literal a @case@ takes the head of.
+        | x `Set.notMember` freeVarsExpr drawBody -> walk env path drawBody
       _ -> [(env, path, e)]
     soleProducer path = length [ () | (_, q, _) <- occurrences, q `isPrefixOf` path ] == 1
     -- The network read a projection chain ends in, its plan, and the chain's path
     -- in the plan's slot naming scheme.
-    readProjection env e@(Expr _ f) = case f of
+    readProjection env e = case projection env e of
+      Just (False, r) -> Just r
+      _ -> Nothing
+    -- The same, with whether the expression is a Maybe whose payload the projection
+    -- is: a total accessor, or the @head@ of a literal list.
+    projection env e@(Expr _ f) = case f of
       ReadNN _ _
         | Just (_, plan, _) <- planReadOf meta e
-        , freeVarsExpr e `Set.isSubsetOf` outerParams -> Just (e, plan, [])
-      Var x | Just r <- lookup x env -> Just r
-      InjF (Named "fst") [a] -> extend "_fst" <$> readProjection env a
-      InjF (Named "snd") [a] -> extend "_snd" <$> readProjection env a
-      InjF (Named n) [a] | Just step <- lookup n fieldPaths -> extend step <$> readProjection env a
+        , freeVarsExpr e `Set.isSubsetOf` outerParams -> Just (False, (e, plan, []))
+      Var x -> lookup x env
+      InjF (Named "fst") [a] -> (,) False . extend "_fst" <$> readProjection env a
+      InjF (Named "snd") [a] -> (,) False . extend "_snd" <$> readProjection env a
+      InjF (Named "head") [Expr _ (InjF (Named "Cons") [a, _])] -> (,) True <$> readProjection env a
+      InjF (Named "fromRightPartial") [a] | Just (True, r) <- projection env a -> Just (False, r)
+      InjF (Named n) [a]
+        | Just step <- lookup n fieldPaths -> (,) False . extend step <$> readProjection env a
+        | Just step <- lookup n totalFieldPaths -> (,) True . extend step <$> readProjection env a
       _ -> Nothing
       where extend step (r, plan, acc) = (r, plan, acc ++ [step])
     -- A condition may read a draw-bound read only through constructor tests.
     conditionOk env c = Set.null (freeVarsExpr (stripTests env c) `Set.intersection` Set.fromList (map fst env))
     stripTests env (Expr ti f) = case f of
       InjF (Named t) [a] | t `elem` ctorTests, isJust (readProjection env a) -> Expr ti (Constant (VBool True))
+      -- Whether the field is there is the constructor's test.
+      InjF (Named t) [a] | t `elem` ["isLeft", "isRight"], Just (True, _) <- projection env a -> Expr ti (Constant (VBool True))
       _ -> Expr ti (fmap (stripTests env) f)
 
 -- | Generate a single per-component normal function if the expression is extractable and PNormal/PLogNormal.

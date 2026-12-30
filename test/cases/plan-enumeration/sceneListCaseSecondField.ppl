@@ -1,0 +1,8 @@
+-- The second object of a list of a scene's objects, its field with a default, and the
+-- CDF (task no-partial-functions). ob2 is an Obj with probability 0.4, at N(1, 2).
+-- p(2.0) = 0.4 phi(0.5) / 2; cdf(1.0) = 0.4 * 0.5; cdf(8.0) = 0.6 + 0.4 Phi(3.5)
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main s = draw sc = readScene s in case [ob1 sc, ob2 sc] of { _ : (Obj _ x : _) -> x; _ -> 7.0 }

@@ -1,0 +1,10 @@
+-- The first object of a list of a scene's objects, rebuilt from its Maybe-valued
+-- accessor, beside the second one passed through, and the writeLogits of the scene
+-- (task no-partial-functions). The accessor spelling had no writeLogits.
+-- p(Scene (Obj Red 0.5) (Obj Green 1.0)) = 0.7 phi(0.5) * 0.4 * 0.1 phi(0)/2   (dim 2)
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+recolored s = draw sc = readScene s in Scene (case px (ob1 sc) of { Just x -> Obj Red x; Nothing -> Nil }) (ob2 sc)
+main s = draw sc = readScene s in Scene (case [ob1 sc, ob2 sc] of { o : _ -> (case px o of { Just x -> Obj Red x; Nothing -> Nil }); [] -> Nil }) (ob2 sc)

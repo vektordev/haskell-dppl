@@ -1,0 +1,3 @@
+data Object = Nil | Obj color::Int, px::Float
+object = if Uniform < 0.3 then Nil else Obj 1 Normal
+main = draw o = object in case px o of { Just x -> Obj 2 x; Nothing -> Nil }

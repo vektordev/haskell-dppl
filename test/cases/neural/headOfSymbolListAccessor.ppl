@@ -1,0 +1,6 @@
+-- A list of images as the argument: the total `head` picks one, the network reads it,
+-- and the accessor answers a Maybe (task no-partial-functions).
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+neural readObj :: (Symbol -> Object)
+main ss = case head ss of { Just s -> px (readObj s); Nothing -> Nothing }

@@ -60,7 +60,7 @@ readmePath = "README.md"
 -- asserted so that dropping the language tag (which would silently exclude a
 -- block from the drift check) fails the suite instead of passing quietly.
 expectedReadmeBlocks :: Int
-expectedReadmeBlocks = 6
+expectedReadmeBlocks = 7
 
 showcaseTests :: IO TestTree
 showcaseTests = do

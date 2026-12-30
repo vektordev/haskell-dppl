@@ -1,0 +1,6 @@
+-- The head of a list that may be empty, of an object that may lack the field: three
+-- ways to have no number, one default (task no-partial-functions).
+-- p(0.5) = 0.6 * 0.7 phi(0.5); p(9.0) = 0.4 + 0.6 * 0.3
+data Object = Nil | Obj color::Int, px::Float
+obj = if Uniform < 0.3 then Nil else Obj 1 Normal
+main = draw xs = (if Uniform < 0.4 then [] else [obj, obj]) in fromMaybe 9.0 (case head xs of { Just o -> px o; Nothing -> Nothing })

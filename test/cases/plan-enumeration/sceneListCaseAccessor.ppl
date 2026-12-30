@@ -1,0 +1,9 @@
+-- An object taken out of a list of a scene's objects by `case`, and its field read
+-- by the Maybe-valued accessor (task no-partial-functions).
+-- Per object [Nil, Obj | Red, Green | mu, sigma].
+-- p(Just 0.5) = 0.7 phi(0.5)   (dim 1)
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+data Scene = Scene ob1::Object, ob2::Object
+neural readScene :: (Symbol -> Scene)
+main s = draw sc = readScene s in case [ob1 sc, ob2 sc] of { o : _ -> px o; [] -> Nothing }

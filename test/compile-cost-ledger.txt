@@ -22,6 +22,7 @@ accessorInConstructorBesideWholeDraw O2=2.0K/120M b0=2.0K/120M eval-O2=710K eval
 accessorInMaybeBesideWholeDraw O2=7.5K/240M b0=7.5K/240M eval-O2=3.3M eval-O0=8.2M
 accessorInMaybeThroughPair O2=5.7K/140M b0=5.7K/140M eval-O2=790K eval-O0=1.1M
 accessorOfDrawnObject O2=510/10M b0=510/9.9M eval-O2=230K eval-O0=600K
+accessorOfHeadOfRandomList O2=690/31M b0=690/31M eval-O2=220K eval-O0=760K
 accessorOfObjectOfLatentCondition O2=1.4K/37M b0=1.4K/37M eval-O2=320K eval-O0=1.6M
 accessorOfRedBesideBoundOnIt O2=2.3K/99M b0=2.3K/99M eval-O2=300K eval-O0=880K
 accessorOfThreeConstructors O2=640/18M b0=640/18M eval-O2=230K eval-O0=800K
@@ -526,6 +527,7 @@ headCdfComponentwiseMixture O2=160/18M b0=160/18M eval-O2=59K eval-O0=330K
 headOfArmDependentListLength O2=1.1K/55M b0=1.1K/55M eval-O2=230K eval-O0=800K
 headOfListAnyTail O2=110/23M b0=110/23M eval-O2=31K eval-O0=65K
 headOfPossiblyEmptyList O2=580/35M b0=580/35M eval-O2=54K eval-O0=100K
+headOfSymbolListAccessor O2=440/9.8M b0=440/9.7M eval-O2=270K eval-O0=350K
 headTail O2=310/21M b0=310/21M eval-O2=30K eval-O0=200K
 headTwiceOfDrawnList O2=4.1K/72M b0=4.1K/72M eval-O2=200K eval-O0=570K
 helperBuiltTupleConstantTail O2=580/21M b0=580/21M eval-O2=61K eval-O0=130K
@@ -784,6 +786,7 @@ not O2=49/2.1M b0=49/2.1M eval-O2=34K eval-O0=39K
 nothingOfTwoTupleFields O2=3.4K/78M b0=3.4K/78M eval-O2=980K eval-O0=4.1M
 nullTestOfOneListBesideOtherWhole O2=7.1K/180M b0=7.1K/180M eval-O2=28K eval-O0=46K
 nullaryHelperDrawInAffineSum O2=120/4.4M b0=120/4.4M eval-O2=49K eval-O0=58K
+objectListHeadWriteLogits O2=790/40M b0=790/40M eval-O2=3.7M eval-O0=5.8M
 observeChainedDiscrete O2=820/24M b0=620/86M eval-O2=390K eval-O0=990K
 observeChainedDiscreteInline O2=470/15M b0=260/74M eval-O2=390K eval-O0=990K
 observeContinuousEqualsLetBound O2=310/8.9M b0=350/15M eval-O2=83K eval-O0=120K
@@ -967,6 +970,9 @@ scaledAccessorBesideItsDefault O2=1.7K/46M b0=1.7K/46M eval-O2=210K eval-O0=230K
 scaledFieldBesideFailedEquality O2=610/47M b0=610/47M eval-O2=40K eval-O0=180K
 sceneCountConditionalComposedEdit O2=4.6K/100M b0=9.2K/280M eval-O2=62G eval-O0=170G
 sceneCountConditionalEdit O2=2.5K/47M b0=4.5K/130M eval-O2=2.5G eval-O0=6.9G
+sceneListCaseAccessor O2=580/10M b0=580/9.9M eval-O2=74K eval-O0=79K
+sceneListCaseSecondField O2=460/6.6M b0=460/6.6M eval-O2=87K eval-O0=90K
+sceneListRecolorWriteLogits O2=2.8K/75M b0=2.8K/75M eval-O2=25M eval-O0=33M
 sceneSaturatingCountEdit O2=2.8K/56M b0=6.0K/170M eval-O2=2.5G eval-O0=7.0G
 secondConstructorTestOfComponent O2=1.7K/46M b0=1.7K/46M eval-O2=260K eval-O0=1.4M
 setWitnessContinuousEqualsChain O2=460/13M b0=460/13M eval-O2=56K eval-O0=79K

@@ -322,6 +322,13 @@ the data flow rather than for "encode"/"decode" — those words used to collide
   own draws, given the variables it reads. Over a function parameter that is
   a Gaussian. Over a random `draw`-bound variable it is a mixture again, and
   the node is sample-only (`Bottom`). A point operand stays the point.
+- **A network's own Gaussian passed through** keeps its `(mu, sigma)`: a field read
+  off a network's output, directly, through a `draw`, by a `case`, or as the payload of the
+  `Maybe` that `px o` answers (`case px o of { Just x -> Obj Red x; Nothing -> Nil }`),
+  also where the object comes out of a list literal
+  (`IRCompiler.generateTupleComponentNormalFunctions`). A field that is computed with, or
+  that a condition reads, has no such parameters, and a helper's body is not entered: then
+  there is no writeLogits.
 - **Correlated slots are encoded independently, with a warning** (task
   `warn-correlated-slots`). Each plan leaf is written from its own marginal, so
   `main = draw w = Uniform < 0.5 in (w, w)` writes `[0.5, 0.5, 0.5, 0.5]`: the

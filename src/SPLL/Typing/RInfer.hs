@@ -209,7 +209,8 @@ showConstraint (Constraint a b (Just c)) =
 renderRTypeError :: RTypeError -> String
 renderRTypeError (UnificationFail t1 t2 prov origins) =
   unlines (provenanceLocation prov ++ [header] ++ provenanceLines prov
-           ++ concatMap originLines origins)
+           ++ concatMap originLines origins
+           ++ maybeNote)
   where
     header = "    Couldn't match type '" ++ prettyRType t1
                ++ "' with '" ++ prettyRType t2 ++ "'"
@@ -219,6 +220,18 @@ renderRTypeError (UnificationFail t1 t2 prov origins) =
       ("    The type '" ++ prettyRType t ++ "' arises from"
          ++ maybe "" ((" " ++) . (++ ":") . spanPretty) (provSpan o))
       : provenanceLines (Just o)
+    -- A Maybe prints as the Either it is, a type the user of a total `head` or
+    -- accessor never wrote. So this explains a type, not a program shape.
+    maybeNote
+      | isMaybe t1 /= isMaybe t2 =
+          [ "    A type 'Either () a' is a Maybe: the answer of 'head', 'tail', 'fromLeft', 'fromRight' and"
+          , "    of a field that not every constructor has. Take it apart with"
+          , "      case e of { Just x -> ...; Nothing -> ... }"
+          , "    or give a default with `fromMaybe d e`. A plain `x` is made one by `Just x`." ]
+      | otherwise = []
+    isMaybe t = case t of
+      TEither TUnit _ -> True
+      _ -> False
 renderRTypeError (ClassConstraintViolation cc t prov) =
   unlines (provenanceLocation prov
            ++ ["    No instance for (" ++ className cc ++ " " ++ prettyRType t ++ ")"]

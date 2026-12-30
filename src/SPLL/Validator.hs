@@ -229,7 +229,11 @@ validateExpression :: Program -> Expr -> Expr -> Either String ()
 validateExpression Program {adts=adtsDecl} _ (Expr _ (InjF (Named name) _)) | isNothing (lookup name (globalFEnv adtsDecl)) = Left ("Cannot find InjF: " ++ name)
 validateExpression Program {adts=adtsDecl} _ (Expr _ (InjF (Named name) params)) | parameterCount adtsDecl name /= length params = Left("Wrong number of arguments for InjF " ++ name ++ "expected: " ++ show (parameterCount adtsDecl name) ++ " got: " ++ show (length params))
 validateExpression _ _ (Expr _ (Var name)) | name `elem` distributionPrimitiveNames = Right ()
-validateExpression p topLevel (Expr _ (Var name)) | usedBeforeDeclaration name topLevel && notElem name (getFunctionNames p) = Left ("Identifier is used without declaration: " ++ name)
+validateExpression p topLevel (Expr _ (Var name)) | usedBeforeDeclaration name topLevel && notElem name (getFunctionNames p) = Left ("Identifier is used without declaration: " ++ name ++ noFromJust)
+  where
+    noFromJust
+      | name == "fromJust" = "\n(a program cannot fail at run time, so there is no 'fromJust': write `fromMaybe d m`, or `case m of { Just x -> ...; Nothing -> ... }`)"
+      | otherwise = ""
 validateExpression _ _ (Expr _ (Lambda name body)) | declarationsCount name body > 0 = Left ("Duplicate declaration of identifier (Shawdowing is not allowed): " ++ name)
 validateExpression Program {adts=adtsDecl} _ (Expr _ (Lambda name _)) | isJust (lookup name (globalFEnv adtsDecl)) = Left ("Identifier name is already used by an InjF: " ++ name)
 validateExpression p _ (Expr _ (Lambda name _)) | name `elem` getFunctionNames p = Left ("Identifier is already a function name: " ++ name)

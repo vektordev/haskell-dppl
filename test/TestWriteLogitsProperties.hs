@@ -1091,6 +1091,16 @@ readPassthroughTests = testGroup "readPassthrough"
       ([0.3, 0.7, 0.0, 1.0, 1.5, 0.5] ++ ob2)
   , wrote "drawOfAccessor" "draw sc = readScene sym in draw o = ob2 sc in Scene o (case o of { Obj _ x -> Obj Red x; Nil -> Nil })"
       (ob2 ++ [0.2, 0.8, 1.0, 0.0, -2.0, 3.0])
+  -- The Maybe of a total accessor holds the same slot, and so does an element of a list
+  -- literal that a case or the total head takes apart (task no-partial-functions).
+  , wrote "maybeAccessor" "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> Obj Red x; Nothing -> Nil }) (ob2 sc)"
+      ([0.3, 0.7, 1.0, 0.0, 1.5, 0.5] ++ ob2)
+  , wrote "caseOnListOfSlots"
+      "draw sc = readScene sym in Scene (case [ob2 sc, ob1 sc] of { o : _ -> (case px o of { Just x -> Obj Red x; Nothing -> Nil }); [] -> Nil }) (ob1 sc)"
+      ([0.2, 0.8, 1.0, 0.0, -2.0, 3.0] ++ ob1)
+  , wrote "headOfListOfReads"
+      "Scene (case head [ob1 (readScene sym), Nil] of { Just o -> o; Nothing -> Nil }) (ob2 (readScene sym))"
+      (ob1 ++ ob2)
   , testCase "tupleProjections" $ do
       prog  <- parseOrFail (unlines [ "neural readP :: (Symbol -> (Float, Float))"
                                     , "main sym = draw p = readP sym in (snd p, fst p)" ])
@@ -1099,6 +1109,9 @@ readPassthroughTests = testGroup "readPassthrough"
   , refused "transformedLeaf" "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> Obj Red (x - 1.0); Nil -> Nil }) (ob2 sc)"
   , refused "conditionOnTheSlot"
       "draw sc = readScene sym in Scene (case ob1 sc of { Obj _ x -> if x > 0.0 then Obj Red x else Nil; Nil -> Nil }) (ob2 sc)"
+  , refused "transformedMaybePayload" "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> Obj Red (x - 1.0); Nothing -> Nil }) (ob2 sc)"
+  , refused "conditionOnTheMaybePayload"
+      "draw sc = readScene sym in Scene (case px (ob1 sc) of { Just x -> if x > 0.0 then Obj Red x else Nil; Nothing -> Nil }) (ob2 sc)"
   , refused "slotMixedAcrossArms"
       "draw sc = readScene sym in Scene (if Uniform < 0.5 then (case ob1 sc of { Obj _ x -> Obj Red x; Nil -> Nil }) else (case ob2 sc of { Obj _ x -> Obj Red x; Nil -> Nil })) (ob2 sc)"
   ]

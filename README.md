@@ -128,6 +128,23 @@ p((Left 0.3, 0.5))=(0.5, 2.0)
 ```
 
 
+#### Taking values apart
+
+SPLL has no partial functions, so taking a value apart always says what happens when the part is missing. `case` matches on the constructors and has to cover all of them. `head`, `tail` and a field that only some constructors have answer a `Maybe`: `Just` the part, or `Nothing`. `fromMaybe d m` replaces `Nothing` by a default.
+
+```spll
+data Object = Nil | Obj size::Float
+object = if Uniform < 0.3 then Nil else Obj Normal
+grow o = case o of { Obj s -> Obj (s + 1.0); Nil -> Nil }
+main = draw o = object in fromMaybe 7.0 (size (grow o))
+```
+
+```text
+p(7.0)=(0.3, 0.0)
+```
+
+[examples/showcase.ppl](examples/showcase.ppl) shows the whole syntax, and [docs/language-frontend.md](docs/language-frontend.md) describes it in detail.
+
 ### About
 
 Some of the features of NeST we have described are implemented in a Proof of Concept manner and may not work as intended in all cases. If you believe you have encountered such a case, feel free to reach out or create an issue. Contribuations are of course also welcome.

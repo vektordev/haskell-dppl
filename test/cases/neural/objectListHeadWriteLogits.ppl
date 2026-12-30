@@ -1,0 +1,6 @@
+-- The total `head` of a list of objects, with a default, and the writeLogits of the
+-- result: the first read's own flag, colour and (mu, sigma) (task no-partial-functions).
+data Color = Red | Green
+data Object = Nil | Obj color::Color, px::Float
+neural readObj :: (Symbol -> Object)
+main a b = fromMaybe Nil (head [readObj a, readObj b])
