@@ -1311,7 +1311,11 @@ knownConfigDivergences =
   , KnownConfig "accessorInMaybeBesideWholeDraw" DrawIntro "draw-intro (plus x 1.0)" "-O0" "residue-factor-at-wildcard-witness-evaluates-arithmetic"
   -- The two reads of a list are inverted under one emptiness test, the tail's; where the
   -- observations contradict each other, the head's payload is read from a Nothing.
-  , KnownConfig "headAndTailOfFieldThroughHelper" DrawIntro "draw-intro (head xs)" "-O0" "total-head-of-tuple-field-through-helper-crashes-at-o0" ]
+  , KnownConfig "headAndTailOfFieldThroughHelper" DrawIntro "draw-intro (head xs)" "-O0" "total-head-of-tuple-field-through-helper-crashes-at-o0"
+  -- The payload of a drawn Maybe behind a pair or a helper, asked with the Maybe open.
+  , KnownConfig "maybeSugarNested" HelperExtract "extract (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "maybeSugarNested" TupleLaw "pair-fst (fromRightPartial p_d0)" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes"
+  , KnownConfig "maybeSugarNested" TupleLaw "pair-fst p_d0" "-O0" "unoptimized-any-query-on-wrapped-maybe-payload-crashes" ]
 
 knownConfigDivergence :: String -> Family -> String -> String -> Maybe KnownConfig
 knownConfigDivergence prog fam site cfg =
