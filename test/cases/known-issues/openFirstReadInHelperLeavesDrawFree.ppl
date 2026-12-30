@@ -1,0 +1,2 @@
+h y = (y, y)
+main = draw y = Normal in h y

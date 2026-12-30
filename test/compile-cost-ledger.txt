@@ -1174,6 +1174,7 @@ zeroFactorProductComparison O2=320/16M b0=320/16M eval-O2=48K eval-O0=98K
 zeroScaledArgumentsOfHelper O2=1.1K/31M b0=1.1K/31M eval-O2=110K eval-O0=340K
 zeroScaledDrawBesideSharedSlot O2=500/13M b0=500/13M eval-O2=45K eval-O0=110K
 zeroScaledReadFirst O2=250/5.9M b0=250/5.8M eval-O2=35K eval-O0=73K
+zeroScaledSlotInHelperArm O2=2.2K/64M b0=2.2K/64M eval-O2=190K eval-O0=660K
 zeroScaledSlotInOneArm O2=650/14M b0=650/14M eval-O2=44K eval-O0=59K
 # Known-issues performance pins (docs/testing.md, "Performance pins"): the first knob point of a
 # growth pin, or the whole of a code-size pin, under the pin's own flags. Only a rise fails.

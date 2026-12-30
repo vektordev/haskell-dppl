@@ -509,3 +509,4 @@ zeroDivisorStaticSetFinite main.integ=4 main.prob=4
 zeroScaledArgumentsOfHelper main.integ=9 main.prob=9
 zeroScaledDrawBesideSharedSlot main.prob=10
 zeroScaledReadFirst main.prob=5
+zeroScaledSlotInHelperArm main.prob=8

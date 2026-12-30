@@ -362,6 +362,9 @@ is what a failed domain guard says.
   one (`anyScalar`). A point transport answers `WFull` there. This is for a
   Float or Int variable.
 - **Another read recovers it** (`(0.0 * y, y)`): `mergeExpr` takes that one.
+  A set-witness transport follows one read, so where that read is of a helper's
+  parameter or an alias, `toMergedSeededInvExpr` merges the reads the same way,
+  and leaves the set `WFull` only where the query leaves the others open.
 - **Otherwise** the value is undetermined and the answer may hang on it:
   `invGuard` answers `singularError`, which `splitGuard` turns into a condition
   of its own, and the result is a run-time refusal, flagged possible. It is

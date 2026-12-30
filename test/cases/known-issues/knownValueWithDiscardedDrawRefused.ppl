@@ -1,0 +1,2 @@
+h a = (a, a)
+main = h (fst (3.0, Uniform))

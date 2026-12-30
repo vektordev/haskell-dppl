@@ -2101,7 +2101,7 @@ transportDirect meta occs exprBody target = case filter (`elem` occs) (subtreeCN
   -- Listed as often as it is read: a binding entered in place ('enterInPlace') puts one
   -- occurrence, under one name, at each of its reads.
   [occ] -> case target of
-    WPoint s c0 -> case toSeededInvExpr (fcData meta) (adtDecls meta) bodyCN occ of
+    WPoint s c0 -> case toMergedSeededInvExpr (fcData meta) (adtDecls meta) bodyCN [ v | isJust (lookup (occRType occ) anyScalar), v <- boundValuesOn occ ] occ of
       Nothing -> return Nothing
       -- One occurrence, but in the value of an alias or in a helper's argument, which
       -- is read more than once there: the binding is entered instead
