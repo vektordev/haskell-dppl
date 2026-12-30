@@ -1194,6 +1194,7 @@ intAccumulatorFoldCompileTimeGrowth@N=3 pin=1.8K/280M
 modalityThreadedBoolParamsGrowth@N=1 pin=1.0K/270M
 nanEnumeratedDomainDoublesPerSum@N=4 pin=570/97M
 nestedEqualityChainGrowth@D=2 pin=130/6.6M
+neuralTupleReadWholeGrowth@N=4 pin=3.1K/130M
 readsOfMixtureOfRecordsGrowth@N=2 pin=1.4K/260M
 readsOfRecordFieldsGrowth@N=2 pin=1.3K/120M
 readsOfTupleSharingLatentGrowth@N=2 pin=2.2K/180M

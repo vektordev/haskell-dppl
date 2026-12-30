@@ -1,0 +1,2 @@
+neural rd :: (Symbol -> {{for i in 1..N-1}}(Float, {{end}}Float{{for i in 1..N-1}}){{end}})
+main s = draw o = rd s in o
