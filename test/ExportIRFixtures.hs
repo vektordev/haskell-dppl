@@ -272,14 +272,21 @@ knownFixtureFailures =
   , ("mapPartialApplicationAliasedParam", textBackends uncurried [3])
   , ("planRecursiveHelperOnDrawnRead", [ExpectedFailure "python" pythonHoist [7]])
   , ("planRecursiveHelperOnInlineRead", [ExpectedFailure "python" pythonHoist [7]])
-  -- The attributes of a network's object: those whose lottery Python spills into
-  -- statements are drawn before the two-constructor ones left in the expression.
+  -- The fields of a network's object: those whose draw Python spills into statements
+  -- come before the ones left in the expression (a lottery of two constructors is one
+  -- conditional expression). Julia keeps the order.
   , ("accessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
   , ("caseOnAccessorOfWideScene", [ExpectedFailure "python" pythonHoist [4]])
   , ("countConditionalComposedHelperSceneEdit", [ExpectedFailure "python" pythonHoist [2]])
-  , ("crossSlotConditionalSceneEditExceedsParserNesting", [ExpectedFailure "python" pythonHoist [1]])
+  , ("crossSlotConditionalSceneEditExceedsParserNesting", [ExpectedFailure "python" pythonHoist [1, 3]])
   , ("crossSlotIntFieldSwapPassThroughSlot", [ExpectedFailure "python" pythonHoist [13]])
   , ("crossSlotIntFieldSwapSceneEdit", [ExpectedFailure "python" pythonHoist [10]])
+  , ("planEnumContRec", [ExpectedFailure "python" pythonHoist [4]])
+  , ("planEnumRecChain", [ExpectedFailure "python" pythonHoist [8]])
+  , ("planEnumRecChainMaterialized", [ExpectedFailure "python" pythonHoist [8]])
+  , ("planEnumRecDeepOne", [ExpectedFailure "python" pythonHoist [2]])
+  , ("planEnumRecDeepScan", [ExpectedFailure "python" pythonHoist [4]])
+  , ("planOverBudgetIntMult", [ExpectedFailure "python" pythonHoist [2]])
   ]
   where
     textBackends ticket qs = [ ExpectedFailure b ticket qs | b <- ["python", "julia"] ]

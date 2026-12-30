@@ -58,7 +58,7 @@ import Test.Tasty (TestTree, testGroup, localOption)
 import Test.Tasty.QuickCheck (testProperties, testProperty, QuickCheckMaxRatio(..))
 import Test.Tasty.HUnit (testCase, assertEqual, assertBool, assertFailure)
 import Control.Exception (evaluate, SomeException)
-import Control.Monad (replicateM, unless, void, forM, forM_)
+import Control.Monad (replicateM, unless, void, forM_)
 import Control.Monad.Random (evalRandIO)
 import System.Timeout (timeout)
 import Control.Concurrent (threadDelay)
@@ -352,16 +352,25 @@ prop_Fuzz_TypedCompileNeverCrashes = withMaxSuccess (fuzzCases 40) $ forAllShrin
   case compiled of
     Left _ -> return $ property True
     Right irEnv -> do
-      -- The generator reads a partial field only behind its test, so no draw may fail
-      -- (principle partial-operations-and-failure-mass).
-      failures <- forM (fuzzArgSets d) $ \args -> do
+      forM_ (fuzzArgSets d) $ \args -> do
         sample <- drawSampleAt p args irEnv
         unless (isRuntimeFailure sample) $
           void (evaluate (fmap forceShow (runProbC p irEnv args sample)))
-        return [ (args, sample) | isRuntimeFailure sample ]
-      emitted <- emitEveryBackend defaultCompilerConfig p irEnv
-      return $ counterexample ("a total program failed at run time: " ++ show (concat failures)) (null (concat failures))
-        .&&. emitted
+      emitEveryBackend defaultCompilerConfig p irEnv
+
+-- | No draw of a well-typed program fails at run time (principle
+-- partial-operations-and-failure-mass): the generator reads a partial field only behind
+-- its test, as a @case@ does. Without the inference variants, whose compile crashes are
+-- 'prop_Fuzz_TypedCompileNeverCrashes'' business.
+prop_Fuzz_TypedSamplesNeverFail :: Property
+prop_Fuzz_TypedSamplesNeverFail = withMaxSuccess (fuzzCases 100) $ forAllShrink (genDraw (resize fuzzSize genTypedProgram)) shrinkDraw $ \d@(p, _) -> ioProperty $ withinBudgetScaled "prop_Fuzz_TypedSamplesNeverFail" (argsBudget 1 (fuzzArgSets d)) $ do
+  compiled <- compileSafe defaultCompilerConfig { noProbability = True, noIntegrate = True } p
+  case compiled of
+    Just irEnv | isJust (genFun (lookupIREnv "main" irEnv)) -> do
+      samples <- sequence [ (,) args <$> drawSampleAt p args irEnv | args <- fuzzArgSets d, _ <- [1 .. 5 :: Int] ]
+      let failures = [ s | s@(_, v) <- samples, isRuntimeFailure v ]
+      return $ counterexample ("a draw failed: " ++ show failures) (null failures)
+    _ -> return discardVacuous
 
 -- | 'prop_Fuzz_TypedCompileNeverCrashes' over programs whose float constants
 -- are partly extreme-magnitude or non-finite ('genExtremeProgram'; task

@@ -28,7 +28,8 @@ reports this honestly instead of it being invisible inside an inflated
 success count.
 
 The two crash-freedom properties (`prop_Fuzz_CompileNeverCrashes` on raw
-draws, `prop_Fuzz_TypedCompileNeverCrashes` on typed ones) go all the way
+draws, `prop_Fuzz_TypedCompileNeverCrashes` on typed ones, and
+`prop_Fuzz_TypedSamplesNeverFail`, that no typed draw raises) go all the way
 through codegen: a draw that compiles is also emitted as scalar Python, Julia
 and batched Python along the CLI's own path (`SPLL.Prelude.codeGenToLang` /
 `emitCompiled`, refusal guard included), and the emitted source is forced. A
